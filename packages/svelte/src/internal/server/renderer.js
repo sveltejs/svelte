@@ -15,6 +15,7 @@ import { sha256 } from './crypto.js';
 import * as devalue from 'devalue';
 import { has_own_property, is_array, noop, push_array } from '../shared/utils.js';
 import { escape_html } from '../../escaping.js';
+import { EVENT_CAPTURE_SCRIPT, EVENT_CAPTURE_SCRIPT_SHA256 } from './event-capture.js';
 
 // matches empty comments and the hashes that `{@html ...}` puts around its content
 const regex_hydration_comment = /<!--[a-z0-9]*-->/g;
@@ -27,23 +28,20 @@ const regex_hydration_comment = /<!--[a-z0-9]*-->/g;
  */
 
 class RenderResult {
-	/** @type {() => AccumulatedContent} */
+	/** @type {() => AccumulatedContent & { hashes: { script: Sha256Source[] } }} */
 	#render;
 
 	/** @type {() => Promise<AccumulatedContent & { hashes: { script: Sha256Source[] } }>} */
 	#render_async;
 
-	/** @type {AccumulatedContent | undefined} */
+	/** @type {(AccumulatedContent & { hashes: { script: Sha256Source[] } }) | undefined} */
 	#sync;
-
-	/** @type {{ script: '' }} */
-	#hashes = { script: '' };
 
 	/** @type {Promise<AccumulatedContent & { hashes: { script: Sha256Source[] } }> | undefined} */
 	#promise;
 
 	/**
-	 * @param {() => AccumulatedContent} render
+	 * @param {() => AccumulatedContent & { hashes: { script: Sha256Source[] } }} render
 	 * @param {() => Promise<AccumulatedContent & { hashes: { script: Sha256Source[] } }>} render_async
 	 */
 	constructor(render, render_async) {
@@ -68,7 +66,7 @@ class RenderResult {
 	}
 
 	get hashes() {
-		return this.#hashes;
+		return this.#get().hashes;
 	}
 
 	/**
@@ -86,7 +84,7 @@ class RenderResult {
 				head: result.head,
 				body: result.body,
 				html: result.body,
-				hashes: { script: [] }
+				hashes: result.hashes
 			});
 			return Promise.resolve(user_result);
 		}
@@ -670,13 +668,13 @@ export class Renderer {
 	 *
 	 * @template {Record<string, any>} Props
 	 * @param {Component<Props>} component
-	 * @param {{ props?: Omit<Props, '$$slots' | '$$events'>; context?: Map<any, any>; idPrefix?: string }} options
-	 * @returns {AccumulatedContent}
+	 * @param {{ props?: Omit<Props, '$$slots' | '$$events'>; context?: Map<any, any>; idPrefix?: string; csp?: Csp; transformError?: (error: unknown) => unknown }} options
+	 * @returns {AccumulatedContent & { hashes: { script: Sha256Source[] } }}
 	 */
 	static #render(component, options) {
 		var previous_context = ssr_context;
 		const renderer = Renderer.#create('sync', options);
-		/** @type {AccumulatedContent | undefined} */
+		/** @type {(AccumulatedContent & { hashes: { script: Sha256Source[] } }) | undefined} */
 		let result;
 		let render_error;
 		let failed = false;
@@ -693,7 +691,7 @@ export class Renderer {
 			renderer.#run_on_destroy(failed);
 			if (failed) throw render_error;
 
-			return /** @type {AccumulatedContent} */ (result);
+			return /** @type {AccumulatedContent & { hashes: { script: Sha256Source[] } }} */ (result);
 		} finally {
 			renderer.global.abort();
 			set_ssr_context(previous_context);
@@ -873,6 +871,18 @@ export class Renderer {
 			head += `<style id="${hash}">${code}</style>`;
 		}
 
+		// prepend so the listener attaches before any `<svelte:head>`
+		// emitted `<link>`/`<script>` below it can fire
+		if (renderer.global.needs_event_replay_script) {
+			let csp_attr = '';
+			if (renderer.global.csp.nonce) {
+				csp_attr = ` nonce="${renderer.global.csp.nonce}"`;
+			} else if (renderer.global.csp.hash) {
+				renderer.global.csp.script_hashes.push(EVENT_CAPTURE_SCRIPT_SHA256);
+			}
+			head = `<script${csp_attr}>${EVENT_CAPTURE_SCRIPT}</script>` + head;
+		}
+
 		return {
 			head,
 			body,
@@ -959,6 +969,11 @@ export class SSRState {
 	#controller = null;
 
 	#aborted = false;
+
+	/** Set by `event_capture` under `csp` to ask the renderer to inject the head script.
+	 * @type {boolean}
+	 */
+	needs_event_replay_script = false;
 
 	/**
 	 * `transformError` passed to `render`. Called when an error boundary catches an error.
