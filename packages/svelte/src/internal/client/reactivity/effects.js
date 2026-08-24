@@ -47,6 +47,7 @@ import { get_next_sibling, remove_node, append_child } from '../dom/operations.j
 import { component_context, dev_current_component_function, dev_stack } from '../context.js';
 import {
 	Batch,
+	clear_last_scheduled_effect,
 	collected_effects,
 	enqueue_detached_root,
 	set_teardown_context,
@@ -597,6 +598,8 @@ export function destroy_effect(effect, remove_dom = true) {
 	if (DEV) {
 		effect.component_function = null;
 	}
+
+	clear_last_scheduled_effect(effect);
 
 	// `first` and `child` are nulled out in destroy_effect_children
 	// we don't null out `parent` so that error propagation can work correctly
