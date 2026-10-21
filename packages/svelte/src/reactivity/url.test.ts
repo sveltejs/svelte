@@ -1,4 +1,4 @@
-import { render_effect, effect_root } from '../internal/client/reactivity/effects.js';
+import { eager_effect, render_effect, effect_root } from '../internal/client/reactivity/effects.js';
 import { flushSync } from '../index-client.js';
 import { SvelteURL } from './url.js';
 import { assert, test } from 'vitest';
@@ -325,6 +325,175 @@ test('url.port is updated when the protocol change clears the port', () => {
 	assert.equal(url.port, '');
 	assert.equal(url.href, 'https://example.com/');
 	assert.deepEqual(log, ['443', '']);
+
+	cleanup();
+});
+
+test('url.href is updated when the fragment becomes empty but present', () => {
+	const url = new SvelteURL('https://svelte.dev/a');
+	const log: any = [];
+
+	const cleanup = effect_root(() => {
+		render_effect(() => {
+			log.push(url.href);
+		});
+	});
+
+	flushSync(() => {
+		// `hash` is '' both before and after, but the serialized URL gains a trailing '#'
+		url.hash = '#';
+	});
+
+	assert.equal(url.hash, '');
+	assert.deepEqual(log, ['https://svelte.dev/a', 'https://svelte.dev/a#']);
+
+	flushSync(() => {
+		url.hash = '';
+	});
+
+	assert.deepEqual(log, ['https://svelte.dev/a', 'https://svelte.dev/a#', 'https://svelte.dev/a']);
+
+	cleanup();
+});
+
+test('url.href is updated when the query becomes empty but present', () => {
+	const url = new SvelteURL('https://svelte.dev/a');
+	const log: any = [];
+
+	const cleanup = effect_root(() => {
+		render_effect(() => {
+			log.push(url.href);
+		});
+	});
+
+	flushSync(() => {
+		// `search` is '' both before and after, but the serialized URL gains a trailing '?'
+		url.search = '?';
+	});
+
+	assert.equal(url.search, '');
+	assert.deepEqual(log, ['https://svelte.dev/a', 'https://svelte.dev/a?']);
+
+	flushSync(() => {
+		// re-serializing the (empty) params drops the dangling '?'
+		url.searchParams.sort();
+	});
+
+	assert.equal(url.href, 'https://svelte.dev/a');
+	assert.deepEqual(log, ['https://svelte.dev/a', 'https://svelte.dev/a?', 'https://svelte.dev/a']);
+
+	cleanup();
+});
+
+test('url.href is updated when assigning an href that only differs by an empty query or fragment', () => {
+	const url = new SvelteURL('https://svelte.dev/a');
+	const log: any = [];
+
+	const cleanup = effect_root(() => {
+		render_effect(() => {
+			log.push(url.toString());
+		});
+	});
+
+	flushSync(() => {
+		url.href = 'https://svelte.dev/a?#';
+	});
+
+	assert.equal(url.search, '');
+	assert.equal(url.hash, '');
+	assert.deepEqual(log, ['https://svelte.dev/a', 'https://svelte.dev/a?#']);
+
+	cleanup();
+});
+
+test('url.href does not re-run on no-op writes after other setters changed the url', () => {
+	const url = new SvelteURL('https://svelte.dev/a');
+	const log: string[] = [];
+
+	const cleanup = effect_root(() => {
+		render_effect(() => {
+			log.push(url.href);
+		});
+	});
+
+	flushSync(() => {
+		url.pathname = '/b';
+	});
+
+	flushSync(() => {
+		url.hash = '';
+	});
+
+	flushSync(() => {
+		url.search = '';
+	});
+
+	flushSync(() => {
+		url.href = 'https://svelte.dev/b';
+	});
+
+	flushSync(() => {
+		url.searchParams.sort();
+	});
+
+	assert.deepEqual(log, ['https://svelte.dev/a', 'https://svelte.dev/b']);
+
+	cleanup();
+});
+
+test('url.href follows every setter', () => {
+	const url = new SvelteURL('https://user:pass@svelte.dev:8080/a?b=c#d');
+	const log: string[] = [];
+
+	const cleanup = effect_root(() => {
+		render_effect(() => {
+			log.push(url.href);
+		});
+	});
+
+	for (const [key, value] of [
+		['protocol', 'http:'],
+		['username', 'me'],
+		['password', 'secret'],
+		['hostname', 'example.com'],
+		['port', '81'],
+		['host', 'other.dev:82'],
+		['pathname', '/x'],
+		['search', '?y=z'],
+		['hash', '#w']
+	] as const) {
+		flushSync(() => {
+			url[key] = value;
+		});
+
+		assert.equal(log.at(-1), url.href);
+	}
+
+	assert.equal(log.length, 10);
+
+	cleanup();
+});
+
+test('eager effects reading url.href fire once per update', () => {
+	const url = new SvelteURL('https://svelte.dev/a');
+	const log: string[] = [];
+
+	const cleanup = effect_root(() => {
+		eager_effect(() => {
+			log.push(url.href);
+		});
+	});
+
+	url.hash = '#foo';
+	url.search = '?a=1';
+	url.searchParams.append('b', '2');
+
+	assert.deepEqual(log, [
+		'https://svelte.dev/a',
+		'https://svelte.dev/a#foo',
+		'https://svelte.dev/a?a=1#foo',
+		'https://svelte.dev/a?a=1&b=2#foo'
+	]);
 
 	cleanup();
 });
