@@ -491,6 +491,15 @@ export class Batch {
 			var covered = false;
 
 			while (e.parent !== null) {
+				// effects that run as soon as they are created (roots, branches, `$effect.pre`...) only become one
+				// of their parent's children after that first run. If it is still ongoing (e.g. an `$effect.root`
+				// callback called `flushSync()`), a traversal from further up wouldn't reach `effect`, so stop here
+				if (e !== effect && e.prev === null && e.parent.first !== e) {
+					// (unlike branches, other effects aren't marked, so this one may have been collected already)
+					covered = (e.f & (ROOT_EFFECT | BRANCH_EFFECT)) === 0 && roots.includes(e);
+					break;
+				}
+
 				e = e.parent;
 				var flags = e.f;
 
@@ -801,7 +810,8 @@ export class Batch {
 	 * @param {Boundary[]} revealed_boundaries
 	 */
 	#traverse(root, effects, render_effects, revealed_boundaries) {
-		root.f ^= CLEAN;
+		// (only branches are marked, see `#resolve`)
+		if ((root.f & (BRANCH_EFFECT | ROOT_EFFECT)) !== 0) root.f ^= CLEAN;
 
 		var effect = root.first;
 
@@ -850,7 +860,8 @@ export class Batch {
 					break;
 				}
 
-				effect = effect.parent;
+				// `root` isn't necessarily a top-level effect (see `#resolve`), so don't go past it
+				effect = effect.parent === root ? null : effect.parent;
 			}
 		}
 	}

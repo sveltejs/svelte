@@ -2599,6 +2599,83 @@ describe('signals', () => {
 		}
 	});
 
+	// https://github.com/sveltejs/svelte/issues/18209
+	for (const async of [false, true]) {
+		for (const nested of [false, true]) {
+			it(`effects keep running after flushSync is called inside a${nested ? ' nested' : 'n'} effect root (async: ${async})`, () => {
+				if (async) enable_async_mode_flag();
+
+				const control = state('A');
+				const value = state(0);
+				const values: number[] = [];
+				let destroy_nested = noop;
+
+				const run = () => {
+					user_pre_effect(() => {
+						$.get(value);
+						set(value, $.get(control) === 'A' ? 1 : 2);
+					});
+
+					for (const next of ['B', 'A', 'B']) {
+						set(control, next);
+						flushSync();
+						values.push($.get(value));
+					}
+				};
+
+				const destroy = effect_root(() => {
+					if (nested) {
+						destroy_nested = effect_root(run);
+					} else {
+						run();
+					}
+				});
+
+				try {
+					flushSync(() => set(control, 'A'));
+					values.push($.get(value));
+
+					assert.deepEqual(values, [2, 1, 2, 1]);
+				} finally {
+					destroy_nested();
+					destroy();
+					if (async) disable_async_mode_flag();
+				}
+			});
+		}
+
+		it(`effects created before flushSync is called during their parent's first run (async: ${async})`, () => {
+			if (async) enable_async_mode_flag();
+
+			const control = state('A');
+			const log: string[] = [];
+
+			const destroy = effect_root(() => {
+				user_pre_effect(() => {
+					user_effect(() => {
+						log.push(`first ${$.get(control)}`);
+					});
+
+					user_effect(() => {
+						log.push(`second ${$.get(control)}`);
+					});
+
+					flushSync();
+				});
+			});
+
+			try {
+				assert.deepEqual(log, ['first A', 'second A']);
+
+				flushSync(() => set(control, 'B'));
+				assert.deepEqual(log, ['first A', 'second A', 'first B', 'second B']);
+			} finally {
+				destroy();
+				if (async) disable_async_mode_flag();
+			}
+		});
+	}
+
 	for (const async of [false, true]) {
 		for (const pre of [false, true]) {
 			test(`prunes obsolete global derived edges with a writing ${pre ? 'pre' : 'user'} effect (async: ${async})`, () => {

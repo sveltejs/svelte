@@ -359,6 +359,14 @@ export class Boundary {
 
 			if (!async_mode_flag || this.#pending.size === 0) {
 				this.is_pending = false;
+
+				// a `flushSync()` call while the content was created defers the effects it comes across
+				// (see `defer_if_pending`), but the boundary won't be revealed, so schedule them here
+				if (this.#effects.length > 0) {
+					var batch = Batch.ensure();
+					for (const effect of this.#effects) batch.schedule(effect, DIRTY);
+					this.#effects.length = 0;
+				}
 			} else {
 				const pending = this.#props.pending;
 
