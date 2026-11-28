@@ -1,4 +1,5 @@
 /** @import { Expression, Identifier } from 'estree' */
+/** @import { Binding } from '#compiler' */
 /** @import { Context } from '../types' */
 import is_reference from 'is-reference';
 import { should_proxy, get_rune } from '../../scope.js';
@@ -100,10 +101,19 @@ export function Identifier(node, context) {
 				!context.state.scope.evaluate(node).is_known;
 		}
 
+		const declaration_tag_depth = context.state.declaration_tag_function_depth;
+
+		// `{let/const ...}` declarations run once when their fragment is created, so non-closure reads
+		// of reactive bindings from the same or an enclosing scope only capture the initial value
+		const is_declaration_tag_read =
+			declaration_tag_depth !== -1 &&
+			context.state.function_depth === declaration_tag_depth &&
+			binding.scope.function_depth <= declaration_tag_depth;
+
 		if (
 			context.state.analysis.runes &&
 			node !== binding.node &&
-			context.state.function_depth === binding.scope.function_depth &&
+			(context.state.function_depth === binding.scope.function_depth || is_declaration_tag_read) &&
 			// If we have $state that can be proxied or frozen and isn't re-assigned, then that means
 			// it's likely not using a primitive value and thus this warning isn't that helpful.
 			((binding.kind === 'state' &&
@@ -115,7 +125,15 @@ export function Identifier(node, context) {
 				binding.kind === 'raw_state' ||
 				binding.kind === 'derived' ||
 				binding.kind === 'prop' ||
-				binding.kind === 'rest_prop') &&
+				binding.kind === 'rest_prop' ||
+				// items of unkeyed each blocks change in place (e.g. when the array is reordered),
+				// whereas keyed each blocks recreate their contents instead
+				(is_declaration_tag_read &&
+					((binding.kind === 'each' && !is_keyed_each_binding(binding, context)) ||
+						// indexes of keyed each blocks are updated in place when items move
+						(binding.kind === 'template' && binding.initial?.type === 'EachBlock') ||
+						// snippet parameters are getters and can change without re-rendering the snippet
+						binding.kind === 'snippet'))) &&
 			// We're only concerned with reads here
 			(parent.type !== 'AssignmentExpression' || parent.left !== node) &&
 			parent.type !== 'UpdateExpression'
@@ -190,4 +208,21 @@ export function Identifier(node, context) {
 			}
 		}
 	}
+}
+
+/**
+ * Whether the given `each` binding belongs to a keyed each block
+ * @param {Binding} binding
+ * @param {Context} context
+ */
+function is_keyed_each_binding(binding, context) {
+	for (let i = context.path.length - 1; i >= 0; i--) {
+		const node = context.path[i];
+
+		if (node.type === 'EachBlock' && context.state.scopes.get(node) === binding.scope) {
+			return node.metadata.keyed;
+		}
+	}
+
+	return false;
 }
