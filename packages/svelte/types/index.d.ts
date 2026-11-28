@@ -8,7 +8,7 @@ declare module 'svelte' {
 	 * for more info.
 	 */
 	export interface ComponentConstructorOptions<
-		Props extends Record<string, any> = Record<string, any>,
+		Props extends Record<string, any> = Record<string, any>
 	> {
 		target: Element | Document | ShadowRoot;
 		anchor?: Element;
@@ -45,7 +45,7 @@ declare module 'svelte' {
 	export class SvelteComponent<
 		Props extends Record<string, any> = Record<string, any>,
 		Events extends Record<string, any> = any,
-		Slots extends Record<string, any> = any,
+		Slots extends Record<string, any> = any
 	> {
 		/** The custom element version of the component. Only present if compiled with the `customElement` compiler option */
 		static element?: typeof HTMLElement;
@@ -96,7 +96,7 @@ declare module 'svelte' {
 		 */
 		$on<K extends Extract<keyof Events, string>>(
 			type: K,
-			callback: (e: Events[K]) => void,
+			callback: (e: Events[K]) => void
 		): () => void;
 
 		/**
@@ -114,7 +114,7 @@ declare module 'svelte' {
 	/**
 	 * Internal implementation details that vary between environments
 	 */
-	export type ComponentInternals = Branded<{}, "ComponentInternals">;
+	export type ComponentInternals = Branded<{}, 'ComponentInternals'>;
 
 	/**
 	 * Can be used to create strongly typed Svelte components.
@@ -145,7 +145,7 @@ declare module 'svelte' {
 	export interface Component<
 		Props extends Record<string, any> = {},
 		Exports extends Record<string, any> = {},
-		Bindings extends keyof Props | "" = string,
+		Bindings extends keyof Props | '' = string
 	> {
 		/**
 		 * @param internal An internal object used by Svelte. Do not use or modify.
@@ -154,7 +154,7 @@ declare module 'svelte' {
 		(
 			this: void,
 			internals: ComponentInternals,
-			props: Props,
+			props: Props
 		): {
 			/**
 			 * @deprecated This method only exists when using one of the legacy compatibility helpers, which
@@ -181,7 +181,7 @@ declare module 'svelte' {
 	export class SvelteComponentTyped<
 		Props extends Record<string, any> = Record<string, any>,
 		Events extends Record<string, any> = any,
-		Slots extends Record<string, any> = any,
+		Slots extends Record<string, any> = any
 	> extends SvelteComponent<Props, Events, Slots> {}
 
 	/**
@@ -264,15 +264,14 @@ declare module 'svelte' {
 	 * <svelte:component this={componentOfCertainSubType} needsThisProp="hello" />
 	 * ```
 	 */
-	export type ComponentType<Comp extends SvelteComponent = SvelteComponent> =
-		(new (
-			options: ComponentConstructorOptions<
-				Comp extends SvelteComponent<infer Props> ? Props : Record<string, any>
-			>,
-		) => Comp) & {
-			/** The custom element version of the component. Only present if compiled with the `customElement` compiler option */
-			element?: typeof HTMLElement;
-		};
+	export type ComponentType<Comp extends SvelteComponent = SvelteComponent> = (new (
+		options: ComponentConstructorOptions<
+			Comp extends SvelteComponent<infer Props> ? Props : Record<string, any>
+		>
+	) => Comp) & {
+		/** The custom element version of the component. Only present if compiled with the `customElement` compiler option */
+		element?: typeof HTMLElement;
+	};
 
 	const SnippetReturn: unique symbol;
 
@@ -294,9 +293,9 @@ declare module 'svelte' {
 			// this conditional allows tuples but not arrays. Arrays would indicate a
 			// rest parameter type, which is not supported. If rest parameters are added
 			// in the future, the condition can be removed.
-			...args: number extends Parameters["length"] ? never : Parameters
+			...args: number extends Parameters['length'] ? never : Parameters
 		): {
-			"{@render ...} must be called with a Snippet": "import type { Snippet } from 'svelte'";
+			'{@render ...} must be called with a Snippet': "import type { Snippet } from 'svelte'";
 		} & typeof SnippetReturn;
 	}
 
@@ -310,17 +309,9 @@ declare module 'svelte' {
 		// - | null | undefined is added for convenience, as they are equivalent for the custom event constructor (both result in a null detail)
 		<Type extends keyof EventMap>(
 			...args: null extends EventMap[Type]
-				? [
-						type: Type,
-						parameter?: EventMap[Type] | null | undefined,
-						options?: DispatchOptions,
-					]
+				? [type: Type, parameter?: EventMap[Type] | null | undefined, options?: DispatchOptions]
 				: undefined extends EventMap[Type]
-					? [
-							type: Type,
-							parameter?: EventMap[Type] | null | undefined,
-							options?: DispatchOptions,
-						]
+					? [type: Type, parameter?: EventMap[Type] | null | undefined, options?: DispatchOptions]
 					: [type: Type, parameter: EventMap[Type], options?: DispatchOptions]
 		): boolean;
 	}
@@ -373,7 +364,7 @@ declare module 'svelte' {
 	// `strictNullChecks`, `undefined` is assignable to everything (and would therefore extend `MountRenderer`)
 	export type MountOptions<
 		Props extends Record<string, any> = Record<string, any>,
-		Renderer = undefined,
+		Renderer = undefined
 	> = (Renderer extends undefined
 		? MountDOMOptions
 		: Renderer extends MountRenderer
