@@ -600,7 +600,14 @@ export class Batch {
 					// See https://github.com/sveltejs/svelte/issues/18221#issuecomment-4497918414
 					// for a (non-minimal) reproduction that demonstrates a case where this is necessary
 					// to not get follow-up false-positives via "batch has scheduled roots" invariant errors.
-					if (!this.#is_deferred()) this.discard();
+					if (!this.#is_deferred()) {
+						this.discard();
+					} else if (this.#scheduled.length > 0) {
+						for (const effect of this.#scheduled) {
+							this.#add_dirty_effect(effect, MAYBE_DIRTY);
+						}
+						this.#scheduled = [];
+					}
 					throw e;
 				}
 			}
@@ -880,6 +887,10 @@ export class Batch {
 	 * @param {Batch} batch
 	 */
 	#merge(batch) {
+		if (DEV) {
+			invariant(batch.#scheduled.length === 0, 'Batch has scheduled effects');
+		}
+
 		for (const target of batch.merge_requests) this.merge_requests.add(target);
 		batch.merge_requests.clear();
 
@@ -1164,9 +1175,7 @@ export class Batch {
 				// this batch is now obsolete and can be discarded
 				batch.discard();
 			} else if (sources.length > 0) {
-				// The microtask queue can contain the batch already scheduled to run right
-				// after this one is finished, so throwing the invariant would be wrong here.
-				if (DEV && !batch.#decrement_queued) {
+				if (DEV) {
 					invariant(batch.#scheduled.length === 0, 'Batch has scheduled effects');
 				}
 
@@ -1448,35 +1457,34 @@ export class Batch {
 
 	/**
 	 * Schedule `effect` to be (re-)validated when this batch is processed. Its status only applies right
-	 * away if this is the batch that the current flush processes (next), or if a reaction is running (which
-	 * may have read what changed). Otherwise, whether an effect is dirty depends on this batch's view of the
-	 * world, so other batches (which may be processed first) mustn't see it: it is kept with this batch until
-	 * it is processed, and then checked against the exact versions of its dependencies (i.e. MAYBE_DIRTY)
+	 * away if this is the batch currently being processed, or if it is an unstarted single batch (or a
+	 * running reaction invalidating itself). Otherwise, whether an effect is dirty depends on this batch's
+	 * view of the world, so other batches (which may be processed first) mustn't see it: it is kept in
+	 * `#unprocessed` until this batch is processed, and then checked against the exact versions of its
+	 * dependencies (i.e. MAYBE_DIRTY — unless the effect is currently updating, in which case its run would
+	 * record the version it didn't see, see `update_dependencies`)
 	 * @param {Effect} effect
 	 * @param {number} status DIRTY or MAYBE_DIRTY
 	 */
 	schedule(effect, status) {
 		last_scheduled_effect = effect;
 
-		// While another batch is committed, effects that this batch's writes affect (other than the one
-		// that is running, i.e. writing) wait for it to be processed, rather than running as part of that commit.
-		// They may still run as part of it (for that batch's reasons) and see the write, so versions decide — unless
-		// the effect is running, in which case it would record the version it didn't see (see `update_dependencies`)
-		if (view_batch !== null && view_batch !== this && effect !== active_reaction) {
-			this.#add_dirty_effect(
-				effect,
-				(effect.f & REACTION_IS_UPDATING) !== 0 ? status : MAYBE_DIRTY
-			);
-			return;
-		}
-
-		if (processing_batch !== this && active_reaction === null) {
-			if (this.prev !== null || this.next !== null || this.is_fork) {
-				this.#add_dirty_effect(effect, MAYBE_DIRTY);
+		if (processing_batch !== this) {
+			if (
+				(view_batch !== null && view_batch !== this && effect !== active_reaction) ||
+				this.started ||
+				(active_reaction === null && (this.prev !== null || this.next !== null || this.is_fork))
+			) {
+				this.#add_dirty_effect(
+					effect,
+					(effect.f & REACTION_IS_UPDATING) !== 0 ? status : MAYBE_DIRTY
+				);
 				return;
 			}
 
-			status = MAYBE_DIRTY;
+			if (active_reaction === null) {
+				status = MAYBE_DIRTY;
+			}
 		}
 
 		this.#add(effect, status);
