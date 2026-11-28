@@ -962,8 +962,10 @@ function update_record(reaction, flags, length, value, error) {
 		if (new_deps !== null) {
 			// the edges may be a run's `deps` as well, see `update_dependencies`
 			reaction.edges = edges = edges.slice();
+			var known = new Set(edges);
 			for (dep of new_deps) {
-				if (!includes.call(edges, dep)) {
+				if (!known.has(dep)) {
+					known.add(dep);
 					edges.push(dep);
 					if (tracking) (dep.reactions ??= []).push(reaction);
 				}
@@ -1199,8 +1201,10 @@ export function prune_edges(effect) {
 	if (edges === deps || has_batch_record(effect)) return;
 
 	// (the edges are a superset of `deps`, so nothing needs to be connected)
+	var kept = new Set(deps);
+
 	for (var dep of /** @type {Value[]} */ (edges)) {
-		if (deps === null || !includes.call(deps, dep)) remove_reaction(effect, dep);
+		if (!kept.has(dep)) remove_reaction(effect, dep);
 	}
 
 	effect.edges = deps;
