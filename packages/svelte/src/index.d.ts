@@ -1,6 +1,6 @@
 // This should contain all the public interfaces (not all of them are actually importable, check current Svelte for which ones are).
 
-import './ambient.js';
+import "./ambient.js";
 
 /**
  * @deprecated In Svelte 4, components are classes. In Svelte 5, they are functions.
@@ -9,7 +9,7 @@ import './ambient.js';
  * for more info.
  */
 export interface ComponentConstructorOptions<
-	Props extends Record<string, any> = Record<string, any>
+	Props extends Record<string, any> = Record<string, any>,
 > {
 	target: Element | Document | ShadowRoot;
 	anchor?: Element;
@@ -46,7 +46,7 @@ type Properties<Props, Slots> = Props &
 export class SvelteComponent<
 	Props extends Record<string, any> = Record<string, any>,
 	Events extends Record<string, any> = any,
-	Slots extends Record<string, any> = any
+	Slots extends Record<string, any> = any,
 > {
 	/** The custom element version of the component. Only present if compiled with the `customElement` compiler option */
 	static element?: typeof HTMLElement;
@@ -97,7 +97,7 @@ export class SvelteComponent<
 	 */
 	$on<K extends Extract<keyof Events, string>>(
 		type: K,
-		callback: (e: Events[K]) => void
+		callback: (e: Events[K]) => void,
 	): () => void;
 
 	/**
@@ -115,7 +115,7 @@ type Branded<T, B> = T & Brand<B>;
 /**
  * Internal implementation details that vary between environments
  */
-export type ComponentInternals = Branded<{}, 'ComponentInternals'>;
+export type ComponentInternals = Branded<{}, "ComponentInternals">;
 
 /**
  * Can be used to create strongly typed Svelte components.
@@ -146,7 +146,7 @@ export type ComponentInternals = Branded<{}, 'ComponentInternals'>;
 export interface Component<
 	Props extends Record<string, any> = {},
 	Exports extends Record<string, any> = {},
-	Bindings extends keyof Props | '' = string
+	Bindings extends keyof Props | "" = string,
 > {
 	/**
 	 * @param internal An internal object used by Svelte. Do not use or modify.
@@ -155,7 +155,7 @@ export interface Component<
 	(
 		this: void,
 		internals: ComponentInternals,
-		props: Props
+		props: Props,
 	): {
 		/**
 		 * @deprecated This method only exists when using one of the legacy compatibility helpers, which
@@ -182,7 +182,7 @@ export interface Component<
 export class SvelteComponentTyped<
 	Props extends Record<string, any> = Record<string, any>,
 	Events extends Record<string, any> = any,
-	Slots extends Record<string, any> = any
+	Slots extends Record<string, any> = any,
 > extends SvelteComponent<Props, Events, Slots> {}
 
 /**
@@ -265,14 +265,15 @@ export type ComponentProps<Comp extends SvelteComponent | Component<any, any>> =
  * <svelte:component this={componentOfCertainSubType} needsThisProp="hello" />
  * ```
  */
-export type ComponentType<Comp extends SvelteComponent = SvelteComponent> = (new (
-	options: ComponentConstructorOptions<
-		Comp extends SvelteComponent<infer Props> ? Props : Record<string, any>
-	>
-) => Comp) & {
-	/** The custom element version of the component. Only present if compiled with the `customElement` compiler option */
-	element?: typeof HTMLElement;
-};
+export type ComponentType<Comp extends SvelteComponent = SvelteComponent> =
+	(new (
+		options: ComponentConstructorOptions<
+			Comp extends SvelteComponent<infer Props> ? Props : Record<string, any>
+		>,
+	) => Comp) & {
+		/** The custom element version of the component. Only present if compiled with the `customElement` compiler option */
+		element?: typeof HTMLElement;
+	};
 
 declare const SnippetReturn: unique symbol;
 
@@ -294,9 +295,9 @@ export interface Snippet<Parameters extends unknown[] = []> {
 		// this conditional allows tuples but not arrays. Arrays would indicate a
 		// rest parameter type, which is not supported. If rest parameters are added
 		// in the future, the condition can be removed.
-		...args: number extends Parameters['length'] ? never : Parameters
+		...args: number extends Parameters["length"] ? never : Parameters
 	): {
-		'{@render ...} must be called with a Snippet': "import type { Snippet } from 'svelte'";
+		"{@render ...} must be called with a Snippet": "import type { Snippet } from 'svelte'";
 	} & typeof SnippetReturn;
 }
 
@@ -310,9 +311,17 @@ export interface EventDispatcher<EventMap extends Record<string, any>> {
 	// - | null | undefined is added for convenience, as they are equivalent for the custom event constructor (both result in a null detail)
 	<Type extends keyof EventMap>(
 		...args: null extends EventMap[Type]
-			? [type: Type, parameter?: EventMap[Type] | null | undefined, options?: DispatchOptions]
+			? [
+					type: Type,
+					parameter?: EventMap[Type] | null | undefined,
+					options?: DispatchOptions,
+				]
 			: undefined extends EventMap[Type]
-				? [type: Type, parameter?: EventMap[Type] | null | undefined, options?: DispatchOptions]
+				? [
+						type: Type,
+						parameter?: EventMap[Type] | null | undefined,
+						options?: DispatchOptions,
+					]
 				: [type: Type, parameter: EventMap[Type], options?: DispatchOptions]
 	): boolean;
 }
@@ -342,6 +351,12 @@ type MountRendererAnchor<Renderer> = Renderer extends {
 	? TElement | TTextNode | TComment
 	: never;
 
+/**
+ * Options for `mount()`.
+ *
+ * When mounting into the DOM, `target` is a `Document`, `Element`, or `ShadowRoot`.
+ * Pass an optional `anchor` node inside `target` to mount immediately before it.
+ */
 type MountDOMOptions = {
 	/**
 	 * Target element where the component will be mounted.
@@ -359,7 +374,7 @@ type MountDOMOptions = {
 // `strictNullChecks`, `undefined` is assignable to everything (and would therefore extend `MountRenderer`)
 export type MountOptions<
 	Props extends Record<string, any> = Record<string, any>,
-	Renderer = undefined
+	Renderer = undefined,
 > = (Renderer extends undefined
 	? MountDOMOptions
 	: Renderer extends MountRenderer
@@ -421,4 +436,4 @@ export interface Fork {
 	discard(): void;
 }
 
-export * from './index-client.js';
+export * from "./index-client.js";
