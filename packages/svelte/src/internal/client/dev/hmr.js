@@ -12,8 +12,6 @@ import { active_effect, get } from '../runtime.js';
  * @param {Component} fn
  */
 export function hmr(fn) {
-	const current = source(fn);
-
 	/**
 	 * @param {TemplateNode} initial_anchor
 	 * @param {any} props
@@ -29,7 +27,8 @@ export function hmr(fn) {
 		let anchor = initial_anchor;
 
 		block(() => {
-			if (component === (component = get(current))) {
+			// Updates redirect every version of the wrapper to the original source.
+			if (component === (component = get(wrapper[HMR].current))) {
 				return;
 			}
 
@@ -89,7 +88,7 @@ export function hmr(fn) {
 	// @ts-ignore
 	wrapper[HMR] = {
 		fn,
-		current,
+		current: source(fn),
 		update: (/** @type {any} */ incoming) => {
 			// This logic ensures that the first version of the component is the one
 			// whose update function and therefore block effect is preserved across updates.
