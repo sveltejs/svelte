@@ -163,6 +163,12 @@ let last_scheduled_effect = null;
  */
 var rebases = new Set();
 
+/**
+ * Boundaries currently showing their `pending` snippet
+ * @type {Set<Boundary>}
+ */
+export const pending_boundaries = new Set();
+
 export let is_flushing_sync = false;
 
 /**
@@ -277,6 +283,14 @@ export class Batch {
 	#pending = new Map();
 
 	/**
+	 * Effects whose async work settled, waiting to be removed from `#pending`
+	 * when this batch starts processing (so another batch flushing first doesn't
+	 * treat this batch's boundary work as rendered before it flushes)
+	 * @type {Effect[]}
+	 */
+	#decremented = [];
+
+	/**
 	 * A deferred that resolves when the batch is committed, used with `settled()`
 	 * TODO replace with Promise.withResolvers once supported widely enough
 	 * @type {{ promise: Promise<void>, resolve: (value?: any) => void, reject: (reason: unknown) => void } | null}
@@ -354,7 +368,7 @@ export class Batch {
 		if (this.is_fork) return true;
 
 		for (const effect of this.#pending.keys()) {
-			if (this.is_blocked_by(effect)) {
+			if (Batch.#is_blocked_by(effect, null, this)) {
 				return true;
 			}
 		}
@@ -386,25 +400,53 @@ export class Batch {
 	}
 
 	/**
-	 * Whether async work in `effect` holds up this batch — or, with `root`, the boundary whose content `root` is.
-	 * It doesn't if the effect is inside a branch that this batch skips (the branch is going to be destroyed),
-	 * or inside a boundary that is pending (which shows its pending snippet in the meantime).
-	 * Unlike a skipped branch, the content of a pending boundary does exist in the view of the batch: its
-	 * effects are still re-validated (see `#revalidate`), they just don't keep the batch from committing
+	 * Whether async work in `effect` holds up `batch` (or the committed real world, if `batch` is `null`) —
+	 * or, with `root`, the boundary whose content `root` is.
+	 * It doesn't if the effect is inside a skipped/offscreen branch or inside an inner pending boundary.
 	 * @param {Effect} effect
-	 * @param {Effect | null} [root]
+	 * @param {Effect | null} root
+	 * @param {Batch | null} batch
 	 */
-	is_blocked_by(effect, root = null) {
-		if (!async_mode_flag) return false;
-
+	static #is_blocked_by(effect, root, batch) {
 		for (var e = /** @type {Effect | null} */ (effect); e !== null && e !== root; e = e.parent) {
-			if (this.#skips(e)) return false;
+			if (batch !== null ? batch.#skips(e) : (e.f & EFFECT_OFFSCREEN) !== 0) return false;
 
 			if (
 				(e.f & (BOUNDARY_EFFECT | DESTROYED)) === BOUNDARY_EFFECT &&
 				/** @type {Boundary} */ (e.b).is_pending
 			) {
 				return false;
+			}
+		}
+
+		return e === root;
+	}
+
+	/**
+	 * Whether `root` (a boundary's `#main_effect`) exists and has no blocking pending async work
+	 * in `batch`'s view — or in the committed real-world view if `batch` is `null`
+	 * @param {Effect | null} root
+	 * @param {Batch | null} batch
+	 */
+	static is_boundary_ready(root, batch) {
+		if (!async_mode_flag || root === null) return true;
+
+		for (var e = /** @type {Effect | null} */ (root); e !== null; e = e.parent) {
+			if (
+				(e.f & (INERT | DESTROYED)) !== 0 ||
+				(batch !== null ? batch.#skips(e) : (e.f & EFFECT_OFFSCREEN) !== 0)
+			) {
+				return false;
+			}
+		}
+
+		for (var b = first_batch; b !== null; b = b.next) {
+			if (b.is_fork && !batch?.is_fork) continue;
+
+			for (const effect of b.#pending.keys()) {
+				if (Batch.#is_blocked_by(effect, root, batch)) {
+					return false;
+				}
 			}
 		}
 
@@ -535,6 +577,20 @@ export class Batch {
 	#process_step() {
 		current_batch = processing_batch = this;
 
+		if (this.#decremented.length > 0) {
+			for (const effect of this.#decremented) {
+				var count = this.#pending.get(effect) ?? 0;
+
+				if (count <= 1) {
+					this.#pending.delete(effect);
+				} else {
+					this.#pending.set(effect, count - 1);
+				}
+			}
+
+			this.#decremented.length = 0;
+		}
+
 		// A different batch view may apply, even when processing continues within the same flush.
 		teardown_context?.derived_cache.clear();
 
@@ -572,9 +628,6 @@ export class Batch {
 		/** @type {Effect[]} */
 		var render_effects = [];
 
-		/** @type {Boundary[]} */
-		var revealed_boundaries = [];
-
 		/**
 		 * @type {Effect[]}
 		 * @deprecated when we get rid of legacy mode and stores, we can get rid of this
@@ -592,7 +645,7 @@ export class Batch {
 
 			for (const root of this.#resolve()) {
 				try {
-					this.#traverse(root, effects, render_effects, revealed_boundaries);
+					this.#traverse(root, effects, render_effects);
 				} catch (e) {
 					reset_branch(root, true);
 					// If there's no async work left, this branch is now dead and needs
@@ -665,7 +718,11 @@ export class Batch {
 				reset_branch(e);
 			}
 
-			if (updates.length > 0) {
+			if (async_mode_flag && !this.is_fork && has_ready_boundary()) {
+				Batch.ensure();
+			}
+
+			if (current_batch !== null) {
 				return /** @type {Batch} */ (/** @type {unknown} */ (current_batch));
 			}
 
@@ -684,10 +741,11 @@ export class Batch {
 			return earlier_batch;
 		}
 
-		for (const boundary of revealed_boundaries) {
-			// A later traversal may have restored an unresolved branch since this boundary was queued.
-			if (boundary.is_pending && boundary.is_ready(this)) {
-				boundary.reveal(effects);
+		if (async_mode_flag && pending_boundaries.size > 0) {
+			for (const boundary of pending_boundaries) {
+				if (boundary.is_ready(this)) {
+					boundary.reveal(effects);
+				}
 			}
 		}
 
@@ -729,6 +787,7 @@ export class Batch {
 		// TODO fix the underlying cause, otherwise this will likely regress when non-async mode is removed
 		if (async_mode_flag) {
 			this.commit_writes();
+			next_batch ??= current_batch;
 		}
 
 		if (next_batch !== null) {
@@ -798,9 +857,8 @@ export class Batch {
 	 * @param {Effect} root
 	 * @param {Effect[]} effects
 	 * @param {Effect[]} render_effects
-	 * @param {Boundary[]} revealed_boundaries
 	 */
-	#traverse(root, effects, render_effects, revealed_boundaries) {
+	#traverse(root, effects, render_effects) {
 		root.f ^= CLEAN;
 
 		var effect = root.first;
@@ -834,15 +892,6 @@ export class Batch {
 			}
 
 			while (effect !== null) {
-				// if a pending boundary is now resolved, reveal it
-				if ((effect.f & (BOUNDARY_EFFECT | DESTROYED)) === BOUNDARY_EFFECT) {
-					var boundary = /** @type {Boundary} */ (effect.b);
-
-					if (boundary.is_pending && boundary.is_ready(this)) {
-						revealed_boundaries.push(boundary);
-					}
-				}
-
 				var next = effect.next;
 
 				if (next !== null) {
@@ -925,6 +974,14 @@ export class Batch {
 			}
 
 			batch.#pending.clear();
+		}
+
+		if (batch.#decremented.length > 0) {
+			for (const effect of batch.#decremented) {
+				this.#decremented.push(effect);
+			}
+
+			batch.#decremented.length = 0;
 		}
 
 		if (batch.#unprocessed.size > 0) {
@@ -1114,6 +1171,10 @@ export class Batch {
 
 		this.#unlink();
 		this.#deferred?.resolve();
+
+		if (async_mode_flag && !this.is_fork && has_ready_boundary()) {
+			Batch.ensure();
+		}
 	}
 
 	#commit() {
@@ -1213,13 +1274,7 @@ export class Batch {
 	decrement(effect) {
 		if (!async_mode_flag) return;
 
-		var count = this.#pending.get(effect) ?? 0;
-
-		if (count === 1) {
-			this.#pending.delete(effect);
-		} else {
-			this.#pending.set(effect, count - 1);
-		}
+		this.#decremented.push(effect);
 
 		if (this.#decrement_queued) return;
 		this.#decrement_queued = true;
@@ -2087,9 +2142,18 @@ export function fork(fn) {
 	};
 }
 
+function has_ready_boundary() {
+	for (const boundary of pending_boundaries) {
+		if (boundary.is_ready(null)) return true;
+	}
+
+	return false;
+}
+
 /**
  * Forcibly remove all current batches, to prevent cross-talk between tests
  */
 export function clear() {
 	first_batch = last_batch = null;
+	pending_boundaries.clear();
 }
