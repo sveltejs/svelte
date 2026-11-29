@@ -209,6 +209,9 @@ export class Batch {
 	/** True as soon as `#process` was called */
 	started = false;
 
+	/** True while a process step is on the stack, including during nested flushes */
+	#is_processing = false;
+
 	linked = true;
 
 	/** @type {Batch | null} */
@@ -524,7 +527,16 @@ export class Batch {
 		var batch = this;
 
 		while (batch !== null) {
-			batch = batch.#process_step();
+			batch.#is_processing = true;
+			var next;
+
+			try {
+				next = batch.#process_step();
+			} finally {
+				batch.#is_processing = false;
+			}
+
+			batch = next;
 		}
 	}
 
@@ -1078,6 +1090,11 @@ export class Batch {
 			// (the size check avoids allocating an iterator in the common case)
 			if (rebases.size > 0) {
 				for (const batch of rebases) {
+					// A nested flush can rebase the batch whose effects are still running. Its
+					// in-flight runs have not recorded their dependencies yet, so leave it for
+					// the enclosing flush rather than processing it recursively.
+					if (batch.#is_processing) continue;
+
 					rebases.delete(batch);
 
 					// the batch is processed again anyway if a flush is queued
