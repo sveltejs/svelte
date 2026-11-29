@@ -29,7 +29,7 @@ export function hmr(fn) {
 		let anchor = initial_anchor;
 
 		block(() => {
-			if (component === (component = get(current))) {
+			if (component === (component = get(wrapper[HMR].current))) {
 				return;
 			}
 
