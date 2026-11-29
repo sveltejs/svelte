@@ -89,6 +89,11 @@ class Todo {
 When calling methods in JavaScript, the value of [`this`](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Operators/this) matters. This won't work, because `this` inside the `reset` method will be the `<button>` rather than the `Todo`:
 
 ```svelte
+<script>
+	/** @type {{ todo: { reset(): void } }} */
+	let { todo } = $props();
+</script>
+
 <button onclick={todo.reset}>
 	reset
 </button>
@@ -97,6 +102,11 @@ When calling methods in JavaScript, the value of [`this`](https://developer.mozi
 You can either use an inline function...
 
 ```svelte
+<script>
+	/** @type {{ todo: { reset(): void } }} */
+	let { todo } = $props();
+</script>
+
 <button onclick=+++{() => todo.reset()}>+++
 	reset
 </button>
@@ -176,6 +186,11 @@ When state changes, it may not be reflected in the UI immediately if it is used 
 In some cases, you may want to update the UI as soon as the state changes. For example, you might want to update a navigation bar when the user clicks on a link, so that they get visual feedback while waiting for the new page to load. To do this, use `$state.eager(value)`:
 
 ```svelte
+<script>
+	/** @type {{ pathname: string }} */
+	let { pathname } = $props();
+</script>
+
 <nav>
 	<a href="/" aria-current={$state.eager(pathname) === '/' ? 'page' : null}>home</a>
 	<a href="/about" aria-current={$state.eager(pathname) === '/about' ? 'page' : null}>about</a>
