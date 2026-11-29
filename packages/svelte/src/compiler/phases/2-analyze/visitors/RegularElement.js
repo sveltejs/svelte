@@ -9,6 +9,7 @@ import * as e from '../../../errors.js';
 import * as w from '../../../warnings.js';
 import {
 	create_attribute,
+	get_element_tag_name,
 	is_custom_element_node,
 	is_customizable_select_element
 } from '../../nodes.js';
@@ -146,8 +147,8 @@ export function RegularElement(node, context) {
 
 			while (i--) {
 				const ancestor = context.path[i];
-				if (ancestor.type === 'RegularElement') {
-					return ancestor.metadata.svg;
+				if (ancestor.type === 'RegularElement' || ancestor.type === 'SvelteElement') {
+					return get_element_tag_name(ancestor) === 'foreignObject' ? false : ancestor.metadata.svg;
 				}
 			}
 		}

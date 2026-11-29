@@ -8,6 +8,7 @@ import {
 } from '../patterns.js';
 import * as e from '../../errors.js';
 import { walk } from 'zimmerframe';
+import { get_element_tag_name } from '../nodes.js';
 import { extract_identifiers } from '../../utils/ast.js';
 import check_graph_for_cycles from '../../utils/check_graph_for_cycles.js';
 import is_reference from 'is-reference';
@@ -312,11 +313,10 @@ export function clean_nodes(
  * @param {AST.SvelteNode[]} nodes
  */
 export function infer_namespace(namespace, parent, nodes) {
-	if (parent.type === 'RegularElement' && parent.name === 'foreignObject') {
-		return 'html';
-	}
-
 	if (parent.type === 'RegularElement' || parent.type === 'SvelteElement') {
+		if (get_element_tag_name(parent) === 'foreignObject') {
+			return 'html';
+		}
 		if (parent.metadata.svg) {
 			return 'svg';
 		}
@@ -422,7 +422,7 @@ function check_nodes_for_namespace(nodes, namespace) {
  * @returns {Namespace}
  */
 export function determine_namespace_for_children(node, namespace) {
-	if (node.name === 'foreignObject') {
+	if (get_element_tag_name(node) === 'foreignObject') {
 		return 'html';
 	}
 

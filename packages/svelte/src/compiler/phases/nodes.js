@@ -47,6 +47,28 @@ export function is_custom_element_node(node) {
 }
 
 /**
+ * Returns the static tag name of a `RegularElement` or `SvelteElement`,
+ * or `null` if `<svelte:element>` has a dynamic tag expression.
+ * @param {AST.RegularElement | AST.SvelteElement} node
+ * @returns {string | null}
+ */
+export function get_element_tag_name(node) {
+	if (node.type === 'RegularElement') {
+		return node.name;
+	}
+
+	if (node.tag.type === 'Literal' && typeof node.tag.value === 'string') {
+		return node.tag.value;
+	}
+
+	if (node.tag.type === 'TemplateLiteral' && node.tag.expressions.length === 0) {
+		return node.tag.quasis[0]?.value.cooked ?? null;
+	}
+
+	return null;
+}
+
+/**
  * @param {boolean} transparent
  * @returns {AST.Fragment}
  */

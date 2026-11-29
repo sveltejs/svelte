@@ -1,6 +1,8 @@
 /** @import { AST } from '#compiler' */
 /** @import { Context } from '../types' */
 import { NAMESPACE_MATHML, NAMESPACE_SVG } from '../../../../constants.js';
+import { is_svg } from '../../../../utils.js';
+import { get_element_tag_name } from '../../nodes.js';
 import { is_text_attribute } from '../../../utils/ast.js';
 import { check_element } from './shared/a11y/index.js';
 import { validate_element } from './shared/element.js';
@@ -27,9 +29,14 @@ export function SvelteElement(node, context) {
 		)
 	);
 
+	const static_tag = get_element_tag_name(node);
+
 	if (xmlns) {
 		node.metadata.svg = xmlns.value[0].data === NAMESPACE_SVG;
 		node.metadata.mathml = xmlns.value[0].data === NAMESPACE_MATHML;
+	} else if (static_tag !== null && is_svg(static_tag)) {
+		node.metadata.svg = true;
+		node.metadata.mathml = false;
 	} else {
 		let i = context.path.length;
 		while (i--) {
@@ -49,15 +56,10 @@ export function SvelteElement(node, context) {
 			}
 
 			if (ancestor.type === 'SvelteElement' || ancestor.type === 'RegularElement') {
-				node.metadata.svg =
-					ancestor.type === 'RegularElement' && ancestor.name === 'foreignObject'
-						? false
-						: ancestor.metadata.svg;
+				const is_foreign_object = get_element_tag_name(ancestor) === 'foreignObject';
 
-				node.metadata.mathml =
-					ancestor.type === 'RegularElement' && ancestor.name === 'foreignObject'
-						? false
-						: ancestor.metadata.mathml;
+				node.metadata.svg = is_foreign_object ? false : ancestor.metadata.svg;
+				node.metadata.mathml = is_foreign_object ? false : ancestor.metadata.mathml;
 
 				break;
 			}
