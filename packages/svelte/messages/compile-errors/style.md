@@ -66,6 +66,18 @@ x y {
 
 > `:global(...)` must not contain type or universal selectors when used in a compound selector
 
+## css_local_invalid_at_rule
+
+> `:local(...)` can only be used inside @media, @supports, @container or @layer rules
+
+## css_local_invalid_placement
+
+> `:local(...)` must be the only selector in a top-level rule
+
+## css_local_invalid_selector
+
+> `:local(...)` must contain exactly one selector
+
 ## css_nesting_selector_invalid_placement
 
 > Nesting selectors can only be used inside a rule or as the first selector inside a lone `:global(...)`

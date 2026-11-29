@@ -348,6 +348,14 @@ const visitors = {
 				while (i--) {
 					const selector = relative_selector.selectors[i];
 
+					// at this point i === 0 since local must stand alone
+					if (selector.type === 'PseudoClassSelector' && selector.name === 'local') {
+						context.state.code
+							.update(selector.start, selector.start + ':local('.length, `${modifier} `)
+							.remove(selector.end - 1, selector.end);
+						continue;
+					}
+
 					if (
 						selector.type === 'PseudoElementSelector' ||
 						selector.type === 'PseudoClassSelector'

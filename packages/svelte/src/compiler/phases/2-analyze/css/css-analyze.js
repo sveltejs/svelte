@@ -85,8 +85,8 @@ const css_visitors = {
 			}
 		}
 
-		// ensure `:global(...)` do not lead to invalid css after `:global()` is removed
 		for (const relative_selector of node.children) {
+			// ensure `:global(...)` do not lead to invalid css after `:global()` is removed
 			for (let i = 0; i < relative_selector.selectors.length; i++) {
 				const selector = relative_selector.selectors[i];
 
@@ -110,6 +110,35 @@ const css_visitors = {
 						(node.children.length > 1 || relative_selector.selectors.length > 1)
 					) {
 						e.css_global_invalid_selector(selector);
+					}
+				}
+
+				if (selector.type === 'PseudoClassSelector' && selector.name === 'local') {
+					// disallow `:local(...)` nesting inside another rule
+					// allowed inside top level permitted atrules
+					let seen_own_rule = false;
+					for (const ancestor of context.path) {
+						if (ancestor.type === 'StyleSheet' || ancestor.type === 'Block') continue;
+						if (
+							ancestor.type === 'Atrule' &&
+							!['media', 'supports', 'container', 'layer'].includes(ancestor.name.toLowerCase())
+						) {
+							e.css_local_invalid_at_rule(selector); // probably a new error msg here
+						}
+						if (ancestor.type === 'Rule' || ancestor.type === 'PseudoClassSelector') {
+							if (seen_own_rule) {
+								e.css_local_invalid_placement(selector);
+							}
+							seen_own_rule = true;
+						}
+					}
+
+					if (node.children.length > 1 || relative_selector.selectors.length > 1) {
+						e.css_local_invalid_placement(selector);
+					}
+
+					if (selector.args === null || selector.args.children.length > 1) {
+						e.css_local_invalid_selector(selector);
 					}
 				}
 			}

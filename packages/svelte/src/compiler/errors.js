@@ -667,6 +667,33 @@ export function css_global_invalid_selector_list(node) {
 }
 
 /**
+ * `:local(...)` can only be used inside @media, @supports, @container or @layer rules
+ * @param {null | number | NodeLike} node
+ * @returns {never}
+ */
+export function css_local_invalid_at_rule(node) {
+	e(node, 'css_local_invalid_at_rule', `\`:local(...)\` can only be used inside @media, @supports, @container or @layer rules\nhttps://svelte.dev/e/css_local_invalid_at_rule`);
+}
+
+/**
+ * `:local(...)` must be the only selector in a top-level rule
+ * @param {null | number | NodeLike} node
+ * @returns {never}
+ */
+export function css_local_invalid_placement(node) {
+	e(node, 'css_local_invalid_placement', `\`:local(...)\` must be the only selector in a top-level rule\nhttps://svelte.dev/e/css_local_invalid_placement`);
+}
+
+/**
+ * `:local(...)` must contain exactly one selector
+ * @param {null | number | NodeLike} node
+ * @returns {never}
+ */
+export function css_local_invalid_selector(node) {
+	e(node, 'css_local_invalid_selector', `\`:local(...)\` must contain exactly one selector\nhttps://svelte.dev/e/css_local_invalid_selector`);
+}
+
+/**
  * Nesting selectors can only be used inside a rule or as the first selector inside a lone `:global(...)`
  * @param {null | number | NodeLike} node
  * @returns {never}

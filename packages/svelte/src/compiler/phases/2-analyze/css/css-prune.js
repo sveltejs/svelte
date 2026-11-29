@@ -146,6 +146,33 @@ export function prune(stylesheet, elements) {
 				node.metadata.used = true;
 			}
 
+			// if it's :local then it should be by itself
+			if (
+				selectors.length === 1 &&
+				selectors[0].selectors.length === 1 &&
+				selectors[0].selectors[0].type === 'PseudoClassSelector' &&
+				selectors[0].selectors[0].name === 'local'
+			) {
+				node.metadata.used = true;
+				selectors[0].metadata.scoped = true;
+
+				walk(node.metadata.rule.block, null, {
+					ComplexSelector(node, context) {
+						node.metadata.used = true;
+						context.next();
+					}
+				});
+
+				for (const element of elements) {
+					element.metadata.scoped ||= !element.metadata.path.some(
+						(e) => e.type === 'RegularElement' || e.type === 'SvelteElement'
+					);
+				}
+				// we don't need to analyze this further
+				// apply_selector marks all elements scoped when a pseudoclassselector is present
+				return;
+			}
+
 			for (const element of elements) {
 				if (
 					// Elements rendered through <svelte:head> are not style-scopable.
