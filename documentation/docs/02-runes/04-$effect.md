@@ -74,6 +74,8 @@ An effect can return a _teardown function_ which will run immediately before the
 
 Teardown functions also run when the effect is destroyed, which happens when its parent is destroyed (for example, a component is unmounted) or the parent effect re-runs.
 
+> [!NOTE] A teardown can read state as it was before the update that triggered it. Spreading a `$state` object in a teardown and assigning the result back can restore values that were already replaced. To update a single field of a deeply reactive object, assign to that property directly (for example, `form[key] = undefined`).
+
 ### Understanding dependencies
 
 `$effect` automatically picks up any reactive values (`$state`, `$derived`, `$props`) that are _synchronously_ read inside its function body (including indirectly, via function calls) and registers them as dependencies. When those dependencies change, the `$effect` schedules a re-run.
