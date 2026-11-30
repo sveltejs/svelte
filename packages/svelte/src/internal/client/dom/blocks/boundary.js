@@ -200,7 +200,7 @@ export class Boundary {
 				this.#render();
 			}
 
-			if (async_mode_flag && this.has_pending_snippet()) {
+			if (async_mode_flag && props.pending) {
 				return () => {
 					pending_boundaries.delete(this);
 				};
@@ -382,10 +382,6 @@ export class Boundary {
 	 */
 	defer_effect(effect) {
 		this.#effects.push(effect);
-	}
-
-	has_pending_snippet() {
-		return !!this.#props.pending;
 	}
 
 	/**
