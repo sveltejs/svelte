@@ -310,39 +310,30 @@ export class Boundary {
 			if (this.#is_destroyed()) return;
 
 			var previous_renderer = custom_renderers_flag ? push_renderer(this.#effect.r) : null;
+			var fragment = (this.#offscreen_fragment = create_fragment());
+			var anchor = create_anchor();
+
+			append_child(fragment, anchor);
 
 			try {
-				var fragment = (this.#offscreen_fragment = create_fragment());
-				var anchor = create_anchor();
+				this.#main_effect = this.#run(() => branch(() => this.#children(anchor)));
 
-				append_child(fragment, anchor);
+				if (this.is_ready(/** @type {Batch} */ (current_batch))) {
+					this.is_pending = false;
+					insert_before(this.#anchor, fragment);
+					this.#offscreen_fragment = null;
 
-				this.#main_effect = this.#run(() => {
-					try {
-						return branch(() => this.#children(anchor));
-					} catch (error) {
-						try {
-							this.error(error);
-						} catch (error) {
-							invoke_error_boundary(error, this.#effect.parent);
-						}
-
-						return null;
-					}
-				});
-
-				if (this.#main_effect !== null) {
-					if (this.is_ready(/** @type {Batch} */ (current_batch))) {
-						this.is_pending = false;
-						insert_before(this.#anchor, fragment);
-						this.#offscreen_fragment = null;
-
-						pause_effect(/** @type {Effect} */ (this.#pending_effect), () => {
-							this.#pending_effect = null;
-						});
-					} else {
-						pending_boundaries.add(this);
-					}
+					pause_effect(/** @type {Effect} */ (this.#pending_effect), () => {
+						this.#pending_effect = null;
+					});
+				} else {
+					pending_boundaries.add(this);
+				}
+			} catch (error) {
+				try {
+					this.error(error);
+				} catch (error) {
+					invoke_error_boundary(error, this.#effect.parent);
 				}
 			} finally {
 				if (custom_renderers_flag) pop_renderer(previous_renderer);
