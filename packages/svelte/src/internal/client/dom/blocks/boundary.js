@@ -112,7 +112,7 @@ export class Boundary {
 	#effect;
 
 	/** @type {Effect | null} */
-	main_effect = null;
+	#main_effect = null;
 
 	/** @type {Effect | null} */
 	#pending_effect = null;
@@ -210,7 +210,7 @@ export class Boundary {
 		var was_hydrating = hydrating;
 
 		try {
-			this.main_effect = branch(() => this.#children(this.#anchor));
+			this.#main_effect = branch(() => this.#children(this.#anchor));
 		} catch (error) {
 			// a block with a hydration mismatch may have turned hydration off before throwing
 			if (was_hydrating) set_hydrating(true);
@@ -318,7 +318,7 @@ export class Boundary {
 
 				append_child(fragment, anchor);
 
-				this.main_effect = this.#run(() => {
+				this.#main_effect = this.#run(() => {
 					try {
 						return branch(() => this.#children(anchor));
 					} catch (error) {
@@ -332,7 +332,7 @@ export class Boundary {
 					}
 				});
 
-				if (this.main_effect !== null) {
+				if (this.#main_effect !== null) {
 					if (!async_mode_flag || this.is_ready(/** @type {Batch} */ (current_batch))) {
 						this.is_pending = false;
 						insert_before(this.#anchor, fragment);
@@ -356,7 +356,7 @@ export class Boundary {
 			this.is_pending = this.has_pending_snippet();
 			this.local_pending_count = 0;
 
-			this.main_effect = branch(() => {
+			this.#main_effect = branch(() => {
 				this.#children(this.#anchor);
 			});
 
@@ -371,7 +371,7 @@ export class Boundary {
 
 				if (pending) {
 					var fragment = (this.#offscreen_fragment = create_fragment());
-					move_effect(this.main_effect, fragment);
+					move_effect(this.#main_effect, fragment);
 
 					this.#pending_effect = branch(() => {
 						pending(this.#anchor);
@@ -429,7 +429,7 @@ export class Boundary {
 	 * @param {Batch} batch
 	 */
 	is_ready(batch) {
-		return batch.is_boundary_ready(this.main_effect);
+		return batch.is_boundary_ready(this.#main_effect);
 	}
 
 	/**
@@ -500,7 +500,7 @@ export class Boundary {
 		}
 
 		if (async_mode_flag && current_batch?.is_fork) {
-			if (this.main_effect) current_batch.skip_effect(this.main_effect);
+			if (this.#main_effect) current_batch.skip_effect(this.#main_effect);
 			if (this.#pending_effect) current_batch.skip_effect(this.#pending_effect);
 			if (this.#failed_effect) current_batch.skip_effect(this.#failed_effect);
 
@@ -525,9 +525,9 @@ export class Boundary {
 			pending_boundaries.delete(this);
 		}
 
-		if (this.main_effect) {
-			destroy_effect(this.main_effect);
-			this.main_effect = null;
+		if (this.#main_effect) {
+			destroy_effect(this.#main_effect);
+			this.#main_effect = null;
 		}
 
 		if (this.#pending_effect) {

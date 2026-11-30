@@ -437,7 +437,7 @@ export class Batch {
 		}
 
 		for (var b = first_batch; b !== null; b = b.next) {
-			if (b.is_fork && !this.is_fork) continue;
+			if (b !== this && b.#is_deferred()) continue;
 
 			for (const effect of b.#pending.keys()) {
 				if (this.is_blocked_by(effect, root)) {
@@ -447,47 +447,6 @@ export class Batch {
 		}
 
 		return true;
-	}
-
-	/**
-	 * Whether any pending boundary is ready to reveal in the committed real-world view
-	 * (not offscreen/inert/destroyed, and not blocked by any non-fork batch's pending work)
-	 */
-	static #has_ready_boundary() {
-		outer: for (const boundary of pending_boundaries) {
-			var root = boundary.main_effect;
-			if (root === null) continue;
-
-			for (var e = /** @type {Effect | null} */ (root); e !== null; e = e.parent) {
-				if ((e.f & (INERT | DESTROYED | EFFECT_OFFSCREEN)) !== 0) continue outer;
-			}
-
-			for (var b = first_batch; b !== null; b = b.next) {
-				if (b.is_fork) continue;
-
-				for (const effect of b.#pending.keys()) {
-					for (
-						var d = /** @type {Effect | null} */ (effect);
-						d !== null && d !== root;
-						d = d.parent
-					) {
-						if (
-							(d.f & EFFECT_OFFSCREEN) !== 0 ||
-							((d.f & (BOUNDARY_EFFECT | DESTROYED)) === BOUNDARY_EFFECT &&
-								/** @type {Boundary} */ (d.b).is_pending)
-						) {
-							break;
-						}
-					}
-
-					if (d === root) continue outer;
-				}
-			}
-
-			return true;
-		}
-
-		return false;
 	}
 
 	/**
@@ -1191,10 +1150,6 @@ export class Batch {
 
 				source_stacks.clear();
 			}
-		}
-
-		if (async_mode_flag && !this.is_fork && Batch.#has_ready_boundary()) {
-			new Batch().flush();
 		}
 	}
 
