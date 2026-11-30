@@ -66,7 +66,17 @@ This warning is thrown when the compiler detects the following:
 - ...and later reassigned...
 - ...and referenced in the same scope
 
-This 'breaks the link' to the original state declaration. For example, if you pass the state to a function, the function loses access to the state once it is reassigned:
+This 'breaks the link' to the original state declaration. For example, the `double` declaration here only runs with the initial value of `count`, and should be wrapped in `$derived(...)`:
+
+```svelte
+<script>
+	let count = $state(0);
+---	let double = count * 2;---
++++	let double = $derived(count * 2);+++
+</script>
+```
+
+If you pass state to a function, the function loses access to the state once it is reassigned:
 
 ```svelte
 <!--- file: Parent.svelte --->
