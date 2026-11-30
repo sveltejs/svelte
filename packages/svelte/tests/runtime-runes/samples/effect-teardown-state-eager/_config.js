@@ -6,9 +6,7 @@ export default test({
 	async test({ assert, target, logs }) {
 		const [button] = target.querySelectorAll('button');
 
-		assert.deepEqual(logs, [
-			'value in effect: 0'
-		]);
+		assert.deepEqual(logs, ['value in effect: 0']);
 
 		flushSync(() => button.click());
 
