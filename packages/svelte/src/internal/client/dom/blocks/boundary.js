@@ -199,6 +199,12 @@ export class Boundary {
 			} else {
 				this.#render();
 			}
+
+			if (async_mode_flag && this.has_pending_snippet()) {
+				return () => {
+					pending_boundaries.delete(this);
+				};
+			}
 		}, flags);
 
 		if (hydrating) {
@@ -298,14 +304,7 @@ export class Boundary {
 		if (!pending) return;
 
 		this.is_pending = true;
-		this.#pending_effect = branch(() => {
-			pending(this.#anchor);
-			if (async_mode_flag) {
-				return () => {
-					pending_boundaries.delete(this);
-				};
-			}
-		});
+		this.#pending_effect = branch(() => pending(this.#anchor));
 
 		queue_micro_task(() => {
 			if (this.#is_destroyed()) return;
@@ -373,12 +372,7 @@ export class Boundary {
 					var fragment = (this.#offscreen_fragment = create_fragment());
 					move_effect(this.#main_effect, fragment);
 
-					this.#pending_effect = branch(() => {
-						pending(this.#anchor);
-						return () => {
-							pending_boundaries.delete(this);
-						};
-					});
+					this.#pending_effect = branch(() => pending(this.#anchor));
 					pending_boundaries.add(this);
 				}
 			}

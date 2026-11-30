@@ -423,7 +423,7 @@ export function deferred_template_effect(fn, sync = [], async = [], blockers = [
 }
 
 /**
- * @param {(() => void)} fn
+ * @param {() => void | (() => void)} fn
  * @param {number} flags
  */
 export function block(fn, flags = 0) {
@@ -447,7 +447,7 @@ export function managed(fn, flags = 0) {
 }
 
 /**
- * @param {() => void | (() => void)} fn
+ * @param {(() => void)} fn
  */
 export function branch(fn) {
 	return create_effect(BRANCH_EFFECT | EFFECT_PRESERVED, fn);
