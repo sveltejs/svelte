@@ -447,7 +447,7 @@ export function managed(fn, flags = 0) {
 }
 
 /**
- * @param {(() => void)} fn
+ * @param {() => void | (() => void)} fn
  */
 export function branch(fn) {
 	return create_effect(BRANCH_EFFECT | EFFECT_PRESERVED, fn);
