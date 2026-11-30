@@ -49,13 +49,25 @@
 	},
 	{
 		"code": "state_referenced_locally",
+		"message": "This reference only captures the initial value of `link`. Did you mean to reference it inside a closure instead?",
+		"start": {
+			"line": 24,
+			"column": 18
+		},
+		"end": {
+			"line": 24,
+			"column": 22
+		}
+	},
+	{
+		"code": "state_referenced_locally",
 		"message": "This reference only captures the initial value of `i`. Did you mean to reference it inside a closure instead?",
 		"start": {
-			"line": 30,
+			"line": 36,
 			"column": 16
 		},
 		"end": {
-			"line": 30,
+			"line": 36,
 			"column": 17
 		}
 	},
@@ -63,11 +75,11 @@
 		"code": "state_referenced_locally",
 		"message": "This reference only captures the initial value of `link`. Did you mean to reference it inside a closure instead?",
 		"start": {
-			"line": 47,
+			"line": 53,
 			"column": 18
 		},
 		"end": {
-			"line": 47,
+			"line": 53,
 			"column": 22
 		}
 	},
@@ -75,11 +87,11 @@
 		"code": "state_referenced_locally",
 		"message": "This reference only captures the initial value of `active`. Did you mean to reference it inside a closure instead?",
 		"start": {
-			"line": 70,
+			"line": 76,
 			"column": 18
 		},
 		"end": {
-			"line": 70,
+			"line": 76,
 			"column": 24
 		}
 	},
@@ -87,11 +99,11 @@
 		"code": "state_referenced_locally",
 		"message": "This reference only captures the initial value of `active`. Did you mean to reference it inside a closure instead?",
 		"start": {
-			"line": 71,
+			"line": 77,
 			"column": 22
 		},
 		"end": {
-			"line": 71,
+			"line": 77,
 			"column": 28
 		}
 	},
@@ -99,23 +111,11 @@
 		"code": "state_referenced_locally",
 		"message": "This reference only captures the initial value of `active`. Did you mean to reference it inside a closure instead?",
 		"start": {
-			"line": 74,
+			"line": 80,
 			"column": 18
 		},
 		"end": {
-			"line": 74,
-			"column": 24
-		}
-	},
-	{
-		"code": "state_referenced_locally",
-		"message": "This reference only captures the initial value of `active`. Did you mean to reference it inside a closure instead?",
-		"start": {
-			"line": 79,
-			"column": 18
-		},
-		"end": {
-			"line": 79,
+			"line": 80,
 			"column": 24
 		}
 	},
@@ -135,11 +135,11 @@
 		"code": "state_referenced_locally",
 		"message": "This reference only captures the initial value of `active`. Did you mean to reference it inside a closure instead?",
 		"start": {
-			"line": 88,
+			"line": 91,
 			"column": 18
 		},
 		"end": {
-			"line": 88,
+			"line": 91,
 			"column": 24
 		}
 	},
@@ -147,11 +147,11 @@
 		"code": "state_referenced_locally",
 		"message": "This reference only captures the initial value of `active`. Did you mean to reference it inside a closure instead?",
 		"start": {
-			"line": 100,
+			"line": 94,
 			"column": 18
 		},
 		"end": {
-			"line": 100,
+			"line": 94,
 			"column": 24
 		}
 	},
@@ -159,11 +159,23 @@
 		"code": "state_referenced_locally",
 		"message": "This reference only captures the initial value of `active`. Did you mean to reference it inside a closure instead?",
 		"start": {
-			"line": 107,
+			"line": 106,
 			"column": 18
 		},
 		"end": {
-			"line": 107,
+			"line": 106,
+			"column": 24
+		}
+	},
+	{
+		"code": "state_referenced_locally",
+		"message": "This reference only captures the initial value of `active`. Did you mean to reference it inside a closure instead?",
+		"start": {
+			"line": 113,
+			"column": 18
+		},
+		"end": {
+			"line": 113,
 			"column": 24
 		}
 	}
