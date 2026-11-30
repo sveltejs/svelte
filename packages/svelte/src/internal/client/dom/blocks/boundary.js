@@ -402,8 +402,7 @@ export class Boundary {
 	 * @param {Batch} batch
 	 */
 	is_ready(batch) {
-		if (this.#main_effect === null) return true;
-		return batch.is_boundary_ready(this.#main_effect);
+		return batch.is_boundary_ready(/** @type {Effect} */ (this.#main_effect));
 	}
 
 	/**
