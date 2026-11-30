@@ -219,9 +219,7 @@ Svelte's DOM operations have not been initialized. This can happen if a bundler 
 
 Svelte relies on side-effect-only imports to initialize its DOM operations and enable runtime features. If a library bundles Svelte into its distribution and marks those files as side-effect-free (for example, with `"sideEffects": false` or `"sideEffects": ["**/*.css"]`), the consuming app's bundler may remove these imports.
 
-If you maintain the library, prefer leaving `svelte` external rather than bundling it. If you do bundle Svelte, make sure your package's `sideEffects` setting preserves the side effects in the bundled runtime, not just its CSS. Preserving only `svelte/internal/init-operations` is not sufficient: Svelte also uses side-effect-only imports to enable features such as legacy and async mode.
-
-If you are using a library that bundles Svelte, ask its maintainers to correct its packaging configuration.
+If you maintain the library, prefer leaving `svelte` external rather than bundling it. If you are using a library that bundles Svelte, ask its maintainers to correct its packaging configuration.
 
 ### invalid_snippet
 
