@@ -353,7 +353,7 @@ export class Boundary {
 	#render() {
 		try {
 			const pending = this.#props.pending;
-			this.is_pending = !!pending;
+			this.is_pending = async_mode_flag && !!pending;
 			this.local_pending_count = 0;
 
 			this.#main_effect = branch(() => {
