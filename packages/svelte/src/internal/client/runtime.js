@@ -54,6 +54,7 @@ import {
 	current_batch,
 	first_batch,
 	flushSync,
+	is_eager,
 	push_teardown_context,
 	teardown_context,
 	view_batch,
@@ -1506,7 +1507,7 @@ export function get(signal) {
 		}
 	}
 
-	if (is_destroying_effect) {
+	if (is_destroying_effect && !is_eager) {
 		// teardowns have their own view of the world; nothing read here is recorded
 		var held = teardown_view(signal);
 

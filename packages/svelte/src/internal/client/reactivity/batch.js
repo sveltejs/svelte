@@ -1885,6 +1885,11 @@ function eager_flush() {
 var version_map = new Map();
 
 /**
+ * Whether we are currently evaluating a `$state.eager(...)` expression
+ */
+export var is_eager = false;
+
+/**
  * Implementation of `$state.eager(fn())`
  * @template T
  * @param {() => T} fn
@@ -1895,7 +1900,14 @@ export function eager(fn) {
 	var value = /** @type {T} */ (undefined);
 
 	if (active_reaction === null) {
-		return fn();
+		var was_eager = is_eager;
+
+		try {
+			is_eager = true;
+			return fn();
+		} finally {
+			is_eager = was_eager;
+		}
 	}
 
 	let parent = active_reaction;
