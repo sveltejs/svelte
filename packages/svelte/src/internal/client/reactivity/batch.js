@@ -718,11 +718,7 @@ export class Batch {
 				reset_branch(e);
 			}
 
-			if (async_mode_flag && !this.is_fork && has_ready_boundary()) {
-				Batch.ensure();
-			}
-
-			if (current_batch !== null) {
+			if (updates.length > 0) {
 				return /** @type {Batch} */ (/** @type {unknown} */ (current_batch));
 			}
 
@@ -787,7 +783,6 @@ export class Batch {
 		// TODO fix the underlying cause, otherwise this will likely regress when non-async mode is removed
 		if (async_mode_flag) {
 			this.commit_writes();
-			next_batch ??= current_batch;
 		}
 
 		if (next_batch !== null) {
@@ -1160,6 +1155,10 @@ export class Batch {
 				source_stacks.clear();
 			}
 		}
+
+		if (async_mode_flag && !this.is_fork && has_ready_boundary()) {
+			new Batch().flush();
+		}
 	}
 
 	discard() {
@@ -1171,10 +1170,6 @@ export class Batch {
 
 		this.#unlink();
 		this.#deferred?.resolve();
-
-		if (async_mode_flag && !this.is_fork && has_ready_boundary()) {
-			Batch.ensure();
-		}
 	}
 
 	#commit() {
