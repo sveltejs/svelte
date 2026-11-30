@@ -417,6 +417,50 @@ If you don't, the node types are inferred from the return types of `createFragme
 
 The `Renderer` type is exported from `svelte/renderer` too, for code that works with renderers, such as a function that wraps one. It takes the same record of node types: `Renderer<{ fragment: ...; element: ...; text: ...; comment: ... }>`.
 
+### Typing elements
+
+To let tooling type check the components that use your renderer, add an `elements` key to the record. Each entry describes an element: the `attributes` it accepts, and optionally the `node` that `bind:this` and [attachments](@attach) receive (if omitted, it's the renderer's `element` type). `RendererAttributes` provides the attributes every element accepts — `class`, `style` and attachments:
+
+```ts
+// @noErrors
+import { createRenderer, type RendererAttributes } from 'svelte/renderer';
+
+export interface ThreeElements {
+	mesh: {
+		attributes: RendererAttributes<Mesh> & { position?: [number, number, number] };
+		node: Mesh;
+	};
+	group: {
+		attributes: RendererAttributes<SceneObject>;
+	};
+}
+
+export default createRenderer<{
+	fragment: SceneFragment;
+	element: SceneObject;
+	text: SceneText;
+	comment: SceneMarker;
+	elements: ThreeElements;
+}>({
+	// ...
+});
+```
+
+This only affects the types — `createRenderer` returns its argument unchanged. Since the typings belong to the renderer's default export, they apply however the component refers to the renderer module. They can be read back with `RendererElementsOf<typeof renderer>`.
+
+Exporting the interface lets users add their own elements with [declaration merging](https://www.typescriptlang.org/docs/handbook/declaration-merging.html):
+
+```ts
+// @noErrors
+declare module 'three-renderer' {
+	interface ThreeElements {
+		myCustomObject: { attributes: RendererAttributes<SceneObject> & { speed?: number } };
+	}
+}
+```
+
+The `Attachment` type from `svelte/attachments` works with renderer nodes too, for example `Attachment<Mesh>`.
+
 ## Mixing renderers
 
 Components that use different renderers can be nested, as long as the renderers involved anticipate it. A page can contain a 3D scene, and the scene can in turn contain DOM content, such as HTML labels positioned over the 3D objects. Context, props, snippets, [error boundaries](svelte-boundary) and reactivity all work across the boundary.

@@ -2,8 +2,12 @@ import {
 	createRenderer,
 	type NodeType,
 	type Renderer,
-	type RendererConnection
+	type RendererAttributes,
+	type RendererConnection,
+	type RendererElement,
+	type RendererElementsOf
 } from 'svelte/renderer';
+import { createAttachmentKey, type Attachment } from 'svelte/attachments';
 
 type MyFragment = { kind: 'fragment' };
 type MyElement = { kind: 'element'; name: string };
@@ -121,3 +125,109 @@ const missing_container: RendererConnection<MyElement, MyFragment> = {
 };
 
 annotated.embed = () => ({ container: { kind: 'fragment' } });
+
+// renderers without element typings have none
+const no_elements: undefined = null as unknown as RendererElementsOf<typeof renderer>;
+const no_inferred_elements: undefined = null as unknown as RendererElementsOf<typeof inferred>;
+const no_default_elements: undefined = null as unknown as RendererElementsOf<Renderer>;
+const no_any_elements: undefined = null as unknown as RendererElementsOf<Renderer<any>>;
+
+// element typings can be passed along with the node types...
+type MyBox = MyElement & { size: number };
+
+interface MyElements {
+	box: { attributes: RendererAttributes<MyBox> & { size?: number }; node: MyBox };
+	label: { attributes: RendererAttributes<MyElement> & { content?: string } };
+}
+
+// (an interface without an index signature satisfies `RendererElement` for each entry)
+const entry: RendererElement = null as unknown as MyElements['box'];
+
+const with_elements = createRenderer<MyNodes & { elements: MyElements }>({
+	...rest,
+	createFragment: () => ({ kind: 'fragment' }),
+	createElement: (name) => ({ kind: 'element', name }),
+	createText: (value) => ({ kind: 'text', value }),
+	createComment: () => ({ kind: 'comment' }),
+	getAttribute: () => null,
+	setText() {}
+});
+
+// ...and read back from the renderer, without `| undefined`
+type Elements = RendererElementsOf<typeof with_elements>;
+const elements_match: MyElements = null as unknown as Elements;
+const elements_match_reverse: Elements = null as unknown as MyElements;
+// @ts-expect-error not `undefined`
+const elements_not_undefined: Elements = undefined;
+const box_node: MyBox = null as unknown as Elements['box']['node'];
+
+// ...also from a value annotated with `Renderer`
+type AnnotatedElements = RendererElementsOf<Renderer<MyNodes & { elements: MyElements }>>;
+const annotated_elements: MyElements = null as unknown as AnnotatedElements;
+
+// ...or from the default export of a module, which is how tooling reads them
+declare const renderer_module: { default: typeof with_elements };
+const module_elements: MyElements = null as unknown as RendererElementsOf<
+	(typeof renderer_module)['default']
+>;
+
+// tooling can read the typings structurally, through the type-only `'~nodes'` property,
+// without importing anything from `svelte/renderer`
+type ShimElements<R> = R extends { readonly '~nodes'?: infer N }
+	? N extends { elements: infer E extends object }
+		? E
+		: undefined
+	: undefined;
+
+const shim_elements: MyElements = null as unknown as ShimElements<typeof with_elements>;
+const shim_no_elements: undefined = null as unknown as ShimElements<typeof renderer>;
+// e.g. a renderer typed by hand, or built against a version of Svelte without element typings
+const shim_plain_object: undefined = null as unknown as ShimElements<{
+	createElement(name: string): MyElement;
+}>;
+
+// the property only exists in the types, so it's never required
+const without_nodes_property: Renderer<MyNodes> = { ...renderer };
+
+// a renderer with element typings is still a renderer, and has the same node types
+const as_any: Renderer<any> = with_elements;
+const as_nodes: Renderer<MyNodes> = with_elements;
+wrap(with_elements);
+const created: MyElement = with_elements.createElement('box');
+
+// element typings can be extended with interface merging
+interface MyElements {
+	circle: { attributes: RendererAttributes<MyElement> & { radius?: number } };
+}
+
+const merged: RendererElementsOf<typeof with_elements>['circle']['attributes'] = { radius: 1 };
+
+// `RendererAttributes` accepts `class`, `style` and attachments for the node
+const attributes: MyElements['box']['attributes'] = {
+	class: ['a', { b: true }],
+	style: 'color: red',
+	size: 1,
+	[createAttachmentKey()]: (node) => {
+		const size: number = node.size;
+	}
+};
+
+const wrong_attributes: MyElements['box']['attributes'] = {
+	// @ts-expect-error `style` must be a string
+	style: { color: 'red' }
+};
+
+// @ts-expect-error the attachment receives the element's node
+const wrong_attachment: MyElements['box']['attributes'] = {
+	[createAttachmentKey()]: (node: MyText) => {}
+};
+
+// `Attachment` can be used with renderer nodes, which aren't `EventTarget`s...
+const box_attachment: Attachment<MyBox> = (node) => {
+	const size: number = node.size;
+};
+
+// ...and still defaults to `Element`
+const dom_attachment: Attachment = (node) => {
+	const tag: string = node.tagName;
+};

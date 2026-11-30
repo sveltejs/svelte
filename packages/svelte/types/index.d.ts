@@ -2749,6 +2749,7 @@ declare module 'svelte/reactivity/window' {
 }
 
 declare module 'svelte/renderer' {
+	import type { Attachment } from 'svelte/attachments';
 	/**
 	 * A custom renderer. `N` describes the types of the renderer's nodes, for example:
 	 *
@@ -2757,6 +2758,16 @@ declare module 'svelte/renderer' {
 	 * ```
 	 */
 	export type Renderer<N extends RendererNodes = RendererNodes> = {
+		/**
+		 * The record of node types, including the element typings passed as `elements`.
+		 * This property only exists in the types: it is never set at runtime, so don't read or set it.
+		 * Use `RendererElementsOf` to get the element typings.
+		 *
+		 * The key is a string (rather than a symbol) so that tooling can read it structurally,
+		 * without importing anything from `svelte/renderer`.
+		 */
+		readonly '~nodes'?: N;
+
 		/** Creates a fragment, a container for multiple nodes. Inserting a fragment should insert all of its children. */
 		createFragment(): N['fragment'];
 
@@ -2773,7 +2784,7 @@ declare module 'svelte/renderer' {
 		createComment(data: string): N['comment'];
 
 		/** Return the type of the node: `'fragment'`, `'element'`, `'text'` or `'comment'`. */
-		getNodeType(node: N[NodeType]): NodeType;
+		getNodeType(node: AnyNode<N>): NodeType;
 
 		/** Return the text of a text node, or the data of a comment. */
 		getText(node: N['text'] | N['comment']): string | null;
@@ -2794,13 +2805,13 @@ declare module 'svelte/renderer' {
 		setText(node: N['text'], text: string): void;
 
 		/** Return the first child of the element or fragment, or null if it has no children. */
-		getFirstChild(element: N['element'] | N['fragment']): N[NodeType] | null;
+		getFirstChild(element: N['element'] | N['fragment']): AnyNode<N> | null;
 
 		/** Return the last child of the element or fragment, or null if it has no children. */
-		getLastChild(element: N['element'] | N['fragment']): N[NodeType] | null;
+		getLastChild(element: N['element'] | N['fragment']): AnyNode<N> | null;
 
 		/** Return the next sibling of the node, or null if it has no next sibling. */
-		getNextSibling(node: N['element'] | N['text'] | N['comment']): N[NodeType] | null;
+		getNextSibling(node: N['element'] | N['text'] | N['comment']): AnyNode<N> | null;
 
 		/**
 		 * Insert the node into the parent before the anchor, or at the end if the anchor is `null`.
@@ -2808,7 +2819,7 @@ declare module 'svelte/renderer' {
 		 */
 		insert(
 			parent: N['element'] | N['fragment'],
-			node: N[NodeType],
+			node: AnyNode<N>,
 			anchor: N['element'] | N['text'] | N['comment'] | null
 		): void;
 
@@ -2816,7 +2827,7 @@ declare module 'svelte/renderer' {
 		remove(node: N['element'] | N['text'] | N['comment']): void;
 
 		/** Return the parent of the node, or null if it has no parent. */
-		getParent(node: N['element'] | N['text'] | N['comment']): N[NodeType] | null;
+		getParent(node: N['element'] | N['text'] | N['comment']): AnyNode<N> | null;
 
 		/** Add an event listener of the given type and handler to the target node. */
 		addEventListener(target: N['element'], type: string, handler: any, options?: any): void;
@@ -2876,9 +2887,77 @@ declare module 'svelte/renderer' {
 		element: object;
 		text: object;
 		comment: object;
+		/**
+		 * Optional typings for the elements of the renderer, used to type check the components that use it.
+		 * Each key is an element name, and each value describes the element (see `RendererElement`).
+		 *
+		 * This only affects the types, and can be read back with `RendererElementsOf`.
+		 */
+		elements?: object;
 	};
 
-	export type NodeType = keyof RendererNodes;
+	export type NodeType = 'fragment' | 'element' | 'text' | 'comment';
+
+	/**
+	 * Describes an element of a custom renderer, as an entry of the `elements` record passed to `createRenderer`:
+	 *
+	 * ```ts
+	 * export interface ThreeElements {
+	 * 	mesh: { attributes: RendererAttributes<Mesh> & { position?: [number, number, number] }; node: Mesh };
+	 * 	// `node` defaults to the renderer's `element` type
+	 * 	group: { attributes: RendererAttributes<Group> };
+	 * }
+	 * ```
+	 */
+	export type RendererElement = {
+		/** The attributes the element accepts */
+		attributes?: object;
+		/** The node that `bind:this` and attachments receive. Defaults to the renderer's `element` type */
+		node?: object;
+	};
+
+	/**
+	 * The attributes that every element of a custom renderer can accept: `class` and `style`,
+	 * and attachments (which receive `TNode`). Svelte always passes `class` and `style` to the renderer
+	 * as strings, after resolving `class` arrays and objects, `class:` and `style:` directives,
+	 * and scoped CSS classes. Combine it with the element's own attributes:
+	 *
+	 * ```ts
+	 * type MeshAttributes = RendererAttributes<Mesh> & { position?: [number, number, number] };
+	 * ```
+	 */
+	export type RendererAttributes<TNode> = {
+		class?: string | import('clsx').ClassArray | import('clsx').ClassDictionary | undefined | null;
+		style?: string | undefined | null;
+		// allow any attachment and falsy values (by using false we prevent the usage of booleans values by themselves)
+		[key: symbol]: Attachment<TNode> | false | undefined | null;
+	};
+
+	/**
+	 * The element typings of a renderer, as passed in the `elements` key of its node types,
+	 * or `undefined` if it doesn't have any:
+	 *
+	 * ```ts
+	 * import renderer from 'three-renderer';
+	 *
+	 * type Elements = RendererElementsOf<typeof renderer>; // ThreeElements
+	 * ```
+	 */
+	export type RendererElementsOf<R> = R extends { readonly '~nodes'?: infer N }
+		? // `Renderer<any>`
+			0 extends 1 & N
+			? undefined
+			: N extends { elements: infer E extends object }
+				? E
+				: undefined
+		: undefined;
+
+	/**
+	 * Any of the renderer's nodes. This is deliberately not `N[NodeType]`: indexing with a union makes
+	 * TypeScript treat `Renderer` as invariant in `N`, so `Renderer<N & { elements: ... }>` wouldn't be
+	 * assignable to `Renderer<N>`
+	 */
+	type AnyNode<N extends RendererNodes> = N['fragment'] | N['element'] | N['text'] | N['comment'];
 	/**
 	 * Creates a custom renderer.
 	 *
@@ -2892,19 +2971,36 @@ declare module 'svelte/renderer' {
 	 * });
 	 * ```
 	 *
+	 * The record can also include the typings of the renderer's elements, which tooling uses to
+	 * type check the components that use the renderer. They only affect the types:
+	 *
+	 * ```ts
+	 * interface MyElements {
+	 * 	box: { attributes: RendererAttributes<MyBox> & { size?: number }; node: MyBox };
+	 * }
+	 *
+	 * const renderer = createRenderer<{ fragment: MyFragment; element: MyElement; text: MyText; comment: MyComment; elements: MyElements }>({
+	 * 	// ...
+	 * });
+	 * ```
+	 *
 	 * Only the first type parameter is meant to be passed; the others exist so that the node types can be
 	 * inferred from the methods (TypeScript can't infer the record itself from them).
 	 * */
-	export function createRenderer<N extends RendererNodes = RendererNodes, TFragment extends object = N["fragment"], TElement extends object = N["element"], TText extends object = N["text"], TComment extends object = N["comment"]>(renderer: Renderer<{
+	export function createRenderer<N extends RendererNodes = RendererNodes, TFragment extends object = N["fragment"], TElement extends object = N["element"], TText extends object = N["text"], TComment extends object = N["comment"], TElements extends object | undefined = N extends {
+		elements: infer E extends object;
+	} ? E : undefined>(renderer: Renderer<{
 		fragment: TFragment;
 		element: TElement;
 		text: TText;
 		comment: TComment;
+		elements: TElements;
 	}>): Renderer<{
 		fragment: TFragment;
 		element: TElement;
 		text: TText;
 		comment: TComment;
+		elements: TElements;
 	}>;
 
 	export {};
