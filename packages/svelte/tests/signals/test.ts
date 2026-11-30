@@ -193,6 +193,39 @@ describe('signals', () => {
 		};
 	});
 
+	for (const changes of [false, true]) {
+		for (const reread of ['none', 'tracked', 'untracked']) {
+			it(`batch view records ${changes ? 'changed' : 'equal'} derived reads before invalidation (${reread} reread)`, () => {
+				enable_async_mode_flag();
+				try {
+					const input = source(0);
+					const value = derived(() => (changes ? $.get(input) : Number($.get(input) >= 0)));
+					const f = fork(() => {
+						let reader: Effect;
+						const destroy = effect_root(() => {
+							reader = render_effect(() => {
+								$.get(value);
+								$.untrack(() => set(input, 1));
+								if (reread === 'tracked') $.get(value);
+								if (reread === 'untracked') $.untrack(() => $.get(value));
+							});
+						});
+						try {
+							// Eviction alone doesn't make the read stale, but a new output version does.
+							// A later read must not replace the version the tracked read actually saw.
+							assert.equal($.is_current(reader!.deps, reader!.dv!), !changes);
+						} finally {
+							destroy();
+						}
+					});
+					f.discard();
+				} finally {
+					disable_async_mode_flag();
+				}
+			});
+		}
+	}
+
 	it('invalidates batch view entries after their derived disconnects', () => {
 		enable_async_mode_flag();
 		try {
