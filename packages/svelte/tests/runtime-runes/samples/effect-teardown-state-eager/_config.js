@@ -16,6 +16,7 @@ export default test({
 			'value in effect: 0',
 			'value in teardown: 0',
 			'latest value: 1',
+			'latest derived: 2',
 			'value in effect: 1'
 		]);
 	}

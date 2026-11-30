@@ -1,5 +1,6 @@
 <script>
 	let count = $state(0);
+	let double = $derived(count * 2);
 
 	$effect(() => {
 		console.log(`value in effect: ${count}`);
@@ -9,6 +10,7 @@
 			// to re-run, but inside here `count` is still `1`
 			console.log(`value in teardown: ${count}`);
 			console.log(`latest value: ${$state.eager(count)}`);
+			console.log(`latest derived: ${$state.eager(double)}`);
 		};
 	});
 </script>

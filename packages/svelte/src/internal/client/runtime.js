@@ -538,7 +538,7 @@ function abort_replaced(reaction, flags) {
 	var is_derived = (flags & DERIVED) !== 0;
 
 	// a teardown's run of a derived doesn't replace anything (see `teardown_view`)
-	if (is_derived && is_destroying_effect) return;
+	if (is_derived && is_destroying_effect && !is_eager) return;
 
 	var real = batch === null || !batch.is_fork;
 
@@ -807,7 +807,7 @@ function update_dependencies(reaction, flags, value, error) {
 		abort_controller = null;
 	}
 
-	if ((flags & DERIVED) !== 0 && is_destroying_effect) {
+	if ((flags & DERIVED) !== 0 && is_destroying_effect && !is_eager) {
 		// The run belongs to the teardown's view of the world (see `teardown_view`).
 		// Its value can't be more recent than what it read
 		var wv = 0;
