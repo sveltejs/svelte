@@ -1896,18 +1896,12 @@ export var is_eager = false;
  * @returns {T}
  */
 export function eager(fn) {
-	var initial = true;
-	var value = /** @type {T} */ (undefined);
-
 	if (active_reaction === null) {
 		var was_eager = is_eager;
 
 		try {
 			is_eager = true;
-			in_real_world(() => {
-				value = fn();
-			});
-			return value;
+			return in_real_world(fn);
 		} finally {
 			is_eager = was_eager;
 		}
@@ -1930,7 +1924,10 @@ export function eager(fn) {
 
 	// evaluate in the real world — including recording the versions of the dependencies,
 	// so that the eager effect is dirty-checked correctly later (see `flush_eager_effects`)
-	in_real_world(() => {
+	return in_real_world(() => {
+		var initial = true;
+		var value = /** @type {T} */ (undefined);
+
 		eager_effect(() => {
 			if (initial) {
 				// the first time this runs, we create an eager effect
@@ -1948,16 +1945,16 @@ export function eager(fn) {
 
 			eager_versions.push(version);
 		});
+
+		initial = false;
+		return value;
 	});
-
-	initial = false;
-
-	return value;
 }
 
 /**
  * Run `fn` with the real world (i.e. the latest values) as the active view, regardless of which batch is active
- * @param {() => void} fn
+ * @template T
+ * @param {() => T} fn
  */
 export function in_real_world(fn) {
 	var previous_batch_values = batch_values;
@@ -1968,7 +1965,7 @@ export function in_real_world(fn) {
 	batch_values = view_cache = view_batch = null;
 
 	try {
-		fn();
+		return fn();
 	} finally {
 		batch_values = previous_batch_values;
 		view_cache = previous_view_cache;
