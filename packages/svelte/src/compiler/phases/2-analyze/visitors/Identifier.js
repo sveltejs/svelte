@@ -151,16 +151,9 @@ export function Identifier(node, context) {
 					break;
 				}
 
-				if (
-					parent.type === 'CallExpression' &&
-					parent.arguments.includes(/** @type {any} */ (context.path[i + 1]))
-				) {
-					const rune = get_rune(parent, context.state.scope);
-
-					if (rune === '$state' || rune === '$state.raw') {
-						type = 'derived';
-						break;
-					}
+				if (parent.type === 'VariableDeclarator' && parent.init === (context.path[i + 1] ?? node)) {
+					type = '`$derived(...)`';
+					break;
 				}
 			}
 
