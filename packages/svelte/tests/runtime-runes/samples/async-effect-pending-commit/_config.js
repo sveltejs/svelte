@@ -14,25 +14,25 @@ export default test({
 
 		/** @type {string[]} */
 		const log = [];
+		// Observe the committing flush, not just the eventually settled DOM.
 		const observer = new MutationObserver(() => {
-			if (target.querySelector('h2')?.textContent === 'title 1' && !log.length) {
-				log.push(`pending: ${output.textContent}`);
-			}
+			log.push(`pending: ${output.textContent}`);
 		});
 		observer.observe(target, { childList: true, subtree: true, characterData: true });
 
 		try {
 			increment.click();
 			await tick();
+			assert.deepEqual(log, ['pending: 3']);
+
 			resolve.click();
 			await tick();
+			assert.deepEqual(log, ['pending: 3', 'pending: 2', 'pending: 0']);
 		} finally {
 			observer.disconnect();
 		}
 
 		assert.equal(target.querySelector('h2')?.textContent, 'title 1');
 		assert.htmlEqual(output.innerHTML, '0');
-		// Observe the committing flush, not just the eventually settled DOM.
-		assert.deepEqual(log, ['pending: 0']);
 	}
 });

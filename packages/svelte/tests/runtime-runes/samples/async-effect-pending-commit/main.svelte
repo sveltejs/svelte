@@ -1,6 +1,15 @@
 <script lang="ts">
-	import Detail from './Detail.svelte';
-	import { resolve } from './load.js';
+	let resolvers: Array<() => void> = [];
+
+	function load<T>(value: T) {
+		const deferred = Promise.withResolvers<T>();
+		resolvers.push(() => deferred.resolve(value));
+		return deferred.promise;
+	}
+
+	function resolve() {
+		for (const fn of resolvers.splice(0)) fn();
+	}
 
 	let value = $state(0);
 </script>
@@ -12,7 +21,8 @@
 	<output>{$effect.pending()}</output>
 
 	{#key value}
-		<Detail n={value} />
+		{let title = $derived(await load(`title ${value}`))}
+		<h2>{title}</h2>
 	{/key}
 
 	{#snippet pending()}
