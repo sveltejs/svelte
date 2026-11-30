@@ -361,7 +361,7 @@ export class Boundary {
 			});
 
 			if (async_mode_flag && pending) {
-				if (this.is_ready(/** @type {Batch} */(current_batch))) {
+				if (this.is_ready(/** @type {Batch} */ (current_batch))) {
 					this.is_pending = false;
 				} else {
 					var fragment = (this.#offscreen_fragment = create_fragment());
