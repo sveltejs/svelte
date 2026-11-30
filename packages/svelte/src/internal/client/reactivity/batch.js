@@ -349,6 +349,8 @@ export class Batch {
 	 */
 	merge_requests = new Set();
 
+	#committed = false;
+
 	#decrement_queued = false;
 
 	constructor() {
@@ -437,7 +439,9 @@ export class Batch {
 		}
 
 		for (var b = first_batch; b !== null; b = b.next) {
-			if (b !== this && b.#is_deferred()) continue;
+			// Uncommitted batches (forks, or batches blocked on work outside pending boundaries)
+			// don't hold up revealing a boundary whose committed work is ready
+			if (b !== this && !b.#committed) continue;
 
 			for (const effect of b.#pending.keys()) {
 				if (this.is_blocked_by(effect, root)) {
@@ -1241,6 +1245,7 @@ export class Batch {
 	commit_writes() {
 		if (!async_mode_flag) return;
 
+		this.#committed = true;
 		this.#commit();
 		if (this.linked && this.prev !== null) this.#move_to_front();
 	}
