@@ -143,7 +143,9 @@ export type RendererNodes = {
 	 *
 	 * This only affects the types, and can be read back with `RendererElementsOf`.
 	 */
-	elements?: object;
+	// `unknown` rather than `object`, so that a record with `elements?: undefined` (as created by
+	// `createRenderer` without element typings) satisfies it with `exactOptionalPropertyTypes`
+	elements?: unknown;
 };
 
 export type NodeType = 'fragment' | 'element' | 'text' | 'comment';
@@ -197,14 +199,17 @@ export type RendererElementsOf<R> = R extends { readonly '~nodes'?: infer N }
 	? // `Renderer<any>`
 		0 extends 1 & N
 		? undefined
-		: N extends { elements: infer E extends object }
-			? E
+		: N extends { elements?: infer E }
+			? // `unknown` when the record has no `elements` key, `undefined` (or `never`) when it's `elements?: undefined`
+				unknown extends E
+				? undefined
+				: [Exclude<E, undefined>] extends [never]
+					? undefined
+					: Exclude<E, undefined>
 			: undefined
 	: undefined;
 
-/**
- * Any of the renderer's nodes. This is deliberately not `N[NodeType]`: indexing with a union makes
- * TypeScript treat `Renderer` as invariant in `N`, so `Renderer<N & { elements: ... }>` wouldn't be
- * assignable to `Renderer<N>`
- */
+// Any of the renderer's nodes. This is deliberately not `N[NodeType]`: indexing with a union makes
+// TypeScript treat `Renderer` as invariant in `N`, so `Renderer<N & { elements: ... }>` wouldn't be
+// assignable to `Renderer<N>`
 type AnyNode<N extends RendererNodes> = N['fragment'] | N['element'] | N['text'] | N['comment'];

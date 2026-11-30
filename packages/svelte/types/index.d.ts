@@ -2896,7 +2896,9 @@ declare module 'svelte/renderer' {
 		 *
 		 * This only affects the types, and can be read back with `RendererElementsOf`.
 		 */
-		elements?: object;
+		// `unknown` rather than `object`, so that a record with `elements?: undefined` (as created by
+		// `createRenderer` without element typings) satisfies it with `exactOptionalPropertyTypes`
+		elements?: unknown;
 	};
 
 	export type NodeType = 'fragment' | 'element' | 'text' | 'comment';
@@ -2950,16 +2952,19 @@ declare module 'svelte/renderer' {
 		? // `Renderer<any>`
 			0 extends 1 & N
 			? undefined
-			: N extends { elements: infer E extends object }
-				? E
+			: N extends { elements?: infer E }
+				? // `unknown` when the record has no `elements` key, `undefined` (or `never`) when it's `elements?: undefined`
+					unknown extends E
+					? undefined
+					: [Exclude<E, undefined>] extends [never]
+						? undefined
+						: Exclude<E, undefined>
 				: undefined
 		: undefined;
 
-	/**
-	 * Any of the renderer's nodes. This is deliberately not `N[NodeType]`: indexing with a union makes
-	 * TypeScript treat `Renderer` as invariant in `N`, so `Renderer<N & { elements: ... }>` wouldn't be
-	 * assignable to `Renderer<N>`
-	 */
+	// Any of the renderer's nodes. This is deliberately not `N[NodeType]`: indexing with a union makes
+	// TypeScript treat `Renderer` as invariant in `N`, so `Renderer<N & { elements: ... }>` wouldn't be
+	// assignable to `Renderer<N>`
 	type AnyNode<N extends RendererNodes> = N['fragment'] | N['element'] | N['text'] | N['comment'];
 	/**
 	 * Creates a custom renderer.
@@ -2990,20 +2995,20 @@ declare module 'svelte/renderer' {
 	 * Only the first type parameter is meant to be passed; the others exist so that the node types can be
 	 * inferred from the methods (TypeScript can't infer the record itself from them).
 	 * */
-	export function createRenderer<N extends RendererNodes = RendererNodes, TFragment extends object = N["fragment"], TElement extends object = N["element"], TText extends object = N["text"], TComment extends object = N["comment"], TElements extends object | undefined = N extends {
-		elements: infer E extends object;
+	export function createRenderer<N extends RendererNodes = RendererNodes, TFragment extends object = N["fragment"], TElement extends object = N["element"], TText extends object = N["text"], TComment extends object = N["comment"], TElements = N extends {
+		elements?: infer E extends object;
 	} ? E : undefined>(renderer: Renderer<{
 		fragment: TFragment;
 		element: TElement;
 		text: TText;
 		comment: TComment;
-		elements: TElements;
+		elements?: TElements;
 	}>): Renderer<{
 		fragment: TFragment;
 		element: TElement;
 		text: TText;
 		comment: TComment;
-		elements: TElements;
+		elements?: TElements;
 	}>;
 
 	export {};

@@ -1,5 +1,14 @@
 /** @import { Renderer, RendererNodes } from "./types.js" */
 
+// `elements` is optional in the record rather than `elements: undefined` when there are no element typings,
+// so that existing renderers (whose records have no `elements` key) can be passed in, including with
+// `exactOptionalPropertyTypes`.
+//
+// Keep the record a plain object type. Don't build it with an intersection or a conditional type
+// (e.g. to only add `elements` when there are typings): `Renderer` reads node types as `N['fragment']` etc.,
+// which TypeScript can't resolve on those, so the node types would no longer be inferred from the
+// `create*` methods and would all become `object`.
+
 /**
  * Creates a custom renderer.
  *
@@ -33,9 +42,9 @@
  * @template {object} [TElement=N['element']]
  * @template {object} [TText=N['text']]
  * @template {object} [TComment=N['comment']]
- * @template {object | undefined} [TElements=N extends { elements: infer E extends object } ? E : undefined]
- * @param {Renderer<{ fragment: TFragment; element: TElement; text: TText; comment: TComment; elements: TElements }>} renderer
- * @returns {Renderer<{ fragment: TFragment; element: TElement; text: TText; comment: TComment; elements: TElements }>}
+ * @template [TElements=N extends { elements?: infer E extends object } ? E : undefined]
+ * @param {Renderer<{ fragment: TFragment; element: TElement; text: TText; comment: TComment; elements?: TElements }>} renderer
+ * @returns {Renderer<{ fragment: TFragment; element: TElement; text: TText; comment: TComment; elements?: TElements }>}
  */
 export function createRenderer(renderer) {
 	return renderer;

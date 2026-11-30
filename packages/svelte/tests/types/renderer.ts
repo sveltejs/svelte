@@ -126,6 +126,12 @@ const missing_container: RendererConnection<MyElement, MyFragment> = {
 
 annotated.embed = () => ({ container: { kind: 'fragment' } });
 
+// an existing renderer can be passed to `createRenderer`, with or without the node types
+createRenderer(annotated);
+createRenderer<MyNodes>(annotated);
+createRenderer(null as unknown as Renderer);
+const recreated: Renderer<MyNodes> = createRenderer(inferred);
+
 // renderers without element typings have none
 const no_elements: undefined = null as unknown as RendererElementsOf<typeof renderer>;
 const no_inferred_elements: undefined = null as unknown as RendererElementsOf<typeof inferred>;
@@ -165,6 +171,16 @@ const box_node: MyBox = null as unknown as Elements['box']['node'];
 type AnnotatedElements = RendererElementsOf<Renderer<MyNodes & { elements: MyElements }>>;
 const annotated_elements: MyElements = null as unknown as AnnotatedElements;
 
+// ...including when `elements` is optional in the record
+const optional_elements: MyElements = null as unknown as RendererElementsOf<
+	ReturnType<typeof createRenderer<MyNodes & { elements?: MyElements }>>
+>;
+
+// ...and kept when a renderer with element typings is passed to `createRenderer` again
+const rewrapped_elements: MyElements = null as unknown as RendererElementsOf<
+	ReturnType<typeof createRenderer<MyNodes & { elements: MyElements }>>
+>;
+
 // ...or from the default export of a module, which is how tooling reads them
 declare const renderer_module: { default: typeof with_elements };
 const module_elements: MyElements = null as unknown as RendererElementsOf<
@@ -174,12 +190,17 @@ const module_elements: MyElements = null as unknown as RendererElementsOf<
 // tooling can read the typings structurally, through the type-only `'~nodes'` property,
 // without importing anything from `svelte/renderer`
 type ShimElements<R> = R extends { readonly '~nodes'?: infer N }
-	? N extends { elements: infer E extends object }
-		? E
+	? N extends { elements?: infer E }
+		? unknown extends E
+			? undefined
+			: [Exclude<E, undefined>] extends [never]
+				? undefined
+				: Exclude<E, undefined>
 		: undefined
 	: undefined;
 
 const shim_elements: MyElements = null as unknown as ShimElements<typeof with_elements>;
+const shim_elements_reverse: ShimElements<typeof with_elements> = null as unknown as MyElements;
 const shim_no_elements: undefined = null as unknown as ShimElements<typeof renderer>;
 // e.g. a renderer typed by hand, or built against a version of Svelte without element typings
 const shim_plain_object: undefined = null as unknown as ShimElements<{
