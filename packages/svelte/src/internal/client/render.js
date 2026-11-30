@@ -7,6 +7,7 @@ import {
 	create_anchor,
 	get_first_child,
 	get_next_sibling,
+	init_operations,
 	append_child,
 	get_parent_node,
 	remove_child,
@@ -100,6 +101,8 @@ export function mount(component, options) {
 // `Renderer` is unused, but the type parameters need to match `mount`'s,
 // otherwise a `hydrate | mount` union isn't callable
 export function hydrate(component, options) {
+	init_operations();
+
 	options.intro = options.intro ?? false;
 	const target = options.target;
 	const was_hydrating = hydrating;
@@ -179,6 +182,9 @@ function _mount(Component, options) {
 			pop_renderer(previous_renderer);
 		}
 	}
+
+	// Bundled libraries may have had their compiler-emitted initialization import tree-shaken.
+	init_operations();
 
 	return _mount_inner(Component, options);
 }
