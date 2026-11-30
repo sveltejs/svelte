@@ -1904,7 +1904,10 @@ export function eager(fn) {
 
 		try {
 			is_eager = true;
-			return fn();
+			in_real_world(() => {
+				value = fn();
+			});
+			return value;
 		} finally {
 			is_eager = was_eager;
 		}
