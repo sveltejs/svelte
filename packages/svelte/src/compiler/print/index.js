@@ -15,6 +15,31 @@ const REGEX_IDENTIFIER_CHAR = /^[a-zA-Z0-9_-]$/;
 const REGEX_HEX_DIGIT = /[0-9a-fA-F]/;
 
 /**
+ * Quote a CSS attribute selector value. The parser keeps escape sequences as
+ * written, so a quote mark that also appears unescaped in the value would end
+ * it early — pick the other one, or escape the `"` when both are present.
+ * @param {string} value
+ */
+function quote_attribute_value(value) {
+	const unescaped = value.replace(/\\./gs, '');
+	const double = unescaped.includes('"');
+	const single = unescaped.includes("'");
+
+	if (double && !single) return `'${value}'`;
+	if (!double) return `"${value}"`;
+
+	let escaped = '';
+	for (let i = 0; i < value.length; i += 1) {
+		if (value[i] === '\\') {
+			escaped += value[i] + value.charAt(++i);
+		} else {
+			escaped += value[i] === '"' ? '\\"' : value[i];
+		}
+	}
+	return `"${escaped}"`;
+}
+
+/**
  * Re-escape a CSS identifier name so that it prints as valid CSS.
  *
  * `parse` decodes CSS escape sequences when building the AST — `\31` becomes `1`,
@@ -414,7 +439,7 @@ function css_visitors(comments, js_comments) {
 			context.write(`[${escape_identifier(node.name)}`);
 			if (node.matcher) {
 				context.write(node.matcher);
-				context.write(`"${node.value}"`);
+				context.write(quote_attribute_value(/** @type {string} */ (node.value)));
 				if (node.flags) context.write(` ${node.flags}`);
 			}
 			context.write(']');
