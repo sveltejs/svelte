@@ -450,6 +450,9 @@ export function handle_event_propagation(event) {
 			throw throw_error;
 		}
 	} finally {
+		// V8 can retain the currentTarget getter even after the property is deleted.
+		// Clear its reference so it cannot keep a detached subtree alive.
+		current_target = null;
 		// @ts-expect-error is used above
 		event[event_symbol] = handler_element;
 		// @ts-ignore remove proxy on currentTarget
