@@ -19,8 +19,8 @@
 	{current}
 {/each}
 
-<!-- items of keyed each blocks are recreated instead, so this should _not_ warn -->
-{#each links as link (link.href)}
+<!-- items keyed by identity are recreated instead, so this should _not_ warn -->
+{#each links as link (link)}
 	{const current = link}
 	{current}
 {/each}

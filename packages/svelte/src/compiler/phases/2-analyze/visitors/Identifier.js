@@ -126,10 +126,9 @@ export function Identifier(node, context) {
 				binding.kind === 'derived' ||
 				binding.kind === 'prop' ||
 				binding.kind === 'rest_prop' ||
-				// items of unkeyed each blocks change in place (e.g. when the array is reordered),
-				// whereas keyed each blocks recreate their contents instead
+				// items can change in place unless the item itself is the key
 				(is_declaration_tag_read &&
-					((binding.kind === 'each' && !is_keyed_each_binding(binding, context)) ||
+					((binding.kind === 'each' && !is_identity_keyed_each_binding(binding, context)) ||
 						// indexes of keyed each blocks are updated in place when items move
 						(binding.kind === 'template' && binding.initial?.type === 'EachBlock') ||
 						// snippet parameters are getters and can change without re-rendering the snippet
@@ -211,16 +210,20 @@ export function Identifier(node, context) {
 }
 
 /**
- * Whether the given `each` binding belongs to a keyed each block
+ * Whether the given `each` binding is used as its own key
  * @param {Binding} binding
  * @param {Context} context
  */
-function is_keyed_each_binding(binding, context) {
+function is_identity_keyed_each_binding(binding, context) {
 	for (let i = context.path.length - 1; i >= 0; i--) {
 		const node = context.path[i];
 
 		if (node.type === 'EachBlock' && context.state.scopes.get(node) === binding.scope) {
-			return node.metadata.keyed;
+			return (
+				node.key?.type === 'Identifier' &&
+				node.context?.type === 'Identifier' &&
+				node.key.name === node.context.name
+			);
 		}
 	}
 

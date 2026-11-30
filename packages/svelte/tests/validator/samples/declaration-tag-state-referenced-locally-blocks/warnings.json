@@ -27,6 +27,18 @@
 		"code": "state_referenced_locally",
 		"message": "This reference only captures the initial value of `link`. Did you mean to reference it inside a closure instead?",
 		"start": {
+			"line": 12,
+			"column": 38
+		},
+		"end": {
+			"line": 12,
+			"column": 42
+		}
+	},
+	{
+		"code": "state_referenced_locally",
+		"message": "This reference only captures the initial value of `link`. Did you mean to reference it inside a closure instead?",
+		"start": {
 			"line": 18,
 			"column": 18
 		},
