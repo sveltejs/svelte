@@ -183,7 +183,7 @@ export class Boundary {
 				);
 				hydrate_next();
 
-				const server_rendered_pending = comment_data === HYDRATION_START_ELSE;
+				const server_rendered_pending = async_mode_flag && comment_data === HYDRATION_START_ELSE;
 				const server_rendered_failed = comment_data.startsWith(HYDRATION_START_FAILED);
 
 				if (server_rendered_failed) {
@@ -301,7 +301,7 @@ export class Boundary {
 
 	#hydrate_pending_content() {
 		const pending = this.#props.pending;
-		if (!pending) return;
+		if (!async_mode_flag || !pending) return;
 
 		this.is_pending = true;
 		this.#pending_effect = branch(() => pending(this.#anchor));
@@ -332,7 +332,7 @@ export class Boundary {
 				});
 
 				if (this.#main_effect !== null) {
-					if (!async_mode_flag || this.is_ready(/** @type {Batch} */ (current_batch))) {
+					if (this.is_ready(/** @type {Batch} */ (current_batch))) {
 						this.is_pending = false;
 						insert_before(this.#anchor, fragment);
 						this.#offscreen_fragment = null;
