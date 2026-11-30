@@ -565,9 +565,9 @@ export function client_component(analysis, options) {
 	if (custom_renderer) {
 		body.unshift(b.imports([['$renderer', '$renderer', true]], custom_renderer));
 	} else {
-		// DOM components can also be embedded in custom renderer content without going through a DOM
-		// mount, so they initialize DOM operations themselves. Custom renderer components must not import
-		// this module, since `window` etc might not exist. The initialization is idempotent.
+		// DOM components set up the DOM operations (prototype caches etc) by importing this module, rather
+		// than `mount`/`hydrate` doing it, so that apps that only use custom renderers don't bundle it
+		// (or touch `window` etc, which might not exist). It only runs once however many components import it
 		body.unshift(b.imports([], 'svelte/internal/init-operations'));
 	}
 

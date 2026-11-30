@@ -2,4 +2,4 @@
 'svelte': patch
 ---
 
-fix: initialize DOM operations when mounting or hydrating bundled libraries
+fix: report a useful error when bundlers remove DOM initialization side effects
