@@ -9,30 +9,29 @@ export default test({
 		await tick();
 
 		const [output] = target.querySelectorAll('output');
-		assert.equal(target.querySelector('h2')?.textContent, 'title 0');
-		assert.htmlEqual(output.innerHTML, '0');
+		assert.htmlEqual(output.innerHTML, '<h2>title 0</h2><p>pending: 0</p>');
 
 		/** @type {string[]} */
 		const log = [];
 		// Observe the committing flush, not just the eventually settled DOM.
 		const observer = new MutationObserver(() => {
-			log.push(`pending: ${output.textContent}`);
+			log.push(output.innerHTML);
 		});
 		observer.observe(target, { childList: true, subtree: true, characterData: true });
 
 		try {
 			increment.click();
 			await tick();
-			assert.deepEqual(log, ['pending: 3']);
+			assert.htmlEqual(log[0], '<h2>title 0</h2><p>pending: 3</p>');
+			log.length = 0;
 
 			resolve.click();
 			await tick();
-			assert.deepEqual(log, ['pending: 3', 'pending: 2', 'pending: 0']);
+			assert.equal(log.length, 2, log.join('\n'));
+			assert.htmlEqual(log[0], '<h2>title 0</h2><p>pending: 2</p>');
+			assert.htmlEqual(log[1], '<h2>title 1</h2><p>pending: 0</p>');
 		} finally {
 			observer.disconnect();
 		}
-
-		assert.equal(target.querySelector('h2')?.textContent, 'title 1');
-		assert.htmlEqual(output.innerHTML, '0');
 	}
 });
