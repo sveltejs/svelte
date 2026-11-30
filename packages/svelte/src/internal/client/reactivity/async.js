@@ -530,10 +530,11 @@ export function increment_pending() {
 	boundary?.update_effect_pending(1);
 
 	return () => {
+		// Update the pending source before the batch can flush and commit the resolved content.
+		boundary?.update_effect_pending(-1);
 		merge_target(batch).decrement(effect);
 		// The boundary keeps counts under the originating batch, even if it was merged.
 		pending?.decrement(effect, batch);
-		boundary?.update_effect_pending(-1);
 	};
 }
 
