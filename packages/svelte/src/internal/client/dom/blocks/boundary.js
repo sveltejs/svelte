@@ -352,23 +352,18 @@ export class Boundary {
 
 	#render() {
 		try {
-			this.is_pending = this.has_pending_snippet();
+			const pending = this.#props.pending;
+			this.is_pending = !!pending;
 			this.local_pending_count = 0;
 
 			this.#main_effect = branch(() => {
 				this.#children(this.#anchor);
 			});
 
-			if (
-				!async_mode_flag ||
-				!this.is_pending ||
-				this.is_ready(/** @type {Batch} */ (current_batch))
-			) {
-				this.is_pending = false;
-			} else {
-				const pending = this.#props.pending;
-
-				if (pending) {
+			if (async_mode_flag && pending) {
+				if (this.is_ready(/** @type {Batch} */(current_batch))) {
+					this.is_pending = false;
+				} else {
 					var fragment = (this.#offscreen_fragment = create_fragment());
 					move_effect(this.#main_effect, fragment);
 
@@ -423,6 +418,7 @@ export class Boundary {
 	 * @param {Batch} batch
 	 */
 	is_ready(batch) {
+		if (this.#main_effect === null) return true;
 		return batch.is_boundary_ready(this.#main_effect);
 	}
 

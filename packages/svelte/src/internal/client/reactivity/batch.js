@@ -427,10 +427,10 @@ export class Batch {
 
 	/**
 	 * Whether `root` (a boundary's `main_effect`) exists and has no blocking pending async work in this batch's view
-	 * @param {Effect | null} root
+	 * @param {Effect} root
 	 */
 	is_boundary_ready(root) {
-		if (!async_mode_flag || root === null) return true;
+		if (!async_mode_flag) return true;
 
 		for (var e = /** @type {Effect | null} */ (root); e !== null; e = e.parent) {
 			if ((e.f & (INERT | DESTROYED)) !== 0 || this.#skips(e)) return false;
