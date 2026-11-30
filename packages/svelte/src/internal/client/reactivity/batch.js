@@ -428,7 +428,7 @@ export class Batch {
 	}
 
 	/**
-	 * Whether `root` (a boundary's `main_effect`) exists and has no blocking pending async work in this batch's view
+	 * Whether `root` (a boundary's `#main_effect`) exists and has no blocking pending async work in this batch's view
 	 * @param {Effect} root
 	 */
 	is_boundary_ready(root) {
