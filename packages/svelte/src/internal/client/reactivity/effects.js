@@ -503,6 +503,7 @@ export function destroy_effect_children(signal, remove_dom = false) {
 		if ((effect.f & ROOT_EFFECT) !== 0) {
 			// this is now an independent root
 			effect.parent = null;
+			effect.prev = effect.next = null;
 
 			// the markers this batch put on the path into the root have no traversal left to
 			// consume them now that it is out of the tree, so it has to be traversed on its own
