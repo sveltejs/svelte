@@ -8,9 +8,11 @@ import { compile } from 'svelte/compiler';
 
 /**
  * @param {string} entry
+ * @param {Partial<import('rollup').RollupOptions>} [options]
  */
-async function bundle_code(entry) {
+async function bundle_chunk(entry, options) {
 	const bundle = await rollup({
+		...options,
 		input: '__entry__',
 		plugins: [
 			virtual({
@@ -42,7 +44,14 @@ async function bundle_code(entry) {
 		throw new Error('errr what');
 	}
 
-	return output[0].code.trim();
+	return output[0];
+}
+
+/**
+ * @param {string} entry
+ */
+async function bundle_code(entry) {
+	return (await bundle_chunk(entry)).code.trim();
 }
 
 const pkg = JSON.parse(fs.readFileSync('package.json', 'utf8'));
@@ -165,6 +174,35 @@ check_bundle(
 	'#decrement_queued = true',
 	'this.local_pending_count += d'
 );
+
+{
+	// Tools that only parse or print (formatters, linters) should not have to bundle the data
+	// behind the a11y checks. Dependencies are left external and treated as free of side effects,
+	// so one is only imported by the output if our own code holds on to it
+	const compiler = path.resolve(pkg.exports['./compiler'].default);
+	const { imports } = await bundle_chunk(
+		`export { parse, parseCss, print } from ${JSON.stringify(compiler)}`,
+		{
+			external: (id) => /^[^.#/]/.test(id) && id !== '__entry__' && !path.isAbsolute(id),
+			treeshake: { moduleSideEffects: 'no-external' }
+		}
+	);
+
+	const a11y = imports.filter((id) => id === 'aria-query' || id === 'axobject-query');
+
+	if (!imports.includes('acorn')) {
+		// eslint-disable-next-line no-console
+		console.error('❌ Parser bundle is missing its dependencies, so the a11y check is meaningless');
+		failed = true;
+	} else if (a11y.length > 0) {
+		// eslint-disable-next-line no-console
+		console.error(`❌ A11y data not treeshakeable when only parsing (imports ${a11y.join(', ')})`);
+		failed = true;
+	} else {
+		// eslint-disable-next-line no-console
+		console.error('✅ A11y data treeshakeable when only parsing');
+	}
+}
 
 if (failed) {
 	// eslint-disable-next-line no-console

@@ -260,7 +260,7 @@ export const ElementInteractivity = /** @type {const} */ ({
 export const invisible_elements = ['meta', 'html', 'script', 'style'];
 
 // Everything below is derived from `aria-query` and `axobject-query`. Each derivation is a
-// single `@__PURE__` call so that bundlers can drop it (and with it the two packages)
+// single call annotated as pure, so that bundlers can drop it (and with it the two packages)
 // when the a11y checks are unused, e.g. when only `parse` is imported from `svelte/compiler`
 
 /**
