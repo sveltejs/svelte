@@ -306,6 +306,9 @@ export function async_expression(fn, label, location, onready) {
 	});
 
 	teardown(() => {
+		// There can be no first value now. Let the script runner finish and release its pending work.
+		onready?.(STALE_REACTION);
+		onready = undefined;
 		for (const d of deferreds) {
 			d.reject(OBSOLETE);
 		}
