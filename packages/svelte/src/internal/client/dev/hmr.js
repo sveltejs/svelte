@@ -27,8 +27,10 @@ export function hmr(fn) {
 		let anchor = initial_anchor;
 
 		block(() => {
-			// read via the record, not a closure — `update` repoints `current`
-			// to the original wrapper's source
+			// After a hot update, every version of this component shares the first
+			// version's source. Look it up on `wrapper[HMR]` rather than keeping it
+			// in a local variable, which would still point at this version's own
+			// source that no longer receives updates.
 			if (component === (component = get(wrapper[HMR].current))) {
 				return;
 			}
