@@ -318,8 +318,16 @@ export class Boundary {
 			try {
 				this.#main_effect = this.#run(() => branch(() => this.#children(anchor)));
 
-				if (!async_mode_flag || this.is_ready()) {
+				var batch = Batch.ensure(); // See explanation in `#render`
+
+				if (!async_mode_flag || this.is_ready(batch)) {
 					this.reveal();
+
+					for (const e of this.#effects) {
+						batch.schedule(e, DIRTY);
+					}
+
+					this.#effects.length = 0;
 				} else {
 					pending_boundaries.add(this);
 				}
@@ -345,7 +353,13 @@ export class Boundary {
 
 			const pending = async_mode_flag ? this.#props.pending : undefined;
 
-			if (pending && !this.is_ready()) {
+			// We use `Batch.ensure()` rather than `current_batch` because a Cartesian demon
+			// might have called `flushSync()` while we created `#main_effect`, in which case
+			// `current_batch` will either be `null` or (if an `$effect` was scheduled)
+			// the next batch, in which the boundary will be revealed.
+			var batch = Batch.ensure();
+
+			if (pending && !this.is_ready(batch)) {
 				this.is_pending = true;
 				var fragment = (this.#offscreen_fragment = create_fragment());
 				move_effect(this.#main_effect, fragment);
@@ -395,32 +409,13 @@ export class Boundary {
 	/**
 	 * @param {Batch} batch
 	 */
-	is_ready(batch = Batch.ensure()) {
-		// We use `Batch.ensure()` rather than `current_batch` because a Cartesian demon
-		// might have called `flushSync()` while we created `#main_effect`, in which case
-		// `current_batch` will either be `null` or (if an `$effect` was scheduled)
-		// the next batch, in which the boundary will be revealed.
+	is_ready(batch) {
 		return batch.is_boundary_ready(/** @type {Effect} */ (this.#main_effect));
 	}
 
-	/**
-	 * @param {Effect[] | null} [effects]
-	 */
-	reveal(effects = null) {
+	reveal() {
 		this.is_pending = false;
 		if (async_mode_flag) pending_boundaries.delete(this);
-
-		// Add any deferred effects to the batch's effect queue
-		for (const effect of this.#effects) {
-			if (effects !== null) {
-				set_signal_status(effect, DIRTY);
-				effects.push(effect);
-			} else {
-				Batch.ensure().schedule(effect, DIRTY);
-			}
-		}
-
-		this.#effects.length = 0;
 
 		if (this.#pending_effect) {
 			pause_effect(this.#pending_effect, () => {
@@ -438,6 +433,18 @@ export class Boundary {
 				if (custom_renderers_flag) pop_renderer(previous_renderer);
 			}
 		}
+	}
+
+	/**
+	 * @param {Effect[]} queue
+	 */
+	queue_effects(queue) {
+		for (const effect of this.#effects) {
+			set_signal_status(effect, DIRTY);
+			queue.push(effect);
+		}
+
+		this.#effects.length = 0;
 	}
 
 	/**

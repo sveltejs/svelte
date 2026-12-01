@@ -748,7 +748,8 @@ export class Batch {
 		if (async_mode_flag && pending_boundaries.size > 0) {
 			for (const boundary of pending_boundaries) {
 				if (boundary.is_ready(this)) {
-					boundary.reveal(effects);
+					boundary.reveal();
+					boundary.queue_effects(effects);
 				}
 			}
 		}
