@@ -455,7 +455,6 @@ function walk_source(source, checker, flagged, min_year = 0) {
 						const feature_id = by_type.get(type_name);
 						if (feature_id && is_interesting(feature_id)) {
 							flagged.add(feature_id);
-							break;
 						}
 					}
 				}
