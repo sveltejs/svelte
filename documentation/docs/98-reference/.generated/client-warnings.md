@@ -365,6 +365,14 @@ This `reset` function should only be called once. After that, it has no effect â
 </svelte:boundary>
 ```
 
+### svelte_element_invalid_namespace
+
+```
+`<svelte:element this={'%tag%'}>` will be created without the SVG namespace. Add an `xmlns="http://www.w3.org/2000/svg"` attribute to this element or an ancestor `<svelte:element>`
+```
+
+See [`<svelte:element>`](/docs/svelte/svelte-element) for more information about namespaces.
+
 ### transition_slide_display
 
 ```
