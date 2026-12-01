@@ -31,6 +31,8 @@ import {
 	get,
 	increment_write_version,
 	invalidate_derived_checks,
+	invalidate_view_cache,
+	bump_view_version,
 	is_destroying_effect,
 	is_dirty,
 	is_outdated,
@@ -1204,7 +1206,7 @@ export class Batch {
 		if (same) invalidate_derived_checks();
 
 		// an assignment replaces the value of a derived that the active view of the world holds
-		view_cache?.delete(/** @type {Derived} */ (source));
+		invalidate_view_cache(/** @type {Derived} */ (source));
 
 		// in order, this batch's change comes before that of the later batch, which replaces it (this happens when a
 		// result arrives in a batch that committed while it was pending, see `#move_to_front`)
@@ -1490,6 +1492,7 @@ export class Batch {
 		// we need to override values with the ones in this batch...
 		batch_values = new Map(this.current);
 		view_cache = new Map();
+		bump_view_version();
 
 		// ...and undo changes belonging to other batches unless they intersect
 		for (let batch = first_batch; batch !== null; batch = batch.next) {
@@ -1605,7 +1608,7 @@ export class Batch {
 
 				var derived = /** @type {Derived} */ (reaction);
 
-				view_cache?.delete(derived);
+				invalidate_view_cache(derived);
 				this.mark(derived, MAYBE_DIRTY, updated_during_traversal);
 			} else if (not_dirty) {
 				var effect = /** @type {Effect} */ (reaction);
@@ -2251,6 +2254,7 @@ export function fork(fn) {
 			in_real_world(() => {
 				batch_values = new Map();
 				view_cache = new Map();
+				bump_view_version();
 				view_batch = batch;
 
 				fn();
