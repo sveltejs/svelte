@@ -259,32 +259,62 @@ export const ElementInteractivity = /** @type {const} */ ({
 
 export const invisible_elements = ['meta', 'html', 'script', 'style'];
 
-export const aria_roles = roles_map.keys();
+// Everything below is derived from `aria-query` and `axobject-query`. Each derivation is a
+// single `@__PURE__` call so that bundlers can drop it (and with it the two packages)
+// when the a11y checks are unused, e.g. when only `parse` is imported from `svelte/compiler`
 
-export const abstract_roles = aria_roles.filter((role) => roles_map.get(role)?.abstract);
+/**
+ * Returns the schemas whose items all satisfy `fn`
+ * @template T
+ * @param {{ entries(): Iterable<[ARIARoleRelationConcept, Iterable<T>]> }} map
+ * @param {(item: T) => boolean} fn
+ */
+function schemas_where(map, fn) {
+	/** @type {ARIARoleRelationConcept[]} */
+	const schemas = [];
 
-const non_abstract_roles = aria_roles.filter((name) => !abstract_roles.includes(name));
+	for (const [schema, items] of map.entries()) {
+		if ([...items].every(fn)) {
+			schemas.push(schema);
+		}
+	}
 
-export const non_interactive_roles = non_abstract_roles
-	.filter((name) => {
-		const role = roles_map.get(name);
-		return (
-			// 'toolbar' does not descend from widget, but it does support
-			// aria-activedescendant, thus in practice we treat it as a widget.
-			// focusable tabpanel elements are recommended if any panels in a set contain content where the first element in the panel is not focusable.
-			// 'generic' is meant to have no semantic meaning.
-			// 'cell' is treated as CellRole by the AXObject which is interactive, so we treat 'cell' it as interactive as well.
-			!['toolbar', 'tabpanel', 'generic', 'cell'].includes(name) &&
-			!role?.superClass.some((classes) => classes.includes('widget') || classes.includes('window'))
-		);
-	})
-	.concat(
-		// The `progressbar` is descended from `widget`, but in practice, its
-		// value is always `readonly`, so we treat it as a non-interactive role.
-		'progressbar'
-	);
+	return schemas;
+}
 
-export const interactive_roles = non_abstract_roles.filter(
+export const aria_roles = /* @__PURE__ */ roles_map.keys();
+
+export const abstract_roles = /* @__PURE__ */ aria_roles.filter(
+	(role) => roles_map.get(role)?.abstract
+);
+
+const non_abstract_roles = /* @__PURE__ */ aria_roles.filter(
+	(name) => !abstract_roles.includes(name)
+);
+
+export const non_interactive_roles = /* @__PURE__ */ (() =>
+	non_abstract_roles
+		.filter((name) => {
+			const role = roles_map.get(name);
+			return (
+				// 'toolbar' does not descend from widget, but it does support
+				// aria-activedescendant, thus in practice we treat it as a widget.
+				// focusable tabpanel elements are recommended if any panels in a set contain content where the first element in the panel is not focusable.
+				// 'generic' is meant to have no semantic meaning.
+				// 'cell' is treated as CellRole by the AXObject which is interactive, so we treat 'cell' it as interactive as well.
+				!['toolbar', 'tabpanel', 'generic', 'cell'].includes(name) &&
+				!role?.superClass.some(
+					(classes) => classes.includes('widget') || classes.includes('window')
+				)
+			);
+		})
+		.concat(
+			// The `progressbar` is descended from `widget`, but in practice, its
+			// value is always `readonly`, so we treat it as a non-interactive role.
+			'progressbar'
+		))();
+
+export const interactive_roles = /* @__PURE__ */ non_abstract_roles.filter(
 	(name) =>
 		!non_interactive_roles.includes(name) &&
 		// 'generic' is meant to have no semantic meaning.
@@ -293,42 +323,30 @@ export const interactive_roles = non_abstract_roles.filter(
 
 export const presentation_roles = ['presentation', 'none'];
 
-/** @type {ARIARoleRelationConcept[]} */
-export const non_interactive_element_role_schemas = [];
-
-/** @type {ARIARoleRelationConcept[]} */
-export const interactive_element_role_schemas = [];
-
-for (const [schema, roles] of elementRoles.entries()) {
-	if ([...roles].every((role) => role !== 'generic' && non_interactive_roles.includes(role))) {
-		non_interactive_element_role_schemas.push(schema);
-	}
-
-	if ([...roles].every((role) => interactive_roles.includes(role))) {
-		interactive_element_role_schemas.push(schema);
-	}
-}
-
-const interactive_ax_objects = [...AXObjects.keys()].filter(
-	(name) => AXObjects.get(name).type === 'widget'
+export const non_interactive_element_role_schemas = /* @__PURE__ */ schemas_where(
+	elementRoles,
+	(role) => role !== 'generic' && non_interactive_roles.includes(role)
 );
 
-/** @type {ARIARoleRelationConcept[]} */
-export const interactive_element_ax_object_schemas = [];
-
-/** @type {ARIARoleRelationConcept[]} */
-export const non_interactive_element_ax_object_schemas = [];
-
-const non_interactive_ax_objects = [...AXObjects.keys()].filter((name) =>
-	['windows', 'structure'].includes(AXObjects.get(name).type)
+export const interactive_element_role_schemas = /* @__PURE__ */ schemas_where(
+	elementRoles,
+	(role) => interactive_roles.includes(role)
 );
 
-for (const [schema, ax_object] of elementAXObjects.entries()) {
-	if ([...ax_object].every((role) => interactive_ax_objects.includes(role))) {
-		interactive_element_ax_object_schemas.push(schema);
-	}
+const interactive_ax_objects = /* @__PURE__ */ (() =>
+	[...AXObjects.keys()].filter((name) => AXObjects.get(name).type === 'widget'))();
 
-	if ([...ax_object].every((role) => non_interactive_ax_objects.includes(role))) {
-		non_interactive_element_ax_object_schemas.push(schema);
-	}
-}
+const non_interactive_ax_objects = /* @__PURE__ */ (() =>
+	[...AXObjects.keys()].filter((name) =>
+		['windows', 'structure'].includes(AXObjects.get(name).type)
+	))();
+
+export const interactive_element_ax_object_schemas = /* @__PURE__ */ schemas_where(
+	elementAXObjects,
+	(name) => interactive_ax_objects.includes(name)
+);
+
+export const non_interactive_element_ax_object_schemas = /* @__PURE__ */ schemas_where(
+	elementAXObjects,
+	(name) => non_interactive_ax_objects.includes(name)
+);
