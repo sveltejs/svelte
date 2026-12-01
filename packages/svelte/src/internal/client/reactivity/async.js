@@ -184,10 +184,13 @@ var restored = false;
  */
 export async function save(promise) {
 	var restore = capture();
+	// `await` reads a thenable's `then` synchronously, which can read state (a
+	// SvelteKit remote query does), so read it while the context is still active
+	var resolved = Promise.resolve(promise);
 	// the context restored by an earlier `save` in this expression must not
 	// outlive the synchronous segment that is about to end at this `await`
 	unsave();
-	var value = await promise;
+	var value = await resolved;
 
 	return () => {
 		restore();
