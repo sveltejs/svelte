@@ -28,9 +28,8 @@ export function hmr(fn) {
 
 		block(() => {
 			// After a hot update, every version of this component shares the first
-			// version's source. Look it up on `wrapper[HMR]` rather than keeping it
-			// in a local variable, which would still point at this version's own
-			// source that no longer receives updates.
+			// version's source. So, `wrapper[HMR]` must be used directly to avoid
+			// referencing the source that no longer receives updates
 			if (component === (component = get(wrapper[HMR].current))) {
 				return;
 			}
