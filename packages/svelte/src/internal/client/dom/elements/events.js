@@ -18,7 +18,8 @@ import {
 	add_event_listener,
 	remove_event_listener
 } from '../operations.js';
-import { current_renderer } from '../../custom-renderer/state.js';
+import { current_renderer, get_event_renderer } from '../../custom-renderer/state.js';
+import { custom_renderers_flag } from '../../../flags/index.js';
 
 /**
  * Used on elements, as a map of event type -> event handler,
@@ -66,9 +67,7 @@ export function replay_events(dom) {
  * @param {AddEventListenerOptions} [options]
  */
 export function create_event(event_name, dom, handler, options = {}) {
-	// Capture whether a custom renderer is active at creation time (during mount),
-	// since `renderer` will be null when the event actually fires
-	var is_custom_renderer = current_renderer != null;
+	var is_custom_renderer = custom_renderers_flag && get_event_renderer(dom) !== null;
 
 	/**
 	 * @this {EventTarget}

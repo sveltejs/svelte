@@ -25,7 +25,7 @@ import * as e from './errors.js';
 import { assign_nodes } from './dom/template.js';
 import { COMMENT_NODE, TEXT_CACHE } from './constants.js';
 import { Boundary } from './dom/blocks/boundary.js';
-import { push_renderer, pop_renderer } from './custom-renderer/state.js';
+import { push_renderer, pop_renderer, event_target_renderers } from './custom-renderer/state.js';
 import { async_mode_flag, custom_renderers_flag } from '../flags/index.js';
 import { current_batch } from './reactivity/batch.js';
 
@@ -193,6 +193,10 @@ function _mount_inner(
 	Component,
 	{ target, anchor, props = {}, events, context, intro = true, transformError, renderer }
 ) {
+	if (custom_renderers_flag) {
+		event_target_renderers.set(/** @type {object} */ (target), renderer ?? null);
+	}
+
 	/** @type {Exports} */
 	// @ts-expect-error will be defined because the render effect runs synchronously
 	var component = undefined;

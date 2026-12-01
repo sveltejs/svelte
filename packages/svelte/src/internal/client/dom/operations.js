@@ -5,7 +5,7 @@ import { DEV } from 'esm-env';
 import { init_array_prototype_warnings } from '../dev/equality.js';
 import { define_property, get_descriptor, is_extensible } from '../../shared/utils.js';
 import { active_effect } from '../runtime.js';
-import { async_mode_flag } from '../../flags/index.js';
+import { async_mode_flag, custom_renderers_flag } from '../../flags/index.js';
 import {
 	ATTRIBUTES_CACHE,
 	CLASS_CACHE,
@@ -18,7 +18,11 @@ import {
 } from '#client/constants';
 import { eager_block_writes } from '../reactivity/batch.js';
 import { NAMESPACE_HTML } from '../../../constants.js';
-import { current_renderer } from '../custom-renderer/state.js';
+import {
+	current_renderer,
+	event_target_renderers,
+	get_event_renderer
+} from '../custom-renderer/state.js';
 import * as e from '../errors.js';
 
 // export these for reference in the compiled code, making global name deduplication unnecessary
@@ -314,7 +318,9 @@ export function should_defer_append() {
  */
 export function create_element(tag, namespace, is) {
 	if (current_renderer) {
-		return current_renderer.createElement(tag);
+		var element = current_renderer.createElement(tag);
+		event_target_renderers.set(element, current_renderer);
+		return element;
 	}
 
 	if (namespace == null || namespace === NAMESPACE_HTML) {
@@ -707,8 +713,9 @@ export function import_node(node, deep) {
  * @param {boolean | AddEventListenerOptions} [options]
  */
 export function add_event_listener(target, type, handler, options) {
-	if (current_renderer) {
-		current_renderer.addEventListener(target, type, handler, options);
+	var renderer = custom_renderers_flag ? get_event_renderer(target) : null;
+	if (renderer) {
+		renderer.addEventListener(target, type, handler, options);
 		return;
 	}
 	target.addEventListener(type, handler, options);
@@ -721,8 +728,9 @@ export function add_event_listener(target, type, handler, options) {
  * @param {boolean | EventListenerOptions} [options]
  */
 export function remove_event_listener(target, type, handler, options) {
-	if (current_renderer) {
-		current_renderer.removeEventListener(target, type, handler, options);
+	var renderer = custom_renderers_flag ? get_event_renderer(target) : null;
+	if (renderer) {
+		renderer.removeEventListener(target, type, handler, options);
 		return;
 	}
 	target.removeEventListener(type, handler, options);

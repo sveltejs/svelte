@@ -155,7 +155,9 @@ check_bundle(
 	'Custom renderer code',
 	'push_renderer',
 	'renderer_cannot_cross',
-	'sync_shared_containers'
+	'sync_shared_containers',
+	'event_target_renderers',
+	'get_event_renderer'
 );
 check_bundle(
 	'Async-only code',
