@@ -450,6 +450,9 @@ export function handle_event_propagation(event) {
 			throw throw_error;
 		}
 	} finally {
+		// v8 can keep this getter alive in the event's descriptor cache after `currentTarget`
+		// is deleted, so drop the reference instead of retaining the last node of the path
+		current_target = null;
 		// @ts-expect-error is used above
 		event[event_symbol] = handler_element;
 		// @ts-ignore remove proxy on currentTarget

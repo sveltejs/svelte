@@ -391,7 +391,8 @@ function animate(element, options, counterpart, t2, on_begin, on_finish) {
 		var delta = t2 - t1;
 		var d = duration * Math.abs(delta);
 
-		if (d === 0) {
+		// Treat NaN (e.g. from a zero-size FLIP rect) like a zero-duration animation.
+		if (!d) {
 			if (css && !is_intro) {
 				var keyframe = css_to_keyframe(css(t2, 1 - t2));
 				animation = element.animate([keyframe], { duration: 0, fill: 'forwards' });
