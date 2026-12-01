@@ -214,7 +214,6 @@ export function unsave() {
  * @returns {Promise<() => T>}
  */
 export async function track_reactivity_loss(promise) {
-	unsave();
 	var previous_reactivity_loss_tracker = reactivity_loss_tracker;
 	// Ensure that unrelated reads after an async operation is kicked off don't cause false positives
 	queueMicrotask(() => {
