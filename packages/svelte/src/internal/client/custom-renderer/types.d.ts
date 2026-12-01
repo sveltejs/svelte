@@ -209,6 +209,28 @@ export type RendererElementsOf<R> = R extends { readonly '~nodes'?: infer N }
 			: undefined
 	: undefined;
 
+// The record of node types of a renderer returned by `createRenderer`: `elements` is required when there are
+// element typings (so the result can be assigned to `Renderer<{ ...; elements: X }>`), and absent otherwise
+// (so the result is the same as a renderer created without element typings). `TElements` is `unknown` or
+// `undefined` when there are none, and may include `undefined` when inferred from an optional `elements`
+export type CreatedRendererNodes<
+	TFragment extends object,
+	TElement extends object,
+	TText extends object,
+	TComment extends object,
+	TElements
+> = unknown extends TElements
+	? { fragment: TFragment; element: TElement; text: TText; comment: TComment }
+	: [Exclude<TElements, undefined>] extends [never]
+		? { fragment: TFragment; element: TElement; text: TText; comment: TComment }
+		: {
+				fragment: TFragment;
+				element: TElement;
+				text: TText;
+				comment: TComment;
+				elements: Exclude<TElements, undefined>;
+			};
+
 // Any of the renderer's nodes. This is deliberately not `N[NodeType]`: indexing with a union makes
 // TypeScript treat `Renderer` as invariant in `N`, so `Renderer<N & { elements: ... }>` wouldn't be
 // assignable to `Renderer<N>`

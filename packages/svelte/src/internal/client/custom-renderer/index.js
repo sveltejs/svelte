@@ -1,13 +1,17 @@
-/** @import { Renderer, RendererNodes } from "./types.js" */
+/** @import { CreatedRendererNodes, Renderer, RendererNodes } from "./types.js" */
 
-// `elements` is optional in the record rather than `elements: undefined` when there are no element typings,
+// In the parameter, `elements` is optional rather than `elements: undefined` when there are no element typings,
 // so that existing renderers (whose records have no `elements` key) can be passed in, including with
-// `exactOptionalPropertyTypes`.
+// `exactOptionalPropertyTypes`. When an existing renderer with element typings is passed in, `TElements`
+// is inferred from it, so its typings are kept.
 //
-// Keep the record a plain object type. Don't build it with an intersection or a conditional type
+// Keep the parameter's record a plain object type. Don't build it with an intersection or a conditional type
 // (e.g. to only add `elements` when there are typings): `Renderer` reads node types as `N['fragment']` etc.,
 // which TypeScript can't resolve on those, so the node types would no longer be inferred from the
 // `create*` methods and would all become `object`.
+//
+// The return type isn't used for inference, so it can be exact: `elements` is required when there are element
+// typings, so that the result can be assigned to `Renderer<{ ...; elements: X }>` (see `CreatedRendererNodes`).
 
 /**
  * Creates a custom renderer.
@@ -44,8 +48,9 @@
  * @template {object} [TComment=N['comment']]
  * @template [TElements=N extends { elements?: infer E extends object } ? E : undefined]
  * @param {Renderer<{ fragment: TFragment; element: TElement; text: TText; comment: TComment; elements?: TElements }>} renderer
- * @returns {Renderer<{ fragment: TFragment; element: TElement; text: TText; comment: TComment; elements?: TElements }>}
+ * @returns {Renderer<CreatedRendererNodes<TFragment, TElement, TText, TComment, TElements>>}
  */
 export function createRenderer(renderer) {
-	return renderer;
+	// the return type only differs from the parameter's in how it describes `elements`, which doesn't exist at runtime
+	return /** @type {any} */ (renderer);
 }

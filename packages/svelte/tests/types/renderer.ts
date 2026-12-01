@@ -176,10 +176,17 @@ const optional_elements: MyElements = null as unknown as RendererElementsOf<
 	ReturnType<typeof createRenderer<MyNodes & { elements?: MyElements }>>
 >;
 
-// ...and kept when a renderer with element typings is passed to `createRenderer` again
+// ...and kept when a renderer with element typings is passed to `createRenderer` again, with or without the node types
 const rewrapped_elements: MyElements = null as unknown as RendererElementsOf<
 	ReturnType<typeof createRenderer<MyNodes & { elements: MyElements }>>
 >;
+const rewrapped_renderer = createRenderer(with_elements);
+const rewrapped_inferred_elements: MyElements = null as unknown as RendererElementsOf<
+	typeof rewrapped_renderer
+>;
+
+// a renderer with element typings can be annotated with the same record it was created with
+const annotated_with_elements: Renderer<MyNodes & { elements: MyElements }> = with_elements;
 
 // ...or from the default export of a module, which is how tooling reads them
 declare const renderer_module: { default: typeof with_elements };
