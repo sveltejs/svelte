@@ -94,6 +94,13 @@ let teardown_run = { v: undefined, wv: 0, e: false, assigned: false };
 /** @type {null | Reaction} */
 export let active_reaction = null;
 
+/**
+ * The reaction whose dependencies are being collected. Unlike `active_reaction`, this
+ * stays set when tracking is temporarily disabled (for example, during a teardown).
+ * @type {null | Reaction}
+ */
+let updating_reaction = null;
+
 export let untracking = false;
 
 /** @param {null | Reaction} reaction */
@@ -640,6 +647,7 @@ export function update_reaction(reaction) {
 	var previous_view_read_versions = view_read_versions;
 	var previous_untracked_writes = untracked_writes;
 	var previous_reaction = active_reaction;
+	var previous_updating_reaction = updating_reaction;
 	var previous_sources = current_sources;
 	var previous_component_context = component_context;
 	var previous_untracking = untracking;
@@ -654,6 +662,7 @@ export function update_reaction(reaction) {
 	active_reaction = (flags & (BRANCH_EFFECT | ROOT_EFFECT)) === 0 ? reaction : null;
 
 	current_sources = null;
+	updating_reaction = reaction;
 	set_component_context(reaction.ctx);
 	untracking = false;
 	update_version = ++read_version;
@@ -691,33 +700,11 @@ export function update_reaction(reaction) {
 			}
 		}
 
-		// If we are returning to an previous reaction then
-		// we need to increment the read version to ensure that
-		// any dependencies in this reaction aren't marked with
-		// the same version
-		if (previous_reaction !== null && previous_reaction !== reaction) {
-			read_version++;
-
-			// update the `rv` of the previous reaction's deps — both existing and new —
-			// so that they are not added again
-			if (previous_reaction.deps !== null) {
-				for (let i = 0; i < previous_skipped_deps; i += 1) {
-					previous_reaction.deps[i].rv = read_version;
-				}
-			}
-
-			if (previous_deps !== null) {
-				for (const dep of previous_deps) {
-					dep.rv = read_version;
-				}
-			}
-
-			if (untracked_writes !== null) {
-				if (previous_untracked_writes === null) {
-					previous_untracked_writes = untracked_writes;
-				} else {
-					previous_untracked_writes.push(.../** @type {Source[]} */ (untracked_writes));
-				}
+		if (previous_reaction !== null && previous_reaction !== reaction && untracked_writes !== null) {
+			if (previous_untracked_writes === null) {
+				previous_untracked_writes = untracked_writes;
+			} else {
+				previous_untracked_writes.push(.../** @type {Source[]} */ (untracked_writes));
 			}
 		}
 
@@ -752,12 +739,32 @@ export function update_reaction(reaction) {
 			});
 		}
 
+		// A nested run advances the read version even if tracking was temporarily
+		// disabled. Refresh the suspended run's reads so that they aren't added again,
+		// and so that values read only by the nested run can still become dependencies.
+		if (previous_updating_reaction !== null && previous_updating_reaction !== reaction) {
+			read_version++;
+
+			if (previous_updating_reaction.deps !== null) {
+				for (let i = 0; i < previous_skipped_deps; i += 1) {
+					previous_updating_reaction.deps[i].rv = read_version;
+				}
+			}
+
+			if (previous_deps !== null) {
+				for (const dep of previous_deps) {
+					dep.rv = read_version;
+				}
+			}
+		}
+
 		reaction.f ^= REACTION_IS_UPDATING;
 		new_deps = previous_deps;
 		skipped_deps = previous_skipped_deps;
 		view_read_versions = previous_view_read_versions;
 		untracked_writes = previous_untracked_writes;
 		active_reaction = previous_reaction;
+		updating_reaction = previous_updating_reaction;
 		current_sources = previous_sources;
 		set_component_context(previous_component_context);
 		untracking = previous_untracking;
