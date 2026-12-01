@@ -93,8 +93,8 @@ function is_last_evaluated_expression(path, node) {
 		const parent = path[i];
 
 		if (parent.type === 'ConstTag') {
-			// {@const ...} tags are treated as deriveds and its contents should all get the preserve-reactivity treatment
-			return false;
+			// destructuring runs after the initializer expression inside the derived
+			return parent.declaration.declarations[0].id.type === 'Identifier';
 		}
 
 		// @ts-expect-error we could probably use a neater/more robust mechanism

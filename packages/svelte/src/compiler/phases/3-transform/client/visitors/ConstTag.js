@@ -102,7 +102,8 @@ function add_const_declaration(context, id, expression, metadata) {
 			metadata,
 			[id],
 			[b.stmt(b.assignment('=', id, expression))],
-			'let'
+			'let',
+			false
 		);
 	} else {
 		const { state } = context;

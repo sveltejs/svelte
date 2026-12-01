@@ -5,7 +5,7 @@
 /** @import { ExpressionMetadata } from '../../nodes.js' */
 /** @import { Scope } from '../../scope.js' */
 import * as b from '#compiler/builders';
-import { is_simple_expression, save } from '../../../utils/ast.js';
+import { is_simple_expression } from '../../../utils/ast.js';
 import {
 	PROPS_IS_LAZY_INITIAL,
 	PROPS_IS_IMMUTABLE,
@@ -163,7 +163,7 @@ export function async_thunk(body, metadata) {
  */
 export function create_derived(state, expression, metadata) {
 	if (metadata?.has_await) {
-		return save(b.call('$.async_derived', async_thunk(expression, metadata)));
+		return b.await(b.call('$.async_derived', async_thunk(expression, metadata)));
 	}
 
 	return b.call(state.analysis.runes ? '$.derived' : '$.derived_safe_equal', b.thunk(expression));
