@@ -2,4 +2,4 @@
 'svelte': patch
 ---
 
-fix: keep CSS attribute selector values parseable when printing
+fix: correctly print CSS attribute selector values that contain double quotes
