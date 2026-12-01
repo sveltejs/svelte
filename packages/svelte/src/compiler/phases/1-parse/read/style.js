@@ -118,7 +118,8 @@ function read_rule(parser) {
 			parent_rule: null,
 			has_local_selectors: false,
 			has_global_selectors: false,
-			is_global_block: false
+			is_global_block: false,
+			in_local_scope: false
 		}
 	};
 }
@@ -185,6 +186,7 @@ function read_selector(parser, inside_pseudo_class = false) {
 			metadata: {
 				is_global: false,
 				is_global_like: false,
+				is_local: false,
 				scoped: false
 			}
 		};
@@ -353,6 +355,7 @@ function read_selector(parser, inside_pseudo_class = false) {
 				metadata: {
 					rule: null,
 					is_global: false,
+					is_local: false,
 					used: false
 				}
 			};

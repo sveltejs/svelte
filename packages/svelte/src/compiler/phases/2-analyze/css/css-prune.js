@@ -91,6 +91,7 @@ const nesting_selector = {
 	metadata: {
 		is_global: false,
 		is_global_like: false,
+		is_local: false,
 		scoped: false
 	}
 };
@@ -112,6 +113,7 @@ const any_selector = {
 	metadata: {
 		is_global: false,
 		is_global_like: false,
+		is_local: false,
 		scoped: false
 	}
 };
@@ -164,12 +166,14 @@ export function prune(stylesheet, elements) {
 				});
 
 				for (const element of elements) {
-					element.metadata.scoped ||= !element.metadata.path.some(
-						(e) => e.type === 'RegularElement' || e.type === 'SvelteElement'
-					);
+					if (!is_inside_svelte_head(element)) {
+						element.metadata.scoped ||= !element.metadata.path.some(
+							(e) => e.type === 'RegularElement' || e.type === 'SvelteElement'
+						);
+					}
 				}
-				// we don't need to analyze this further
-				// apply_selector marks all elements scoped when a pseudoclassselector is present
+				// we don't need to analyze this further since
+				// apply_selector marks all elements scoped when a PseudoClassSelector is present
 				return;
 			}
 

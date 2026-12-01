@@ -23,3 +23,11 @@
 			color: skyblue;
 		}
 	}
+
+	@media (min-width: 1px) {
+		.svelte-xyz {
+			.a {
+				color: red
+			}
+		}
+	}

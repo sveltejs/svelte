@@ -1,5 +1,5 @@
 <style>
-	@media (min-width: 1px) {
+	@MEDIA (min-width: 1px) {
 		:local(.title) {
 			color: red;
 		}

@@ -1,4 +1,4 @@
-	@media (min-width: 1px) {
+	@MEDIA (min-width: 1px) {
 		.svelte-xyz .title {
 			color: red;
 		}

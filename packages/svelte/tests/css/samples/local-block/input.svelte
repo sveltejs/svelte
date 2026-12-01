@@ -28,4 +28,12 @@
 			color: skyblue;
 		}
 	}
+
+	@media (min-width: 1px) {
+		:local {
+			.a {
+				color: red
+			}
+		}
+	}
 </style>

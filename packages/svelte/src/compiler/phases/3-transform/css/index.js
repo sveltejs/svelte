@@ -348,7 +348,6 @@ const visitors = {
 				while (i--) {
 					const selector = relative_selector.selectors[i];
 
-					// at this point i == 0 because it must be the first one
 					if (selector.type === 'PseudoClassSelector' && selector.name === 'local') {
 						if (selector.args === null) {
 							context.state.code.update(selector.start, selector.start + ':local'.length, modifier);

@@ -372,13 +372,19 @@ A top-level `:local {...}` block can only contain rules, not declarations
 ### css_local_invalid_at_rule
 
 ```
-`:local(...)`/`:local {...}` can only be used inside `@media`, `@supports`, `@container` or `@layer` rules
+`:local` can only be used inside `@media`, `@supports`, `@container` or `@layer` rules
+```
+
+### css_local_invalid_global_placement
+
+```
+`:global` cannot be used inside `:local`
 ```
 
 ### css_local_invalid_placement
 
 ```
-`:local(...)`/`:local {...}` must be the first selector in a top-level rule and cannot be combined with others
+`:local` must be the first selector in a top-level rule and cannot be part of a compound selector
 ```
 
 ### css_local_invalid_selector

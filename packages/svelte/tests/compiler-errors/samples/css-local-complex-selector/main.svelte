@@ -1,11 +1,6 @@
 <style>
-	/* ok */
-	:local(.x) {
-		color: red;
-	}
-
 	/* not ok */
-	.card :local(.x) {
+	.x :local(.y) .z {
 		color: red;
 	}
 </style>

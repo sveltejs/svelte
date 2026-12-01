@@ -1,0 +1,3 @@
+	.svelte-xyz .c .a { color: red; }
+	.svelte-xyz .a .b { color: blue; }
+	.svelte-xyz > .a { color: green; }
