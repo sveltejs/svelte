@@ -95,10 +95,8 @@ export function add_async_declaration(
 		assignments.some((assignment) => has_await_expression(assignment));
 	const body = assignments.length === 1 ? assignments[0].expression : b.block(assignments);
 	run.thunks.push(
-		has_await
-			? has_pickled_await
-				? async_thunk(body, metadata.expression)
-				: b.arrow([], body, true)
-			: b.thunk(body)
+		has_pickled_await
+			? async_thunk(body, metadata.expression)
+			: b.thunk(body, has_await)
 	);
 }
