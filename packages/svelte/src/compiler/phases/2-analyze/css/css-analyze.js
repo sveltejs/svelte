@@ -85,21 +85,22 @@ const css_visitors = {
 			}
 		}
 
-		for (const relative_selector of node.children) {
+		for (let i = 0; i < node.children.length; i++) {
+			const relative_selector = node.children[i];
 			// ensure `:global(...)` do not lead to invalid css after `:global()` is removed
-			for (let i = 0; i < relative_selector.selectors.length; i++) {
-				const selector = relative_selector.selectors[i];
+			for (let j = 0; j < relative_selector.selectors.length; j++) {
+				const selector = relative_selector.selectors[j];
 
 				if (selector.type === 'PseudoClassSelector' && selector.name === 'global') {
 					const child = selector.args?.children[0].children[0];
 					// ensure `:global(element)` to be at the first position in a compound selector
-					if (child?.selectors[0].type === 'TypeSelector' && i !== 0) {
+					if (child?.selectors[0].type === 'TypeSelector' && j !== 0) {
 						e.css_global_invalid_selector_list(selector);
 					}
 
 					// ensure `:global(.class)` is not followed by a type selector, eg: `:global(.class)element`
-					if (relative_selector.selectors[i + 1]?.type === 'TypeSelector') {
-						e.css_type_selector_invalid_placement(relative_selector.selectors[i + 1]);
+					if (relative_selector.selectors[j + 1]?.type === 'TypeSelector') {
+						e.css_type_selector_invalid_placement(relative_selector.selectors[j + 1]);
 					}
 
 					// ensure `:global(...)`contains a single selector
@@ -133,11 +134,11 @@ const css_visitors = {
 						}
 					}
 
-					if (node.children.length > 1 || relative_selector.selectors.length > 1) {
+					if (i !== 0 || relative_selector.selectors.length > 1) {
 						e.css_local_invalid_placement(selector);
 					}
 
-					if (selector.args === null || selector.args.children.length > 1) {
+					if (selector.args !== null && selector.args.children.length > 1) {
 						e.css_local_invalid_selector(selector);
 					}
 				}
@@ -227,11 +228,24 @@ const css_visitors = {
 		node.metadata.parent_rule = context.state.rule;
 
 		// We gotta allow :global x, :global y because CSS preprocessors might generate that from :global { x, y {...} }
+		// Same with :local block
 		for (const complex_selector of node.prelude.children) {
 			let is_global_block = false;
 
 			for (let selector_idx = 0; selector_idx < complex_selector.children.length; selector_idx++) {
 				const child = complex_selector.children[selector_idx];
+				const is_lone = complex_selector.children.length === 1 && child.selectors.length === 1;
+
+				if (
+					is_lone &&
+					child.selectors[0].type === 'PseudoClassSelector' &&
+					child.selectors[0].name === 'local' &&
+					child.selectors[0].args === null
+				) {
+					const declaration = node.block.children.find((child) => child.type === 'Declaration');
+					if (declaration) e.css_local_block_invalid_declaration(declaration);
+				}
+
 				const idx = child.selectors.findIndex(is_global_block_selector);
 
 				if (is_global_block) {
@@ -263,11 +277,9 @@ const css_visitors = {
 						}
 
 						const declaration = node.block.children.find((child) => child.type === 'Declaration');
-						const is_lone_global =
-							complex_selector.children.length === 1 &&
-							complex_selector.children[0].selectors.length === 1; // just `:global`, not e.g. `:global x`
+						// is_lone = just `:global`, not e.g. `:global x`
 
-						if (is_lone_global && node.prelude.children.length > 1) {
+						if (is_lone && node.prelude.children.length > 1) {
 							// `:global, :global x { z { ... } }` would become `x { z { ... } }` which means `z` is always
 							// constrained by `x`, which is not what the user intended
 							e.css_global_block_invalid_list(node.prelude);
@@ -277,7 +289,7 @@ const css_visitors = {
 							declaration &&
 							// :global { color: red; } is invalid, but foo :global { color: red; } is valid
 							node.prelude.children.length === 1 &&
-							is_lone_global
+							is_lone
 						) {
 							e.css_global_block_invalid_declaration(declaration);
 						}

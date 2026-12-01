@@ -146,9 +146,9 @@ export function prune(stylesheet, elements) {
 				node.metadata.used = true;
 			}
 
-			// if it's :local then it should be by itself
+			// :local must be the first relative selector and the only selector in it
 			if (
-				selectors.length === 1 &&
+				selectors.length >= 1 &&
 				selectors[0].selectors.length === 1 &&
 				selectors[0].selectors[0].type === 'PseudoClassSelector' &&
 				selectors[0].selectors[0].name === 'local'
@@ -156,7 +156,7 @@ export function prune(stylesheet, elements) {
 				node.metadata.used = true;
 				selectors[0].metadata.scoped = true;
 
-				walk(node.metadata.rule.block, null, {
+				walk(/** @type {Compiler.AST.CSS.Node} */ (rule.block), null, {
 					ComplexSelector(node, context) {
 						node.metadata.used = true;
 						context.next();

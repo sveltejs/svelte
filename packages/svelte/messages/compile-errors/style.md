@@ -66,13 +66,17 @@ x y {
 
 > `:global(...)` must not contain type or universal selectors when used in a compound selector
 
+## css_local_block_invalid_declaration
+
+> A top-level `:local {...}` block can only contain rules, not declarations
+
 ## css_local_invalid_at_rule
 
-> `:local(...)` can only be used inside @media, @supports, @container or @layer rules
+> `:local(...)`/`:local {...}` can only be used inside `@media`, `@supports`, `@container` or `@layer` rules
 
 ## css_local_invalid_placement
 
-> `:local(...)` must be the only selector in a top-level rule
+> `:local(...)`/`:local {...}` must be the first selector in a top-level rule and cannot be combined with others
 
 ## css_local_invalid_selector
 

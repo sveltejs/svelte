@@ -1,7 +1,9 @@
 <style>
 	/* ok */
-	:local(.x) {
-		color: red;
+	:local {
+		.a {
+			color: red;
+		}
 	}
 
 	/* not ok */

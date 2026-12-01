@@ -1,11 +1,3 @@
-<script>
-	import Child from './child.svelte';
-</script>
-
-<div>
-	<Child class="title" />
-</div>
-
 <style>
 	@media (min-width: 1px) {
 		:local(.title) {

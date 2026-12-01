@@ -38,9 +38,10 @@ If a component defines `@keyframes`, the name is scoped to the component using t
 	}
 </style>
 ```
+
 ## :local(...)
 
-To _explicitely_ scope a rule as a descendent of this component, use the `:local(...)` modifier:
+To explicitly scope a rule as a descendant of this component, use the `:local(...)` modifier. The selector is kept as written and scoped to this component, so it applies whether or not it appears in this file's markup, and it is never reported as unused:
 
 ```svelte
 <div>
@@ -48,16 +49,25 @@ To _explicitely_ scope a rule as a descendent of this component, use the `:local
 </div>
 
 <style>
-	:local(.icon) {
-		/* applies to any `.icon` element inside this component's
-		   rendered markup, even if no `.icon` appears in this file,
-		   and is never reported as unused */
-		--icon-width: 1rem;
+	:local(.title) {
+		font-size: 1.25rem;
 	}
+</style>
+```
 
-	@media (width >= 40rem) {
-		:local(.icon) {
-			--icon-width: 1.5rem;
+## :local {...}
+
+To scope a group of rules the same way, use a `:local` block:
+
+```svelte
+<style>
+	:local {
+		.title {
+			font-size: 1.25rem;
+		}
+
+		.body {
+			color: gray;
 		}
 	}
 </style>

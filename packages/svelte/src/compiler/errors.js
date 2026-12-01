@@ -667,21 +667,30 @@ export function css_global_invalid_selector_list(node) {
 }
 
 /**
- * `:local(...)` can only be used inside @media, @supports, @container or @layer rules
+ * A top-level `:local {...}` block can only contain rules, not declarations
+ * @param {null | number | NodeLike} node
+ * @returns {never}
+ */
+export function css_local_block_invalid_declaration(node) {
+	e(node, 'css_local_block_invalid_declaration', `A top-level \`:local {...}\` block can only contain rules, not declarations\nhttps://svelte.dev/e/css_local_block_invalid_declaration`);
+}
+
+/**
+ * `:local(...)`/`:local {...}` can only be used inside `@media`, `@supports`, `@container` or `@layer` rules
  * @param {null | number | NodeLike} node
  * @returns {never}
  */
 export function css_local_invalid_at_rule(node) {
-	e(node, 'css_local_invalid_at_rule', `\`:local(...)\` can only be used inside @media, @supports, @container or @layer rules\nhttps://svelte.dev/e/css_local_invalid_at_rule`);
+	e(node, 'css_local_invalid_at_rule', `\`:local(...)\`/\`:local {...}\` can only be used inside \`@media\`, \`@supports\`, \`@container\` or \`@layer\` rules\nhttps://svelte.dev/e/css_local_invalid_at_rule`);
 }
 
 /**
- * `:local(...)` must be the only selector in a top-level rule
+ * `:local(...)`/`:local {...}` must be the first selector in a top-level rule and cannot be combined with others
  * @param {null | number | NodeLike} node
  * @returns {never}
  */
 export function css_local_invalid_placement(node) {
-	e(node, 'css_local_invalid_placement', `\`:local(...)\` must be the only selector in a top-level rule\nhttps://svelte.dev/e/css_local_invalid_placement`);
+	e(node, 'css_local_invalid_placement', `\`:local(...)\`/\`:local {...}\` must be the first selector in a top-level rule and cannot be combined with others\nhttps://svelte.dev/e/css_local_invalid_placement`);
 }
 
 /**

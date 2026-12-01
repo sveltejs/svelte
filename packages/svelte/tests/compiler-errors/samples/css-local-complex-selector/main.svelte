@@ -5,7 +5,7 @@
 	}
 
 	/* not ok */
-	:local(.x) .div {
+	.card :local(.x) {
 		color: red;
 	}
 </style>

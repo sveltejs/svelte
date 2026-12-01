@@ -2,4 +2,4 @@
 "svelte": minor
 ---
 
-feat: add :local(...) css selector
+feat: add :local(...) and :local {...} css selector
