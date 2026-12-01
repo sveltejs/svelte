@@ -211,6 +211,16 @@ This can happen if you render a hydratable on the client that was not rendered o
 Failed to hydrate the application
 ```
 
+### invalid_bundler_config
+
+```
+Svelte's DOM operations have not been initialized. This can happen if a bundler incorrectly removes side-effect-only imports. Check the `sideEffects` setting in your package.json
+```
+
+Svelte relies on side-effect-only imports to initialize its DOM operations and enable runtime features. If a library bundles Svelte into its distribution and marks those files as side-effect-free (for example, with `"sideEffects": false` or `"sideEffects": ["**/*.css"]`), the consuming app's bundler may remove these imports.
+
+If you maintain the library, prefer leaving `svelte` external rather than bundling it. If you are using a library that bundles Svelte, ask its maintainers to correct its packaging configuration.
+
 ### invalid_snippet
 
 ```

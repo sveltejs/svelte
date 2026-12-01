@@ -522,8 +522,9 @@ export function increment_pending() {
 	boundary?.update_effect_pending(1);
 
 	return () => {
-		merge_target(batch).decrement(effect);
+		// Update the pending source before the batch can flush and commit the resolved content.
 		boundary?.update_effect_pending(-1);
+		merge_target(batch).decrement(effect);
 	};
 }
 

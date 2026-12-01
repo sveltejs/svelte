@@ -316,6 +316,7 @@ export function analyze_module(source, options) {
 			fragment: null,
 			parent_element: null,
 			in_declaration_tag: false,
+			declaration_tag_function_depth: -1,
 			reactive_statement: null,
 			derived_function_depth: -1
 		},
@@ -743,6 +744,7 @@ export function analyze_component(root, source, options) {
 				fragment: ast === template.ast ? ast : null,
 				parent_element: null,
 				in_declaration_tag: false,
+				declaration_tag_function_depth: -1,
 				has_props_rune: false,
 				component_slots: new Set(),
 				expression: null,
@@ -811,6 +813,7 @@ export function analyze_component(root, source, options) {
 				fragment: ast === template.ast ? ast : null,
 				parent_element: null,
 				in_declaration_tag: false,
+				declaration_tag_function_depth: -1,
 				has_props_rune: false,
 				ast_type: ast === instance.ast ? 'instance' : ast === template.ast ? 'template' : 'module',
 				reactive_statement: null,

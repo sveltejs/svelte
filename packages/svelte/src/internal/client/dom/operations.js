@@ -31,10 +31,11 @@ export var $document;
 /** @type {boolean} */
 export var is_firefox;
 
+// If the side-effect import was removed by a bundler, report why DOM traversal cannot work.
 /** @type {() => Node | null} */
-var first_child_getter;
+var first_child_getter = e.invalid_bundler_config;
 /** @type {() => Node | null} */
-var next_sibling_getter;
+var next_sibling_getter = e.invalid_bundler_config;
 
 /**
  * Initialize these lazily to avoid issues when using the runtime in a server context
