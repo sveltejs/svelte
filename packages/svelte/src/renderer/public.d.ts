@@ -2,9 +2,8 @@ export type {
 	Renderer,
 	RendererConnection,
 	RendererNodes,
-	RendererElement,
-	RendererAttributes,
-	RendererElementsOf,
+	RendererTag,
+	RendererTagsOf,
 	NodeType
 } from '../internal/client/custom-renderer/types.js';
 

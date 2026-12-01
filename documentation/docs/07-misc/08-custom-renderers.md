@@ -417,21 +417,21 @@ If you don't, the node types are inferred from the return types of `createFragme
 
 The `Renderer` type is exported from `svelte/renderer` too, for code that works with renderers, such as a function that wraps one. It takes the same record of node types: `Renderer<{ fragment: ...; element: ...; text: ...; comment: ... }>`.
 
-### Typing elements
+### Typing tags
 
-To let tooling type check the components that use your renderer, add an `elements` key to the record. Each entry describes an element: the `attributes` it accepts, and optionally the `node` that `bind:this` and [attachments](@attach) receive (if omitted, it's the renderer's `element` type). `RendererAttributes` provides the attributes every element accepts — `class`, `style` and attachments:
+To let tooling type check the components that use your renderer, add a `tags` key to the record. Each entry describes a tag (an element): the `attributes` it accepts, and optionally the `node` that `bind:this` and [attachments](@attach) receive (if omitted, it's the renderer's `element` type):
 
 ```ts
 // @noErrors
-import { createRenderer, type RendererAttributes } from 'svelte/renderer';
+import { createRenderer } from 'svelte/renderer';
 
-export interface ThreeElements {
+export interface ThreeTags {
 	mesh: {
-		attributes: RendererAttributes<Mesh> & { position?: [number, number, number] };
+		attributes: { position?: [number, number, number] };
 		node: Mesh;
 	};
 	group: {
-		attributes: RendererAttributes<SceneObject>;
+		attributes: {};
 	};
 }
 
@@ -440,21 +440,23 @@ export default createRenderer<{
 	element: SceneObject;
 	text: SceneText;
 	comment: SceneMarker;
-	elements: ThreeElements;
+	tags: ThreeTags;
 }>({
 	// ...
 });
 ```
 
-This only affects the types — `createRenderer` returns its argument unchanged. Since the typings belong to the renderer's default export, they apply however the component refers to the renderer module. They can be read back with `RendererElementsOf<typeof renderer>`.
+Attachments are always accepted, so you don't need to list them. Other attributes, including `class` and `style`, are only accepted if you list them — if your renderer supports them, add them to the tags that use them.
 
-Exporting the interface lets users add their own elements with [declaration merging](https://www.typescriptlang.org/docs/handbook/declaration-merging.html):
+This only affects the types — `createRenderer` returns its argument unchanged. Since the typings belong to the renderer's default export, they apply however the component refers to the renderer module. They can be read back with `RendererTagsOf<typeof renderer>`.
+
+Exporting the interface lets users add their own tags with [declaration merging](https://www.typescriptlang.org/docs/handbook/declaration-merging.html):
 
 ```ts
 // @noErrors
 declare module 'three-renderer' {
-	interface ThreeElements {
-		myCustomObject: { attributes: RendererAttributes<SceneObject> & { speed?: number } };
+	interface ThreeTags {
+		myCustomObject: { attributes: { speed?: number } };
 	}
 }
 ```

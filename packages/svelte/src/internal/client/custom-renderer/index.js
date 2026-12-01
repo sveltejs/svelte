@@ -1,17 +1,17 @@
 /** @import { CreatedRendererNodes, Renderer, RendererNodes } from "./types.js" */
 
-// In the parameter, `elements` is optional rather than `elements: undefined` when there are no element typings,
-// so that existing renderers (whose records have no `elements` key) can be passed in, including with
-// `exactOptionalPropertyTypes`. When an existing renderer with element typings is passed in, `TElements`
+// In the parameter, `tags` is optional rather than `tags: undefined` when there are no tag typings,
+// so that existing renderers (whose records have no `tags` key) can be passed in, including with
+// `exactOptionalPropertyTypes`. When an existing renderer with tag typings is passed in, `TTags`
 // is inferred from it, so its typings are kept.
 //
 // Keep the parameter's record a plain object type. Don't build it with an intersection or a conditional type
-// (e.g. to only add `elements` when there are typings): `Renderer` reads node types as `N['fragment']` etc.,
+// (e.g. to only add `tags` when there are typings): `Renderer` reads node types as `N['fragment']` etc.,
 // which TypeScript can't resolve on those, so the node types would no longer be inferred from the
 // `create*` methods and would all become `object`.
 //
-// The return type isn't used for inference, so it can be exact: `elements` is required when there are element
-// typings, so that the result can be assigned to `Renderer<{ ...; elements: X }>` (see `CreatedRendererNodes`).
+// The return type isn't used for inference, so it can be exact: `tags` is required when there are tag
+// typings, so that the result can be assigned to `Renderer<{ ...; tags: X }>` (see `CreatedRendererNodes`).
 
 /**
  * Creates a custom renderer.
@@ -26,15 +26,15 @@
  * });
  * ```
  *
- * The record can also include the typings of the renderer's elements, which tooling uses to
+ * The record can also include the typings of the renderer's tags (elements), which tooling uses to
  * type check the components that use the renderer. They only affect the types:
  *
  * ```ts
- * interface MyElements {
- * 	box: { attributes: RendererAttributes<MyBox> & { size?: number }; node: MyBox };
+ * interface MyTags {
+ * 	box: { attributes: { size?: number }; node: MyBox };
  * }
  *
- * const renderer = createRenderer<{ fragment: MyFragment; element: MyElement; text: MyText; comment: MyComment; elements: MyElements }>({
+ * const renderer = createRenderer<{ fragment: MyFragment; element: MyElement; text: MyText; comment: MyComment; tags: MyTags }>({
  * 	// ...
  * });
  * ```
@@ -46,11 +46,11 @@
  * @template {object} [TElement=N['element']]
  * @template {object} [TText=N['text']]
  * @template {object} [TComment=N['comment']]
- * @template [TElements=N extends { elements?: infer E extends object } ? E : undefined]
- * @param {Renderer<{ fragment: TFragment; element: TElement; text: TText; comment: TComment; elements?: TElements }>} renderer
- * @returns {Renderer<CreatedRendererNodes<TFragment, TElement, TText, TComment, TElements>>}
+ * @template [TTags=N extends { tags?: infer T extends object } ? T : undefined]
+ * @param {Renderer<{ fragment: TFragment; element: TElement; text: TText; comment: TComment; tags?: TTags }>} renderer
+ * @returns {Renderer<CreatedRendererNodes<TFragment, TElement, TText, TComment, TTags>>}
  */
 export function createRenderer(renderer) {
-	// the return type only differs from the parameter's in how it describes `elements`, which doesn't exist at runtime
+	// the return type only differs from the parameter's in how it describes `tags`, which doesn't exist at runtime
 	return /** @type {any} */ (renderer);
 }

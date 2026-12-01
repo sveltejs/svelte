@@ -2752,7 +2752,6 @@ declare module 'svelte/reactivity/window' {
 }
 
 declare module 'svelte/renderer' {
-	import type { Attachment } from 'svelte/attachments';
 	/**
 	 * A custom renderer. `N` describes the types of the renderer's nodes, for example:
 	 *
@@ -2762,9 +2761,9 @@ declare module 'svelte/renderer' {
 	 */
 	export type Renderer<N extends RendererNodes = RendererNodes> = {
 		/**
-		 * The record of node types, including the element typings passed as `elements`.
+		 * The record of node types, including the tag typings passed as `tags`.
 		 * This property only exists in the types: it is never set at runtime, so don't read or set it.
-		 * Use `RendererElementsOf` to get the element typings.
+		 * Use `RendererTagsOf` to get the tag typings.
 		 *
 		 * The key is a string (rather than a symbol) so that tooling can read it structurally,
 		 * without importing anything from `svelte/renderer`.
@@ -2891,101 +2890,84 @@ declare module 'svelte/renderer' {
 		text: object;
 		comment: object;
 		/**
-		 * Optional typings for the elements of the renderer, used to type check the components that use it.
-		 * Each key is an element name, and each value describes the element (see `RendererElement`).
+		 * Optional typings for the tags (elements) of the renderer, used to type check the components that use it.
+		 * Each key is a tag name, and each value describes the tag (see `RendererTag`).
 		 *
-		 * This only affects the types, and can be read back with `RendererElementsOf`.
+		 * This only affects the types, and can be read back with `RendererTagsOf`.
 		 */
-		// `unknown` rather than `object`, so that a record with `elements?: undefined` (as created by
-		// `createRenderer` without element typings) satisfies it with `exactOptionalPropertyTypes`
-		elements?: unknown;
+		// `unknown` rather than `object`, so that a record with `tags?: undefined` (as in the parameter of
+		// `createRenderer` without tag typings) satisfies it with `exactOptionalPropertyTypes`
+		tags?: unknown;
 	};
 
 	export type NodeType = 'fragment' | 'element' | 'text' | 'comment';
 
 	/**
-	 * Describes an element of a custom renderer, as an entry of the `elements` record passed to `createRenderer`:
+	 * Describes a tag of a custom renderer, as an entry of the `tags` record passed to `createRenderer`:
 	 *
 	 * ```ts
-	 * export interface ThreeElements {
-	 * 	mesh: { attributes: RendererAttributes<Mesh> & { position?: [number, number, number] }; node: Mesh };
+	 * export interface ThreeTags {
+	 * 	mesh: { attributes: { position?: [number, number, number] }; node: Mesh };
 	 * 	// `node` defaults to the renderer's `element` type
-	 * 	group: { attributes: RendererAttributes<Group> };
+	 * 	group: { attributes: {} };
 	 * }
 	 * ```
 	 */
-	export type RendererElement = {
-		/** The attributes the element accepts */
+	export type RendererTag = {
+		/** The attributes the tag accepts. Attachments are always accepted, and don't need to be listed */
 		attributes?: object;
 		/** The node that `bind:this` and attachments receive. Defaults to the renderer's `element` type */
 		node?: object;
 	};
 
 	/**
-	 * The attributes that every element of a custom renderer can accept: `class` and `style`,
-	 * and attachments (which receive `TNode`). Svelte always passes `class` and `style` to the renderer
-	 * as strings, after resolving `class` arrays and objects, `class:` and `style:` directives,
-	 * and scoped CSS classes. Combine it with the element's own attributes:
-	 *
-	 * ```ts
-	 * type MeshAttributes = RendererAttributes<Mesh> & { position?: [number, number, number] };
-	 * ```
-	 */
-	export type RendererAttributes<TNode> = {
-		class?: string | import('clsx').ClassArray | import('clsx').ClassDictionary | undefined | null;
-		style?: string | undefined | null;
-		// allow any attachment and falsy values (by using false we prevent the usage of booleans values by themselves)
-		[key: symbol]: Attachment<TNode> | false | undefined | null;
-	};
-
-	/**
-	 * The element typings of a renderer, as passed in the `elements` key of its node types,
+	 * The tag typings of a renderer, as passed in the `tags` key of its node types,
 	 * or `undefined` if it doesn't have any:
 	 *
 	 * ```ts
 	 * import renderer from 'three-renderer';
 	 *
-	 * type Elements = RendererElementsOf<typeof renderer>; // ThreeElements
+	 * type Tags = RendererTagsOf<typeof renderer>; // ThreeTags
 	 * ```
 	 */
-	export type RendererElementsOf<R> = R extends { readonly '~nodes'?: infer N }
+	export type RendererTagsOf<R> = R extends { readonly '~nodes'?: infer N }
 		? // `Renderer<any>`
 			0 extends 1 & N
 			? undefined
-			: N extends { elements?: infer E }
-				? // `unknown` when the record has no `elements` key, `undefined` (or `never`) when it's `elements?: undefined`
-					unknown extends E
+			: N extends { tags?: infer T }
+				? // `unknown` when the record has no `tags` key, `undefined` (or `never`) when it's `tags?: undefined`
+					unknown extends T
 					? undefined
-					: [Exclude<E, undefined>] extends [never]
+					: [Exclude<T, undefined>] extends [never]
 						? undefined
-						: Exclude<E, undefined>
+						: Exclude<T, undefined>
 				: undefined
 		: undefined;
 
-	// The record of node types of a renderer returned by `createRenderer`: `elements` is required when there are
-	// element typings (so the result can be assigned to `Renderer<{ ...; elements: X }>`), and absent otherwise
-	// (so the result is the same as a renderer created without element typings). `TElements` is `unknown` or
-	// `undefined` when there are none, and may include `undefined` when inferred from an optional `elements`
+	// The record of node types of a renderer returned by `createRenderer`: `tags` is required when there are
+	// tag typings (so the result can be assigned to `Renderer<{ ...; tags: X }>`), and absent otherwise
+	// (so the result is the same as a renderer created without tag typings). `TTags` is `unknown` or
+	// `undefined` when there are none, and may include `undefined` when inferred from an optional `tags`
 	type CreatedRendererNodes<
 		TFragment extends object,
 		TElement extends object,
 		TText extends object,
 		TComment extends object,
-		TElements
-	> = unknown extends TElements
+		TTags
+	> = unknown extends TTags
 		? { fragment: TFragment; element: TElement; text: TText; comment: TComment }
-		: [Exclude<TElements, undefined>] extends [never]
+		: [Exclude<TTags, undefined>] extends [never]
 			? { fragment: TFragment; element: TElement; text: TText; comment: TComment }
 			: {
 					fragment: TFragment;
 					element: TElement;
 					text: TText;
 					comment: TComment;
-					elements: Exclude<TElements, undefined>;
+					tags: Exclude<TTags, undefined>;
 				};
 
 	// Any of the renderer's nodes. This is deliberately not `N[NodeType]`: indexing with a union makes
-	// TypeScript treat `Renderer` as invariant in `N`, so `Renderer<N & { elements: ... }>` wouldn't be
+	// TypeScript treat `Renderer` as invariant in `N`, so `Renderer<N & { tags: ... }>` wouldn't be
 	// assignable to `Renderer<N>`
 	type AnyNode<N extends RendererNodes> = N['fragment'] | N['element'] | N['text'] | N['comment'];
 	/**
@@ -3001,15 +2983,15 @@ declare module 'svelte/renderer' {
 	 * });
 	 * ```
 	 *
-	 * The record can also include the typings of the renderer's elements, which tooling uses to
+	 * The record can also include the typings of the renderer's tags (elements), which tooling uses to
 	 * type check the components that use the renderer. They only affect the types:
 	 *
 	 * ```ts
-	 * interface MyElements {
-	 * 	box: { attributes: RendererAttributes<MyBox> & { size?: number }; node: MyBox };
+	 * interface MyTags {
+	 * 	box: { attributes: { size?: number }; node: MyBox };
 	 * }
 	 *
-	 * const renderer = createRenderer<{ fragment: MyFragment; element: MyElement; text: MyText; comment: MyComment; elements: MyElements }>({
+	 * const renderer = createRenderer<{ fragment: MyFragment; element: MyElement; text: MyText; comment: MyComment; tags: MyTags }>({
 	 * 	// ...
 	 * });
 	 * ```
@@ -3017,15 +2999,15 @@ declare module 'svelte/renderer' {
 	 * Only the first type parameter is meant to be passed; the others exist so that the node types can be
 	 * inferred from the methods (TypeScript can't infer the record itself from them).
 	 * */
-	export function createRenderer<N extends RendererNodes = RendererNodes, TFragment extends object = N["fragment"], TElement extends object = N["element"], TText extends object = N["text"], TComment extends object = N["comment"], TElements = N extends {
-		elements?: infer E extends object;
-	} ? E : undefined>(renderer: Renderer<{
+	export function createRenderer<N extends RendererNodes = RendererNodes, TFragment extends object = N["fragment"], TElement extends object = N["element"], TText extends object = N["text"], TComment extends object = N["comment"], TTags = N extends {
+		tags?: infer T extends object;
+	} ? T : undefined>(renderer: Renderer<{
 		fragment: TFragment;
 		element: TElement;
 		text: TText;
 		comment: TComment;
-		elements?: TElements;
-	}>): Renderer<CreatedRendererNodes<TFragment, TElement, TText, TComment, TElements>>;
+		tags?: TTags;
+	}>): Renderer<CreatedRendererNodes<TFragment, TElement, TText, TComment, TTags>>;
 
 	export {};
 }
