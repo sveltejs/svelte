@@ -318,7 +318,7 @@ export class Boundary {
 			try {
 				this.#main_effect = this.#run(() => branch(() => this.#children(anchor)));
 
-				if (!async_mode_flag || this.is_ready(Batch.ensure())) {
+				if (!async_mode_flag || this.is_ready()) {
 					this.reveal();
 				} else {
 					pending_boundaries.add(this);
@@ -345,11 +345,7 @@ export class Boundary {
 
 			const pending = async_mode_flag ? this.#props.pending : undefined;
 
-			// we use `Batch.ensure()` rather than `current_batch` because a Cartesian demon
-			// might have called `flushSync()` while we created `#main_effect`, in which case
-			// `current_batch` will either be `null` or (if an `$effect` was scheduled)
-			// the next batch, in which the boundary will be revealed
-			if (pending && !this.is_ready(Batch.ensure())) {
+			if (pending && !this.is_ready()) {
 				this.is_pending = true;
 				var fragment = (this.#offscreen_fragment = create_fragment());
 				move_effect(this.#main_effect, fragment);
@@ -399,7 +395,11 @@ export class Boundary {
 	/**
 	 * @param {Batch} batch
 	 */
-	is_ready(batch) {
+	is_ready(batch = Batch.ensure()) {
+		// We use `Batch.ensure()` rather than `current_batch` because a Cartesian demon
+		// might have called `flushSync()` while we created `#main_effect`, in which case
+		// `current_batch` will either be `null` or (if an `$effect` was scheduled)
+		// the next batch, in which the boundary will be revealed.
 		return batch.is_boundary_ready(/** @type {Effect} */ (this.#main_effect));
 	}
 
