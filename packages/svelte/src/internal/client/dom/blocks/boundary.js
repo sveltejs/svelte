@@ -318,14 +318,8 @@ export class Boundary {
 			try {
 				this.#main_effect = this.#run(() => branch(() => this.#children(anchor)));
 
-				if (this.is_ready(/** @type {Batch} */ (current_batch))) {
-					this.is_pending = false;
-					insert_before(this.#anchor, fragment);
-					this.#offscreen_fragment = null;
-
-					pause_effect(/** @type {Effect} */ (this.#pending_effect), () => {
-						this.#pending_effect = null;
-					});
+				if (!async_mode_flag || this.is_ready(Batch.ensure())) {
+					this.reveal();
 				} else {
 					pending_boundaries.add(this);
 				}
@@ -345,13 +339,15 @@ export class Boundary {
 		try {
 			this.local_pending_count = 0;
 
+			var batch = current_batch;
+
 			this.#main_effect = branch(() => {
 				this.#children(this.#anchor);
 			});
 
 			const pending = async_mode_flag ? this.#props.pending : undefined;
 
-			if (pending && !this.is_ready(/** @type {Batch} */ (current_batch))) {
+			if (pending && !this.is_ready(current_batch ?? (batch?.linked ? batch : Batch.ensure()))) {
 				this.is_pending = true;
 				var fragment = (this.#offscreen_fragment = create_fragment());
 				move_effect(this.#main_effect, fragment);
@@ -406,16 +402,20 @@ export class Boundary {
 	}
 
 	/**
-	 * @param {Effect[]} effects
+	 * @param {Effect[] | null} [effects]
 	 */
-	reveal(effects) {
+	reveal(effects = null) {
 		this.is_pending = false;
 		if (async_mode_flag) pending_boundaries.delete(this);
 
 		// Add any deferred effects to the batch's effect queue
 		for (const effect of this.#effects) {
-			set_signal_status(effect, DIRTY);
-			effects.push(effect);
+			if (effects !== null) {
+				set_signal_status(effect, DIRTY);
+				effects.push(effect);
+			} else {
+				Batch.ensure().schedule(effect, DIRTY);
+			}
 		}
 
 		this.#effects.length = 0;

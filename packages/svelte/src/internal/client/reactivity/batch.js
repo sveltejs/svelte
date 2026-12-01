@@ -424,6 +424,8 @@ export class Batch {
 			}
 		}
 
+		// When `root` is provided, only effects inside that boundary can block it;
+		// effects elsewhere walk up to `null`, so `e === root` is `false`.
 		return e === root;
 	}
 
@@ -737,6 +739,12 @@ export class Batch {
 			return earlier_batch;
 		}
 
+		// The results of this batch are about to become the real-world state
+		this.#release_records(true);
+
+		// append/remove/resume branches
+		this.#run_callbacks(this.#commit_callbacks);
+
 		if (async_mode_flag && pending_boundaries.size > 0) {
 			for (const boundary of pending_boundaries) {
 				if (boundary.is_ready(this)) {
@@ -744,12 +752,6 @@ export class Batch {
 				}
 			}
 		}
-
-		// The results of this batch are about to become the real-world state
-		this.#release_records(true);
-
-		// append/remove branches
-		this.#run_callbacks(this.#commit_callbacks);
 
 		var was_flushing_effects = is_flushing_effects;
 		var previous_captured_writes = captured_writes;
