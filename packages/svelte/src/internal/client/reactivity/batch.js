@@ -469,6 +469,16 @@ export class Batch {
 	}
 
 	/**
+	 * A root that left the tree while this batch was traversing it. The markers leading into it
+	 * have no traversal left to consume them, so it has to be traversed as a root of its own
+	 * @param {Effect} effect
+	 */
+	detach(effect) {
+		set_signal_status(effect, MAYBE_DIRTY);
+		this.#scheduled.push(effect);
+	}
+
+	/**
 	 * Convert the effects that were scheduled in this batch into the root effects
 	 * that need to be traversed, marking the path to each effect (by clearing the
 	 * `CLEAN` flag on ancestor branches) so that the traversal can find them.

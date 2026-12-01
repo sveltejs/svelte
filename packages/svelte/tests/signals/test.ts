@@ -2748,4 +2748,61 @@ describe('signals', () => {
 			disable_async_mode_flag();
 		}
 	});
+
+	it('keeps running effects in a root that a parent rerun detaches mid-traversal', () => {
+		push({}, true);
+
+		const a = state(0);
+		const b = state(0);
+
+		let made = 0;
+		let runs = 0;
+		let last_b = -1;
+		const roots: Array<() => void> = [];
+
+		const destroy = effect_root(() => {
+			user_pre_effect(() => {
+				if ($.get(a) >= made) {
+					made++;
+					const first = made === 1;
+
+					roots.push(
+						effect_root(() => {
+							user_pre_effect(() => {
+								if (first) {
+									last_b = $.get(b);
+									runs++;
+								}
+							});
+						})
+					);
+				}
+			});
+		});
+
+		pop();
+		flushSync();
+
+		try {
+			assert.equal(runs, 1);
+			assert.equal(last_b, 0);
+
+			// `a` and `b` change in the same flush, so the root that reads `b` is detached
+			// by the parent's rerun before traversal reaches it
+			set(a, 1);
+			set(b, 1);
+			flushSync();
+			assert.equal(runs, 2);
+			assert.equal(last_b, 1);
+
+			set(b, 2);
+			flushSync();
+			assert.equal(runs, 3);
+			assert.equal(last_b, 2);
+		} finally {
+			for (const undo of roots) undo();
+			destroy();
+			flushSync();
+		}
+	});
 });
