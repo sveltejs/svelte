@@ -363,13 +363,17 @@ export class Batch {
 	}
 
 	/**
-	 * Whether `effect` is a branch that this batch skips, or that only exists offscreen for other batches
+	 * Whether `effect` is a branch that this batch skips, that only exists offscreen for other batches,
+	 * or that a batch whose writes are part of this batch's view skips (unless this batch selected it)
 	 * @param {Effect} effect
 	 */
 	#skips(effect) {
+		if (this.#skipped_branches.has(effect)) return true;
+		if (this.#unskipped_branches.has(effect)) return false;
+
 		return (
-			this.#skipped_branches.has(effect) ||
-			((effect.f & EFFECT_OFFSCREEN) !== 0 && !this.#unskipped_branches.has(effect))
+			(effect.f & EFFECT_OFFSCREEN) !== 0 ||
+			this.folded.some((batch) => batch.#skipped_branches.has(effect))
 		);
 	}
 
