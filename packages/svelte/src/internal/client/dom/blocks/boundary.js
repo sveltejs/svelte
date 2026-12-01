@@ -322,12 +322,6 @@ export class Boundary {
 
 				if (!async_mode_flag || this.is_ready(batch)) {
 					this.reveal();
-
-					for (const e of this.#effects) {
-						batch.schedule(e, DIRTY);
-					}
-
-					this.#effects.length = 0;
 				} else {
 					pending_boundaries.add(this);
 				}
