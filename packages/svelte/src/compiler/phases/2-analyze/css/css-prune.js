@@ -158,6 +158,13 @@ export function prune(stylesheet, elements) {
 				node.metadata.used = true;
 				selectors[0].metadata.scoped = true;
 
+				walk(node, null, {
+					ComplexSelector(node, context) {
+						node.metadata.used = true;
+						context.next();
+					}
+				});
+
 				walk(/** @type {Compiler.AST.CSS.Node} */ (rule.block), null, {
 					ComplexSelector(node, context) {
 						node.metadata.used = true;

@@ -1,3 +1,4 @@
 	.svelte-xyz .c .a { color: red; }
 	.svelte-xyz .a .b { color: blue; }
 	.svelte-xyz > .a { color: green; }
+	.svelte-xyz .a :is(.b, .c) { color: grey; }
