@@ -5,13 +5,13 @@ export default test({
 		const [button] = target.querySelectorAll('button');
 		button.click();
 
-		const [correct_during_dispatch, get_current_target] = logs;
+		const [element, fn] = logs;
 
 		// still proxied to the element while the handler runs
-		assert.equal(correct_during_dispatch, true);
+		assert.equal(element, button);
 
 		// but the getter outlives the dispatch, so it falls back to the document instead
 		// of keeping the last target of the path reachable
-		assert.equal(get_current_target() === window.document, true);
+		assert.equal(fn(), window.document);
 	}
 });
