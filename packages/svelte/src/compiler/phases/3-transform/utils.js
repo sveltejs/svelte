@@ -11,7 +11,8 @@ import { walk } from 'zimmerframe';
 import { extract_identifiers } from '../../utils/ast.js';
 import check_graph_for_cycles from '../../utils/check_graph_for_cycles.js';
 import is_reference from 'is-reference';
-import { set_scope } from '../scope.js';
+import { is_inspect_tag, set_scope } from '../scope.js';
+import { dev } from '../../state.js';
 
 /**
  * Match Svelte 4 behaviour by sorting ConstTag nodes in topological order
@@ -145,8 +146,18 @@ export function clean_nodes(
 	/** @type {AST.SvelteNode[]} */
 	const regular = [];
 
+	/** @type {AST.SvelteNode[]} */
+	const inspections = [];
+
 	for (const node of nodes) {
 		if (node.type === 'Comment' && !preserve_comments) {
+			continue;
+		}
+
+		if (is_inspect_tag(node, state.scope)) {
+			if (dev) {
+				inspections.push(node);
+			}
 			continue;
 		}
 
@@ -167,6 +178,10 @@ export function clean_nodes(
 			regular.push(node);
 		}
 	}
+
+	// Register declaration transforms before visiting inspections that reference them
+	// TODO 6.0 we can likely get rid of this when we get rid of `{@const ...}`
+	hoisted.push(...inspections);
 
 	let trimmed = regular;
 
