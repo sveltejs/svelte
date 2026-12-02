@@ -13,7 +13,7 @@ Declaration tags define local variables inside markup with `const` or `let`:
 
 {#each boxes as box}
 	{const area = box.width * box.height}
-	{const label = `${box.width} ⨉ ${box.height} = ${area}`}
+	{const label = `${box.width} × ${box.height} = ${area}`}
 
 	<p>{label}</p>
 {/each}
@@ -70,3 +70,5 @@ Declaration tags can be used anywhere inside the component. They can reference v
 {hello} <!-- 'hello' -->
 ```
 <!-- codeblock:end -->
+
+> [!NOTE] Since declaration tags run before the rest of the block is rendered, you can put them after the expressions that use them (though for readability's sake you probably shouldn't).
