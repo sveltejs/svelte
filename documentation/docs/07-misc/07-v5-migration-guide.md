@@ -731,6 +731,22 @@ Content inside component tags becomes a snippet prop called `children`. You cann
 
 Some breaking changes only apply once your component is in runes mode.
 
+### State is proxied
+
+Objects and arrays declared with `$state` are deeply reactive [proxies](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Proxy), not the plain objects you passed in. Third-party APIs — and some built-ins like `structuredClone` — may not accept a proxy and can throw errors or behave unexpectedly when given one.
+
+If you need a plain, static copy of your state to pass to such an API, use [`$state.snapshot`]($state.snapshot):
+
+```js
+let user = $state({ name: 'Ada' });
+
+// may fail, because `user` is a proxy rather than a plain object
+structuredClone(user);
+
+// works — snapshot returns a plain object
+structuredClone($state.snapshot(user));
+```
+
 ### Bindings to component exports are not allowed
 
 Exports from runes mode components cannot be bound to directly. For example, having `export const foo = ...` in component `A` and then doing `<A bind:foo />` causes an error. Use `bind:this` instead — `<A bind:this={a} />` — and access the export as `a.foo`. This change makes things easier to reason about, as it enforces a clear separation between props and exports.
