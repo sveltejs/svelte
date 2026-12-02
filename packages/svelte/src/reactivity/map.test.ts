@@ -500,6 +500,26 @@ test('derived that misses get() and inserts inside untrack still updates on late
 	cleanup();
 });
 
+test('value iteration before an untracked insertion updates on later set()', () => {
+	const map = new SvelteMap<number, string>();
+	const log: string[][] = [];
+	const d = derived(() => {
+		const values = [...map.values()];
+		if (!values.length) untrack(() => map.set(1, 'pending'));
+		return values.length ? values : ['pending'];
+	});
+
+	const cleanup = effect_root(() => {
+		render_effect(() => {
+			log.push(get(d));
+		});
+	});
+
+	flushSync(() => map.set(1, 'ready'));
+	assert.deepEqual(log, [['pending'], ['ready']]);
+	cleanup();
+});
+
 test('disconnected derived that inserts a missing key inside untrack updates on later set()', () => {
 	const map = new SvelteMap<number, string>();
 	const d = derived(() => {

@@ -269,6 +269,7 @@ export class SvelteMap extends Map {
 
 	#read_all() {
 		get(this.#version);
+		get(this.#missing);
 
 		var sources = this.#sources;
 		if (this.#size.v !== sources.size) {
