@@ -316,11 +316,14 @@ export function clean_nodes(
 export function remove_inspect_tags(nodes, scope) {
 	if (dev) return nodes;
 
-	return nodes.filter((node) => {
+	/** @param {AST.SvelteNode} node */
+	const keep = (node) => {
 		if (node.type !== 'ExpressionTag') return true;
 		const rune = get_rune(node.expression, scope);
 		return rune !== '$inspect' && rune !== '$inspect().with';
-	});
+	}
+
+	return nodes.every(keep) ? nodes : nodes.filter(keep);
 }
 
 /**
