@@ -40,7 +40,7 @@ TypeScript in components is stripped by the compiler for type-only features; fea
 
 ## `compileModule(source, options)`
 
-Compiles a `.svelte.js` / `.svelte.ts` module that uses runes into plain JavaScript.
+Compiles a `.svelte.js` module that uses runes into plain JavaScript. It expects JavaScript source — unlike `compile`, it does not parse or strip TypeScript. `.svelte.ts` modules must be transpiled to JS first (e.g. by Vite/esbuild, as `@sveltejs/vite-plugin-svelte` does) before calling `compileModule`.
 
 ```js
 import { compileModule } from 'svelte/compiler';
