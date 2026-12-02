@@ -228,12 +228,12 @@ export function import_svelte_internal_forbidden(node) {
 }
 
 /**
- * In the template, `$inspect(...)` must be used as an expression statement or a standalone template expression
+ * `$inspect(...)` can only be used as a standalone statement or template expression
  * @param {null | number | NodeLike} node
  * @returns {never}
  */
 export function inspect_invalid_placement(node) {
-	e(node, 'inspect_invalid_placement', `In the template, \`$inspect(...)\` must be used as an expression statement or a standalone template expression\nhttps://svelte.dev/e/inspect_invalid_placement`);
+	e(node, 'inspect_invalid_placement', `\`$inspect(...)\` can only be used as a standalone statement or template expression\nhttps://svelte.dev/e/inspect_invalid_placement`);
 }
 
 /**

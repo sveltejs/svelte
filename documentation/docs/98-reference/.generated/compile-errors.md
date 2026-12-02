@@ -626,7 +626,7 @@ Imports of `svelte/internal/*` are forbidden. It contains private runtime code w
 ### inspect_invalid_placement
 
 ```
-In the template, `$inspect(...)` must be used as an expression statement or a standalone template expression
+`$inspect(...)` can only be used as a standalone statement or template expression
 ```
 
 ### inspect_trace_generator

@@ -148,6 +148,9 @@ it('errors if namespace is provided but unrecognised', () => {
 	}, /namespace should be one of "html", "mathml" or "svg"/);
 });
 
+const inspect_invalid_placement_message =
+	'`$inspect(...)` can only be used as a standalone statement or template expression\nhttps://svelte.dev/e/inspect_invalid_placement';
+
 it.each([
 	'{a + $inspect(b)}',
 	'{$inspect(b).with(() => { debugger; }) + a}',
@@ -168,7 +171,7 @@ it.each([
 			).toThrowError(
 				expect.objectContaining({
 					code: 'inspect_invalid_placement',
-					message: expect.stringContaining('standalone template expression')
+					message: inspect_invalid_placement_message
 				})
 			);
 		}
@@ -187,6 +190,51 @@ it('allows inspect statements inside template callbacks', () => {
 					{ dev, generate }
 				)
 			);
+		}
+	}
+});
+
+it.each([
+	'1 + $inspect(foo);',
+	'1 + $inspect(foo).with(() => { debugger; });',
+	'const value = $inspect(foo);',
+	'function read() { return $inspect(foo).with(() => {}); }',
+	'const read = () => $inspect(foo);',
+	'$inspect($inspect(foo));',
+	'($inspect(foo), 1);'
+])('rejects embedded script inspection: %s', (statement) => {
+	const script = `let foo = $state(0); ${statement}`;
+	for (const dev of [true, false]) {
+		for (const generate of ['client', 'server'] as const) {
+			const options = { dev, generate };
+			for (const compile_source of [
+				() => compile(`<script>${script}</script>`, options),
+				() => compile(`<script module>${script}</script>`, options),
+				() => compileModule(script, options)
+			]) {
+				expect(compile_source).toThrowError(
+					expect.objectContaining({
+						code: 'inspect_invalid_placement',
+						message: inspect_invalid_placement_message
+					})
+				);
+			}
+		}
+	}
+});
+
+it('allows standalone inspect statements in scripts and rune modules', () => {
+	const script = `let foo = $state(0);
+		$inspect(foo);
+		$inspect(foo).with(() => { debugger; });
+		if (foo) $inspect(foo);
+		function inspect_value() { $inspect(foo).with(() => {}); }`;
+	for (const dev of [true, false]) {
+		for (const generate of ['client', 'server'] as const) {
+			const options = { dev, generate };
+			assert.doesNotThrow(() => compile(`<script>${script}</script>`, options));
+			assert.doesNotThrow(() => compile(`<script module>${script}</script>`, options));
+			assert.doesNotThrow(() => compileModule(script, options));
 		}
 	}
 });

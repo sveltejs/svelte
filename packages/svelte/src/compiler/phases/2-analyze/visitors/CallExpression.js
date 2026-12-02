@@ -241,10 +241,7 @@ export function CallExpression(node, context) {
 			break;
 	}
 
-	if (
-		(rune === '$inspect' || rune === '$inspect().with') &&
-		context.state.ast_type === 'template'
-	) {
+	if (rune === '$inspect' || rune === '$inspect().with') {
 		const grand_parent = context.path.at(-2);
 		const is_with_callee =
 			rune === '$inspect' &&
