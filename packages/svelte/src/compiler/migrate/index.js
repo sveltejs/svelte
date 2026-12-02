@@ -149,7 +149,8 @@ export function migrate(source, { filename, use_ts } = {}) {
 			css: 'css' in parsed_options ? () => parsed_options.css ?? 'external' : () => 'external',
 			runes: 'runes' in parsed_options ? () => parsed_options.runes : () => undefined,
 			experimental: {
-				async: true
+				async: true,
+				customRenderer: () => undefined
 			}
 		};
 
@@ -157,7 +158,16 @@ export function migrate(source, { filename, use_ts } = {}) {
 		const analysis = analyze_component(parsed, source, combined_options);
 		const indent = guess_indent(source);
 
-		str.replaceAll(/(<svelte:options\s.*?\s?)accessors\s?/g, (_, $1) => $1);
+		const accessors = parsed.options?.attributes.find(
+			(attribute) => attribute.type === 'Attribute' && attribute.name === 'accessors'
+		);
+
+		if (accessors) {
+			// remove the whole attribute, including a value like `accessors={true}`
+			let start = accessors.start;
+			while (start > 0 && /\s/.test(source[start - 1])) start--;
+			str.remove(start, accessors.end);
+		}
 
 		for (const content of style_contents) {
 			str.overwrite(content[0], content[0] + style_placeholder.length, content[1]);
@@ -910,8 +920,10 @@ const instance_script = {
 				start = /** @type {number} */ (parent.start);
 				end = /** @type {number} */ (parent.end);
 			}
-			while (state.str.original[start] !== '\n') start--;
-			while (state.str.original[end] !== '\n') end++;
+			// remove the declaration's whole line, or what there is of it inside the script
+			const script = /** @type {{ start: number; end: number }} */ (state.analysis.instance.ast);
+			while (start > script.start && state.str.original[start] !== '\n') start--;
+			while (end < script.end && state.str.original[end] !== '\n') end++;
 			state.str.update(start, end, '');
 		}
 	},
@@ -987,8 +999,11 @@ const instance_script = {
 					return;
 				}
 
+				let declared = 0;
 				for (const binding of bindings) {
-					if (binding.reassigned && (ids.includes(binding.node) || expression_ids.length === 0)) {
+					// a binding this statement declares needs its `let` whether or not it is reassigned
+					if (ids.includes(binding.node) || (binding.reassigned && expression_ids.length === 0)) {
+						declared++;
 						check_rune_binding('state');
 						const init =
 							binding.kind === 'state'
@@ -1004,7 +1019,13 @@ const instance_script = {
 					}
 				}
 
-				if (expression_ids.length === 0 && bindings.every((b) => b.kind !== 'store_sub')) {
+				// the statement goes only once every target has a declaration standing in for it
+				if (
+					expression_ids.length === 0 &&
+					bindings.length > 0 &&
+					declared === bindings.length &&
+					bindings.every((b) => b.kind !== 'store_sub')
+				) {
 					state.str.remove(/** @type {number} */ (node.start), /** @type {number} */ (node.end));
 					return;
 				}
