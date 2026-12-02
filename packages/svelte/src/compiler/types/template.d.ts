@@ -526,7 +526,7 @@ export namespace AST {
 
 	export interface KeyBlock extends BaseNode {
 		type: 'KeyBlock';
-		expression: Expression;
+		expressions: Expression[];
 		fragment: Fragment;
 		/** @internal */
 		metadata: {

@@ -92,6 +92,8 @@ function is_last_evaluated_expression(path, node) {
 	while (i--) {
 		const parent = path[i];
 
+		if (parent.type === 'KeyBlock' && node !== parent.expressions.at(-1)) return false;
+
 		if (parent.type === 'ConstTag') {
 			// {@const ...} tags are treated as deriveds and its contents should all get the preserve-reactivity treatment
 			return false;

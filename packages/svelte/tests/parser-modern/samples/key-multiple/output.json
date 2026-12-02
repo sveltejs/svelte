@@ -1,0 +1,541 @@
+{
+	"css": null,
+	"js": [],
+	"start": 0,
+	"end": 157,
+	"type": "Root",
+	"fragment": {
+		"type": "Fragment",
+		"nodes": [
+			{
+				"type": "KeyBlock",
+				"start": 0,
+				"end": 34,
+				"expressions": [
+					{
+						"type": "Identifier",
+						"start": 6,
+						"end": 7,
+						"loc": {
+							"start": {
+								"line": 1,
+								"column": 6
+							},
+							"end": {
+								"line": 1,
+								"column": 7
+							}
+						},
+						"name": "a"
+					},
+					{
+						"type": "MemberExpression",
+						"start": 9,
+						"end": 12,
+						"loc": {
+							"start": {
+								"line": 1,
+								"column": 9
+							},
+							"end": {
+								"line": 1,
+								"column": 12
+							}
+						},
+						"object": {
+							"type": "Identifier",
+							"start": 9,
+							"end": 10,
+							"loc": {
+								"start": {
+									"line": 1,
+									"column": 9
+								},
+								"end": {
+									"line": 1,
+									"column": 10
+								}
+							},
+							"name": "b"
+						},
+						"property": {
+							"type": "Identifier",
+							"start": 11,
+							"end": 12,
+							"loc": {
+								"start": {
+									"line": 1,
+									"column": 11
+								},
+								"end": {
+									"line": 1,
+									"column": 12
+								}
+							},
+							"name": "c"
+						},
+						"computed": false,
+						"optional": false
+					}
+				],
+				"fragment": {
+					"type": "Fragment",
+					"nodes": [
+						{
+							"type": "RegularElement",
+							"start": 13,
+							"end": 28,
+							"name": "p",
+							"name_loc": {
+								"start": {
+									"line": 1,
+									"column": 14,
+									"character": 14
+								},
+								"end": {
+									"line": 1,
+									"column": 15,
+									"character": 15
+								}
+							},
+							"attributes": [],
+							"fragment": {
+								"type": "Fragment",
+								"nodes": [
+									{
+										"type": "Text",
+										"start": 16,
+										"end": 24,
+										"raw": "multiple",
+										"data": "multiple"
+									}
+								]
+							}
+						}
+					]
+				}
+			},
+			{
+				"type": "Text",
+				"start": 34,
+				"end": 35,
+				"raw": "\n",
+				"data": "\n"
+			},
+			{
+				"type": "KeyBlock",
+				"start": 35,
+				"end": 71,
+				"expressions": [
+					{
+						"type": "SequenceExpression",
+						"start": 42,
+						"end": 48,
+						"loc": {
+							"start": {
+								"line": 2,
+								"column": 7
+							},
+							"end": {
+								"line": 2,
+								"column": 13
+							}
+						},
+						"expressions": [
+							{
+								"type": "Identifier",
+								"start": 42,
+								"end": 43,
+								"loc": {
+									"start": {
+										"line": 2,
+										"column": 7
+									},
+									"end": {
+										"line": 2,
+										"column": 8
+									}
+								},
+								"name": "a"
+							},
+							{
+								"type": "MemberExpression",
+								"start": 45,
+								"end": 48,
+								"loc": {
+									"start": {
+										"line": 2,
+										"column": 10
+									},
+									"end": {
+										"line": 2,
+										"column": 13
+									}
+								},
+								"object": {
+									"type": "Identifier",
+									"start": 45,
+									"end": 46,
+									"loc": {
+										"start": {
+											"line": 2,
+											"column": 10
+										},
+										"end": {
+											"line": 2,
+											"column": 11
+										}
+									},
+									"name": "b"
+								},
+								"property": {
+									"type": "Identifier",
+									"start": 47,
+									"end": 48,
+									"loc": {
+										"start": {
+											"line": 2,
+											"column": 12
+										},
+										"end": {
+											"line": 2,
+											"column": 13
+										}
+									},
+									"name": "c"
+								},
+								"computed": false,
+								"optional": false
+							}
+						]
+					}
+				],
+				"fragment": {
+					"type": "Fragment",
+					"nodes": [
+						{
+							"type": "RegularElement",
+							"start": 50,
+							"end": 65,
+							"name": "p",
+							"name_loc": {
+								"start": {
+									"line": 2,
+									"column": 16,
+									"character": 51
+								},
+								"end": {
+									"line": 2,
+									"column": 17,
+									"character": 52
+								}
+							},
+							"attributes": [],
+							"fragment": {
+								"type": "Fragment",
+								"nodes": [
+									{
+										"type": "Text",
+										"start": 53,
+										"end": 61,
+										"raw": "sequence",
+										"data": "sequence"
+									}
+								]
+							}
+						}
+					]
+				}
+			},
+			{
+				"type": "Text",
+				"start": 71,
+				"end": 72,
+				"raw": "\n",
+				"data": "\n"
+			},
+			{
+				"type": "KeyBlock",
+				"start": 72,
+				"end": 157,
+				"expressions": [
+					{
+						"type": "SequenceExpression",
+						"start": 104,
+						"end": 108,
+						"loc": {
+							"start": {
+								"line": 3,
+								"column": 32
+							},
+							"end": {
+								"line": 3,
+								"column": 36
+							}
+						},
+						"expressions": [
+							{
+								"type": "Identifier",
+								"start": 104,
+								"end": 105,
+								"loc": {
+									"start": {
+										"line": 3,
+										"column": 32
+									},
+									"end": {
+										"line": 3,
+										"column": 33
+									}
+								},
+								"name": "a"
+							},
+							{
+								"type": "Identifier",
+								"start": 107,
+								"end": 108,
+								"loc": {
+									"start": {
+										"line": 3,
+										"column": 35
+									},
+									"end": {
+										"line": 3,
+										"column": 36
+									}
+								},
+								"name": "b"
+							}
+						],
+						"leadingComments": [
+							{
+								"type": "Block",
+								"value": " before ",
+								"start": 78,
+								"end": 90
+							},
+							{
+								"type": "Block",
+								"value": " paren ",
+								"start": 92,
+								"end": 103
+							}
+						],
+						"trailingComments": [
+							{
+								"type": "Block",
+								"value": " between ",
+								"start": 111,
+								"end": 124
+							}
+						]
+					},
+					{
+						"type": "ArrayExpression",
+						"start": 125,
+						"end": 131,
+						"loc": {
+							"start": {
+								"line": 3,
+								"column": 53
+							},
+							"end": {
+								"line": 3,
+								"column": 59
+							}
+						},
+						"elements": [
+							{
+								"type": "Identifier",
+								"start": 126,
+								"end": 127,
+								"loc": {
+									"start": {
+										"line": 3,
+										"column": 54
+									},
+									"end": {
+										"line": 3,
+										"column": 55
+									}
+								},
+								"name": "c"
+							},
+							{
+								"type": "Identifier",
+								"start": 129,
+								"end": 130,
+								"loc": {
+									"start": {
+										"line": 3,
+										"column": 57
+									},
+									"end": {
+										"line": 3,
+										"column": 58
+									}
+								},
+								"name": "d"
+							}
+						]
+					},
+					{
+						"type": "ObjectExpression",
+						"start": 133,
+						"end": 138,
+						"loc": {
+							"start": {
+								"line": 3,
+								"column": 61
+							},
+							"end": {
+								"line": 3,
+								"column": 66
+							}
+						},
+						"properties": [
+							{
+								"type": "Property",
+								"start": 135,
+								"end": 136,
+								"loc": {
+									"start": {
+										"line": 3,
+										"column": 63
+									},
+									"end": {
+										"line": 3,
+										"column": 64
+									}
+								},
+								"method": false,
+								"shorthand": true,
+								"computed": false,
+								"key": {
+									"type": "Identifier",
+									"start": 135,
+									"end": 136,
+									"loc": {
+										"start": {
+											"line": 3,
+											"column": 63
+										},
+										"end": {
+											"line": 3,
+											"column": 64
+										}
+									},
+									"name": "e"
+								},
+								"value": {
+									"type": "Identifier",
+									"start": 135,
+									"end": 136,
+									"loc": {
+										"start": {
+											"line": 3,
+											"column": 63
+										},
+										"end": {
+											"line": 3,
+											"column": 64
+										}
+									},
+									"name": "e"
+								},
+								"kind": "init"
+							}
+						]
+					}
+				],
+				"fragment": {
+					"type": "Fragment",
+					"nodes": [
+						{
+							"type": "RegularElement",
+							"start": 139,
+							"end": 151,
+							"name": "p",
+							"name_loc": {
+								"start": {
+									"line": 3,
+									"column": 68,
+									"character": 140
+								},
+								"end": {
+									"line": 3,
+									"column": 69,
+									"character": 141
+								}
+							},
+							"attributes": [],
+							"fragment": {
+								"type": "Fragment",
+								"nodes": [
+									{
+										"type": "Text",
+										"start": 142,
+										"end": 147,
+										"raw": "mixed",
+										"data": "mixed"
+									}
+								]
+							}
+						}
+					]
+				}
+			}
+		]
+	},
+	"options": null,
+	"comments": [
+		{
+			"type": "Block",
+			"value": " before ",
+			"start": 78,
+			"end": 90,
+			"loc": {
+				"start": {
+					"line": 3,
+					"column": 6
+				},
+				"end": {
+					"line": 3,
+					"column": 18
+				}
+			}
+		},
+		{
+			"type": "Block",
+			"value": " paren ",
+			"start": 92,
+			"end": 103,
+			"loc": {
+				"start": {
+					"line": 3,
+					"column": 20
+				},
+				"end": {
+					"line": 3,
+					"column": 31
+				}
+			}
+		},
+		{
+			"type": "Block",
+			"value": " between ",
+			"start": 111,
+			"end": 124,
+			"loc": {
+				"start": {
+					"line": 3,
+					"column": 39
+				},
+				"end": {
+					"line": 3,
+					"column": 52
+				}
+			}
+		}
+	]
+}

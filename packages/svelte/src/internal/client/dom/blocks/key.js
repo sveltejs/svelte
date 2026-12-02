@@ -1,6 +1,6 @@
 /** @import { TemplateNode } from '#client' */
 import { is_runes } from '../../context.js';
-import { block } from '../../reactivity/effects.js';
+import { block, teardown } from '../../reactivity/effects.js';
 import { hydrate_next, hydrating } from '../hydration.js';
 import { BranchManager } from './branches.js';
 
@@ -11,9 +11,10 @@ const NAN = Symbol('NaN');
  * @param {TemplateNode} node
  * @param {() => V} get_key
  * @param {(anchor: Node) => TemplateNode | void} render_fn
+ * @param {boolean} [multiple]
  * @returns {void}
  */
-export function key(node, get_key, render_fn) {
+export function key(node, get_key, render_fn, multiple = false) {
 	if (hydrating) {
 		hydrate_next();
 	}
@@ -22,8 +23,35 @@ export function key(node, get_key, render_fn) {
 
 	var legacy = !is_runes();
 
+	// Keep tuples for as long as their branches exist, including offscreen and outroing branches.
+	/** @type {Set<unknown[]> | null} */
+	const tuples = multiple ? new Set() : null;
+
 	block(() => {
 		var key = get_key();
+
+		if (tuples !== null) {
+			var values = /** @type {unknown[]} */ (key);
+
+			for (var tuple of tuples) {
+				if (
+					values.every((value, i) => {
+						if (legacy && value !== null && typeof value === 'object') return false;
+						return value === tuple[i] || (value !== value && tuple[i] !== tuple[i]);
+					})
+				) {
+					values = tuple;
+					break;
+				}
+			}
+
+			branches.ensure(values, (anchor) => {
+				tuples.add(values);
+				teardown(() => tuples.delete(values));
+				return render_fn(anchor);
+			});
+			return;
+		}
 
 		// NaN !== NaN, hence we do this workaround to not trigger remounts unnecessarily
 		if (key !== key) {

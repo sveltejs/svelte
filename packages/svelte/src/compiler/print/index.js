@@ -989,7 +989,10 @@ const svelte_visitors = (comments, state) => ({
 
 	KeyBlock(node, context) {
 		context.write('{#key ');
-		context.visit(node.expression);
+		for (let i = 0; i < node.expressions.length; i++) {
+			if (i > 0) context.write(', ');
+			context.visit(node.expressions[i]);
+		}
 		context.write('}');
 		block(context, node.fragment, state.preserve_whitespace > 0);
 		context.write('{/key}');

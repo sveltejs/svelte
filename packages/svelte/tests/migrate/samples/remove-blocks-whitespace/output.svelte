@@ -24,3 +24,7 @@ stuff
 {#key count}
 	dlkdj
 {/key}
+
+{#key count, (a, b), { c }}
+	multiple
+{/key}
