@@ -499,3 +499,16 @@ test('derived that misses get() and inserts inside untrack still updates on late
 
 	cleanup();
 });
+
+test('disconnected derived that inserts a missing key inside untrack updates on later set()', () => {
+	const map = new SvelteMap<number, string>();
+	const d = derived(() => {
+		const value = map.get(1);
+		if (!value) untrack(() => map.set(1, 'pending'));
+		return value ?? 'pending';
+	});
+
+	assert.equal(get(d), 'pending');
+	flushSync(() => map.set(1, 'ready'));
+	assert.equal(get(d), 'ready');
+});

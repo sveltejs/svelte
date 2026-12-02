@@ -213,11 +213,13 @@ export class SvelteMap extends Map {
 			var missing = this.#missing;
 			var missing_reactions = missing.reactions;
 
-			if (missing_reactions !== null) {
-				var s_reactions = s === undefined ? null : s.reactions;
-				if (s_reactions === null || !missing_reactions.every((r) => s_reactions?.includes(r))) {
-					unchecked_increment(missing);
-				}
+			var s_reactions = s === undefined ? null : s.reactions;
+			if (
+				missing_reactions === null ||
+				s_reactions === null ||
+				!missing_reactions.every((r) => s_reactions?.includes(r))
+			) {
+				unchecked_increment(missing);
 			}
 		}
 
