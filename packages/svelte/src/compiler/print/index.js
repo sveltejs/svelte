@@ -15,6 +15,31 @@ const REGEX_IDENTIFIER_CHAR = /^[a-zA-Z0-9_-]$/;
 const REGEX_HEX_DIGIT = /[0-9a-fA-F]/;
 
 /**
+ * Quote a CSS attribute selector value. The parser keeps escape sequences as
+ * written, so a quote mark that also appears unescaped in the value would end
+ * it early — pick the other one, or escape the `"` when both are present.
+ * @param {string} value
+ */
+function quote_attribute_value(value) {
+	const unescaped = value.replace(/\\./gs, '');
+	const double = unescaped.includes('"');
+	const single = unescaped.includes("'");
+
+	if (double && !single) return `'${value}'`;
+	if (!double) return `"${value}"`;
+
+	let escaped = '';
+	for (let i = 0; i < value.length; i += 1) {
+		if (value[i] === '\\') {
+			escaped += value[i] + value.charAt(++i);
+		} else {
+			escaped += value[i] === '"' ? '\\"' : value[i];
+		}
+	}
+	return `"${escaped}"`;
+}
+
+/**
  * Re-escape a CSS identifier name so that it prints as valid CSS.
  *
  * `parse` decodes CSS escape sequences when building the AST — `\31` becomes `1`,
@@ -414,7 +439,7 @@ function css_visitors(comments, js_comments) {
 			context.write(`[${escape_identifier(node.name)}`);
 			if (node.matcher) {
 				context.write(node.matcher);
-				context.write(`"${node.value}"`);
+				context.write(quote_attribute_value(/** @type {string} */ (node.value)));
 				if (node.flags) context.write(` ${node.flags}`);
 			}
 			context.write(']');
@@ -535,6 +560,17 @@ function css_visitors(comments, js_comments) {
 			context.write(node.name === '*' ? node.name : escape_identifier(node.name));
 		}
 	};
+}
+
+/**
+ * Attribute values are printed inside double quotes, but the raw text is
+ * preserved as written — and can contain `"` if the source used single quotes.
+ * @param {AST.Text} node
+ * @returns {AST.Text}
+ */
+function escape_attribute_text(node) {
+	if (!node.raw.includes('"')) return node;
+	return { ...node, raw: node.raw.replaceAll('"', '&quot;') };
 }
 
 /**
@@ -720,7 +756,7 @@ const svelte_visitors = (comments, state) => ({
 			}
 
 			for (const chunk of node.value) {
-				context.visit(chunk);
+				context.visit(chunk.type === 'Text' ? escape_attribute_text(chunk) : chunk);
 			}
 
 			if (node.value.length > 1 || node.value[0].type === 'Text') {
@@ -934,13 +970,11 @@ const svelte_visitors = (comments, state) => ({
 		}
 
 		if (node.alternate !== null) {
-			if (
-				!(
-					node.alternate.nodes.length === 1 &&
-					node.alternate.nodes[0].type === 'IfBlock' &&
-					node.alternate.nodes[0].elseif
-				)
-			) {
+			if (!(
+				node.alternate.nodes.length === 1 &&
+				node.alternate.nodes[0].type === 'IfBlock' &&
+				node.alternate.nodes[0].elseif
+			)) {
 				context.write('{:else}');
 				block(context, node.alternate, state.preserve_whitespace > 0);
 			} else {
@@ -1041,7 +1075,7 @@ const svelte_visitors = (comments, state) => ({
 			context.write('"');
 
 			for (const tag of node.value) {
-				context.visit(tag);
+				context.visit(tag.type === 'Text' ? escape_attribute_text(tag) : tag);
 			}
 
 			context.write('"');

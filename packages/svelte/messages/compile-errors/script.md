@@ -94,6 +94,10 @@ This turned out to be buggy and unpredictable, particularly when working with de
 
 > Imports of `svelte/internal/*` are forbidden. It contains private runtime code which is subject to change without notice. If you're importing from `svelte/internal/*` to work around a limitation of Svelte, please open an issue at https://github.com/sveltejs/svelte and explain your use case
 
+## inspect_invalid_placement
+
+> `$inspect(...)` can only be used as a standalone statement or template expression
+
 ## inspect_trace_generator
 
 > `$inspect.trace(...)` cannot be used inside a generator function

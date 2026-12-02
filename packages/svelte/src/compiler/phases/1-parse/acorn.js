@@ -22,13 +22,15 @@ const TSParser = JSParser.extend(tsPlugin());
  * @param {AST.JSComment[]} comments
  * @param {boolean} typescript
  * @param {boolean} [is_script]
+ * @param {number} [index] where the script starts: the comments before it are not its own
  */
-export function parse(source, comments, typescript, is_script) {
+export function parse(source, comments, typescript, is_script, index = 0) {
 	const acorn = typescript ? TSParser : JSParser;
 
 	const { onComment, add_comments } = get_comment_handlers(
 		source,
-		/** @type {CommentWithLocation[]} */ (comments)
+		/** @type {CommentWithLocation[]} */ (comments),
+		index
 	);
 
 	// @ts-expect-error
@@ -172,7 +174,19 @@ function handle_parse_error(err) {
 export function remove_parens(node) {
 	return walk(node, null, {
 		ParenthesizedExpression(node, context) {
-			return context.visit(node.expression);
+			const expression = /** @type {any} */ (context.visit(node.expression));
+			const { leadingComments, trailingComments } = /** @type {any} */ (node);
+
+			// keep the comments attached to the parentheses, like `/* a */` in `{/* a */ (value)}`
+			if (leadingComments) {
+				expression.leadingComments = [...leadingComments, ...(expression.leadingComments ?? [])];
+			}
+
+			if (trailingComments) {
+				expression.trailingComments = [...(expression.trailingComments ?? []), ...trailingComments];
+			}
+
+			return expression;
 		}
 	});
 }
