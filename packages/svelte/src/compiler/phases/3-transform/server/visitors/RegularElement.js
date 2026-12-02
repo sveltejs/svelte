@@ -131,9 +131,9 @@ export function RegularElement(node, context) {
 	if (is_option_special) {
 		let body;
 
-		// Production inspections may have been removed from the children.
 		if (
 			node.metadata.synthetic_value_node &&
+			// In production, `{$inspect(...)}` is removed
 			trimmed.includes(node.metadata.synthetic_value_node)
 		) {
 			body = optimiser.transform(
