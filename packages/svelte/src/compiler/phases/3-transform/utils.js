@@ -146,6 +146,9 @@ export function clean_nodes(
 	/** @type {AST.SvelteNode[]} */
 	const regular = [];
 
+	/** @type {AST.SvelteNode[]} */
+	const inspections = [];
+
 	for (const node of nodes) {
 		if (node.type === 'Comment' && !preserve_comments) {
 			continue;
@@ -153,7 +156,7 @@ export function clean_nodes(
 
 		if (is_inspect_tag(node, state.scope)) {
 			if (dev) {
-				hoisted.push(node);
+				inspections.push(node);
 			}
 			continue;
 		}
@@ -175,6 +178,10 @@ export function clean_nodes(
 			regular.push(node);
 		}
 	}
+
+	// Register declaration transforms before visiting inspections that reference them
+	// TODO 6.0 we can likely get rid of this when we get rid of `{@const ...}`
+	hoisted.push(...inspections);
 
 	let trimmed = regular;
 
