@@ -406,7 +406,11 @@ test('map.keys() is not notified when an existing unread key is set to a new val
 	});
 
 	flushSync(() => {
-		map.set(3, 'd');
+		map.set(1, 'd');
+	});
+
+	flushSync(() => {
+		map.set(3, 'e');
 	});
 
 	assert.deepEqual(log, [
