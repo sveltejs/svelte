@@ -44,7 +44,15 @@ export function add_form_reset_listener() {
 			(evt) => {
 				// Needs to happen one tick later or else the dom properties of the form
 				// elements have not updated to their reset values yet
-				Promise.resolve().then(() => {
+				Promise.resolve().then(function handle_reset() {
+					// a reset triggered by the user runs microtasks between listeners, so this
+					// can run before a later listener calls preventDefault. wait until the event
+					// has finished dispatching before deciding whether it was cancelled
+					if (evt.eventPhase !== Event.NONE) {
+						setTimeout(handle_reset);
+						return;
+					}
+
 					if (!evt.defaultPrevented) {
 						for (const e of /**@type {HTMLFormElement} */ (evt.target).elements) {
 							/** @type {any} */ (e)[FORM_RESET_HANDLER]?.();
