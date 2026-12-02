@@ -72,19 +72,7 @@ When the attribute name and value match (`name={name}`), they can be replaced wi
 -->
 ```
 
-### `defaultValue` and `defaultChecked`
-
-Form elements (`<input>`, `<textarea>`, and since 5.57.0 `<select>`) support `defaultValue` and `defaultChecked` (for checkboxes and radio buttons) as attributes, matching the corresponding DOM properties.
-
-When the enclosing `<form>` is reset, the element reverts to its `defaultValue` or `defaultChecked` instead of an empty string or `false`. If `value`/`checked` (or `bind:value`/`bind:checked`) is also provided, it takes precedence over the default on the initial render (on `<input>` and `<textarea>`, `null` or `undefined` falls back to the default). During server-side rendering, `defaultValue` and `defaultChecked` on `<input>` fall back to `value` and `checked` HTML attributes when `value`/`checked` are not set, while `<textarea>` omits `defaultValue` and `<select>` uses selected `<option>` elements.
-
-```svelte
-<form>
-	<input name="username" defaultValue="anonymous" />
-	<input type="checkbox" name="subscribe" defaultChecked />
-	<button type="reset">Reset</button>
-</form>
-```
+Form elements (`<input>`, `<textarea>`, and since 5.57.0 `<select>`) accept `defaultValue` and `defaultChecked` (for checkboxes and radio buttons) attributes — these determine what happens when the form is [reset](/playground/hello-world?version=5.60.0#H4sIAAAAAAAAE22OP2vDMBDFv4p5Uwui3o1jKF06Z-hSdZClMzWVT0Z3amJCvntRU0OGTne8Pz_eBewWQodXijE1p5RjaB4ozErhEQbTHEnQvV-g21pzVYDZW8_r-iTfFLVqoxP6T_eJlVgFHfop5WWwbLWfeS3a1PzBogjl-lo0gSZXor65WKrjOPG2pCIWTXvfrHsOFv6T_NeYzhY7S8ooPs_jHeylhijsgLGoJt4JmYTUYjjW27c3c7Dct79jYaB0VnSaC10_DNTN8TRzQDe5KGTgZGN_8w18EU3LkThQpvyXuf4AnzubvmcBAAA).
 
 ## Component props
 
