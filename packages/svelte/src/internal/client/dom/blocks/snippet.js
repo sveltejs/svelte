@@ -41,7 +41,10 @@ export function snippet(node, get_snippet, ...args) {
 				e.invalid_snippet_nullish();
 			}
 
-			if (typeof snippet !== 'function' || Function.prototype.toString.call(snippet).endsWith(native_suffix)) {
+			if (
+				typeof snippet !== 'function' ||
+				Function.prototype.toString.call(snippet).endsWith(native_suffix)
+			) {
 				e.invalid_snippet();
 			}
 		}
@@ -50,7 +53,9 @@ export function snippet(node, get_snippet, ...args) {
 	}, EFFECT_TRANSPARENT);
 }
 
-const native_suffix = DEV ? Function.prototype.toString.call(Function.prototype.toString).replace('function toString', '') : '';
+const native_suffix = DEV
+	? Function.prototype.toString.call(Function.prototype.toString).replace('function toString', '')
+	: '';
 
 /**
  * In development, wrap the snippet function so that it passes validation, and so that the
