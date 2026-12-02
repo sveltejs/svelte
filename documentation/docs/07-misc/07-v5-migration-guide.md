@@ -735,7 +735,7 @@ Some breaking changes only apply once your component is in runes mode.
 
 Objects and arrays declared with `$state` are deeply reactive [proxies](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Proxy), not the plain objects you passed in. Third-party APIs — and some built-ins like `structuredClone` — may not accept a proxy and can throw errors or behave unexpectedly when given one.
 
-If you need a plain, static copy of your state to pass to such an API, use [`$state.snapshot`]($state.snapshot):
+If you need a plain, static copy of your state to pass to such an API, use [`$state.snapshot`]($state#$state.snapshot):
 
 ```js
 let user = $state({ name: 'Ada' });
