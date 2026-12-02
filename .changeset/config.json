@@ -1,6 +1,7 @@
 {
-	"$schema": "https://unpkg.com/@changesets/config@4.0.1/schema.json",
+	"$schema": "https://unpkg.com/@changesets/config@4.1.0/schema.json",
 	"changelog": ["@changesets/changelog-github", { "repo": "sveltejs/svelte", "template": "\n- {summary} {ref}" }],
 	"access": "public",
+	"format": false,
 	"bumpVersionsWithWorkspaceProtocolOnly": true
 }
