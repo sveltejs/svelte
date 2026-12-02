@@ -12,7 +12,7 @@ export default function Bind_component_snippet($$renderer) {
 	let $$inner_renderer;
 
 	function $$render_inner($$renderer) {
-		TextInput($$renderer, {
+		TextInput?.($$renderer, {
 			get value() {
 				return value;
 			},

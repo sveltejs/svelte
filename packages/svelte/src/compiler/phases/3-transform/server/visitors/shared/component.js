@@ -307,14 +307,14 @@ export function build_inline_component(node, expression, context) {
 		node.type === 'SvelteComponent' || (node.type === 'Component' && node.metadata.dynamic);
 
 	/** @type {Statement} */
-	let statement = b.stmt(b.call(expression, b.id('$$renderer'), props_expression));
+	let statement;
 
 	if (dynamic) {
 		statement = b.if(
 			expression,
 			b.block([
 				b.stmt(b.call('$$renderer.push', block_open)),
-				statement,
+				b.stmt(b.call(expression, b.id('$$renderer'), props_expression)),
 				b.stmt(b.call('$$renderer.push', block_close))
 			]),
 			b.block([
@@ -322,6 +322,8 @@ export function build_inline_component(node, expression, context) {
 				b.stmt(b.call('$$renderer.push', block_close))
 			])
 		);
+	} else {
+		statement = b.stmt(b.maybe_call(expression, b.id('$$renderer'), props_expression))
 	}
 
 	if (snippet_declarations.length > 0) {

@@ -192,11 +192,11 @@ export default function Select_with_rich_content($$renderer) {
 
 	$$renderer.push(`<!--]-->`);
 	$$renderer.push(`</select> <select>`);
-	Option($$renderer, {});
+	Option?.($$renderer, {});
 	$$renderer.push(`<!----><!></select>  <select>`);
 	option_snippet($$renderer);
 	$$renderer.push(`<!----><!></select> <select>${$.html(html)}<!></select> <select><optgroup label="Group">`);
-	Option($$renderer, {});
+	Option?.($$renderer, {});
 	$$renderer.push(`<!----><!></optgroup></select>  <select><optgroup label="Group">`);
 	option_snippet2($$renderer);
 	$$renderer.push(`<!----><!></optgroup></select> <select>`);
@@ -220,7 +220,7 @@ export default function Select_with_rich_content($$renderer) {
 	for (let $$index_5 = 0, $$length = each_array_5.length; $$index_5 < $$length; $$index_5++) {
 		let item = each_array_5[$$index_5];
 
-		Option($$renderer, {});
+		Option?.($$renderer, {});
 	}
 
 	$$renderer.push(`<!--]--><!></select>  <select>`);

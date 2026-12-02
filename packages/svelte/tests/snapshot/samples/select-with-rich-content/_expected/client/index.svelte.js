@@ -281,7 +281,7 @@ export default function Select_with_rich_content($$anchor) {
 		var fragment_8 = $.comment();
 		var node_7 = $.first_child(fragment_8);
 
-		Option(node_7, {});
+		Option?.(node_7, {});
 		$.append(anchor_6, fragment_8);
 	});
 
@@ -315,7 +315,7 @@ export default function Select_with_rich_content($$anchor) {
 		var fragment_11 = $.comment();
 		var node_10 = $.first_child(fragment_11);
 
-		Option(node_10, {});
+		Option?.(node_10, {});
 		$.append(anchor_9, fragment_11);
 	});
 
@@ -357,7 +357,7 @@ export default function Select_with_rich_content($$anchor) {
 		var node_13 = $.first_child(fragment_14);
 
 		$.each(node_13, 1, () => items, $.index, ($$anchor, item) => {
-			Option($$anchor, {});
+			Option?.($$anchor, {});
 		});
 
 		$.append(anchor_12, fragment_14);

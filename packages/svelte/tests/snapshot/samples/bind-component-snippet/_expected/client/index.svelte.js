@@ -19,7 +19,7 @@ export default function Bind_component_snippet($$anchor) {
 	var fragment = root();
 	var node = $.first_child(fragment);
 
-	TextInput(node, {
+	TextInput?.(node, {
 		get value() {
 			return $.get(value);
 		},
