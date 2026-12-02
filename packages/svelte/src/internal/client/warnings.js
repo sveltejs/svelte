@@ -248,17 +248,6 @@ export function state_proxy_equality_mismatch(operator) {
 }
 
 /**
- * Tried to unmount a state proxy, rather than a component
- */
-export function state_proxy_unmount() {
-	if (DEV) {
-		console.warn(`%c[svelte] state_proxy_unmount\n%cTried to unmount a state proxy, rather than a component\nhttps://svelte.dev/e/state_proxy_unmount`, bold, normal);
-	} else {
-		console.warn(`https://svelte.dev/e/state_proxy_unmount`);
-	}
-}
-
-/**
  * A `<svelte:boundary>` `reset` function only resets the boundary the first time it is called
  */
 export function svelte_boundary_reset_noop() {
@@ -266,6 +255,18 @@ export function svelte_boundary_reset_noop() {
 		console.warn(`%c[svelte] svelte_boundary_reset_noop\n%cA \`<svelte:boundary>\` \`reset\` function only resets the boundary the first time it is called\nhttps://svelte.dev/e/svelte_boundary_reset_noop`, bold, normal);
 	} else {
 		console.warn(`https://svelte.dev/e/svelte_boundary_reset_noop`);
+	}
+}
+
+/**
+ * `<svelte:element this={'%tag%'}>` will be created without the SVG namespace. Add an `xmlns="http://www.w3.org/2000/svg"` attribute to this element or an ancestor `<svelte:element>`
+ * @param {string} tag
+ */
+export function svelte_element_invalid_namespace(tag) {
+	if (DEV) {
+		console.warn(`%c[svelte] svelte_element_invalid_namespace\n%c\`<svelte:element this={'${tag}'}>\` will be created without the SVG namespace. Add an \`xmlns="http://www.w3.org/2000/svg"\` attribute to this element or an ancestor \`<svelte:element>\`\nhttps://svelte.dev/e/svelte_element_invalid_namespace`, bold, normal);
+	} else {
+		console.warn(`https://svelte.dev/e/svelte_element_invalid_namespace`);
 	}
 }
 

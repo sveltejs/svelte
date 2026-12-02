@@ -262,6 +262,10 @@ export function convert(source, ast) {
 				};
 			},
 			// @ts-ignore
+			DeclarationTag(node) {
+				return node;
+			},
+			// @ts-ignore
 			KeyBlock(node, { visit }) {
 				remove_surrounding_whitespace_nodes(node.fragment.nodes);
 				return {
@@ -355,8 +359,8 @@ export function convert(source, ast) {
 				}
 
 				const start = node.elseif
-					? node.consequent.nodes[0]?.start ??
-						source.lastIndexOf('{', /** @type {number} */ (node.end) - 1)
+					? (node.consequent.nodes[0]?.start ??
+						source.lastIndexOf('{', /** @type {number} */ (node.end) - 1))
 					: node.start;
 
 				remove_surrounding_whitespace_nodes(node.consequent.nodes);

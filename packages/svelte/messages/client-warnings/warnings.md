@@ -295,25 +295,6 @@ To silence the warning, ensure that `value`:
 
 To resolve this, ensure you're comparing values where both values were created with `$state(...)`, or neither were. Note that `$state.raw(...)` will _not_ create a state proxy.
 
-## state_proxy_unmount
-
-> Tried to unmount a state proxy, rather than a component
-
-`unmount` was called with a state proxy:
-
-```js
-import { mount, unmount } from 'svelte';
-import Component from './Component.svelte';
-let target = document.body;
-// ---cut---
-let component = $state(mount(Component, { target }));
-
-// later...
-unmount(component);
-```
-
-Avoid using `$state` here. If `component` _does_ need to be reactive for some reason, use `$state.raw` instead.
-
 ## svelte_boundary_reset_noop
 
 > A `<svelte:boundary>` `reset` function only resets the boundary the first time it is called
@@ -337,6 +318,12 @@ This `reset` function should only be called once. After that, it has no effect â
 	{/snippet}
 </svelte:boundary>
 ```
+
+## svelte_element_invalid_namespace
+
+> `<svelte:element this={'%tag%'}>` will be created without the SVG namespace. Add an `xmlns="http://www.w3.org/2000/svg"` attribute to this element or an ancestor `<svelte:element>`
+
+See [`<svelte:element>`](/docs/svelte/svelte-element) for more information about namespaces.
 
 ## transition_slide_display
 
