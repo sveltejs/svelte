@@ -19,6 +19,8 @@ import { get_first_child, get_next_sibling } from '../operations.js';
 import { prevent_snippet_stringification } from '../../../shared/validate.js';
 import { BranchManager } from './branches.js';
 
+const SNIPPET_SYMBOL = Symbol('#snippet');
+
 /**
  * @template {(node: TemplateNode, ...args: any[]) => void} SnippetFn
  * @param {TemplateNode} node
@@ -32,8 +34,15 @@ export function snippet(node, get_snippet, ...args) {
 	block(() => {
 		const snippet = get_snippet() ?? null;
 
-		if (DEV && snippet == null) {
-			e.invalid_snippet();
+		if (DEV) {
+			if (snippet === null) {
+				e.invalid_nullish_snippet();
+			}
+
+			// @ts-expect-error
+			if (!snippet[SNIPPET_SYMBOL]) {
+				e.invalid_snippet();
+			}
 		}
 
 		branches.ensure(snippet, snippet && ((anchor) => snippet(anchor, ...args)));
@@ -58,6 +67,7 @@ export function wrap_snippet(component, fn) {
 		}
 	};
 
+	snippet[SNIPPET_SYMBOL] = true;
 	prevent_snippet_stringification(snippet);
 
 	return snippet;

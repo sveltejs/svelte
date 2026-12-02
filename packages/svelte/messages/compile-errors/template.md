@@ -297,10 +297,6 @@ HTML restricts where certain elements can appear. In case of a violation the bro
 - `<option><div>option a</div></option>` will result in `<option>option a</option>` (the `<div>` is removed)
 - `<table><tr><td>cell</td></tr></table>` will result in `<table><tbody><tr><td>cell</td></tr></tbody></table>` (a `<tbody>` is auto-inserted)
 
-## render_tag_invalid_call_expression
-
-> Calling a snippet function using apply, bind or call is not allowed
-
 ## render_tag_invalid_expression
 
 > `{@render ...}` tags can only contain call expressions

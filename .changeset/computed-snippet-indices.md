@@ -2,4 +2,4 @@
 'svelte': patch
 ---
 
-fix: allow computed snippet indices named call, apply or bind
+fix: validate snippets at runtime in development

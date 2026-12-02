@@ -1244,15 +1244,6 @@ export function node_invalid_placement(node, message) {
 }
 
 /**
- * Calling a snippet function using apply, bind or call is not allowed
- * @param {null | number | NodeLike} node
- * @returns {never}
- */
-export function render_tag_invalid_call_expression(node) {
-	e(node, 'render_tag_invalid_call_expression', `Calling a snippet function using apply, bind or call is not allowed\nhttps://svelte.dev/e/render_tag_invalid_call_expression`);
-}
-
-/**
  * `{@render ...}` tags can only contain call expressions
  * @param {null | number | NodeLike} node
  * @returns {never}
