@@ -1,10 +1,18 @@
 /** @import { ComponentContext, ComponentContextLegacy } from '#client' */
 /** @import { EventDispatcher } from './index.js' */
 /** @import { NotFunction } from './internal/types.js' */
-import { active_reaction, get_abort_signal, untrack } from './internal/client/runtime.js';
+import {
+	active_effect,
+	active_reaction,
+	get_abort_signal,
+	untrack
+} from './internal/client/runtime.js';
 import { is_array } from './internal/shared/utils.js';
 import { user_effect } from './internal/client/index.js';
 import * as e from './internal/client/errors.js';
+import * as w from './internal/client/warnings.js';
+import { BRANCH_EFFECT, DERIVED } from './internal/client/constants.js';
+import { flushSync as flush_sync } from './internal/client/reactivity/batch.js';
 import { legacy_mode_flag } from './internal/flags/index.js';
 import { component_context } from './internal/client/context.js';
 import { DEV } from 'esm-env';
@@ -241,7 +249,30 @@ function init_update_callbacks(context) {
 	return (l.u ??= { a: [], b: [], m: [] });
 }
 
-export { flushSync, fork } from './internal/client/reactivity/batch.js';
+/**
+ * Synchronously flush any pending updates.
+ * Returns void if no callback is provided, otherwise returns the result of calling the callback.
+ * @template [T=void]
+ * @param {(() => T) | undefined} [fn]
+ * @returns {T}
+ */
+export function flushSync(fn) {
+	if (DEV && (active_effect !== null || active_reaction !== null)) {
+		w.flush_sync_in_reaction(
+			active_reaction !== null && (active_reaction.f & DERIVED) !== 0
+				? 'a derived'
+				: active_reaction === null &&
+					  active_effect !== null &&
+					  (active_effect.f & BRANCH_EFFECT) !== 0
+					? 'component initialisation'
+					: 'an effect'
+		);
+	}
+
+	return flush_sync(fn);
+}
+
+export { fork } from './internal/client/reactivity/batch.js';
 export {
 	createContext,
 	getContext,
