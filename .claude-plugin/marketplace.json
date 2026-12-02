@@ -1,0 +1,17 @@
+{
+	"name": "svelte",
+	"description": "The Svelte agent skills plugin for Claude Code",
+	"owner": {
+		"name": "Svelte"
+	},
+	"plugins": [
+		{
+			"name": "svelte",
+			"displayName": "Svelte",
+			"source": "./",
+			"description": "Skills for writing Svelte 5 apps with runes and contributing to the sveltejs/svelte monorepo.",
+			"category": "development",
+			"keywords": ["svelte", "runes", "compiler", "frontend"]
+		}
+	]
+}

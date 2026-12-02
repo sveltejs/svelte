@@ -1,0 +1,14 @@
+{
+	"name": "svelte",
+	"version": "0.1.0",
+	"description": "Agent skills for writing Svelte 5 apps and contributing to the Svelte compiler monorepo.",
+	"author": {
+		"name": "Svelte",
+		"url": "https://svelte.dev"
+	},
+	"homepage": "https://svelte.dev",
+	"repository": "https://github.com/sveltejs/svelte",
+	"license": "MIT",
+	"keywords": ["svelte", "runes", "compiler", "frontend", "ui", "reactivity"],
+	"skills": "./skills/"
+}

@@ -1,0 +1,31 @@
+{
+	"name": "svelte",
+	"version": "0.1.0",
+	"description": "Agent skills for writing Svelte 5 apps and contributing to the Svelte compiler monorepo.",
+	"author": {
+		"name": "Svelte",
+		"url": "https://svelte.dev"
+	},
+	"homepage": "https://svelte.dev",
+	"repository": "https://github.com/sveltejs/svelte",
+	"license": "MIT",
+	"keywords": ["svelte", "runes", "compiler", "frontend", "ui", "reactivity"],
+	"skills": "./skills/",
+	"interface": {
+		"displayName": "Svelte",
+		"shortDescription": "Build with Svelte 5 runes and work in the sveltejs/svelte monorepo.",
+		"longDescription": "Skills for coding agents working with Svelte: write correct Svelte 5 runes and components, use the svelte/compiler API, follow this monorepo's contribute/test/lint workflow, and investigate performance with the repo benchmarks.",
+		"developerName": "Svelte",
+		"category": "Developer Tools",
+		"capabilities": ["Read", "Write"],
+		"websiteURL": "https://svelte.dev",
+		"logo": "./assets/svelte-logo.png",
+		"brandColor": "#ff3e00",
+		"defaultPrompt": [
+			"Help me write a Svelte 5 component using runes.",
+			"Show me how to compile a .svelte file with svelte/compiler.",
+			"Help me add a runtime-runes test and run the right checks in this monorepo.",
+			"Investigate a performance regression with pnpm bench:compare."
+		]
+	}
+}

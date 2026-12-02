@@ -29,6 +29,10 @@ You may view [our roadmap](https://svelte.dev/roadmap) if you'd like to see what
 
 Please see the [Contributing Guide](CONTRIBUTING.md) and the [`svelte`](packages/svelte) package for information on contributing to Svelte.
 
+## Agent skills
+
+This repo ships an agent-skills plugin (see [`.agents/plugins/marketplace.json`](.agents/plugins/marketplace.json) and [`skills/`](skills/)) for coding agents working with Svelte 5 or this monorepo. Point your agent at this repository as a local plugin/marketplace, or open the repo and load the skills from `skills/*/SKILL.md`. Codex reads [`.codex-plugin/plugin.json`](.codex-plugin/plugin.json); Claude Code reads [`.claude-plugin/plugin.json`](.claude-plugin/plugin.json).
+
 ## Is svelte.dev down?
 
 Probably not, but it's possible. If you can't seem to access any `.dev` sites, check out [this SuperUser question and answer](https://superuser.com/q/1413402).
