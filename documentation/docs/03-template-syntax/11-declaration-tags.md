@@ -71,11 +71,4 @@ Declaration tags can be used anywhere inside the component. They can reference v
 ```
 <!-- codeblock:end -->
 
-Like [`{@const ...}`](@const), declaration tags are hoisted to the top of their block, so they can be referenced before the line on which they are declared:
-
-```svelte
-{#each boxes as box}
-	<p>{box.width} * {box.height} = {area}</p>
-	{const area = box.width * box.height}
-{/each}
-```
+> [!NOTE] Since declaration tags run before the rest of the block is rendered, you can put them after the expressions that use them (though for readability's sake you probably shouldn't).
