@@ -660,6 +660,11 @@ function build_element_attribute_update(element, node_id, name, value, attribute
 		return b.call('$.set_selected', node_id, value);
 	}
 
+	if (name === 'multiple' && element.name === 'select' && !custom_renderer) {
+		// the options are parsed before `multiple` is applied, which collapses their selectedness
+		return b.call('$.set_multiple', node_id, value);
+	}
+
 	if (
 		// If we would just set the defaultValue property, it would override the value property,
 		// because it is set in the template which implicitly means it's also setting the default value,
