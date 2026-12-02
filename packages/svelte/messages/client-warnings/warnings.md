@@ -130,6 +130,14 @@ A `$derived` value created inside an effect will stop updating when the effect i
 
 > %handler% should be a function. Did you mean to %suggestion%?
 
+## flush_sync_ignored
+
+> `flushSync` cannot flush updates synchronously during tree construction, effect traversal, a fork, or teardown. Its callback will still run, but pending updates will not be flushed by this call
+
+Calling `flushSync` in these contexts would interrupt unfinished runtime work. It could process an incomplete component or branch, escape a fork's speculative state, or render using the previous values that are intentionally visible during teardown.
+
+Move the `flushSync` call to an event handler or other imperative code after the current construction, traversal, or teardown has finished.
+
 ## hydratable_missing_but_expected
 
 > Expected to find a hydratable with key `%key%` during hydration, but did not.
