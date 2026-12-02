@@ -2,4 +2,4 @@
 'svelte': patch
 ---
 
-fix: enhance snapshot type handling for array structures in $state.snapshot
+fix: prevent infinite type instantiation in `$state.snapshot` for recursive array types

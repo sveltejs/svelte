@@ -3285,19 +3285,19 @@ declare namespace $state {
 				? R
 				: T extends readonly unknown[]
 					? number extends T['length']
-						? T extends Array<infer U>
-							? Array<Snapshot<U>>
-							: T extends ReadonlyArray<infer U>
-								? ReadonlyArray<Snapshot<U>>
-								: never
+						? T extends readonly [unknown, ...unknown[]] | readonly [...unknown[], unknown]
+							? { [K in keyof T]: Snapshot<T[K]> }
+							: T extends Array<infer U>
+								? Array<Snapshot<U>>
+								: T extends ReadonlyArray<infer U>
+									? ReadonlyArray<Snapshot<U>>
+									: never
 						: { [K in keyof T]: Snapshot<T[K]> }
-					: T extends Array<infer U>
-						? Array<Snapshot<U>>
-						: T extends object
-							? T extends { [key: string]: any }
-								? { [K in keyof T]: Snapshot<T[K]> }
-								: never
-							: never;
+					: T extends object
+						? T extends { [key: string]: any }
+							? { [K in keyof T]: Snapshot<T[K]> }
+							: never
+						: never;
 
 	/**
 	 * Returns the latest `value`, even if the rest of the UI is suspending
