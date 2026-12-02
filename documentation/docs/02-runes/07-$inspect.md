@@ -80,7 +80,3 @@ You can also use `$inspect(...)` in a standalone template expression. This is us
 {/each}
 ```
 <!-- codeblock:end -->
-
-To pause execution when you have devtools open, replace `{$inspect(user)}` with `{$inspect(user).with(() => { debugger; })}`.
-
-The call must be the entire template expression — you cannot use it inside another expression like `{1 + $inspect(user)}`, or as an attribute value. It renders no visible content, and the expression is removed entirely in production builds.

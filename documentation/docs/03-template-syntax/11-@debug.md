@@ -3,7 +3,7 @@ title: {@debug ...}
 ---
 
 > [!LEGACY]
-> `{@debug ...}` is deprecated. Use [`$inspect(...)`]($inspect#In-templates) instead, which works in both scripts and templates. To pause execution with devtools open, use `$inspect(...).with(() => { debugger; })`.
+> `{@debug ...}` is deprecated. Use [`$inspect(...)`]($inspect#In-templates) instead, which works in both scripts and templates.
 
 The `{@debug ...}` tag offers an alternative to `console.log(...)`. It logs the values of specific variables whenever they change, and pauses code execution if you have devtools open.
 
