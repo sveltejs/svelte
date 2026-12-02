@@ -6,7 +6,12 @@ import {
 	enable_legacy_mode_flag
 } from '../../src/internal/flags';
 import { flushSync } from '../../src/internal/client/reactivity/batch';
-import { block, effect, effect_root } from '../../src/internal/client/reactivity/effects';
+import {
+	block,
+	effect,
+	effect_root,
+	render_effect
+} from '../../src/internal/client/reactivity/effects';
 import { state, set } from '../../src/internal/client/reactivity/sources';
 import { get } from '../../src/internal/client/runtime';
 
@@ -65,6 +70,54 @@ it.each([
 		} finally {
 			destroy();
 			destroy_nested();
+			disable_async_mode_flag();
+		}
+	}
+);
+
+it.each([
+	{ async: false, runes: false },
+	{ async: false, runes: true },
+	{ async: true, runes: false },
+	{ async: true, runes: true }
+])(
+	'updates roots before initializing effects in a new root (async: $async, runes: $runes)',
+	({ async, runes }) => {
+		if (async) enable_async_mode_flag();
+		push({}, runes);
+
+		const value = state(0);
+		const log: string[] = [];
+		const destroy_owner = effect_root(() => {
+			block(() => {
+				log.push(`owner: ${get(value)}`);
+			});
+		});
+		flushSync();
+		log.length = 0;
+
+		const destroy_portal = effect_root(() => {
+			effect(() => {
+				log.push(`initial: ${get(value)}`);
+			});
+			render_effect(() => {
+				log.push(`portal: ${get(value)}`);
+			});
+		});
+		pop();
+
+		try {
+			set(value, 1);
+			flushSync();
+			assert.deepEqual(log, ['portal: 0', 'owner: 1', 'portal: 1', 'initial: 1']);
+
+			log.length = 0;
+			set(value, 2);
+			flushSync();
+			assert.deepEqual(log, ['owner: 2', 'portal: 2', 'initial: 2']);
+		} finally {
+			destroy_owner();
+			destroy_portal();
 			disable_async_mode_flag();
 		}
 	}

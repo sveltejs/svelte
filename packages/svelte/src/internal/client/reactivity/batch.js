@@ -481,7 +481,18 @@ export class Batch {
 		/** @type {Effect[]} */
 		var roots = [];
 
-		for (const effect of this.#scheduled) {
+		var length = this.#scheduled.length;
+
+		for (var i = 0; i < this.#scheduled.length; i++) {
+			var effect = this.#scheduled[i];
+
+			// Initial user effects must not bring a newly mounted root ahead of roots
+			// with pending updates, which may unmount it before it can safely re-render.
+			if (i < length && (effect.f & (EFFECT | REACTION_RAN)) === EFFECT) {
+				this.#scheduled.push(effect);
+				continue;
+			}
+
 			// skip effects that are destroyed, or that already ran (e.g. because
 			// they were reached by the traversal that preceded a drain iteration,
 			// or because they were scheduled twice)
