@@ -1,7 +1,6 @@
 <script>
 	import Drawer from "./Drawer.svelte"
 
-
 	let visible = $state(false);
 </script>
 
