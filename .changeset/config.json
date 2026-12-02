@@ -1,11 +1,6 @@
 {
-	"$schema": "https://unpkg.com/@changesets/config@2.3.0/schema.json",
-	"changelog": ["@svitejs/changesets-changelog-github-compact", { "repo": "sveltejs/svelte" }],
-	"commit": false,
-	"fixed": [],
-	"linked": [],
+	"$schema": "https://unpkg.com/@changesets/config@4.0.1/schema.json",
+	"changelog": ["@changesets/changelog-github", { "repo": "sveltejs/svelte", "template": "\n- {summary} {ref}" }],
 	"access": "public",
-	"baseBranch": "main",
-	"bumpVersionsWithWorkspaceProtocolOnly": true,
-	"ignore": ["!(@sveltejs/*|svelte)"]
+	"bumpVersionsWithWorkspaceProtocolOnly": true
 }
