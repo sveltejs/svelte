@@ -3,6 +3,7 @@
 /** @import { AST, Warning } from '#compiler' */
 import { getLocator } from 'locate-character';
 import { sanitize_location } from '../utils.js';
+import { get_relative_path } from './utils/mapped_code.js';
 
 /** @typedef {{ start?: number, end?: number }} NodeLike */
 
@@ -180,9 +181,23 @@ export function adjust(state) {
 	custom_renderer = state.custom_renderer;
 	component_name = state.component_name ?? UNKNOWN_FILENAME;
 
-	if (typeof root_dir === 'string' && filename.startsWith(root_dir)) {
-		// make filename relative to rootDir
-		filename = filename.replace(root_dir, '').replace(/^[/\\]/, '');
+	if (typeof root_dir === 'string') {
+		const directory = root_dir.replace(/\/+$/, '') + '/';
+		const root = directory.match(/^(?:[a-z]:\/|\/\/[^/]+\/[^/]+\/|\/)/i)?.[0];
+
+		if (
+			root_dir === '' ||
+			filename === root_dir ||
+			filename.startsWith(root_dir.endsWith('/') ? root_dir : root_dir + '/')
+		) {
+			filename = filename.slice(root_dir.length).replace(/^\//, '');
+		} else if (
+			root &&
+			filename.startsWith(root) &&
+			!/(?:^|\/)\.{1,2}(?:\/|$)|\/\//.test(directory.slice(root.length))
+		) {
+			filename = get_relative_path(directory, filename);
+		}
 	}
 
 	ignore_stack = [];
