@@ -1,4 +1,5 @@
 /** @import { TransformState } from './types.js' */
+/** @import { Scope } from '../scope.js' */
 /** @import { AST, Binding, Namespace, ValidatedCompileOptions } from '#compiler' */
 /** @import { Node, Expression, CallExpression, MemberExpression } from 'estree' */
 import {
@@ -11,7 +12,8 @@ import { walk } from 'zimmerframe';
 import { extract_identifiers } from '../../utils/ast.js';
 import check_graph_for_cycles from '../../utils/check_graph_for_cycles.js';
 import is_reference from 'is-reference';
-import { set_scope } from '../scope.js';
+import { get_rune, set_scope } from '../scope.js';
+import { dev } from '../../state.js';
 
 /**
  * Match Svelte 4 behaviour by sorting ConstTag nodes in topological order
@@ -145,7 +147,7 @@ export function clean_nodes(
 	/** @type {AST.SvelteNode[]} */
 	const regular = [];
 
-	for (const node of nodes) {
+	for (const node of remove_inspect_tags(nodes, state.scope)) {
 		if (node.type === 'Comment' && !preserve_comments) {
 			continue;
 		}
@@ -303,6 +305,22 @@ export function clean_nodes(
 			first &&
 			(first?.type === 'Text' || first?.type === 'ExpressionTag')
 	};
+}
+
+/**
+ * Remove production template inspections before creating text nodes or hydration anchors.
+ * Their JavaScript transform returns an EmptyStatement, which is only valid in statement position.
+ * @param {AST.SvelteNode[]} nodes
+ * @param {Scope} scope
+ */
+export function remove_inspect_tags(nodes, scope) {
+	if (dev) return nodes;
+
+	return nodes.filter((node) => {
+		if (node.type !== 'ExpressionTag') return true;
+		const rune = get_rune(node.expression, scope);
+		return rune !== '$inspect' && rune !== '$inspect().with';
+	});
 }
 
 /**

@@ -1,6 +1,7 @@
 /** @import { AST } from '#compiler' */
 /** @import { ComponentContext } from '../types' */
 import * as b from '#compiler/builders';
+import { remove_inspect_tags } from '../../utils.js';
 import { build_template_chunk, Memoizer } from './shared/utils.js';
 
 /**
@@ -10,7 +11,7 @@ import { build_template_chunk, Memoizer } from './shared/utils.js';
 export function TitleElement(node, context) {
 	const memoizer = new Memoizer();
 	const { has_state, value } = build_template_chunk(
-		/** @type {any} */ (node.fragment.nodes),
+		/** @type {any} */ (remove_inspect_tags(node.fragment.nodes, context.state.scope)),
 		context,
 		context.state,
 		(value, metadata) => memoizer.add(value, metadata)

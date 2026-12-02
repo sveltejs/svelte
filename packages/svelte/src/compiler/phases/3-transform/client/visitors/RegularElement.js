@@ -514,7 +514,11 @@ export function RegularElement(node, context) {
 	}
 
 	if (!has_spread && needs_special_value_handling) {
-		if (node.metadata.synthetic_value_node) {
+		// Production inspections may have been removed from the children.
+		if (
+			node.metadata.synthetic_value_node &&
+			trimmed.includes(node.metadata.synthetic_value_node)
+		) {
 			const synthetic_node = node.metadata.synthetic_value_node;
 			const synthetic_attribute = create_attribute(
 				'value',

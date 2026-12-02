@@ -62,3 +62,25 @@ This rune, added in 5.14, causes the surrounding function to be _traced_ in deve
 ```
 
 `$inspect.trace` takes an optional first argument which will be used as the label.
+
+## In templates
+
+You can also use `$inspect(...)` in a standalone template expression. This is useful for inspecting values that are only available inside a block:
+
+<!-- codeblock:start {"title":"$inspect in templates"} -->
+```svelte
+<!--- file: App.svelte --->
+<script>
+	let users = $state([{ firstname: 'Ada', lastname: 'Lovelace' }]);
+</script>
+
+{#each users as user}
+	{$inspect(user)}
+	<h1>Hello {user.firstname}!</h1>
+{/each}
+```
+<!-- codeblock:end -->
+
+To pause execution when you have devtools open, replace `{$inspect(user)}` with `{$inspect(user).with(() => { debugger; })}`.
+
+The call must be the entire template expression — you cannot use it inside another expression like `{1 + $inspect(user)}`, or as an attribute value. It renders no visible content, and the expression is removed entirely in production builds.

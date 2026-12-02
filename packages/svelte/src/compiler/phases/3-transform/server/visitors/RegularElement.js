@@ -131,7 +131,11 @@ export function RegularElement(node, context) {
 	if (is_option_special) {
 		let body;
 
-		if (node.metadata.synthetic_value_node) {
+		// Production inspections may have been removed from the children.
+		if (
+			node.metadata.synthetic_value_node &&
+			trimmed.includes(node.metadata.synthetic_value_node)
+		) {
 			body = optimiser.transform(
 				/** @type {Expression} */ (context.visit(node.metadata.synthetic_value_node.expression)),
 				node.metadata.synthetic_value_node.metadata.expression

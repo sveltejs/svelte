@@ -241,6 +241,26 @@ export function CallExpression(node, context) {
 			break;
 	}
 
+	if (
+		(rune === '$inspect' || rune === '$inspect().with') &&
+		context.state.ast_type === 'template'
+	) {
+		const grand_parent = context.path.at(-2);
+		const is_with_callee =
+			rune === '$inspect' &&
+			parent.type === 'MemberExpression' &&
+			grand_parent?.type === 'CallExpression' &&
+			get_rune(grand_parent, context.state.scope) === '$inspect().with';
+
+		if (
+			!is_with_callee &&
+			parent.type !== 'ExpressionStatement' &&
+			!(parent.type === 'ExpressionTag' && grand_parent?.type === 'Fragment')
+		) {
+			e.inspect_invalid_placement(node);
+		}
+	}
+
 	// `$inspect(foo)` or `$derived(foo) should not trigger the `static-state-reference` warning
 	if (rune === '$derived') {
 		const expression = new ExpressionMetadata();

@@ -1,5 +1,5 @@
 import * as fs from 'node:fs';
-import { it, assert } from 'vitest';
+import { it, assert, expect } from 'vitest';
 import { compile, compileModule } from 'svelte/compiler';
 import { try_load_json } from '../helpers.js';
 import { suite, type BaseTest } from '../suite.js';
@@ -146,4 +146,47 @@ it('errors if namespace is provided but unrecognised', () => {
 			namespace: 'svefefe'
 		});
 	}, /namespace should be one of "html", "mathml" or "svg"/);
+});
+
+it.each([
+	'{a + $inspect(b)}',
+	'{$inspect(b).with(() => { debugger; }) + a}',
+	'{$inspect($inspect(b))}',
+	'{a ? $inspect(b) : ""}',
+	'<div title={$inspect(b)}></div>',
+	'{#if $inspect(b)}<p>hello</p>{/if}',
+	'<button onclick={() => a + $inspect(b)}>click</button>',
+	'<button onclick={() => $inspect(b)}>click</button>'
+])('rejects embedded template inspection: %s', (template) => {
+	for (const dev of [true, false]) {
+		for (const generate of ['client', 'server'] as const) {
+			expect(() =>
+				compile(`<script>let a = $state(1); let b = $state(2);</script>${template}`, {
+					dev,
+					generate
+				})
+			).toThrowError(
+				expect.objectContaining({
+					code: 'inspect_invalid_placement',
+					message: expect.stringContaining('standalone template expression')
+				})
+			);
+		}
+	}
+});
+
+it('allows inspect statements inside template callbacks', () => {
+	for (const dev of [true, false]) {
+		for (const generate of ['client', 'server'] as const) {
+			assert.doesNotThrow(() =>
+				compile(
+					`<button onclick={() => {
+						$inspect('value');
+						$inspect('value').with(() => { debugger; });
+					}}>inspect</button>`,
+					{ dev, generate }
+				)
+			);
+		}
+	}
 });
