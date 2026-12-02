@@ -64,6 +64,8 @@ let { done, text } = todos[0];
 todos[0].done = !todos[0].done;
 ```
 
+The same applies inside closures such as `setTimeout` callbacks: read and write through the `$state` variable itself (or a reference to one of its nested proxified objects) when the closure runs, so your updates go through the proxy. A plain value captured earlier — by destructuring or spreading the state into a new object — is disconnected from the state and will not trigger updates.
+
 ### Classes
 
 Class instances are not proxied. Instead, you can use `$state` in class fields (whether public or private), or as the first assignment to a property immediately inside the `constructor`:
