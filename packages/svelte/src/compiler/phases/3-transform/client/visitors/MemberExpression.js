@@ -12,10 +12,11 @@ export function MemberExpression(node, context) {
 		const field = context.state.state_fields.get('#' + node.property.name);
 
 		if (field) {
+			const member = /** @type {MemberExpression} */ (context.next() ?? node);
 			return context.state.in_constructor &&
 				(field.type === '$state.raw' || field.type === '$state')
-				? b.member(node, 'v')
-				: b.call('$.get', node);
+				? b.member(member, 'v')
+				: b.call('$.get', member);
 		}
 	}
 

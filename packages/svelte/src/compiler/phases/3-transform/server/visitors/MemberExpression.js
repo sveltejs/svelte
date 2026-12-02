@@ -11,7 +11,7 @@ export function MemberExpression(node, context) {
 		const field = context.state.state_fields?.get(`#${node.property.name}`);
 
 		if (field?.type === '$derived' || field?.type === '$derived.by') {
-			return b.call(node);
+			return b.call(/** @type {MemberExpression} */ (context.next() ?? node));
 		}
 	}
 
