@@ -7,8 +7,9 @@ const cls_snap: ReturnType<typeof $state.snapshot<ClassValue[]>> =
 
 type Recursive = Recursive[];
 type Container = { class: Recursive };
-const recursive_snap: ReturnType<typeof $state.snapshot<Container>> =
-	$state.snapshot({} as Container);
+const recursive_snap: ReturnType<typeof $state.snapshot<Container>> = $state.snapshot(
+	{} as Container
+);
 
 type ReadonlyRecursive = readonly ReadonlyRecursive[];
 type ReadonlyContainer = { class: ReadonlyRecursive };
