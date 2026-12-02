@@ -1601,7 +1601,7 @@ declare module 'svelte/compiler' {
 
 		export interface KeyBlock extends BaseNode {
 			type: 'KeyBlock';
-			expression: Expression;
+			expressions: Expression[];
 			fragment: Fragment;
 		}
 

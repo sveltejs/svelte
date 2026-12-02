@@ -32,9 +32,15 @@ export function get_loose_identifier(parser, opening_token) {
  * @param {Parser} parser
  * @param {string} [opening_token]
  * @param {boolean} [disallow_loose]
+ * @param {boolean} [preserve_parens]
  * @returns {Expression}
  */
-export default function read_expression(parser, opening_token, disallow_loose) {
+export default function read_expression(
+	parser,
+	opening_token,
+	disallow_loose,
+	preserve_parens = false
+) {
 	const simple = read_simple_expression(parser);
 	if (simple) return simple;
 
@@ -48,7 +54,7 @@ export default function read_expression(parser, opening_token, disallow_loose) {
 
 		parser.index = index;
 
-		return /** @type {Expression} */ (remove_parens(node));
+		return /** @type {Expression} */ (preserve_parens ? node : remove_parens(node));
 	} catch (err) {
 		// If we are in an each loop we need the error to be thrown in cases like
 		// `as { y = z }` so we still throw and handle the error there
@@ -162,4 +168,34 @@ function identifier(template, start, end) {
 function position(index) {
 	const { line, column } = locator(index);
 	return { line, column };
+}
+
+/**
+ * Read comma-separated expressions, without splitting parenthesized sequences.
+ * @param {Parser} parser
+ * @returns {Expression[]}
+ */
+export function read_expression_list(parser) {
+	const expression = /** @type {import('acorn').Expression} */ (
+		read_expression(parser, undefined, false, true)
+	);
+
+	if (expression.type !== 'SequenceExpression') {
+		return [/** @type {Expression} */ (remove_parens(expression))];
+	}
+
+	// Comments outside the list belong to its first/last expression.
+	const { leadingComments, trailingComments } = /** @type {any} */ (expression);
+	const first = /** @type {any} */ (expression.expressions[0]);
+	const last = /** @type {any} */ (expression.expressions.at(-1));
+	if (leadingComments) {
+		first.leadingComments = [...leadingComments, ...(first.leadingComments ?? [])];
+	}
+	if (trailingComments) {
+		last.trailingComments = [...(last.trailingComments ?? []), ...trailingComments];
+	}
+
+	return expression.expressions.map(
+		(expression) => /** @type {Expression} */ (remove_parens(expression))
+	);
 }
