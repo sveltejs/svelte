@@ -2748,4 +2748,114 @@ describe('signals', () => {
 			disable_async_mode_flag();
 		}
 	});
+
+	it('state proxy membership uses fork-local values', () => {
+		enable_async_mode_flag();
+		push({}, true);
+
+		const object = proxy<{ x?: number }>({});
+		const destroy = effect_root(() => {
+			render_effect(() => {
+				void ('x' in object);
+			});
+		});
+
+		pop();
+
+		try {
+			flushSync();
+
+			fork(() => {
+				object.x = 1;
+				assert.equal('x' in object, true);
+				assert.deepEqual(Object.keys(object), ['x']);
+			}).discard();
+
+			assert.equal('x' in object, false);
+			assert.deepEqual(Object.keys(object), []);
+		} finally {
+			destroy();
+			flushSync();
+			disable_async_mode_flag();
+		}
+	});
+
+	it('state proxy teardowns during a flush see the structure from before it', () => {
+		enable_async_mode_flag();
+		push({}, true);
+
+		const object = proxy<Record<string, number>>({ z: 1 });
+		object.y = 1;
+		const log: unknown[] = [];
+
+		const destroy = effect_root(() => {
+			render_effect(() => {
+				void ('x' in object);
+			});
+
+			render_effect(() => {
+				void object.y;
+
+				return () => {
+					log.push('teardown', 'x' in object, 'y' in object, 'z' in object, Object.keys(object));
+				};
+			});
+		});
+
+		pop();
+
+		try {
+			flushSync();
+
+			flushSync(() => {
+				object.x = 1;
+				delete object.y;
+				delete object.z;
+			});
+
+			assert.deepEqual(log, ['teardown', false, true, true, ['z', 'y']]);
+			assert.equal('x' in object, true);
+			assert.equal('y' in object, false);
+			assert.equal('z' in object, false);
+			assert.deepEqual(Object.keys(object), ['x']);
+		} finally {
+			destroy();
+			flushSync();
+			disable_async_mode_flag();
+		}
+	});
+
+	it('writing back the original value after a discarded fork does not spuriously rerun effects', () => {
+		enable_async_mode_flag();
+		push({}, true);
+
+		const object = proxy({ x: 1 });
+		fork(() => {
+			object.x = 2;
+		}).discard();
+
+		let runs = 0;
+		const destroy = effect_root(() => {
+			render_effect(() => {
+				void object.x;
+				runs += 1;
+			});
+		});
+
+		pop();
+
+		try {
+			flushSync();
+			assert.equal(runs, 1);
+
+			flushSync(() => {
+				object.x = 1;
+			});
+			assert.equal(runs, 1);
+		} finally {
+			destroy();
+			flushSync();
+			disable_async_mode_flag();
+		}
+	});
 });

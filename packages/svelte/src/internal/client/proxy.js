@@ -6,7 +6,9 @@ import {
 	update_version,
 	active_reaction,
 	set_update_version,
-	set_active_reaction
+	set_active_reaction,
+	is_destroying_effect,
+	teardown_version
 } from './runtime.js';
 import {
 	array_prototype,
@@ -29,9 +31,35 @@ import * as e from './errors.js';
 import { tag } from './dev/tracing.js';
 import { get_error } from '../shared/dev.js';
 import { tracing_mode_flag } from '../flags/index.js';
+import { batch_values, teardown_context } from './reactivity/batch.js';
 
 // TODO move all regexes into shared module?
 const regex_is_valid_identifier = /^[a-zA-Z_$][a-zA-Z_$0-9]*$/;
+
+/**
+ * The value of a source in the active batch (which inside a fork differs from `source.v`)
+ * @template T
+ * @param {Source<T>} source
+ * @returns {T}
+ */
+function batch_value(source) {
+	return (batch_values?.get(source) ?? source).v;
+}
+
+/**
+ * What `get(source)` returns, without tracking it: a teardown sees the value from before the flush
+ * @template T
+ * @param {Source<T>} source
+ * @returns {T}
+ */
+function observed_value(source) {
+	var entry =
+		is_destroying_effect && source.wv <= teardown_version
+			? teardown_context?.reverted_values.get(source)
+			: undefined;
+
+	return (entry ?? batch_values?.get(source) ?? source).v;
+}
 
 /**
  * @template T
@@ -157,13 +185,18 @@ export function proxy(value) {
 
 			if (s === undefined) {
 				if (prop in target) {
-					const s = with_parent(() => source(UNINITIALIZED, stack));
+					var descriptor = get_descriptor(target, prop);
+					const s = with_parent(() =>
+						source(descriptor?.writable ? proxy(descriptor.value) : UNINITIALIZED, stack)
+					);
 					sources.set(prop, s);
-					unchecked_increment(version);
 
 					if (DEV) {
 						tag(s, get_label(path, prop));
 					}
+
+					unchecked_set(s, UNINITIALIZED);
+					unchecked_increment(version);
 				}
 			} else {
 				unchecked_set(s, UNINITIALIZED);
@@ -243,7 +276,7 @@ export function proxy(value) {
 			}
 
 			var s = sources.get(prop);
-			var has = (s !== undefined && s.v !== UNINITIALIZED) || Reflect.has(target, prop);
+			var has = s === undefined && Reflect.has(target, prop);
 
 			if (
 				s !== undefined ||
@@ -266,9 +299,7 @@ export function proxy(value) {
 				}
 
 				var value = get(s);
-				if (value === UNINITIALIZED) {
-					return false;
-				}
+				return value !== UNINITIALIZED;
 			}
 
 			return has;
@@ -282,31 +313,41 @@ export function proxy(value) {
 
 			// variable.length = value -> clear all signals with index >= value
 			if (is_proxied_array && prop === 'length') {
-				for (var i = value; i < /** @type {Source<number>} */ (s).v; i += 1) {
+				for (var i = value; i < batch_value(/** @type {Source<number>} */ (s)); i += 1) {
 					var other_s = sources.get(i + '');
 					if (other_s !== undefined) {
 						unchecked_set(other_s, UNINITIALIZED);
 					} else if (i in target) {
-						// If the item exists in the original, we need to create an uninitialized source,
-						// else a later read of the property would result in a source being created with
-						// the value of the original item at that index.
-						other_s = with_parent(() => source(UNINITIALIZED, stack));
+						// If the item exists in the original, create a source with its value before
+						// marking it uninitialized. This prevents a discarded fork from hiding the
+						// original item, while ensuring later reads don't recreate it after truncation.
+						var item_descriptor = get_descriptor(target, i);
+						other_s = with_parent(() =>
+							source(
+								item_descriptor?.writable ? proxy(item_descriptor.value) : UNINITIALIZED,
+								stack
+							)
+						);
 						sources.set(i + '', other_s);
 
 						if (DEV) {
 							tag(other_s, get_label(path, i));
 						}
+
+						unchecked_set(other_s, UNINITIALIZED);
 					}
 				}
 			}
+
+			var descriptor = get_descriptor(target, prop);
 
 			// If we haven't yet created a source for this property, we need to ensure
 			// we do so otherwise if we read it later, then the write won't be tracked and
 			// the heuristics of effects will be different vs if we had read the proxied
 			// object property before writing to that property.
 			if (s === undefined) {
-				if (!has || get_descriptor(target, prop)?.writable) {
-					s = with_parent(() => source(undefined, stack));
+				if (!has || descriptor?.writable) {
+					s = with_parent(() => source(has ? proxy(descriptor?.value) : UNINITIALIZED, stack));
 
 					if (DEV) {
 						tag(s, get_label(path, prop));
@@ -316,13 +357,11 @@ export function proxy(value) {
 					sources.set(prop, s);
 				}
 			} else {
-				has = s.v !== UNINITIALIZED;
+				has = batch_value(s) !== UNINITIALIZED;
 
 				var p = with_parent(() => proxy(value));
 				unchecked_set(s, p);
 			}
-
-			var descriptor = Reflect.getOwnPropertyDescriptor(target, prop);
 
 			// Set the new value before updating any signals so that any listeners get the new value
 			if (descriptor?.set) {
@@ -338,7 +377,7 @@ export function proxy(value) {
 					var ls = /** @type {Source<number>} */ (sources.get('length'));
 					var n = Number(prop);
 
-					if (Number.isInteger(n) && n >= ls.v) {
+					if (Number.isInteger(n) && n >= batch_value(ls)) {
 						unchecked_set(ls, n + 1);
 					}
 				}
@@ -354,11 +393,11 @@ export function proxy(value) {
 
 			var own_keys = Reflect.ownKeys(target).filter((key) => {
 				var source = sources.get(key);
-				return source === undefined || source.v !== UNINITIALIZED;
+				return source === undefined || observed_value(source) !== UNINITIALIZED;
 			});
 
 			for (var [key, source] of sources) {
-				if (source.v !== UNINITIALIZED && !(key in target)) {
+				if (observed_value(source) !== UNINITIALIZED && !(key in target)) {
 					own_keys.push(key);
 				}
 			}
