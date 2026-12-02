@@ -2,4 +2,4 @@
 'svelte': patch
 ---
 
-fix: decode numeric character references in the tertiary ideographic and supplementary private use planes
+fix: decode all valid Unicode numeric character references up to U+10FFFF

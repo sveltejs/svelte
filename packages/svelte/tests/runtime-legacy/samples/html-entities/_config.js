@@ -14,6 +14,7 @@ export default test({
 		<span>€</span>
 		<span>€</span>
 		<span>\u{30EDD}</span>
+		<span>\u{40000}</span>
 		<span>\u{F0001}</span>
 		<span title="\u{30EDD}\u{10FFFD}">x</span>
 

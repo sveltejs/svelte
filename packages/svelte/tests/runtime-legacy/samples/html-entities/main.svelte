@@ -10,6 +10,7 @@
 <span>&#128;</span>
 <span>&#128</span>
 <span>&#x30EDD;</span>
+<span>&#x40000;</span>
 <span>&#xF0001;</span>
 <span title="&#x30EDD;&#x10FFFD;">x</span>
 

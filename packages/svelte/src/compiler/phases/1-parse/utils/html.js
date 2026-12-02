@@ -110,28 +110,8 @@ function validate_code(code, is_attribute_value) {
 		return NUL;
 	}
 
-	// rest of the basic multilingual plane
-	if (code <= 65535) {
-		return code;
-	}
-
-	// supplementary multilingual plane 0x10000 - 0x1ffff
-	if (code >= 65536 && code <= 131071) {
-		return code;
-	}
-
-	// supplementary and tertiary ideographic planes 0x20000 - 0x3ffff
-	if (code >= 131072 && code <= 262143) {
-		return code;
-	}
-
-	// supplementary special-purpose plane 0xe0000 - 0xe07f and 0xe0100 - 0xe01ef
-	if ((code >= 917504 && code <= 917631) || (code >= 917760 && code <= 917999)) {
-		return code;
-	}
-
-	// supplementary private use area planes 0xf0000 - 0x10ffff
-	if (code >= 983040 && code <= 1114111) {
+	// rest of Unicode (BMP above surrogates through plane 16)
+	if (code <= 0x10ffff) {
 		return code;
 	}
 
