@@ -395,22 +395,6 @@ export function invalid_bundler_config() {
 }
 
 /**
- * Could not `{@render}` snippet due to the expression being `null` or `undefined`. Consider using optional chaining `{@render snippet?.()}`
- * @returns {never}
- */
-export function invalid_snippet_nullish() {
-	if (DEV) {
-		const error = new Error(`invalid_snippet_nullish\nCould not \`{@render}\` snippet due to the expression being \`null\` or \`undefined\`. Consider using optional chaining \`{@render snippet?.()}\`\nhttps://svelte.dev/e/invalid_snippet_nullish`);
-
-		error.name = 'Svelte error';
-
-		throw error;
-	} else {
-		throw new Error(`https://svelte.dev/e/invalid_snippet_nullish`);
-	}
-}
-
-/**
  * Could not `{@render}` a non-snippet value
  * @returns {never}
  */
@@ -439,6 +423,22 @@ export function invalid_snippet_in_custom_renderer() {
 		throw error;
 	} else {
 		throw new Error(`https://svelte.dev/e/invalid_snippet_in_custom_renderer`);
+	}
+}
+
+/**
+ * Could not `{@render}` snippet due to the expression being `null` or `undefined`. Consider using optional chaining `{@render snippet?.()}`
+ * @returns {never}
+ */
+export function invalid_snippet_nullish() {
+	if (DEV) {
+		const error = new Error(`invalid_snippet_nullish\nCould not \`{@render}\` snippet due to the expression being \`null\` or \`undefined\`. Consider using optional chaining \`{@render snippet?.()}\`\nhttps://svelte.dev/e/invalid_snippet_nullish`);
+
+		error.name = 'Svelte error';
+
+		throw error;
+	} else {
+		throw new Error(`https://svelte.dev/e/invalid_snippet_nullish`);
 	}
 }
 
