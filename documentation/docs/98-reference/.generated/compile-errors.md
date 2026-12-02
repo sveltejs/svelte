@@ -623,6 +623,12 @@ Imports of `svelte/internal/*` are forbidden. It contains private runtime code w
 %message% is not compatible with `customRenderer`
 ```
 
+### inspect_invalid_placement
+
+```
+`$inspect(...)` can only be used as a standalone statement or template expression
+```
+
 ### inspect_trace_generator
 
 ```

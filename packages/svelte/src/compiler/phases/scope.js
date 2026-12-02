@@ -1441,7 +1441,7 @@ export function set_scope(node, { next, state }) {
 
 /**
  * Returns the name of the rune if the given expression is a `CallExpression` using a rune.
- * @param {Node | null | undefined} node
+ * @param {AST.SvelteNode | null | undefined} node
  * @param {Scope} scope
  */
 export function get_rune(node, scope) {
@@ -1452,6 +1452,17 @@ export function get_rune(node, scope) {
 
 	if (!keypath || !is_rune(keypath)) return null;
 	return keypath;
+}
+
+/**
+ * Returns `true` if the given node is a template `{$inspect(...)}` or `{$inspect(...).with(...)}` tag.
+ * @param {AST.SvelteNode} node
+ * @param {Scope} scope
+ */
+export function is_inspect_tag(node, scope) {
+	if (node.type !== 'ExpressionTag') return false;
+	const rune = get_rune(node.expression, scope);
+	return rune === '$inspect' || rune === '$inspect().with';
 }
 
 /**

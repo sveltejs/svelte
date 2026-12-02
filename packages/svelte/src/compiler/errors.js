@@ -228,6 +228,15 @@ export function import_svelte_internal_forbidden(node) {
 }
 
 /**
+ * `$inspect(...)` can only be used as a standalone statement or template expression
+ * @param {null | number | NodeLike} node
+ * @returns {never}
+ */
+export function inspect_invalid_placement(node) {
+	e(node, 'inspect_invalid_placement', `\`$inspect(...)\` can only be used as a standalone statement or template expression\nhttps://svelte.dev/e/inspect_invalid_placement`);
+}
+
+/**
  * `$inspect.trace(...)` cannot be used inside a generator function
  * @param {null | number | NodeLike} node
  * @returns {never}
