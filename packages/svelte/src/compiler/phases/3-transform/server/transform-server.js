@@ -79,13 +79,16 @@ const template_visitors = {
 	SlotElement,
 	SnippetBlock,
 	SpreadAttribute,
+	SvelteBody: () => {},
+	SvelteBoundary,
 	SvelteComponent,
+	SvelteDocument: () => {},
 	SvelteElement,
 	SvelteFragment,
 	SvelteHead,
 	SvelteSelf,
-	TitleElement,
-	SvelteBoundary
+	SvelteWindow: () => {},
+	TitleElement
 };
 
 /**
