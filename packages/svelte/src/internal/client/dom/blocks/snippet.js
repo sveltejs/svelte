@@ -23,8 +23,6 @@ import { current_renderer } from '../../custom-renderer/state.js';
 import { cross, is_crossing } from '../../custom-renderer/cross.js';
 import { has_own_property } from '../../../shared/utils.js';
 
-const SNIPPET_SYMBOL = Symbol('#snippet');
-
 /**
  * @template {(node: TemplateNode, ...args: any[]) => void} SnippetFn
  * @param {TemplateNode} node
@@ -43,8 +41,7 @@ export function snippet(node, get_snippet, ...args) {
 				e.invalid_snippet_nullish();
 			}
 
-			// @ts-expect-error
-			if (!snippet[SNIPPET_SYMBOL]) {
+			if (typeof snippet !== 'function' || Function.prototype.toString.call(snippet).endsWith(native_suffix)) {
 				e.invalid_snippet();
 			}
 		}
@@ -52,6 +49,8 @@ export function snippet(node, get_snippet, ...args) {
 		branches.ensure(snippet, snippet && ((anchor) => snippet(anchor, ...args)));
 	}, EFFECT_TRANSPARENT);
 }
+
+const native_suffix = DEV ? Function.prototype.toString.call(Function.prototype.toString).replace('function toString', '') : '';
 
 /**
  * In development, wrap the snippet function so that it passes validation, and so that the
@@ -71,7 +70,6 @@ export function wrap_snippet(component, fn) {
 		}
 	};
 
-	snippet[SNIPPET_SYMBOL] = true;
 	prevent_snippet_stringification(snippet);
 
 	return snippet;
