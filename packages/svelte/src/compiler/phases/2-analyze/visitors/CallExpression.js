@@ -244,10 +244,7 @@ export function CallExpression(node, context) {
 	if (rune === '$inspect' || rune === '$inspect().with') {
 		const grand_parent = context.path.at(-2);
 		const is_with_callee =
-			rune === '$inspect' &&
-			parent.type === 'MemberExpression' &&
-			grand_parent?.type === 'CallExpression' &&
-			get_rune(grand_parent, context.state.scope) === '$inspect().with';
+			rune === '$inspect' && get_rune(grand_parent, context.state.scope) === '$inspect().with';
 
 		if (
 			!is_with_callee &&
