@@ -740,7 +740,7 @@ If you need a plain, static copy of your state to pass to such an API, use [`$st
 ```js
 let user = $state({ name: 'Ada' });
 
-// may fail, because `user` is a proxy rather than a plain object
+// fails, because `user` is a proxy rather than a plain object
 structuredClone(user);
 
 // works — snapshot returns a plain object
