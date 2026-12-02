@@ -512,8 +512,8 @@ export function wait(blockers) {
 }
 
 /**
- * Adds pending work to the current batch, and to the boundary of the active effect. If the batch is merged
- * into another one before the work is done, it's that batch's from then on (see `Batch#merge`)
+ * Adds pending work to the current batch, and updates `$effect.pending()` on the active boundary.
+ * If the batch is merged into another one before the work is done, it's that batch's from then on (see `Batch#merge`)
  * @returns {() => void}
  */
 export function increment_pending() {
@@ -521,23 +521,13 @@ export function increment_pending() {
 	var boundary = effect.b; // undefined if called outside the render tree, e.g. a standalone $effect.root
 	var batch = merge_target(/** @type {Batch} */ (current_batch));
 
-	/** The nearest boundary with a pending snippet, if there is one */
-	var pending = boundary;
-
-	while (pending && !pending.is_pending) {
-		pending = pending.parent;
-	}
-
 	batch.increment(effect);
-	pending?.increment(effect, batch);
 	boundary?.update_effect_pending(1);
 
 	return () => {
 		// Update the pending source before the batch can flush and commit the resolved content.
 		boundary?.update_effect_pending(-1);
 		merge_target(batch).decrement(effect);
-		// The boundary keeps counts under the originating batch, even if it was merged.
-		pending?.decrement(effect, batch);
 	};
 }
 
