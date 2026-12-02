@@ -60,6 +60,7 @@ export class SvelteMap extends Map {
 	/** @type {Map<K, Source<number>>} */
 	#sources = new Map();
 	#version = state(0);
+	#missing = state(0);
 	#size = state(0);
 	#update_version = update_version || -1;
 
@@ -74,6 +75,7 @@ export class SvelteMap extends Map {
 			value = new Map(value);
 
 			tag(this.#version, 'SvelteMap version');
+			tag(this.#missing, 'SvelteMap missing');
 			tag(this.#size, 'SvelteMap.size');
 		}
 
@@ -113,9 +115,9 @@ export class SvelteMap extends Map {
 
 				sources.set(key, s);
 			} else {
-				// We should always track the version in case
-				// the Set ever gets this value in the future.
-				get(this.#version);
+				// We should always track missing keys in case
+				// the Map ever gets this key in the future.
+				get(this.#missing);
 				return false;
 			}
 		}
@@ -148,9 +150,9 @@ export class SvelteMap extends Map {
 
 				sources.set(key, s);
 			} else {
-				// We should always track the version in case
-				// the Set ever gets this value in the future.
-				get(this.#version);
+				// We should always track missing keys in case
+				// the Map ever gets this key in the future.
+				get(this.#missing);
 				return undefined;
 			}
 		}
@@ -195,33 +197,27 @@ export class SvelteMap extends Map {
 		check_mutation(this.#version);
 
 		var res = super.set(key, value);
-		var version = this.#version;
 
-		if (s === undefined) {
-			// if the key existed but was never read individually, nothing tracks it and the key set is unchanged
-			if (!existed) {
-				s = this.#source(0);
-
-				if (DEV) {
-					tag(s, `SvelteMap get(${label(key)})`);
-				}
-
-				sources.set(key, s);
-				unchecked_set(this.#size, super.size);
-				unchecked_increment(version);
-			}
+		if (!existed) {
+			unchecked_set(this.#size, super.size);
+			unchecked_increment(this.#version);
+			unchecked_increment(this.#missing);
 		} else if (prev_res !== value) {
-			unchecked_increment(s);
+			if (s !== undefined) {
+				unchecked_increment(s);
+			}
 
-			// if not every reaction of s is a reaction of version we need to also include version
-			var v_reactions = version.reactions === null ? null : new Set(version.reactions);
-			var needs_version_increase =
-				v_reactions === null ||
-				!s.reactions?.every((r) =>
-					/** @type {NonNullable<typeof v_reactions>} */ (v_reactions).has(r)
-				);
-			if (needs_version_increase) {
-				unchecked_increment(version);
+			// A reader of this key may have subscribed to `#missing` before the key
+			// was added (e.g. if it added the key itself inside `untrack`) and not
+			// re-run since. If not every such reader is a reader of `s`, notify them.
+			var missing = this.#missing;
+			var missing_reactions = missing.reactions;
+
+			if (missing_reactions !== null) {
+				var s_reactions = s === undefined ? null : s.reactions;
+				if (s_reactions === null || !missing_reactions.every((r) => s_reactions?.includes(r))) {
+					unchecked_increment(missing);
+				}
 			}
 		}
 
@@ -245,6 +241,7 @@ export class SvelteMap extends Map {
 		if (res) {
 			unchecked_set(this.#size, super.size);
 			unchecked_increment(this.#version);
+			unchecked_increment(this.#missing);
 		}
 
 		return res;
@@ -264,6 +261,7 @@ export class SvelteMap extends Map {
 			unchecked_set(s, -1);
 		}
 		unchecked_increment(this.#version);
+		unchecked_increment(this.#missing);
 		sources.clear();
 	}
 

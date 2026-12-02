@@ -1,5 +1,7 @@
+import { derived } from '../internal/client/reactivity/deriveds.js';
 import { render_effect, effect_root } from '../internal/client/reactivity/effects.js';
-import { flushSync } from '../index-client.js';
+import { get } from '../internal/client/runtime.js';
+import { flushSync, untrack } from '../index-client.js';
 import { SvelteMap } from './map.js';
 import { assert, test } from 'vitest';
 
@@ -417,6 +419,83 @@ test('map.keys() is not notified when an existing unread key is set to a new val
 		[1, 2],
 		[1, 2, 3]
 	]);
+
+	cleanup();
+});
+
+test('map.keys() is not notified when updating keys added via set() or read individually', () => {
+	const map = new SvelteMap<number, string>();
+	map.set(1, 'a');
+	map.set(2, 'x');
+
+	const keys_log: number[][] = [];
+	const value_log: Array<string | undefined> = [];
+
+	const cleanup = effect_root(() => {
+		render_effect(() => {
+			keys_log.push(Array.from(map.keys()));
+		});
+
+		render_effect(() => {
+			value_log.push(map.get(2));
+		});
+	});
+
+	// update unread key that was added via set() before tracking
+	flushSync(() => {
+		map.set(1, 'b');
+	});
+
+	// update key 2 which has an individual get(2) subscriber
+	flushSync(() => {
+		map.set(2, 'y');
+	});
+
+	// add key 3 (notifies keys())
+	flushSync(() => {
+		map.set(3, 'z');
+	});
+
+	// update unread key 3 added via set() after tracking
+	flushSync(() => {
+		map.set(3, 'w');
+	});
+
+	assert.deepEqual(keys_log, [
+		[1, 2],
+		[1, 2, 3]
+	]);
+	assert.deepEqual(value_log, ['x', 'y']);
+
+	cleanup();
+});
+
+test('derived that misses get() and inserts inside untrack still updates on later set()', () => {
+	const map = new SvelteMap<number, string>();
+	const log: string[] = [];
+
+	const d = derived(() => {
+		const value = map.get(1);
+		if (!value) {
+			untrack(() => {
+				map.set(1, 'pending');
+			});
+			return 'pending';
+		}
+		return value;
+	});
+
+	const cleanup = effect_root(() => {
+		render_effect(() => {
+			log.push(get(d));
+		});
+	});
+
+	flushSync(() => {
+		map.set(1, 'ready');
+	});
+
+	assert.deepEqual(log, ['pending', 'ready']);
 
 	cleanup();
 });
