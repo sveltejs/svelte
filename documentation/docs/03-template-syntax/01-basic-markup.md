@@ -72,6 +72,8 @@ When the attribute name and value match (`name={name}`), they can be replaced wi
 -->
 ```
 
+Form elements (`<input>`, `<textarea>`, and since 5.57.0 `<select>`) accept `defaultValue` and `defaultChecked` (for checkboxes and radio buttons) attributes — these determine what happens when the form is [reset](/playground/untitled#H4sIAAAAAAAAE22PwWrDMAyGXyX8Z7PcQxIoe4Medpl3cByFhTlysOStofTdi9sEethJ4pf08ekKdguhwUiTy0E_XMhUOR6rPXj_Jv9DIwymOZCg-bxCt7WclADmAJzW9U1-KWjJBif0X-4jK7EKGrRTTEtv2Wo785q1KvudRRZKpbU4FB5OnYXjyNsSs1hU9etl8eksfFEd4sXiYEkexKd5eIHt_xyAIatGPgiJhNSiP5fa1s9hb7mtH7IwULooGk2Zbl8G6ubwN_OIZnJByMDJxv45N_BZNC5n4pESpX3ndgeZS_rqcgEAAA).
+
 ## Component props
 
 By convention, values passed to components are referred to as _properties_ or _props_ rather than _attributes_, which are a feature of the DOM.
