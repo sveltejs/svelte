@@ -72,7 +72,7 @@ When the attribute name and value match (`name={name}`), they can be replaced wi
 -->
 ```
 
-Form elements (`<input>`, `<textarea>`, and since 5.57.0 `<select>`) accept `defaultValue` and `defaultChecked` (for checkboxes and radio buttons) attributes — these determine what happens when the form is [reset](/playground/hello-world?version=5.60.0#H4sIAAAAAAAAE22OP2vDMBDFv4p5Uwui3o1jKF06Z-hSdZClMzWVT0Z3amJCvntRU0OGTne8Pz_eBewWQodXijE1p5RjaB4ozErhEQbTHEnQvV-g21pzVYDZW8_r-iTfFLVqoxP6T_eJlVgFHfop5WWwbLWfeS3a1PzBogjl-lo0gSZXor65WKrjOPG2pCIWTXvfrHsOFv6T_NeYzhY7S8ooPs_jHeylhijsgLGoJt4JmYTUYjjW27c3c7Dct79jYaB0VnSaC10_DNTN8TRzQDe5KGTgZGN_8w18EU3LkThQpvyXuf4AnzubvmcBAAA).
+Form elements (`<input>`, `<textarea>`, and since 5.57.0 `<select>`) accept `defaultValue` and `defaultChecked` (for checkboxes and radio buttons) attributes — these determine what happens when the form is [reset](/playground/untitled#H4sIAAAAAAAAE22PwWrDMAyGXyX8Z7PcQxIoe4Medpl3cByFhTlysOStofTdi9sEethJ4pf08ekKdguhwUiTy0E_XMhUOR6rPXj_Jv9DIwymOZCg-bxCt7WclADmAJzW9U1-KWjJBif0X-4jK7EKGrRTTEtv2Wo785q1KvudRRZKpbU4FB5OnYXjyNsSs1hU9etl8eksfFEd4sXiYEkexKd5eIHt_xyAIatGPgiJhNSiP5fa1s9hb7mtH7IwULooGk2Zbl8G6ubwN_OIZnJByMDJxv45N_BZNC5n4pESpX3ndgeZS_rqcgEAAA).
 
 ## Component props
 
