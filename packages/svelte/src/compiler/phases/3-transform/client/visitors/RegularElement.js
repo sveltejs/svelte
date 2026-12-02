@@ -514,11 +514,7 @@ export function RegularElement(node, context) {
 	}
 
 	if (!has_spread && needs_special_value_handling) {
-		if (
-			node.metadata.synthetic_value_node &&
-			// In production, `{$inspect(...)}` is removed
-			trimmed.includes(node.metadata.synthetic_value_node)
-		) {
+		if (node.metadata.synthetic_value_node) {
 			const synthetic_node = node.metadata.synthetic_value_node;
 			const synthetic_attribute = create_attribute(
 				'value',

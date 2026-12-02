@@ -1,7 +1,8 @@
 /** @import { AST } from '#compiler' */
 /** @import { ComponentContext } from '../types.js' */
 import * as b from '#compiler/builders';
-import { remove_inspect_tags } from '../../utils.js';
+import { dev } from '../../../../state.js';
+import { is_inspect_tag } from '../../../scope.js';
 import { process_children, build_template } from './shared/utils.js';
 
 /**
@@ -10,8 +11,21 @@ import { process_children, build_template } from './shared/utils.js';
  */
 export function TitleElement(node, context) {
 	// title is guaranteed to contain only text/expression tag children
+	/** @type {AST.SvelteNode[]} */
+	const children = [];
+
+	for (const child of node.fragment.nodes) {
+		if (is_inspect_tag(child, context.state.scope)) {
+			if (dev) {
+				context.visit(child);
+			}
+		} else {
+			children.push(child);
+		}
+	}
+
 	const template = [b.literal('<title>')];
-	process_children(remove_inspect_tags(node.fragment.nodes, context.state.scope), {
+	process_children(children, {
 		...context,
 		state: { ...context.state, template }
 	});

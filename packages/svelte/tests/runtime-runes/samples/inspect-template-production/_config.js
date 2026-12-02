@@ -7,8 +7,6 @@ export default test({
 	},
 
 	html: '<button>Increment</button><span></span><select><option></option><option></option></select><output>0</output>',
-	ssrHtml:
-		'<button>Increment</button><span></span><select><option></option><option></option></select><output>0</output>',
 
 	test({ assert, target, logs, window }) {
 		const [button] = target.querySelectorAll('button');

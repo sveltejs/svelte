@@ -1455,6 +1455,17 @@ export function get_rune(node, scope) {
 }
 
 /**
+ * Returns `true` if the given node is a template `{$inspect(...)}` or `{$inspect(...).with(...)}` tag.
+ * @param {AST.SvelteNode} node
+ * @param {Scope} scope
+ */
+export function is_inspect_tag(node, scope) {
+	if (node.type !== 'ExpressionTag') return false;
+	const rune = get_rune(node.expression, scope);
+	return rune === '$inspect' || rune === '$inspect().with';
+}
+
+/**
  * Returns the name of the rune if the given expression is a `CallExpression` using a rune.
  * @param {Expression | Super} node
  * @param {Scope} scope

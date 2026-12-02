@@ -1,7 +1,8 @@
 /** @import { AST } from '#compiler' */
 /** @import { ComponentContext } from '../types' */
 import * as b from '#compiler/builders';
-import { remove_inspect_tags } from '../../utils.js';
+import { dev } from '../../../../state.js';
+import { is_inspect_tag } from '../../../scope.js';
 import { build_template_chunk, Memoizer } from './shared/utils.js';
 
 /**
@@ -9,9 +10,22 @@ import { build_template_chunk, Memoizer } from './shared/utils.js';
  * @param {ComponentContext} context
  */
 export function TitleElement(node, context) {
+	/** @type {Array<AST.Text | AST.ExpressionTag>} */
+	const children = [];
+
+	for (const child of node.fragment.nodes) {
+		if (is_inspect_tag(child, context.state.scope)) {
+			if (dev) {
+				context.visit(child);
+			}
+		} else {
+			children.push(/** @type {AST.Text | AST.ExpressionTag} */ (child));
+		}
+	}
+
 	const memoizer = new Memoizer();
 	const { has_state, value } = build_template_chunk(
-		/** @type {any} */ (remove_inspect_tags(node.fragment.nodes, context.state.scope)),
+		children,
 		context,
 		context.state,
 		(value, metadata) => memoizer.add(value, metadata)
