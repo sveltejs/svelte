@@ -1229,7 +1229,9 @@ const template = {
 		}
 		let this_pos = state.str.original.lastIndexOf('this', node.expression.start);
 		while (!state.str.original.charAt(this_pos - 1).trim()) this_pos--;
-		const end_pos = state.str.original.indexOf('}', node.expression.end) + 1;
+		let end_pos = state.str.original.indexOf('}', node.expression.end) + 1;
+		// remove the closing quote of a quoted value, like `this="{Component}"`
+		if (/['"]/.test(state.str.original[end_pos])) end_pos++;
 		state.str.remove(this_pos, end_pos);
 	},
 	SvelteFragment(node, { state, path, next }) {
@@ -1557,6 +1559,9 @@ function migrate_slot_usage(node, path, state) {
 				state.str.move(inner.start, inner.end, inner_end - 1);
 			}
 		}
+
+		// `let:` only applies to the default slot, so without default slot content there's nothing to wrap
+		if (!inner_start) return;
 
 		if (!inner_end) {
 			inner_end = node.fragment.nodes[node.fragment.nodes.length - 1].end;

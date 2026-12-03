@@ -23,7 +23,8 @@ import {
 } from '../../src/internal/client/reactivity/sources';
 import type { Derived, Effect, Source, Value } from '../../src/internal/client/types';
 import { proxy } from '../../src/internal/client/proxy';
-import { derived } from '../../src/internal/client/reactivity/deriveds';
+import { derived, user_derived } from '../../src/internal/client/reactivity/deriveds';
+import { capture, unset_context } from '../../src/internal/client/reactivity/async';
 import { Batch, eager, source_stacks } from '../../src/internal/client/reactivity/batch';
 import { snapshot } from '../../src/internal/shared/clone.js';
 import { SvelteSet } from '../../src/reactivity/set';
@@ -2457,6 +2458,89 @@ describe('signals', () => {
 		};
 	});
 
+	// https://github.com/sveltejs/svelte/issues/19227
+	test('deriveds read in the reaction that created them do not retain their sources', () => {
+		return () => {
+			const long_lived = state(1);
+			const long_lived_derived = user_derived(() => $.get(long_lived) + 1);
+			const destroy = effect_root(() => {
+				const component_derived = user_derived(() => $.get(long_lived_derived) + 1);
+				render_effect(() => {
+					const local = user_derived(() => $.get(component_derived) + 1);
+					assert.equal($.get(local), 4);
+				});
+			});
+
+			flushSync();
+			destroy();
+			flushSync();
+			assert.equal(long_lived.reactions, null);
+			assert.equal(long_lived_derived.reactions, null);
+		};
+	});
+
+	test('same-reaction derived reads stay fresh and can later connect to a tracked reader', () => {
+		return () => {
+			const source = state(1);
+			let local!: Derived<number>;
+			const log: number[] = [];
+			const destroy_owner = effect_root(() => {
+				render_effect(() => {
+					local = user_derived(() => $.get(source) + 1);
+					log.push($.get(local), $.get(local));
+				});
+			});
+
+			assert.equal(source.reactions, null);
+			assert.equal(local.f & CONNECTED, 0);
+			flushSync(() => set(source, 2));
+			assert.deepEqual(log, [2, 2]);
+			assert.equal($.get(local), 3);
+			assert.equal(source.reactions, null);
+
+			const destroy_reader = effect_root(() => {
+				render_effect(() => {
+					log.push($.get(local));
+				});
+			});
+
+			flushSync(() => set(source, 3));
+			assert.deepEqual(log, [2, 2, 3, 4]);
+			assert.equal(source.reactions?.length, 1);
+			destroy_reader();
+			assert.equal(source.reactions, null);
+			destroy_owner();
+		};
+	});
+
+	test('a read in a restored destroyed effect context does not connect deriveds', () => {
+		return () => {
+			const source = state(1);
+			const value = derived(() => $.get(source) + 1);
+			const trigger = state(0);
+			let restore!: ReturnType<typeof capture>;
+			const destroy = effect_root(() => {
+				render_effect(() => {
+					$.get(trigger);
+					restore = capture();
+				});
+			});
+
+			destroy();
+			// Model an async continuation resuming after its effect was destroyed.
+			restore(null);
+			try {
+				assert.equal($.get(value), 2);
+			} finally {
+				unset_context(false);
+			}
+
+			assert.equal(source.reactions, null);
+			assert.equal(value.reactions, null);
+			assert.equal(value.f & CONNECTED, 0);
+		};
+	});
+
 	test('derived read in an untracked context should not leak in deps reactions', () => {
 		return () => {
 			let s = state('hello');
@@ -2979,5 +3063,115 @@ describe('signals', () => {
 
 			destroy();
 		};
+	});
+
+	it('state proxy membership uses fork-local values', () => {
+		enable_async_mode_flag();
+		push({}, true);
+
+		const object = proxy<{ x?: number }>({});
+		const destroy = effect_root(() => {
+			render_effect(() => {
+				void ('x' in object);
+			});
+		});
+
+		pop();
+
+		try {
+			flushSync();
+
+			fork(() => {
+				object.x = 1;
+				assert.equal('x' in object, true);
+				assert.deepEqual(Object.keys(object), ['x']);
+			}).discard();
+
+			assert.equal('x' in object, false);
+			assert.deepEqual(Object.keys(object), []);
+		} finally {
+			destroy();
+			flushSync();
+			disable_async_mode_flag();
+		}
+	});
+
+	it('state proxy teardowns during a flush see the structure from before it', () => {
+		enable_async_mode_flag();
+		push({}, true);
+
+		const object = proxy<Record<string, number>>({ z: 1 });
+		object.y = 1;
+		const log: unknown[] = [];
+
+		const destroy = effect_root(() => {
+			render_effect(() => {
+				void ('x' in object);
+			});
+
+			render_effect(() => {
+				void object.y;
+
+				return () => {
+					log.push('teardown', 'x' in object, 'y' in object, 'z' in object, Object.keys(object));
+				};
+			});
+		});
+
+		pop();
+
+		try {
+			flushSync();
+
+			flushSync(() => {
+				object.x = 1;
+				delete object.y;
+				delete object.z;
+			});
+
+			assert.deepEqual(log, ['teardown', false, true, true, ['z', 'y']]);
+			assert.equal('x' in object, true);
+			assert.equal('y' in object, false);
+			assert.equal('z' in object, false);
+			assert.deepEqual(Object.keys(object), ['x']);
+		} finally {
+			destroy();
+			flushSync();
+			disable_async_mode_flag();
+		}
+	});
+
+	it('writing back the original value after a discarded fork does not spuriously rerun effects', () => {
+		enable_async_mode_flag();
+		push({}, true);
+
+		const object = proxy({ x: 1 });
+		fork(() => {
+			object.x = 2;
+		}).discard();
+
+		let runs = 0;
+		const destroy = effect_root(() => {
+			render_effect(() => {
+				void object.x;
+				runs += 1;
+			});
+		});
+
+		pop();
+
+		try {
+			flushSync();
+			assert.equal(runs, 1);
+
+			flushSync(() => {
+				object.x = 1;
+			});
+			assert.equal(runs, 1);
+		} finally {
+			destroy();
+			flushSync();
+			disable_async_mode_flag();
+		}
 	});
 });

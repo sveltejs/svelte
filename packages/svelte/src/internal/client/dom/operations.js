@@ -48,7 +48,6 @@ export function init_operations() {
 
 	$window = window;
 	$document = document;
-	is_firefox = /Firefox/.test(navigator.userAgent);
 
 	var element_prototype = Element.prototype;
 	var node_prototype = Node.prototype;
@@ -73,6 +72,8 @@ export function init_operations() {
 	}
 
 	if (DEV) {
+		is_firefox = /Firefox/.test(navigator.userAgent);
+
 		define_property(element_prototype, '__svelte_meta', {
 			value: null,
 			enumerable: false,
@@ -674,18 +675,6 @@ export function set_inner_html(element, value) {
 		e.custom_renderer_unsupported_operation('innerHTML');
 	}
 	element.innerHTML = value;
-}
-
-/**
- * @param {Node} node
- * @param {boolean} deep
- * @returns {Node}
- */
-export function clone_node(node, deep) {
-	if (current_renderer) {
-		e.custom_renderer_unsupported_operation('cloneNode');
-	}
-	return node.cloneNode(deep);
 }
 
 /**
