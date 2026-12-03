@@ -1524,6 +1524,8 @@ export function should_proxy(node, scope) {
 		if (
 			binding !== null &&
 			!binding.reassigned &&
+			binding.kind !== 'prop' &&
+			binding.kind !== 'bindable_prop' &&
 			binding.initial !== null &&
 			binding.initial.type !== 'FunctionDeclaration' &&
 			binding.initial.type !== 'ClassDeclaration' &&
