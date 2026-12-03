@@ -53,7 +53,6 @@ const LINK_TAG = IS_XHTML ? 'link' : 'LINK';
 const INPUT_TAG = IS_XHTML ? 'input' : 'INPUT';
 const OPTION_TAG = IS_XHTML ? 'option' : 'OPTION';
 const SELECT_TAG = IS_XHTML ? 'select' : 'SELECT';
-const PROGRESS_TAG = IS_XHTML ? 'progress' : 'PROGRESS';
 
 /**
  * The value/checked attribute in the template actually corresponds to the defaultValue property, so we need
@@ -107,10 +106,13 @@ export function set_value(element, value) {
 			(attributes.value =
 				// treat null and undefined the same for the initial value
 				value ?? undefined) ||
-		// `progress` elements always need their value set when it's `0`
+		// Only skip when `value` is a string (e.g. `<input>` / `<textarea>`): numeric
+		// getters like `progress.value` and `meter.value` return a clamped number (or `0`
+		// when unset), so `element.value === value` can match even when the underlying
+		// attribute is stale or missing.
 		(current_renderer == null &&
-			/** @type {any} */ (element).value === value &&
-			(value !== 0 || node_name(element) !== PROGRESS_TAG))
+			typeof value === 'string' &&
+			/** @type {any} */ (element).value === value)
 	) {
 		return;
 	}
@@ -460,9 +462,12 @@ function set_attributes(
 				// 4. updating input.value would thus, clear the user value
 				if (
 					prev_value == null ||
+					current_renderer != null ||
+					// Only skip when `value` is a string (see `set_value` for why numeric getters
+					// like `progress.value` and `meter.value` cannot use this shortcut)
+					typeof value !== 'string' ||
 					// @ts-ignore
-					element.value !== value ||
-					(value === 0 && element.nodeName === PROGRESS_TAG)
+					element.value !== value
 				) {
 					set_element_value(element, value);
 				}
