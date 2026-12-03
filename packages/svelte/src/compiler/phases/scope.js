@@ -99,20 +99,28 @@ export class Binding {
 	declaration_kind;
 
 	/**
-	 * What the value was initialized with.
-	 * For destructured props such as `let { foo = 'bar' } = $props()` this is `'bar'` and not `$props()`
+	 * What the value was initialized with (`null` for destructured declarations,
+	 * except destructured props such as `let { foo = 'bar' } = $props()` where this is `'bar'`).
 	 * @type {null | Expression | FunctionDeclaration | ClassDeclaration | ImportDeclaration | AST.EachBlock | AST.SnippetBlock}
 	 */
 	initial = null;
+
+	/**
+	 * The `VariableDeclarator` node that declared this binding, if any
+	 * @type {VariableDeclarator | null}
+	 */
+	declarator = null;
 
 	/** @type {Array<{ node: Identifier; path: AST.SvelteNode[] }>} */
 	references = [];
 
 	/**
-	 * (Re)assignments of this binding. Includes declarations such as `function x() {}`.
+	 * Expressions/declarations that contribute to this binding (including whole destructured
+	 * initializers/reassignments and function/class declarations), used for transitive
+	 * dependency tracing in `calculate_blockers`. Do not treat these as exact assigned values.
 	 * @type {Array<{ value: Expression; scope: Scope }>}
 	 */
-	assignments = [];
+	touches = [];
 
 	/**
 	 * For `legacy_reactive`: its reactive dependencies
@@ -134,7 +142,7 @@ export class Binding {
 
 	/**
 	 * Additional metadata, varies per binding type
-	 * @type {null | { inside_rest?: boolean; is_template_declaration?: boolean; is_destructured?: boolean; exclude_props?: string[] }}
+	 * @type {null | { inside_rest?: boolean; is_template_declaration?: boolean; exclude_props?: string[] }}
 	 */
 	metadata = null;
 
@@ -167,7 +175,7 @@ export class Binding {
 		this.declaration_kind = declaration_kind;
 
 		if (initial) {
-			this.assignments.push({ value: /** @type {Expression} */ (initial), scope });
+			this.touches.push({ value: /** @type {Expression} */ (initial), scope });
 		}
 	}
 
@@ -300,13 +308,7 @@ class Evaluation {
 						break;
 					}
 
-					// For destructured bindings, `initial` is the whole initializer, not the binding's value.
-					if (
-						!binding.updated &&
-						binding.initial !== null &&
-						!binding.metadata?.is_destructured &&
-						!is_prop
-					) {
+					if (!binding.updated && binding.initial !== null && !is_prop) {
 						binding.scope.evaluate(/** @type {Expression} */ (binding.initial), this.values);
 						break;
 					}
@@ -1218,12 +1220,13 @@ export function create_scopes(ast, root, allow_reactive_declarations, parent) {
 						id,
 						is_parent_const_tag ? 'template' : 'normal',
 						node.kind,
-						declarator.init
+						declarator.id.type === 'Identifier' ? declarator.init : null
 					);
-					binding.metadata = {
-						is_template_declaration: true,
-						is_destructured: declarator.id.type !== 'Identifier'
-					};
+					binding.declarator = declarator;
+					if (declarator.id.type !== 'Identifier' && declarator.init) {
+						binding.touches.push({ value: declarator.init, scope: state.scope });
+					}
+					binding.metadata = { is_template_declaration: true };
 					bindings.push(binding);
 				}
 			}
@@ -1423,7 +1426,7 @@ export function create_scopes(ast, root, allow_reactive_declarations, parent) {
 			if (binding !== null && left !== binding.node) {
 				if (left === expression) {
 					binding.reassigned = true;
-					binding.assignments.push({ value, scope });
+					binding.touches.push({ value, scope });
 				} else {
 					binding.mutated = true;
 				}

@@ -361,7 +361,9 @@ export function analyze_component(root, source, options) {
 
 		const store_name = name.slice(1);
 		const declaration = instance.scope.get(store_name);
-		const init = /** @type {ESTree.Node | undefined} */ (declaration?.initial);
+		const init = /** @type {ESTree.Node | undefined} */ (
+			declaration?.declarator?.init ?? declaration?.initial
+		);
 
 		// If we're not in legacy mode through the compiler option, assume the user
 		// is referencing a rune and not a global store.
@@ -1011,8 +1013,8 @@ function calculate_blockers(instance, analysis) {
 						if (binding) {
 							touched.add(binding);
 
-							for (const assignment of binding.assignments) {
-								touch(assignment.value, assignment.scope, touched, seen);
+							for (const { value, scope } of binding.touches) {
+								touch(value, scope, touched, seen);
 							}
 						}
 					}
