@@ -1729,6 +1729,16 @@ export function transition_duplicate(node, type) {
 }
 
 /**
+ * Invalid transition modifier `%modifier%`. Valid modifiers are `local` and `global`
+ * @param {null | number | NodeLike} node
+ * @param {string} modifier
+ * @returns {never}
+ */
+export function transition_invalid_modifier(node, modifier) {
+	e(node, 'transition_invalid_modifier', `Invalid transition modifier \`${modifier}\`. Valid modifiers are \`local\` and \`global\`\nhttps://svelte.dev/e/transition_invalid_modifier`);
+}
+
+/**
  * Unexpected end of input
  * @param {null | number | NodeLike} node
  * @returns {never}

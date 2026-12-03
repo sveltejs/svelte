@@ -16,11 +16,18 @@ import { is_reserved, is_rune } from '../../utils.js';
 import { determine_slot } from '../utils/slot.js';
 import { regex_directive_name_separator } from './patterns.js';
 
+// Set uses SameValueZero equality and normalizes -0 to +0, so represent -0 symbolically
+const NEGATIVE_ZERO = Symbol('negative zero');
 const UNKNOWN = Symbol('unknown');
 /** Includes `BigInt` */
 const NUMBER = Symbol('number');
 const STRING = Symbol('string');
 const FUNCTION = Symbol('string');
+
+/** @param {any} value */
+function normalize(value) {
+	return Object.is(value, -0) ? NEGATIVE_ZERO : value;
+}
 
 /** @type {Record<string, [type: typeof NUMBER | typeof  STRING | typeof  UNKNOWN, fn?: Function]>} */
 const globals = {
@@ -99,8 +106,8 @@ export class Binding {
 	declaration_kind;
 
 	/**
-	 * What the value was initialized with.
-	 * For destructured props such as `let { foo = 'bar' } = $props()` this is `'bar'` and not `$props()`
+	 * What the value was initialized with (`null` for destructured declarations,
+	 * except destructured props such as `let { foo = 'bar' } = $props()` where this is `'bar'`).
 	 * @type {null | Expression | FunctionDeclaration | ClassDeclaration | ImportDeclaration | AST.EachBlock | AST.SnippetBlock}
 	 */
 	initial = null;
@@ -109,10 +116,12 @@ export class Binding {
 	references = [];
 
 	/**
-	 * (Re)assignments of this binding. Includes declarations such as `function x() {}`.
+	 * Expressions/declarations that contribute to this binding (including whole destructured
+	 * initializers/reassignments and function/class declarations), used for transitive
+	 * dependency tracing in `calculate_blockers`. Do not treat these as exact assigned values.
 	 * @type {Array<{ value: Expression; scope: Scope }>}
 	 */
-	assignments = [];
+	touches = [];
 
 	/**
 	 * For `legacy_reactive`: its reactive dependencies
@@ -167,7 +176,7 @@ export class Binding {
 		this.declaration_kind = declaration_kind;
 
 		if (initial) {
-			this.assignments.push({ value: /** @type {Expression} */ (initial), scope });
+			this.touches.push({ value: /** @type {Expression} */ (initial), scope });
 		}
 	}
 
@@ -267,7 +276,7 @@ class Evaluation {
 
 		switch (expression.type) {
 			case 'Literal': {
-				this.values.add(expression.value);
+				this.values.add(normalize(expression.value));
 				break;
 			}
 
@@ -321,7 +330,7 @@ class Evaluation {
 				const b = scope.evaluate(expression.right);
 
 				if (a.is_known && b.is_known) {
-					this.values.add(binary[expression.operator](a.value, b.value));
+					this.values.add(normalize(binary[expression.operator](a.value, b.value)));
 					break;
 				}
 
@@ -398,7 +407,7 @@ class Evaluation {
 
 				if (a.is_known) {
 					if (b.is_known) {
-						this.values.add(logical[expression.operator](a.value, b.value));
+						this.values.add(normalize(logical[expression.operator](a.value, b.value)));
 						break;
 					}
 
@@ -407,7 +416,7 @@ class Evaluation {
 						(expression.operator === '||' && a.value) ||
 						(expression.operator === '??' && a.value != null)
 					) {
-						this.values.add(a.value);
+						this.values.add(normalize(a.value));
 					} else {
 						for (const value of b.values) {
 							this.values.add(value);
@@ -431,7 +440,7 @@ class Evaluation {
 				const argument = scope.evaluate(expression.argument);
 
 				if (argument.is_known) {
-					this.values.add(unary[expression.operator](argument.value));
+					this.values.add(normalize(unary[expression.operator](argument.value)));
 					break;
 				}
 
@@ -514,7 +523,7 @@ class Evaluation {
 						const values = expression.arguments.map((arg) => scope.evaluate(arg));
 
 						if (fn && values.every((e) => e.is_known)) {
-							this.values.add(fn(...values.map((e) => e.value)));
+							this.values.add(normalize(fn(...values.map((e) => e.value))));
 						} else {
 							this.values.add(type);
 						}
@@ -569,7 +578,9 @@ class Evaluation {
 			}
 		}
 
-		for (const value of this.values) {
+		for (let value of this.values) {
+			if (value === NEGATIVE_ZERO) value = -0;
+
 			this.value = value; // saves having special logic for `size === 1`
 
 			if (value !== STRING && typeof value !== 'string') {
@@ -1212,8 +1223,11 @@ export function create_scopes(ast, root, allow_reactive_declarations, parent) {
 						id,
 						is_parent_const_tag ? 'template' : 'normal',
 						node.kind,
-						declarator.init
+						declarator.id.type === 'Identifier' ? declarator.init : null
 					);
+					if (declarator.id.type !== 'Identifier' && declarator.init) {
+						binding.touches.push({ value: declarator.init, scope: state.scope });
+					}
 					binding.metadata = { is_template_declaration: true };
 					bindings.push(binding);
 				}
@@ -1414,7 +1428,7 @@ export function create_scopes(ast, root, allow_reactive_declarations, parent) {
 			if (binding !== null && left !== binding.node) {
 				if (left === expression) {
 					binding.reassigned = true;
-					binding.assignments.push({ value, scope });
+					binding.touches.push({ value, scope });
 				} else {
 					binding.mutated = true;
 				}
@@ -1519,6 +1533,8 @@ export function should_proxy(node, scope) {
 		if (
 			binding !== null &&
 			!binding.reassigned &&
+			binding.kind !== 'prop' &&
+			binding.kind !== 'bindable_prop' &&
 			binding.initial !== null &&
 			binding.initial.type !== 'FunctionDeclaration' &&
 			binding.initial.type !== 'ClassDeclaration' &&
