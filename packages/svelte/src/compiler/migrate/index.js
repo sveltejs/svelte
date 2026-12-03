@@ -1252,7 +1252,7 @@ const template = {
 		migrate_slot_usage(node, path, state);
 
 		if (state.analysis.custom_element) return;
-		let name = 'children';
+		let name;
 		let slot_name = 'default';
 		let slot_props = '{ ';
 		let aliased_slot_name;
@@ -1330,11 +1330,13 @@ const template = {
 		const existing_prop = state.props.find((prop) => prop.slot_name === slot_name);
 		if (existing_prop) {
 			name = existing_prop.local;
-		} else if (slot_name !== 'default') {
-			name = state.scope.generate(slot_name);
-			if (name !== slot_name) {
+		} else {
+			// the default slot becomes the `children` prop
+			const prop_name = slot_name === 'default' ? 'children' : slot_name;
+			name = state.scope.generate(prop_name);
+			if (name !== prop_name) {
 				throw new MigrationError(
-					`This migration would change the name of a slot (${slot_name} to ${name}) making the component unusable`
+					`This migration would change the name of a slot (${prop_name} to ${name}) making the component unusable`
 				);
 			}
 		}
@@ -1908,11 +1910,12 @@ function handle_identifier(node, state, path) {
 			const existing_prop = state.props.find((prop) => prop.slot_name === name);
 			if (existing_prop) {
 				name = existing_prop.local;
-			} else if (name !== 'default') {
-				let new_name = state.scope.generate(name);
-				if (new_name !== name) {
+			} else {
+				const prop_name = name === 'default' ? 'children' : name;
+				let new_name = state.scope.generate(prop_name);
+				if (new_name !== prop_name) {
 					throw new MigrationError(
-						`This migration would change the name of a slot (${name} to ${new_name}) making the component unusable`
+						`This migration would change the name of a slot (${prop_name} to ${new_name}) making the component unusable`
 					);
 				}
 			}
