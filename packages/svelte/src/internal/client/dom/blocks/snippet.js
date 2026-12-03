@@ -16,7 +16,7 @@ import * as w from '../../warnings.js';
 import * as e from '../../errors.js';
 import { DEV } from 'esm-env';
 import { get_first_child, get_next_sibling, insert_before, node_type } from '../operations.js';
-import { prevent_snippet_stringification } from '../../../shared/validate.js';
+import { prevent_snippet_stringification, validate_snippet } from '../../../shared/validate.js';
 import { BranchManager } from './branches.js';
 import { set_dev_metadata } from '../../dev/elements.js';
 import { current_renderer } from '../../custom-renderer/state.js';
@@ -37,25 +37,12 @@ export function snippet(node, get_snippet, ...args) {
 		const snippet = get_snippet() ?? null;
 
 		if (DEV) {
-			if (snippet === null) {
-				e.invalid_snippet_nullish();
-			}
-
-			if (
-				typeof snippet !== 'function' ||
-				Function.prototype.toString.call(snippet).endsWith(native_suffix)
-			) {
-				e.invalid_snippet();
-			}
+			validate_snippet(snippet);
 		}
 
 		branches.ensure(snippet, snippet && ((anchor) => snippet(anchor, ...args)));
 	}, EFFECT_TRANSPARENT);
 }
-
-const native_suffix = DEV
-	? Function.prototype.toString.call(Function.prototype.toString).replace('function toString', '')
-	: '';
 
 /**
  * In development, wrap the snippet function so that it passes validation, and so that the
