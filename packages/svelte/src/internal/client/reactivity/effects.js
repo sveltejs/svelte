@@ -482,6 +482,26 @@ export function execute_effect_teardown(effect) {
 }
 
 /**
+ * Runs `fn` with the view of the world that effect teardowns have (see `runtime.js#teardown_view`): it sees the
+ * values from before the writes that caused the teardowns, rather than the new ones
+ * @template T
+ * @param {() => T} fn
+ * @returns {T}
+ */
+export function with_teardown_view(fn) {
+	const previously_destroying_effect = is_destroying_effect;
+	const previous_teardown_version = teardown_version;
+	const previous_teardown_context = teardown_context;
+	set_is_destroying_effect(true);
+	try {
+		return fn();
+	} finally {
+		set_is_destroying_effect(previously_destroying_effect, previous_teardown_version);
+		set_teardown_context(previous_teardown_context);
+	}
+}
+
+/**
  * @param {Effect} signal
  * @param {boolean} remove_dom
  * @returns {void}
