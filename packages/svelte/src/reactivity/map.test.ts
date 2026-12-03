@@ -1,9 +1,10 @@
 import { derived } from '../internal/client/reactivity/deriveds.js';
 import { eager_effect, render_effect, effect_root } from '../internal/client/reactivity/effects.js';
 import { get } from '../internal/client/runtime.js';
+import { proxy } from '../internal/client/proxy.js';
 import {
-	flush_eager_effects,
-	set_eager_effects_deferred
+	defer_eager_effects,
+	flush_deferred_eager_effects
 } from '../internal/client/reactivity/sources.js';
 import { flushSync, untrack } from '../index-client.js';
 import { SvelteMap } from './map.js';
@@ -609,9 +610,9 @@ test.each(['set', 'delete', 'clear'] as const)(
 			});
 		});
 
-		try {
-			set_eager_effects_deferred();
+		defer_eager_effects();
 
+		try {
 			if (method === 'set') {
 				map.set(1, 'b');
 			} else if (method === 'delete') {
@@ -622,13 +623,65 @@ test.each(['set', 'delete', 'clear'] as const)(
 
 			assert.deepEqual(log, [['a']]);
 		} finally {
-			flush_eager_effects();
+			flush_deferred_eager_effects();
 			cleanup();
 		}
 
 		assert.deepEqual(log, [['a'], method === 'set' ? ['b'] : []]);
 	}
 );
+
+for (const throws of [false, true]) {
+	test.each(['set', 'delete', 'clear'] as const)(
+		`map.%s() preserves an enclosing array mutation's deferral (throws: ${throws})`,
+		(method) => {
+			const map = new SvelteMap([[1, 'a']]);
+			const array = proxy([3, 1, 2]);
+			const log: Array<[number[], string[]]> = [];
+
+			const cleanup = effect_root(() => {
+				eager_effect(() => {
+					log.push([[...array], [...map.values()]]);
+				});
+			});
+
+			const sort = () => {
+				array.sort((a, b) => {
+					if (method === 'set') {
+						map.set(1, 'b');
+					} else if (method === 'delete') {
+						map.delete(1);
+					} else {
+						map.clear();
+					}
+
+					assert.deepEqual(log, [[[3, 1, 2], ['a']]]);
+					if (throws) throw new Error('boom');
+					return a - b;
+				});
+			};
+
+			try {
+				if (throws) assert.throws(sort, /boom/);
+				else sort();
+
+				const values = throws ? [3, 1, 2] : [1, 2, 3];
+				const entries = method === 'set' ? ['b'] : [];
+				const expected = [
+					[[3, 1, 2], ['a']],
+					[values, entries]
+				];
+				assert.deepEqual(log, expected);
+
+				// Both the map and array must have released their own deferral level.
+				map.set(2, 'c');
+				assert.deepEqual(log, [...expected, [values, [...entries, 'c']]]);
+			} finally {
+				cleanup();
+			}
+		}
+	);
+}
 
 test('map.keys() updates when a batch changes keys without changing the final size', () => {
 	const map = new SvelteMap<number, string | undefined>([
