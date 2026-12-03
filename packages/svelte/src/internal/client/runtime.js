@@ -431,15 +431,15 @@ export function is_dirty(reaction) {
 }
 
 /**
- * @param {Value} signal
+ * @param {Value} value
  * @param {Effect} effect
  * @param {Set<Reaction>} [seen]
  */
-function schedule_possible_effect_self_invalidation(signal, effect, seen) {
-	var reactions = signal.reactions;
+function schedule_possible_effect_self_invalidation(value, effect, seen) {
+	var reactions = value.reactions;
 	if (reactions === null) return;
 
-	if (!async_mode_flag && current_sources !== null && current_sources.has(signal)) {
+	if (!async_mode_flag && current_sources !== null && current_sources.has(value)) {
 		return;
 	}
 
