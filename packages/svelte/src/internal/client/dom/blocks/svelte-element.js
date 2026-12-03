@@ -1,5 +1,5 @@
 /** @import { Effect, EffectNodes, TemplateNode } from '#client' */
-import { FILENAME, NAMESPACE_SVG } from '../../../../constants.js';
+import { FILENAME, NAMESPACE_HTML, NAMESPACE_SVG } from '../../../../constants.js';
 import {
 	hydrate_next,
 	hydrate_node,
@@ -9,7 +9,7 @@ import {
 } from '../hydration.js';
 import {
 	create_element,
-	create_text,
+	create_anchor,
 	get_first_child,
 	append_child,
 	create_comment,
@@ -20,13 +20,17 @@ import {
 import { block, teardown } from '../../reactivity/effects.js';
 import { set_should_intro } from '../../render.js';
 import { active_effect } from '../../runtime.js';
-import { component_context, dev_stack } from '../../context.js';
+import { component_context } from '../../context.js';
 import { DEV } from 'esm-env';
 import { EFFECT_TRANSPARENT, ELEMENT_NODE } from '#client/constants';
 import { assign_nodes } from '../template.js';
 import { is_raw_text_element } from '../../../../utils.js';
 import { BranchManager } from './branches.js';
 import { set_animation_effect_override } from '../elements/transitions.js';
+import { set_dev_metadata } from '../../dev/elements.js';
+import { current_renderer } from '../../custom-renderer/state.js';
+import { get_prototype_of } from '../../../shared/utils.js';
+import * as w from '../../warnings.js';
 
 /**
  * @param {Comment | Element} node
@@ -84,16 +88,24 @@ export function element(node, get_tag, is_svg, render_fn, get_namespace, locatio
 				element = hydrating ? /** @type {Element} */ (element) : create_element(next_tag, ns);
 
 				if (DEV && location) {
-					// @ts-expect-error
-					element.__svelte_meta = {
-						parent: dev_stack,
-						loc: {
-							file: filename,
-							line: location[0],
-							column: location[1]
-						},
-						component: component_context
-					};
+					set_dev_metadata(element, {
+						file: filename,
+						line: location[0],
+						column: location[1]
+					});
+				}
+
+				// Check what we would create on the client, even when hydrating an SVG element
+				// parsed by the browser. Names that are also valid HTML (like `a`) are ambiguous.
+				// Probe SVG first to avoid instantiating HTML custom elements a second time.
+				if (
+					DEV &&
+					!current_renderer &&
+					(ns == null || ns === NAMESPACE_HTML) &&
+					is_svg_tag(next_tag) &&
+					create_element(next_tag) instanceof HTMLUnknownElement
+				) {
+					w.svelte_element_invalid_namespace(next_tag);
 				}
 
 				assign_nodes(element, element);
@@ -110,7 +122,7 @@ export function element(node, get_tag, is_svg, render_fn, get_namespace, locatio
 					// inner open and close methods can pick up the existing nodes correctly
 					var child_anchor = hydrating
 						? get_first_child(element)
-						: /** @type {Text} */ (append_child(element, create_text()));
+						: /** @type {Text} */ (append_child(element, create_anchor()));
 
 					if (hydrating) {
 						if (child_anchor === null) {
@@ -164,5 +176,15 @@ export function element(node, get_tag, is_svg, render_fn, get_namespace, locatio
 	if (was_hydrating) {
 		set_hydrating(true);
 		set_hydrate_node(anchor);
+	}
+}
+
+/** @param {string} tag */
+function is_svg_tag(tag) {
+	try {
+		return get_prototype_of(create_element(tag, NAMESPACE_SVG)) !== SVGElement.prototype;
+	} catch {
+		// Names like `xmlns` are valid HTML names but invalid SVG qualified names.
+		return false;
 	}
 }

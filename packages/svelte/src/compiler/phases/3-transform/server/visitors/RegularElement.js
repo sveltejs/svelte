@@ -91,7 +91,7 @@ export function RegularElement(node, context) {
 		context.visit(node, state);
 	}
 
-	if (dev) {
+	if (dev && !is_special) {
 		const location = locator(node.start);
 		state.template.push(
 			b.stmt(
@@ -107,7 +107,7 @@ export function RegularElement(node, context) {
 	}
 
 	if (is_select_special) {
-		const inner_state = { ...state, template: [], init: [] };
+		const inner_state = { ...state, template: [...state.template], init: [] };
 		process_children(trimmed, { ...context, state: inner_state });
 
 		const fn = b.arrow(
@@ -137,7 +137,7 @@ export function RegularElement(node, context) {
 				node.metadata.synthetic_value_node.metadata.expression
 			);
 		} else {
-			const inner_state = { ...state, template: [], init: [] };
+			const inner_state = { ...state, template: [...state.template], init: [] };
 			process_children(trimmed, { ...context, state: inner_state });
 
 			/** @type {import('estree').Statement[]} */

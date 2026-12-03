@@ -10,8 +10,9 @@ const buttons = `
 `;
 
 // Like `async-pending-boundary-committed-run-supersedes`, but the run of the batch that committed resolves
-// before the earlier batch commits. Its view undoes the earlier batch's write, so its run read a = 0, and the
-// earlier batch's a = 1: the boundary shows the earlier batch's result once that batch commits
+// before the earlier batch commits. Its view undoes the earlier batch's write, so its run read a = 0: the
+// boundary reveals that committed result right away, and the earlier batch then waits for its own run of `p`
+// (a = 1) before committing both `b` and `p` together without tearing
 export default test({
 	async test({ assert, target }) {
 		const [a, show, shift_b, shift_p] = target.querySelectorAll('button');
@@ -29,17 +30,17 @@ export default test({
 		await tick();
 		assert.htmlEqual(target.innerHTML, `${buttons} <p>b: 0</p> <p>loading p...</p>`);
 
-		// B's run resolves. The boundary still waits for X's run
+		// B's run resolves: the boundary reveals B's committed result without waiting for uncommitted X
 		shift_p.click();
 		await tick();
-		assert.htmlEqual(target.innerHTML, `${buttons} <p>b: 0</p> <p>loading p...</p>`);
+		assert.htmlEqual(target.innerHTML, `${buttons} <p>b: 0</p> <p>p: 0</p>`);
 
-		// X commits
+		// X's `b` resolves, but because the boundary is already revealed, X now waits for its own `p` too
 		shift_b.click();
 		await tick();
-		assert.htmlEqual(target.innerHTML, `${buttons} <p>b: 1</p> <p>loading p...</p>`);
+		assert.htmlEqual(target.innerHTML, `${buttons} <p>b: 0</p> <p>p: 0</p>`);
 
-		// X's run resolves
+		// X's run resolves and X commits atomically
 		shift_p.click();
 		await tick();
 		assert.htmlEqual(target.innerHTML, `${buttons} <p>b: 1</p> <p>p: 1</p>`);

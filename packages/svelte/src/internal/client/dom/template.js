@@ -24,7 +24,9 @@ import {
 	create_comment,
 	create_element,
 	create_fragment,
+	create_anchor,
 	create_text,
+	create_hydration_text,
 	get_first_child,
 	get_last_child,
 	get_node_value,
@@ -62,8 +64,6 @@ export function assign_nodes(start, end) {
 /*#__NO_SIDE_EFFECTS__*/
 export function from_html(content, flags) {
 	var is_fragment = (flags & TEMPLATE_FRAGMENT) !== 0;
-	var use_import_node = (flags & TEMPLATE_USE_IMPORT_NODE) !== 0;
-
 	/** @type {Node} */
 	var node;
 
@@ -84,9 +84,9 @@ export function from_html(content, flags) {
 			if (!is_fragment) node = /** @type {TemplateNode} */ (get_first_child(node));
 		}
 
-		var clone = /** @type {TemplateNode} */ (
-			use_import_node || is_firefox ? import_node(node, true) : clone_node(node, true)
-		);
+		// Keep clones in the page document to avoid repeated cross-document adoption
+		// when templates are assembled with page-document fragments.
+		var clone = /** @type {TemplateNode} */ (document.importNode(node, true));
 
 		if (is_fragment) {
 			var start = /** @type {TemplateNode} */ (get_first_child(clone));
@@ -345,7 +345,7 @@ export function text(value = '') {
 
 	if (node_type(node) !== TEXT_NODE) {
 		// if an {expression} is empty during SSR, we need to insert an empty text node
-		insert_before(node, (node = create_text()));
+		insert_before(node, (node = create_hydration_text()));
 		set_hydrate_node(node);
 	} else {
 		merge_text_nodes(/** @type {Text} */ (node));
@@ -367,7 +367,7 @@ export function comment() {
 
 	var frag = create_fragment();
 	var start = create_comment('');
-	var anchor = create_text();
+	var anchor = create_anchor();
 	append_child(frag, start);
 	append_child(frag, anchor);
 

@@ -1,0 +1,182 @@
+[
+	{
+		"code": "state_referenced_locally",
+		"message": "This reference only captures the initial value of `active`. Did you mean to reference it inside a `$derived(...)` instead?",
+		"start": {
+			"line": 12,
+			"column": 18
+		},
+		"end": {
+			"line": 12,
+			"column": 24
+		}
+	},
+	{
+		"code": "state_referenced_locally",
+		"message": "This reference only captures the initial value of `active`. Did you mean to reference it inside a `$derived(...)` instead?",
+		"start": {
+			"line": 12,
+			"column": 27
+		},
+		"end": {
+			"line": 12,
+			"column": 33
+		}
+	},
+	{
+		"code": "state_referenced_locally",
+		"message": "This reference only captures the initial value of `link`. Did you mean to reference it inside a `$derived(...)` instead?",
+		"start": {
+			"line": 12,
+			"column": 38
+		},
+		"end": {
+			"line": 12,
+			"column": 42
+		}
+	},
+	{
+		"code": "state_referenced_locally",
+		"message": "This reference only captures the initial value of `link`. Did you mean to reference it inside a `$derived(...)` instead?",
+		"start": {
+			"line": 18,
+			"column": 18
+		},
+		"end": {
+			"line": 18,
+			"column": 22
+		}
+	},
+	{
+		"code": "state_referenced_locally",
+		"message": "This reference only captures the initial value of `link`. Did you mean to reference it inside a `$derived(...)` instead?",
+		"start": {
+			"line": 24,
+			"column": 18
+		},
+		"end": {
+			"line": 24,
+			"column": 22
+		}
+	},
+	{
+		"code": "state_referenced_locally",
+		"message": "This reference only captures the initial value of `i`. Did you mean to reference it inside a `$derived(...)` instead?",
+		"start": {
+			"line": 36,
+			"column": 16
+		},
+		"end": {
+			"line": 36,
+			"column": 17
+		}
+	},
+	{
+		"code": "state_referenced_locally",
+		"message": "This reference only captures the initial value of `link`. Did you mean to reference it inside a `$derived(...)` instead?",
+		"start": {
+			"line": 53,
+			"column": 18
+		},
+		"end": {
+			"line": 53,
+			"column": 22
+		}
+	},
+	{
+		"code": "state_referenced_locally",
+		"message": "This reference only captures the initial value of `active`. Did you mean to reference it inside a `$derived(...)` instead?",
+		"start": {
+			"line": 76,
+			"column": 18
+		},
+		"end": {
+			"line": 76,
+			"column": 24
+		}
+	},
+	{
+		"code": "state_referenced_locally",
+		"message": "This reference only captures the initial value of `active`. Did you mean to reference it inside a `$derived(...)` instead?",
+		"start": {
+			"line": 77,
+			"column": 22
+		},
+		"end": {
+			"line": 77,
+			"column": 28
+		}
+	},
+	{
+		"code": "state_referenced_locally",
+		"message": "This reference only captures the initial value of `active`. Did you mean to reference it inside a `$derived(...)` instead?",
+		"start": {
+			"line": 80,
+			"column": 18
+		},
+		"end": {
+			"line": 80,
+			"column": 24
+		}
+	},
+	{
+		"code": "state_referenced_locally",
+		"message": "This reference only captures the initial value of `active`. Did you mean to reference it inside a `$derived(...)` instead?",
+		"start": {
+			"line": 85,
+			"column": 18
+		},
+		"end": {
+			"line": 85,
+			"column": 24
+		}
+	},
+	{
+		"code": "state_referenced_locally",
+		"message": "This reference only captures the initial value of `active`. Did you mean to reference it inside a `$derived(...)` instead?",
+		"start": {
+			"line": 91,
+			"column": 18
+		},
+		"end": {
+			"line": 91,
+			"column": 24
+		}
+	},
+	{
+		"code": "state_referenced_locally",
+		"message": "This reference only captures the initial value of `active`. Did you mean to reference it inside a `$derived(...)` instead?",
+		"start": {
+			"line": 94,
+			"column": 18
+		},
+		"end": {
+			"line": 94,
+			"column": 24
+		}
+	},
+	{
+		"code": "state_referenced_locally",
+		"message": "This reference only captures the initial value of `active`. Did you mean to reference it inside a `$derived(...)` instead?",
+		"start": {
+			"line": 106,
+			"column": 18
+		},
+		"end": {
+			"line": 106,
+			"column": 24
+		}
+	},
+	{
+		"code": "state_referenced_locally",
+		"message": "This reference only captures the initial value of `active`. Did you mean to reference it inside a `$derived(...)` instead?",
+		"start": {
+			"line": 113,
+			"column": 18
+		},
+		"end": {
+			"line": 113,
+			"column": 24
+		}
+	}
+]
