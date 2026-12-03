@@ -16,11 +16,18 @@ import { is_reserved, is_rune } from '../../utils.js';
 import { determine_slot } from '../utils/slot.js';
 import { regex_directive_name_separator } from './patterns.js';
 
+// Set uses SameValueZero equality and normalizes -0 to +0, so represent -0 symbolically
+const NEGATIVE_ZERO = Symbol('negative zero');
 const UNKNOWN = Symbol('unknown');
 /** Includes `BigInt` */
 const NUMBER = Symbol('number');
 const STRING = Symbol('string');
 const FUNCTION = Symbol('string');
+
+/** @param {any} value */
+function normalize(value) {
+	return Object.is(value, -0) ? NEGATIVE_ZERO : value;
+}
 
 /** @type {Record<string, [type: typeof NUMBER | typeof  STRING | typeof  UNKNOWN, fn?: Function]>} */
 const globals = {
@@ -269,7 +276,7 @@ class Evaluation {
 
 		switch (expression.type) {
 			case 'Literal': {
-				this.values.add(expression.value);
+				this.values.add(normalize(expression.value));
 				break;
 			}
 
@@ -323,7 +330,7 @@ class Evaluation {
 				const b = scope.evaluate(expression.right);
 
 				if (a.is_known && b.is_known) {
-					this.values.add(binary[expression.operator](a.value, b.value));
+					this.values.add(normalize(binary[expression.operator](a.value, b.value)));
 					break;
 				}
 
@@ -400,7 +407,7 @@ class Evaluation {
 
 				if (a.is_known) {
 					if (b.is_known) {
-						this.values.add(logical[expression.operator](a.value, b.value));
+						this.values.add(normalize(logical[expression.operator](a.value, b.value)));
 						break;
 					}
 
@@ -409,7 +416,7 @@ class Evaluation {
 						(expression.operator === '||' && a.value) ||
 						(expression.operator === '??' && a.value != null)
 					) {
-						this.values.add(a.value);
+						this.values.add(normalize(a.value));
 					} else {
 						for (const value of b.values) {
 							this.values.add(value);
@@ -433,7 +440,7 @@ class Evaluation {
 				const argument = scope.evaluate(expression.argument);
 
 				if (argument.is_known) {
-					this.values.add(unary[expression.operator](argument.value));
+					this.values.add(normalize(unary[expression.operator](argument.value)));
 					break;
 				}
 
@@ -516,7 +523,7 @@ class Evaluation {
 						const values = expression.arguments.map((arg) => scope.evaluate(arg));
 
 						if (fn && values.every((e) => e.is_known)) {
-							this.values.add(fn(...values.map((e) => e.value)));
+							this.values.add(normalize(fn(...values.map((e) => e.value))));
 						} else {
 							this.values.add(type);
 						}
@@ -571,7 +578,9 @@ class Evaluation {
 			}
 		}
 
-		for (const value of this.values) {
+		for (let value of this.values) {
+			if (value === NEGATIVE_ZERO) value = -0;
+
 			this.value = value; // saves having special logic for `size === 1`
 
 			if (value !== STRING && typeof value !== 'string') {
