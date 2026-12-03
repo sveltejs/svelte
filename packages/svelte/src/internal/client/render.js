@@ -4,7 +4,7 @@
 import { DEV } from 'esm-env';
 import {
 	clear_text_content,
-	create_text,
+	create_anchor,
 	get_first_child,
 	get_next_sibling,
 	append_child,
@@ -24,7 +24,7 @@ import * as w from './warnings.js';
 import * as e from './errors.js';
 import { assign_nodes } from './dom/template.js';
 import { COMMENT_NODE, TEXT_CACHE } from './constants.js';
-import { boundary } from './dom/blocks/boundary.js';
+import { Boundary } from './dom/blocks/boundary.js';
 import { push_renderer, pop_renderer } from './custom-renderer/state.js';
 import { async_mode_flag, custom_renderers_flag } from '../flags/index.js';
 import { current_batch } from './reactivity/batch.js';
@@ -76,6 +76,7 @@ export function mount(component, options) {
  *
  * @template {Record<string, any>} Props
  * @template {Record<string, any>} Exports
+ * @template [Renderer=undefined]
  * @param {ComponentType<SvelteComponent<Props>> | Component<Props, Exports, any>} component
  * @param {{} extends Props ? {
  * 		target: Document | Element | ShadowRoot;
@@ -96,6 +97,8 @@ export function mount(component, options) {
  * 	}} options
  * @returns {Exports}
  */
+// `Renderer` is unused, but the type parameters need to match `mount`'s,
+// otherwise a `hydrate | mount` union isn't callable
 export function hydrate(component, options) {
 	options.intro = options.intro ?? false;
 	const target = options.target;
@@ -196,9 +199,10 @@ function _mount_inner(
 
 	var unmount = component_root(() => {
 		var anchor_node =
-			anchor ?? /** @type {Text} */ (append_child(/** @type {Node} */ (target), create_text()));
+			anchor ?? /** @type {Text} */ (append_child(/** @type {Node} */ (target), create_anchor()));
 
-		boundary(
+		// Deliberately not `boundary()`, which would set `boundaries_used`, see its docs in boundary.js
+		new Boundary(
 			/** @type {TemplateNode} */ (anchor_node),
 			{
 				pending: () => {}
