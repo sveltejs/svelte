@@ -1,9 +1,9 @@
 <script>
-	let [first, last] = $state('JD');
-	let [static_first, static_last] = $state('JD');
-	const [plain_first] = 'JD';
-	let { length } = $state('JD');
-	let name = $state('JD');
+	let [first, last] = $state('xy');
+	let [static_first, static_last] = $state('xy');
+	const [plain_first] = 'xy';
+	let { length } = $state('xy');
+	let name = $state('xy');
 	let [derived_first, derived_last] = $derived(name);
 	let [head, ...rest] = $derived(name);
 </script>

@@ -2,7 +2,7 @@ import { flushSync } from 'svelte';
 import { test } from '../../test';
 
 export default test({
-	html: '<button>update</button><p>J.D.</p><p>J: 2</p><p>J.D.</p><p>J.D.</p><p>J: D</p>',
+	html: '<button>update</button><p>x.y.</p><p>x: 2</p><p>x.y.</p><p>x.y.</p><p>x: y</p>',
 
 	test({ assert, target }) {
 		const button = target.querySelector('button');
@@ -10,7 +10,7 @@ export default test({
 		flushSync(() => button?.click());
 		assert.htmlEqual(
 			target.innerHTML,
-			'<button>update</button><p>J.D.</p><p>J: 2</p><p>𝟘.𝟙.</p><p>𝟘.𝟙.</p><p>𝟘: 𝟙,𝟚</p>'
+			'<button>update</button><p>x.y.</p><p>x: 2</p><p>𝟘.𝟙.</p><p>𝟘.𝟙.</p><p>𝟘: 𝟙,𝟚</p>'
 		);
 	}
 });
