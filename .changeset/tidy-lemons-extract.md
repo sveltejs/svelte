@@ -2,4 +2,4 @@
 'svelte': patch
 ---
 
-fix: avoid inferring destructured binding values from the whole initializer
+fix: proxy `$state` initialized from props with primitive fallbacks

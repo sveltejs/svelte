@@ -14,6 +14,7 @@ import {
 } from '../utils/ast.js';
 import { is_reserved, is_rune } from '../../utils.js';
 import { determine_slot } from '../utils/slot.js';
+import { regex_directive_name_separator } from './patterns.js';
 
 const UNKNOWN = Symbol('unknown');
 /** Includes `BigInt` */
@@ -98,24 +99,22 @@ export class Binding {
 	declaration_kind;
 
 	/**
-	 * What the value was initialized with.
-	 * For destructured props such as `let { foo = 'bar' } = $props()` this is `'bar'` and not `$props()`
-	 * For other destructured bindings, this is the full initializer, not the extracted value.
+	 * What the value was initialized with (`null` for destructured declarations,
+	 * except destructured props such as `let { foo = 'bar' } = $props()` where this is `'bar'`).
 	 * @type {null | Expression | FunctionDeclaration | ClassDeclaration | ImportDeclaration | AST.EachBlock | AST.SnippetBlock}
 	 */
 	initial = null;
-
-	/** Whether this binding is declared with a destructuring pattern */
-	is_destructured = false;
 
 	/** @type {Array<{ node: Identifier; path: AST.SvelteNode[] }>} */
 	references = [];
 
 	/**
-	 * (Re)assignments of this binding. Includes declarations such as `function x() {}`.
+	 * Expressions/declarations that contribute to this binding (including whole destructured
+	 * initializers/reassignments and function/class declarations), used for transitive
+	 * dependency tracing in `calculate_blockers`. Do not treat these as exact assigned values.
 	 * @type {Array<{ value: Expression; scope: Scope }>}
 	 */
-	assignments = [];
+	touches = [];
 
 	/**
 	 * For `legacy_reactive`: its reactive dependencies
@@ -170,7 +169,7 @@ export class Binding {
 		this.declaration_kind = declaration_kind;
 
 		if (initial) {
-			this.assignments.push({ value: /** @type {Expression} */ (initial), scope });
+			this.touches.push({ value: /** @type {Expression} */ (initial), scope });
 		}
 	}
 
@@ -182,8 +181,6 @@ export class Binding {
 	 * @returns {this is Binding & { initial: ArrowFunctionExpression | FunctionDeclaration | FunctionExpression }}
 	 */
 	is_function() {
-		if (this.is_destructured) return false;
-
 		if (this.updated) {
 			// even if it's reassigned to another function,
 			// we can't use it directly as e.g. an event handler
@@ -280,11 +277,6 @@ class Evaluation {
 				const binding = scope.get(expression.name);
 
 				if (binding) {
-					if (binding.is_destructured) {
-						this.values.add(UNKNOWN);
-						break;
-					}
-
 					if (
 						binding.initial?.type === 'CallExpression' &&
 						get_rune(binding.initial, scope) === '$props.id'
@@ -1030,7 +1022,7 @@ export function create_scopes(ast, root, allow_reactive_declarations, parent) {
 	 * @type {Visitor<AST.AnimateDirective | AST.TransitionDirective | AST.UseDirective, State, AST.SvelteNode>}
 	 */
 	const SvelteDirective = (node, { state, path, visit }) => {
-		state.scope.reference(b.id(node.name.split('.')[0]), path);
+		state.scope.reference(b.id(node.name.split(regex_directive_name_separator)[0]), path);
 
 		if (node.expression) {
 			visit(node.expression);
@@ -1203,6 +1195,12 @@ export function create_scopes(ast, root, allow_reactive_declarations, parent) {
 			next();
 		},
 
+		StaticBlock(node, { state, next }) {
+			const scope = state.scope.child();
+			scopes.set(node, scope);
+			next({ scope });
+		},
+
 		VariableDeclaration(node, { state, path, next }) {
 			const is_parent_const_tag = path.at(-1)?.type === 'ConstTag';
 			for (const declarator of node.declarations) {
@@ -1216,9 +1214,11 @@ export function create_scopes(ast, root, allow_reactive_declarations, parent) {
 						id,
 						is_parent_const_tag ? 'template' : 'normal',
 						node.kind,
-						declarator.init
+						declarator.id.type === 'Identifier' ? declarator.init : null
 					);
-					binding.is_destructured = declarator.id.type !== 'Identifier';
+					if (declarator.id.type !== 'Identifier' && declarator.init) {
+						binding.touches.push({ value: declarator.init, scope: state.scope });
+					}
 					binding.metadata = { is_template_declaration: true };
 					bindings.push(binding);
 				}
@@ -1419,7 +1419,7 @@ export function create_scopes(ast, root, allow_reactive_declarations, parent) {
 			if (binding !== null && left !== binding.node) {
 				if (left === expression) {
 					binding.reassigned = true;
-					binding.assignments.push({ value, scope });
+					binding.touches.push({ value, scope });
 				} else {
 					binding.mutated = true;
 				}
@@ -1446,7 +1446,7 @@ export function set_scope(node, { next, state }) {
 
 /**
  * Returns the name of the rune if the given expression is a `CallExpression` using a rune.
- * @param {Node | null | undefined} node
+ * @param {AST.SvelteNode | null | undefined} node
  * @param {Scope} scope
  */
 export function get_rune(node, scope) {
@@ -1457,6 +1457,17 @@ export function get_rune(node, scope) {
 
 	if (!keypath || !is_rune(keypath)) return null;
 	return keypath;
+}
+
+/**
+ * Returns `true` if the given node is a template `{$inspect(...)}` or `{$inspect(...).with(...)}` tag.
+ * @param {AST.SvelteNode} node
+ * @param {Scope} scope
+ */
+export function is_inspect_tag(node, scope) {
+	if (node.type !== 'ExpressionTag') return false;
+	const rune = get_rune(node.expression, scope);
+	return rune === '$inspect' || rune === '$inspect().with';
 }
 
 /**
@@ -1513,7 +1524,8 @@ export function should_proxy(node, scope) {
 		if (
 			binding !== null &&
 			!binding.reassigned &&
-			!binding.is_destructured &&
+			binding.kind !== 'prop' &&
+			binding.kind !== 'bindable_prop' &&
 			binding.initial !== null &&
 			binding.initial.type !== 'FunctionDeclaration' &&
 			binding.initial.type !== 'ClassDeclaration' &&
