@@ -33,7 +33,6 @@ import {
 	increment_write_version,
 	invalidate_derived_checks,
 	is_destroying_effect,
-	is_constructing,
 	is_dirty,
 	is_outdated,
 	promote_record,
@@ -1658,9 +1657,12 @@ export function set_before_effects(fn) {
 
 /** Whether a synchronous drain would interrupt unfinished runtime work. */
 function is_flush_blocked() {
+	// A derived read inside an ordinary effect is still a disallowed context.
+	var reaction = active_reaction ?? active_effect;
+
 	return (
+		(reaction !== null && (reaction.f & (EFFECT | ROOT_EFFECT)) === 0) ||
 		collected_effects !== null ||
-		is_constructing ||
 		current_runner !== null ||
 		current_batch?.is_fork ||
 		is_destroying_effect

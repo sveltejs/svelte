@@ -1,10 +1,9 @@
 import { afterEach, beforeEach, assert, it, vi } from 'vitest';
 import { disable_async_mode_flag, enable_async_mode_flag } from '../../src/internal/flags';
-import { without_reactive_context } from '../../src/internal/client/dom/elements/bindings/shared';
 import { queue_micro_task } from '../../src/internal/client/dom/task';
 import { run, save, unsave, unset_context, wait } from '../../src/internal/client/reactivity/async';
 import { clear, flushSync, fork } from '../../src/internal/client/reactivity/batch';
-import { async_derived } from '../../src/internal/client/reactivity/deriveds';
+import { async_expression, derived } from '../../src/internal/client/reactivity/deriveds';
 import {
 	block,
 	branch,
@@ -66,30 +65,59 @@ function check_flush(blocked = true, fn = () => {}) {
 		assert.include(message, 'Its callback will still run');
 	}
 	if (blocked) {
-		assert.throws(() => without_reactive_context(() => fork(() => {})), /fork_timing/);
+		assert.throws(() => fork(() => {}), /fork_timing/);
 	}
 	return log;
 }
 
-it.each(['body', 'initial pre effect', 'without reactive context'])(
-	'does not drain tasks during branch construction: %s',
-	(context) => {
-		let log: string[] = [];
-		root(() => {
-			branch(() => {
-				const check = () => {
-					log = check_flush();
-				};
-				if (context === 'initial pre effect') user_pre_effect(check);
-				else if (context === 'without reactive context') without_reactive_context(check);
-				else check();
-			});
+it('does not drain tasks directly inside a branch', () => {
+	let log: string[] = [];
+	root(() => {
+		branch(() => {
+			log = check_flush();
 		});
-		assert.deepEqual(log, ['callback']);
-		flushSync();
-		assert.deepEqual(log, ['callback', 'task']);
-	}
-);
+	});
+	assert.deepEqual(log, ['callback']);
+	flushSync();
+	assert.deepEqual(log, ['callback', 'task']);
+});
+
+it.each([
+	['pre effect', user_pre_effect],
+	['render effect', render_effect]
+] as const)('does not drain tasks during initial and subsequent %s runs', (_, create_effect) => {
+	const value = state(0);
+	const logs: string[][] = [];
+	root(() => {
+		create_effect(() => {
+			get(value);
+			logs.push(check_flush());
+		});
+	});
+	assert.deepEqual(logs, [['callback']]);
+	flushSync();
+	assert.deepEqual(logs, [['callback', 'task']]);
+	flushSync(() => set(value, 1));
+	assert.deepEqual(logs, [
+		['callback', 'task'],
+		['callback', 'task']
+	]);
+});
+
+it('does not drain tasks in a derived read inside an ordinary effect', () => {
+	let log: string[] = [];
+	root(() => {
+		effect(() => {
+			const value = derived(() => {
+				log = check_flush();
+				return 1;
+			});
+			assert.equal(get(value), 1);
+		});
+	});
+	flushSync();
+	assert.deepEqual(log, ['callback', 'task']);
+});
 
 it('does not drain tasks during block traversal', () => {
 	const value = state(0);
@@ -146,45 +174,55 @@ it('keeps flushSync writes isolated in a fork until commit', async () => {
 	}
 });
 
-it('does not drain tasks in a runner or its saved async continuations', async () => {
-	let blockers!: ReturnType<typeof run>;
-	let checks = 0;
-	root(() => {
-		// No branch: the runner itself must prevent flushing, including after an await.
-		blockers = run([
-			() => {
+it.each(['branch', 'standalone root'])(
+	'does not drain tasks in synchronous runner steps inside a %s',
+	async (context) => {
+		let blockers!: ReturnType<typeof run>;
+		let checks = 0;
+		const check = () => {
+			check_flush();
+			checks++;
+		};
+		const start = () => {
+			blockers = run([check, check]);
+		};
+		root(() => {
+			// Without a branch, only the active runner prevents flushing.
+			if (context === 'branch') branch(start);
+			else start();
+		});
+		await wait(blockers);
+		assert.equal(checks, 2);
+		check_flush(false);
+	}
+);
+
+it.each(['branch', 'async derived'])(
+	'does not drain tasks in a captured %s continuation outside a runner',
+	async (context) => {
+		let continuation!: Promise<number>;
+		const check = async () => {
+			(await save(1))();
+			try {
 				check_flush();
-				checks++;
-			},
-			async () => {
-				const value = (
-					await save(
-						async_derived(async () => {
-							(await save(1))();
-							try {
-								check_flush();
-								checks++;
-								return 1;
-							} finally {
-								unsave();
-							}
-						})
-					)
-				)();
-				try {
-					assert.equal(get(value), 1);
-					check_flush();
-					checks++;
-				} finally {
-					unsave();
-				}
+				return 1;
+			} finally {
+				unsave();
 			}
-		]);
-	});
-	await wait(blockers);
-	assert.equal(checks, 3);
-	check_flush(false);
-});
+		};
+		root(() => {
+			if (context === 'branch') {
+				branch(() => {
+					continuation = check();
+				});
+			} else {
+				async_expression(() => (continuation = check()));
+			}
+		});
+		assert.equal(await continuation, 1);
+		check_flush(false);
+	}
+);
 
 it.each(['standalone root', 'post-render user effect', 'external nested flush'])(
 	'drains tasks in an allowed context: %s',
@@ -199,14 +237,39 @@ it.each(['standalone root', 'post-render user effect', 'external nested flush'])
 	}
 );
 
-it('restores the construction context after an exception', () => {
+it('flushes initial and subsequent state effects inside a standalone root', () => {
+	root(() => {
+		const value = state(0);
+		const rendered: number[] = [];
+		effect(() => {
+			rendered.push(get(value));
+		});
+		assert.deepEqual(rendered, []);
+		flushSync();
+		assert.deepEqual(rendered, [0]);
+		flushSync(() => set(value, 1));
+		assert.deepEqual(rendered, [0, 1]);
+	});
+	assert.lengthOf(warn.mock.calls, 0);
+});
+
+it('keeps flushing inside render effects available in synchronous mode', () => {
+	disable_async_mode_flag();
+	root(() => {
+		render_effect(() => {
+			check_flush(false);
+		});
+	});
+});
+
+it('restores the active effect after a branch throws', () => {
 	root(() => {
 		assert.throws(
 			() =>
 				branch(() => {
-					throw new Error('construction failed');
+					throw new Error('branch failed');
 				}),
-			/construction failed/
+			/branch failed/
 		);
 		check_flush(false);
 	});

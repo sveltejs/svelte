@@ -99,11 +99,11 @@ export function event_handler_invalid(handler, suggestion) {
 }
 
 /**
- * `flushSync` cannot flush updates synchronously during tree construction, effect traversal, a fork, or teardown. Its callback will still run, but pending updates will not be flushed by this call
+ * `flushSync` cannot flush updates synchronously during tree construction, reactive rendering, a fork, or teardown. Its callback will still run, but pending updates will not be flushed by this call
  */
 export function flush_sync_ignored() {
 	if (DEV) {
-		console.warn(`%c[svelte] flush_sync_ignored\n%c\`flushSync\` cannot flush updates synchronously during tree construction, effect traversal, a fork, or teardown. Its callback will still run, but pending updates will not be flushed by this call\nhttps://svelte.dev/e/flush_sync_ignored`, bold, normal);
+		console.warn(`%c[svelte] flush_sync_ignored\n%c\`flushSync\` cannot flush updates synchronously during tree construction, reactive rendering, a fork, or teardown. Its callback will still run, but pending updates will not be flushed by this call\nhttps://svelte.dev/e/flush_sync_ignored`, bold, normal);
 	} else {
 		console.warn(`https://svelte.dev/e/flush_sync_ignored`);
 	}

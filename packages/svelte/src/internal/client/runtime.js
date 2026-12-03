@@ -71,14 +71,6 @@ import { push_renderer, pop_renderer } from './custom-renderer/state.js';
 
 export let is_destroying_effect = false;
 
-/** Whether the current synchronous segment is constructing a component or branch. */
-export let is_constructing = false;
-
-/** @param {boolean} value */
-export function set_is_constructing(value) {
-	is_constructing = value;
-}
-
 /** The write version when the running teardown started — later writes happened in it, and aren't reverted */
 export let teardown_version = 0;
 
@@ -650,7 +642,6 @@ export function update_reaction(reaction) {
 	var previous_reaction = active_reaction;
 	var previous_sources = current_sources;
 	var previous_component_context = component_context;
-	var previous_constructing = is_constructing;
 	var previous_untracking = untracking;
 	var previous_update_version = update_version;
 
@@ -675,7 +666,6 @@ export function update_reaction(reaction) {
 	}
 
 	try {
-		is_constructing ||= (flags & BRANCH_EFFECT) !== 0;
 		reaction.f |= REACTION_IS_UPDATING;
 		var fn = /** @type {Function} */ (reaction.fn);
 		var result = fn();
@@ -767,7 +757,6 @@ export function update_reaction(reaction) {
 		skipped_deps = previous_skipped_deps;
 		view_read_versions = previous_view_read_versions;
 		untracked_writes = previous_untracked_writes;
-		is_constructing = previous_constructing;
 		active_reaction = previous_reaction;
 		current_sources = previous_sources;
 		set_component_context(previous_component_context);
