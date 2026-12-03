@@ -117,12 +117,6 @@ const any_selector = {
 };
 
 /**
- * Snippets encountered already (avoids infinite loops)
- * @type {Set<Compiler.AST.SnippetBlock>}
- */
-const seen = new Set();
-
-/**
  * @param {Compiler.AST.RegularElement | Compiler.AST.SvelteElement | Compiler.AST.RenderTag | Compiler.AST.Component | Compiler.AST.SvelteComponent | Compiler.AST.SvelteSelf} node
  */
 function is_inside_svelte_head(node) {
@@ -146,22 +140,13 @@ export function prune(stylesheet, elements) {
 		ComplexSelector(node) {
 			const selectors = get_relative_selectors(node);
 			const rule = /** @type {Compiler.AST.CSS.Rule} */ (node.metadata.rule);
-			const first = selectors[0]?.selectors[0];
-			const is_icss_export =
-				selectors.length === 1 &&
-				selectors[0].selectors.length === 1 &&
-				first?.type === 'PseudoClassSelector' &&
-				first.name === 'export' &&
-				first.args === null;
 
 			// Global and ICSS export rules do not depend on an element in this component
-			if (every_is_global(selectors, 0, selectors.length, rule) || is_icss_export) {
+			if (every_is_global(selectors, 0, selectors.length, rule)) {
 				node.metadata.used = true;
 			}
 
 			for (const element of elements) {
-				seen.clear();
-
 				if (
 					// Elements rendered through <svelte:head> are not style-scopable.
 					// Prevent css hash injection (class="s-...") on tags like <meta>, <link>, <script>.
