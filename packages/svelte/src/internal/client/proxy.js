@@ -20,8 +20,8 @@ import {
 	check_mutation,
 	unchecked_set,
 	unchecked_increment,
-	defer_eager_effects,
-	flush_deferred_eager_effects
+	flush_eager_effects,
+	set_eager_effects_deferred
 } from './reactivity/sources.js';
 import { COMPONENT_SYMBOL, PROXY_PATH_SYMBOL, STATE_SYMBOL } from '#client/constants';
 import { UNINITIALIZED } from '../../constants.js';
@@ -441,12 +441,10 @@ function inspectable_array(array) {
 			 * @param {any[]} args
 			 */
 			return function (...args) {
-				defer_eager_effects();
-				try {
-					return value.apply(this, args);
-				} finally {
-					flush_deferred_eager_effects();
-				}
+				set_eager_effects_deferred();
+				var result = value.apply(this, args);
+				flush_eager_effects();
+				return result;
 			};
 		}
 	});

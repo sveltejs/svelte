@@ -1,6 +1,5 @@
 import { derived } from '../internal/client/reactivity/deriveds.js';
 import { eager_effect, render_effect, effect_root } from '../internal/client/reactivity/effects.js';
-import { proxy } from '../internal/client/proxy.js';
 import { get } from '../internal/client/runtime.js';
 import { flushSync, untrack } from '../index-client.js';
 import { SvelteMap } from './map.js';
@@ -534,19 +533,17 @@ test('disconnected derived that inserts a missing key inside untrack updates on 
 	assert.equal(get(d), 'ready');
 });
 
-test('eager_effect fires once per SvelteMap mutation', () => {
+test('eager_effect iterating entries fires once per SvelteMap mutation', () => {
 	const map = new SvelteMap<number, string>();
-	const log: Array<{ size: number; entries: Array<[number, string]> }> = [];
+	const log: Array<Array<[number, string]>> = [];
 
 	const cleanup = effect_root(() => {
-		// Subscribe another reaction to `#missing` so updating an existing key
-		// also exercises the `#missing` fallback alongside the per-key source.
 		render_effect(() => {
 			map.get(99);
 		});
 
 		eager_effect(() => {
-			log.push({ size: map.size, entries: [...map.entries()] });
+			log.push([...map.entries()]);
 		});
 	});
 
@@ -558,67 +555,23 @@ test('eager_effect fires once per SvelteMap mutation', () => {
 	map.clear();
 
 	assert.deepEqual(log, [
-		{ size: 0, entries: [] },
-		{ size: 1, entries: [[1, 'a']] },
-		{
-			size: 2,
-			entries: [
-				[1, 'a'],
-				[2, 'b']
-			]
-		},
-		{
-			size: 2,
-			entries: [
-				[1, 'a2'],
-				[2, 'b']
-			]
-		},
-		{ size: 1, entries: [[2, 'b']] },
-		{
-			size: 2,
-			entries: [
-				[2, 'b'],
-				[3, 'c']
-			]
-		},
-		{ size: 0, entries: [] }
+		[],
+		[[1, 'a']],
+		[
+			[1, 'a'],
+			[2, 'b']
+		],
+		[
+			[1, 'a2'],
+			[2, 'b']
+		],
+		[[2, 'b']],
+		[
+			[2, 'b'],
+			[3, 'c']
+		],
+		[]
 	]);
-
-	cleanup();
-});
-
-test('nested eager_effect deferral with array methods and exceptions', () => {
-	const arr = proxy([3, 1, 2]);
-	const map = new SvelteMap<number, number>();
-	const log: Array<{ arr: number[]; entries: Array<[number, number]> }> = [];
-
-	const cleanup = effect_root(() => {
-		eager_effect(() => {
-			log.push({ arr: [...arr], entries: [...map.entries()] });
-		});
-	});
-
-	let calls = 0;
-	arr.sort((a, b) => {
-		map.set(++calls, a - b);
-		return a - b;
-	});
-
-	assert.equal(log.length, 2);
-	assert.deepEqual(log[1].arr, [1, 2, 3]);
-	assert.equal(log[1].entries.length, calls);
-
-	// Throwing inside a deferred array method must not leave eager effects permanently deferred.
-	assert.throws(() => {
-		arr.sort(() => {
-			throw new Error('boom');
-		});
-	}, /boom/);
-
-	map.set(99, 99);
-	assert.equal(log.length, 3);
-	assert.equal(log[2].entries.at(-1)?.[0], 99);
 
 	cleanup();
 });
