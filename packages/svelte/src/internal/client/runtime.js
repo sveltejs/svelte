@@ -448,17 +448,14 @@ function schedule_possible_effect_self_invalidation(signal, effect, root = true,
 		var reaction = reactions[i];
 
 		if ((reaction.f & DERIVED) !== 0) {
+			var derived = /** @type {Derived} */ (reaction);
+
 			// Shared deriveds can be reached through many paths, but only need to be walked once.
 			seen ??= new Set();
-			if (seen.has(reaction)) continue;
-			seen.add(reaction);
+			if (seen.has(derived)) continue;
+			seen.add(derived);
 
-			schedule_possible_effect_self_invalidation(
-				/** @type {Derived} */ (reaction),
-				effect,
-				false,
-				seen
-			);
+			schedule_possible_effect_self_invalidation(derived, effect, false, seen);
 		} else if (effect === reaction) {
 			/** @type {Batch} */ (current_batch).schedule(
 				/** @type {Effect} */ (reaction),
