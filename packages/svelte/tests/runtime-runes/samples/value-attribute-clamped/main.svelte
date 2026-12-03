@@ -1,4 +1,4 @@
-<script>
+<script lang="ts">
 	let max = $state(12);
 	let value = $state(12);
 
@@ -7,7 +7,8 @@
 	});
 </script>
 
-<input type="number" bind:value={max} />
+<button onclick={() => (max = 11)}>11</button>
+<button onclick={() => (max = 14)}>14</button>
 
 <progress {value} {max}></progress>
 <progress {...{ value, max }}></progress>
