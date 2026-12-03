@@ -516,14 +516,20 @@ export function client_component(analysis, options) {
 	if (options.hmr) {
 		const id = b.id(analysis.name);
 
+		/** @type {ESTree.Statement[]} */
 		const accept_fn_body = [
-			b.stmt(b.call(b.member(b.member(id, b.id('$.HMR'), true), 'update'), b.id('module.default')))
+			// Vite passes undefined if the updated module fails to load
+			b.if(b.unary('!', b.id('module')), b.return())
 		];
 
 		if (analysis.css.hash) {
 			// remove existing `<style>` element, in case CSS changed
-			accept_fn_body.unshift(b.stmt(b.call('$.cleanup_styles', b.literal(analysis.css.hash))));
+			accept_fn_body.push(b.stmt(b.call('$.cleanup_styles', b.literal(analysis.css.hash))));
 		}
+
+		accept_fn_body.push(
+			b.stmt(b.call(b.member(b.member(id, b.id('$.HMR'), true), 'update'), b.id('module.default')))
+		);
 
 		const hmr = b.block([
 			b.stmt(b.assignment('=', id, b.call('$.hmr', id))),

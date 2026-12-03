@@ -17,6 +17,11 @@ export default test({
 		<span>\u{40000}</span>
 		<span>\u{F0001}</span>
 		<span title="\u{30EDD}\u{10FFFD}">x</span>
+		<span>\uFFFD</span>
+		<span>\uFFFD</span>
+		<span>\uFFFD</span>
+		<span>\uFFFD</span>
+		<span title="\uFFFD\uFFFD\uFFFD">x</span>
 
 		<span>&amp;stringnotanentity;</span>
 

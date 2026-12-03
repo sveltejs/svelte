@@ -13,6 +13,11 @@
 <span>&#x40000;</span>
 <span>&#xF0001;</span>
 <span title="&#x30EDD;&#x10FFFD;">x</span>
+<span>&#xD800;</span>
+<span>&#xDFFF;</span>
+<span>&#x110000;</span>
+<span>&#0;</span>
+<span title="&#xD800;&#x110000;&#0;">x</span>
 
 <span>&stringnotanentity;</span>
 
