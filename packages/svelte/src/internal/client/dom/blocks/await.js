@@ -166,11 +166,16 @@ export function await_block(node, get_input, pending_fn, then_fn, catch_fn) {
 				// A synchronous thenable settles inside the running block, not in a continuation.
 				// Keep its context and batch intact for the rest of the branch being created.
 				if (sync) {
-					fn(
-						target === null
-							? internal_set
-							: (source, v) => /** @type {Batch} */ (target).capture(source, v, source.equals(v))
-					);
+					try {
+						fn(
+							target === null
+								? internal_set
+								: (source, v) => /** @type {Batch} */ (target).capture(source, v, source.equals(v))
+						);
+					} catch (error) {
+						invoke_error_boundary(error, effect);
+					}
+
 					return;
 				}
 
