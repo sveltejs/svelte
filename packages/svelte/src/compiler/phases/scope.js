@@ -14,6 +14,7 @@ import {
 } from '../utils/ast.js';
 import { is_reserved, is_rune } from '../../utils.js';
 import { determine_slot } from '../utils/slot.js';
+import { regex_directive_name_separator } from './patterns.js';
 
 const UNKNOWN = Symbol('unknown');
 /** Includes `BigInt` */
@@ -1025,7 +1026,7 @@ export function create_scopes(ast, root, allow_reactive_declarations, parent) {
 	 * @type {Visitor<AST.AnimateDirective | AST.TransitionDirective | AST.UseDirective, State, AST.SvelteNode>}
 	 */
 	const SvelteDirective = (node, { state, path, visit }) => {
-		state.scope.reference(b.id(node.name.split('.')[0]), path);
+		state.scope.reference(b.id(node.name.split(regex_directive_name_separator)[0]), path);
 
 		if (node.expression) {
 			visit(node.expression);
@@ -1196,6 +1197,12 @@ export function create_scopes(ast, root, allow_reactive_declarations, parent) {
 		ClassDeclaration(node, { state, next }) {
 			if (node.id) state.scope.declare(node.id, 'normal', 'let', node);
 			next();
+		},
+
+		StaticBlock(node, { state, next }) {
+			const scope = state.scope.child();
+			scopes.set(node, scope);
+			next({ scope });
 		},
 
 		VariableDeclaration(node, { state, path, next }) {
@@ -1443,7 +1450,7 @@ export function set_scope(node, { next, state }) {
 
 /**
  * Returns the name of the rune if the given expression is a `CallExpression` using a rune.
- * @param {Node | null | undefined} node
+ * @param {AST.SvelteNode | null | undefined} node
  * @param {Scope} scope
  */
 export function get_rune(node, scope) {
@@ -1454,6 +1461,17 @@ export function get_rune(node, scope) {
 
 	if (!keypath || !is_rune(keypath)) return null;
 	return keypath;
+}
+
+/**
+ * Returns `true` if the given node is a template `{$inspect(...)}` or `{$inspect(...).with(...)}` tag.
+ * @param {AST.SvelteNode} node
+ * @param {Scope} scope
+ */
+export function is_inspect_tag(node, scope) {
+	if (node.type !== 'ExpressionTag') return false;
+	const rune = get_rune(node.expression, scope);
+	return rune === '$inspect' || rune === '$inspect().with';
 }
 
 /**

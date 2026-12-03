@@ -86,14 +86,20 @@ declare namespace $state {
 			: T extends { toJSON(): infer R }
 				? R
 				: T extends readonly unknown[]
-					? { [K in keyof T]: Snapshot<T[K]> }
-					: T extends Array<infer U>
-						? Array<Snapshot<U>>
-						: T extends object
-							? T extends { [key: string]: any }
-								? { [K in keyof T]: Snapshot<T[K]> }
-								: never
-							: never;
+					? number extends T['length']
+						? T extends readonly [unknown, ...unknown[]] | readonly [...unknown[], unknown]
+							? { [K in keyof T]: Snapshot<T[K]> }
+							: T extends Array<infer U>
+								? Array<Snapshot<U>>
+								: T extends ReadonlyArray<infer U>
+									? ReadonlyArray<Snapshot<U>>
+									: never
+						: { [K in keyof T]: Snapshot<T[K]> }
+					: T extends object
+						? T extends { [key: string]: any }
+							? { [K in keyof T]: Snapshot<T[K]> }
+							: never
+						: never;
 
 	/**
 	 * Returns the latest `value`, even if the rest of the UI is suspending
