@@ -6,9 +6,8 @@ import {
 	check_mutation,
 	unchecked_set,
 	unchecked_increment,
-	eager_effects_deferred,
-	set_eager_effects_deferred,
-	flush_eager_effects
+	defer_eager_effects,
+	flush_deferred_eager_effects
 } from '../internal/client/reactivity/sources.js';
 import { eager_effects_used } from '../internal/client/reactivity/effects.js';
 import { label, tag } from '../internal/client/dev/tracing.js';
@@ -201,8 +200,7 @@ export class SvelteMap extends Map {
 
 		if (!existed || prev_res !== value) {
 			// Eager effects must observe all of the map's sources changing together.
-			var was_deferred = eager_effects_deferred;
-			if (eager_effects_used) set_eager_effects_deferred();
+			if (eager_effects_used) defer_eager_effects();
 
 			if (!existed) {
 				unchecked_set(this.#size, super.size);
@@ -210,7 +208,7 @@ export class SvelteMap extends Map {
 				unchecked_increment(s);
 			}
 			unchecked_increment(this.#version);
-			if (eager_effects_used && !was_deferred) flush_eager_effects();
+			if (eager_effects_used) flush_deferred_eager_effects();
 		}
 
 		return res;
@@ -226,8 +224,7 @@ export class SvelteMap extends Map {
 		var res = super.delete(key);
 
 		if (res) {
-			var was_deferred = eager_effects_deferred;
-			if (eager_effects_used) set_eager_effects_deferred();
+			if (eager_effects_used) defer_eager_effects();
 
 			if (s !== undefined) {
 				sources.delete(key);
@@ -236,7 +233,7 @@ export class SvelteMap extends Map {
 
 			unchecked_set(this.#size, super.size);
 			unchecked_increment(this.#version);
-			if (eager_effects_used && !was_deferred) flush_eager_effects();
+			if (eager_effects_used) flush_deferred_eager_effects();
 		}
 
 		return res;
@@ -251,8 +248,7 @@ export class SvelteMap extends Map {
 		// Clear first, so we get nice console.log outputs with $inspect
 		super.clear();
 		var sources = this.#sources;
-		var was_deferred = eager_effects_deferred;
-		if (eager_effects_used) set_eager_effects_deferred();
+		if (eager_effects_used) defer_eager_effects();
 
 		unchecked_set(this.#size, 0);
 		for (var s of sources.values()) {
@@ -260,7 +256,7 @@ export class SvelteMap extends Map {
 		}
 		sources.clear();
 		unchecked_increment(this.#version);
-		if (eager_effects_used && !was_deferred) flush_eager_effects();
+		if (eager_effects_used) flush_deferred_eager_effects();
 	}
 
 	keys() {
