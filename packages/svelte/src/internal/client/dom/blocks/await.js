@@ -10,7 +10,7 @@ import {
 	set_hydrating
 } from '../hydration.js';
 import { queue_micro_task } from '../task.js';
-import { should_defer_append } from '../operations.js';
+import { get_node_value, should_defer_append } from '../operations.js';
 import { HYDRATION_START_ELSE, UNINITIALIZED } from '../../../../constants.js';
 import { ASYNC, DESTROYED, EFFECT_PRESERVED } from '#client/constants';
 import { is_runes } from '../../context.js';
@@ -19,6 +19,7 @@ import { BranchManager } from './branches.js';
 import { capture, merge_target, unset_context } from '../../reactivity/async.js';
 import { DEV } from 'esm-env';
 import { active_effect } from '../../runtime.js';
+import { invoke_error_boundary } from '../../error-handling.js';
 
 const PENDING = 0;
 const THEN = 1;
@@ -132,7 +133,8 @@ export function await_block(node, get_input, pending_fn, then_fn, catch_fn) {
 
 		/** Whether or not there was a hydration mismatch. Needs to be a `let` or else it isn't treeshaken out */
 		// @ts-ignore coercing `node` to a `Comment` causes TypeScript and Prettier to fight
-		let mismatch = hydrating && is_promise(input) === (node.data === HYDRATION_START_ELSE);
+		let mismatch =
+			hydrating && is_promise(input) === (get_node_value(node) === HYDRATION_START_ELSE);
 
 		if (mismatch) {
 			// Hydration mismatch: remove everything inside the anchor and start fresh
@@ -143,6 +145,7 @@ export function await_block(node, get_input, pending_fn, then_fn, catch_fn) {
 		if (is_promise(input)) {
 			var restore = capture();
 			var resolved = false;
+			var sync = true;
 
 			/**
 			 * @param {(set: (source: Source, value: any) => void) => void} fn
@@ -150,9 +153,31 @@ export function await_block(node, get_input, pending_fn, then_fn, catch_fn) {
 			const resolve = (fn) => {
 				if ((effect.f & DESTROYED) !== 0 || !is_latest(run, batch)) return;
 
+				if (sync && hydrating) {
+					// Wait until hydration is complete before switching from the server's pending branch.
+					queueMicrotask(() => resolve(fn));
+					return;
+				}
+
 				resolved = true;
 
 				var target = owner(batch);
+
+				// A synchronous thenable settles inside the running block, not in a continuation.
+				// Keep its context and batch intact for the rest of the branch being created.
+				if (sync) {
+					try {
+						fn(
+							target === null
+								? internal_set
+								: (source, v) => /** @type {Batch} */ (target).capture(source, v, source.equals(v))
+						);
+					} catch (error) {
+						invoke_error_boundary(error, effect);
+					}
+
+					return;
+				}
 
 				if (target !== null) {
 					var previous = current_batch;
@@ -160,6 +185,8 @@ export function await_block(node, get_input, pending_fn, then_fn, catch_fn) {
 
 					try {
 						fn((source, v) => /** @type {Batch} */ (target).capture(source, v, source.equals(v)));
+					} catch (error) {
+						invoke_error_boundary(error, effect);
 					} finally {
 						unset_context(false);
 						target.flush();
@@ -185,6 +212,8 @@ export function await_block(node, get_input, pending_fn, then_fn, catch_fn) {
 
 				try {
 					fn(internal_set);
+				} catch (error) {
+					invoke_error_boundary(error, effect);
 				} finally {
 					unset_context(false);
 
@@ -213,6 +242,8 @@ export function await_block(node, get_input, pending_fn, then_fn, catch_fn) {
 					});
 				}
 			);
+
+			sync = false;
 
 			if (hydrating) {
 				branches.ensure(PENDING, pending_fn);

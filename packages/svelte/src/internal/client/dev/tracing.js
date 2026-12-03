@@ -204,8 +204,18 @@ export function tag(source, label) {
  * @param {string} label
  */
 export function tag_proxy(value, label) {
-	// @ts-expect-error
-	value?.[PROXY_PATH_SYMBOL]?.(label);
+	/** @type {((label: string) => void) | undefined} */
+	var update_path;
+
+	try {
+		// @ts-expect-error
+		update_path = value?.[PROXY_PATH_SYMBOL];
+	} catch {
+		// Opaque values such as revoked Proxies cannot be labelled.
+		return value;
+	}
+
+	update_path?.call(value, label);
 	return value;
 }
 

@@ -9,6 +9,8 @@ import {
 	set_component_context,
 	set_dev_stack
 } from '../context.js';
+import { current_renderer, set_renderer } from '../custom-renderer/state.js';
+import { async_mode_flag, custom_renderers_flag } from '../../flags/index.js';
 import { invoke_error_boundary } from '../error-handling.js';
 import {
 	active_effect,
@@ -48,6 +50,11 @@ export function flatten(blockers, sync, async, fn) {
 				.replaceAll('$.eager(() => ', '$state.eager(')
 				.replace(/\$\.get\((.+?)\)/g, (_, id) => id);
 		});
+	}
+
+	if (!async_mode_flag) {
+		fn(deriveds);
+		return;
 	}
 
 	// Filter out already-settled blockers - no need to wait for them
@@ -132,6 +139,7 @@ export function capture() {
 	var previous_reaction = active_reaction;
 	var previous_component_context = component_context;
 	var previous_batch = /** @type {Batch} */ (current_batch);
+	var previous_renderer = custom_renderers_flag ? current_renderer : null;
 
 	if (DEV) {
 		var previous_dev_stack = dev_stack;
@@ -144,6 +152,10 @@ export function capture() {
 		set_active_effect(previous_effect);
 		set_active_reaction(previous_reaction);
 		set_component_context(previous_component_context);
+
+		if (custom_renderers_flag) {
+			set_renderer(previous_renderer);
+		}
 
 		if (batch !== null && (previous_effect.f & DESTROYED) === 0) {
 			// A batch that was merged into another one continues as that one.
@@ -167,20 +179,23 @@ var restored = false;
  * active before the expression evaluated can be reapplied afterwards —
  * `await a + b` becomes `(await $.save(a))() + b`
  * @template T
- * @param {Promise<T>} promise
+ * @param {T | Promise<T>} value
  * @returns {Promise<() => T>}
  */
-export async function save(promise) {
+export async function save(value) {
 	var restore = capture();
+	// `await` reads a thenable's `then` synchronously, which can read state (a
+	// SvelteKit remote query does), so read it while the context is still active
+	var promise = Promise.resolve(value);
 	// the context restored by an earlier `save` in this expression must not
 	// outlive the synchronous segment that is about to end at this `await`
 	unsave();
-	var value = await promise;
+	var resolved = await promise;
 
 	return () => {
 		restore();
 		restored = true;
-		return value;
+		return resolved;
 	};
 }
 
@@ -206,7 +221,6 @@ export function unsave(value) {
  * @returns {Promise<() => T>}
  */
 export async function track_reactivity_loss(promise) {
-	unsave();
 	var previous_reactivity_loss_tracker = reactivity_loss_tracker;
 	// Ensure that unrelated reads after an async operation is kicked off don't cause false positives
 	queueMicrotask(() => {
@@ -297,6 +311,9 @@ export function unset_context(deactivate_batch = true) {
 	set_active_effect(null);
 	set_active_reaction(null);
 	set_component_context(null);
+	if (custom_renderers_flag) {
+		set_renderer(null);
+	}
 	if (deactivate_batch) current_batch?.deactivate();
 
 	if (DEV) {
@@ -494,8 +511,8 @@ export function wait(blockers) {
 }
 
 /**
- * Adds pending work to the current batch, and to the boundary of the active effect. If the batch is merged
- * into another one before the work is done, it's that batch's from then on (see `Batch#merge`)
+ * Adds pending work to the current batch, and updates `$effect.pending()` on the active boundary.
+ * If the batch is merged into another one before the work is done, it's that batch's from then on (see `Batch#merge`)
  * @returns {() => void}
  */
 export function increment_pending() {
@@ -503,22 +520,13 @@ export function increment_pending() {
 	var boundary = effect.b; // undefined if called outside the render tree, e.g. a standalone $effect.root
 	var batch = merge_target(/** @type {Batch} */ (current_batch));
 
-	/** The nearest boundary with a pending snippet, if there is one */
-	var pending = boundary;
-
-	while (pending && !pending.is_pending) {
-		pending = pending.parent;
-	}
-
 	batch.increment(effect);
-	pending?.increment(effect, batch);
 	boundary?.update_effect_pending(1);
 
 	return () => {
-		merge_target(batch).decrement(effect);
-		// The boundary keeps counts under the originating batch, even if it was merged.
-		pending?.decrement(effect, batch);
+		// Update the pending source before the batch can flush and commit the resolved content.
 		boundary?.update_effect_pending(-1);
+		merge_target(batch).decrement(effect);
 	};
 }
 

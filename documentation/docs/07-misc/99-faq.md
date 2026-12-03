@@ -61,7 +61,9 @@ Note: The `@component` is necessary in the HTML comment which describes your com
 
 ## Does Svelte scale?
 
-There will be a blog post about this eventually, but in the meantime, check out [this issue](https://github.com/sveltejs/svelte/issues/2546).
+Yes. Svelte compiles each component to JavaScript that uses a runtime shared by all components, so the JavaScript in your app is that runtime plus the compiled code of each component. Svelte 5's runtime is larger than Svelte 4's, but it compiles components to less code, so adding more components costs less than it used to.
+
+[SvelteKit](/docs/kit) [only loads the code needed for the current page](/docs/kit/performance), so what a visitor downloads depends on the pages they visit rather than on the size of the whole app. To see what ends up in your bundle, use a bundle visualizer such as [rollup-plugin-visualizer](https://www.npmjs.com/package/rollup-plugin-visualizer).
 
 ## Is there a UI component library?
 
@@ -101,7 +103,7 @@ While most mobile apps are written without using JavaScript, if you'd like to le
 
 You can also write apps in Svelte that compiles to native components by using [Symbiote Native](https://docs.symbiote-native.dev/), which leverages the infrastructure provided by React Native.
 
-Work has been completed towards [custom renderer support in Svelte 5](https://github.com/sveltejs/svelte/issues/15470), but this feature is not yet merged. The custom rendering API will allow support in additional mobile frameworks like Lynx JS and Svelte Native. Symbiote Native will also adopt this API. Svelte Native was an option available for Svelte 4, but Svelte 5 does not currently support it. Svelte Native lets you write NativeScript apps using Svelte components that contain [NativeScript UI components](https://docs.nativescript.org/ui/) rather than DOM elements.
+Svelte 5 also has experimental support for [custom renderers](custom-renderers), which let Svelte components render to targets other than the DOM. This will allow support in additional mobile frameworks like Lynx JS and Svelte Native, and Symbiote Native will also adopt this API. Svelte Native was an option available for Svelte 4, but Svelte 5 does not currently support it. Svelte Native lets you write NativeScript apps using Svelte components that contain [NativeScript UI components](https://docs.nativescript.org/ui/) rather than DOM elements.
 
 ## Can I tell Svelte not to remove my unused styles?
 
