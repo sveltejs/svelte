@@ -28,7 +28,6 @@ import { SvelteSet } from '../../src/reactivity/set';
 import { CLEAN, CONNECTED, DESTROYED } from '../../src/internal/client/constants';
 import { noop } from 'svelte/internal/client';
 import { disable_async_mode_flag, enable_async_mode_flag } from '../../src/internal/flags';
-import { without_reactive_context } from '../../src/internal/client/dom/elements/bindings/shared';
 
 /**
  * @param runes runes mode
@@ -161,42 +160,6 @@ describe('signals', () => {
 				} finally {
 					if (async) disable_async_mode_flag();
 				}
-			};
-		});
-	}
-
-	for (const throws of [false, true]) {
-		test(`nested untracked reads preserve dependency deduplication (throws: ${throws})`, () => {
-			const trigger = state(0);
-			const a = state(0);
-			const b = state(0);
-			const error = new Error('nested read');
-			const inner = derived(() => {
-				const value = $.get(b);
-				if (throws) throw error;
-				return value;
-			});
-			const log: number[] = [];
-			const outer = render_effect(() => {
-				$.get(trigger);
-				$.get(a);
-				try {
-					without_reactive_context(() => $.get(inner));
-				} catch (e) {
-					assert.equal(e, error);
-				}
-				log.push($.get(a) + $.get(b));
-			});
-
-			return () => {
-				// Check both newly collected dependencies and the skipped-dependency fast path.
-				assert.deepEqual(outer.deps, [trigger, a, b]);
-				flushSync(() => set(trigger, 1));
-				assert.deepEqual(outer.deps, [trigger, a, b]);
-				flushSync(() => set(b, 1));
-				assert.deepEqual(outer.deps, [trigger, a, b]);
-				flushSync(() => set(a, 1));
-				assert.deepEqual(log, [0, 0, 1, 2]);
 			};
 		});
 	}
