@@ -12,6 +12,8 @@ export default test({
 		<p>-Infinity</p>
 		<p>-Infinity</p>
 		<p>-Infinity</p>
+		<p>-Infinity</p>
+		<p>-Infinity</p>
 		<p>Infinity</p>
 		<p>Infinity</p>
 		<p>NaN</p>

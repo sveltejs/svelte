@@ -15,13 +15,18 @@ import {
 import { is_reserved, is_rune } from '../../utils.js';
 import { determine_slot } from '../utils/slot.js';
 
-// Map keys use SameValueZero equality, so distinguish -0 with a separate key.
+// Set uses SameValueZero equality and normalizes -0 to +0, so represent -0 symbolically
 const NEGATIVE_ZERO = Symbol('negative zero');
 const UNKNOWN = Symbol('unknown');
 /** Includes `BigInt` */
 const NUMBER = Symbol('number');
 const STRING = Symbol('string');
 const FUNCTION = Symbol('string');
+
+/** @param {any} value */
+function normalize(value) {
+	return Object.is(value, -0) ? NEGATIVE_ZERO : value;
+}
 
 /** @type {Record<string, [type: typeof NUMBER | typeof  STRING | typeof  UNKNOWN, fn?: Function]>} */
 const globals = {
@@ -197,7 +202,7 @@ export class Binding {
 }
 
 class Evaluation {
-	/** @type {Map<any, any>} */
+	/** @type {Set<any>} */
 	values;
 
 	/**
@@ -259,7 +264,7 @@ class Evaluation {
 	 *
 	 * @param {Scope} scope
 	 * @param {Expression | FunctionDeclaration} expression
-	 * @param {Map<any, any>} values
+	 * @param {Set<any>} values
 	 */
 	constructor(scope, expression, values) {
 		current_evaluations.set(expression, this);
@@ -268,7 +273,7 @@ class Evaluation {
 
 		switch (expression.type) {
 			case 'Literal': {
-				this.add(expression.value);
+				this.values.add(normalize(expression.value));
 				break;
 			}
 
@@ -280,7 +285,7 @@ class Evaluation {
 						binding.initial?.type === 'CallExpression' &&
 						get_rune(binding.initial, scope) === '$props.id'
 					) {
-						this.add(STRING);
+						this.values.add(STRING);
 						break;
 					}
 
@@ -290,14 +295,14 @@ class Evaluation {
 						binding.kind === 'bindable_prop';
 
 					if (binding.initial?.type === 'EachBlock' && binding.initial.index === expression.name) {
-						this.add(NUMBER);
+						this.values.add(NUMBER);
 						break;
 					}
 
 					if (binding.initial?.type === 'SnippetBlock') {
 						this.is_defined = true;
 						this.is_known = false;
-						this.add(UNKNOWN);
+						this.values.add(UNKNOWN);
 						break;
 					}
 
@@ -306,14 +311,14 @@ class Evaluation {
 						break;
 					}
 				} else if (expression.name === 'undefined') {
-					this.add(undefined);
+					this.values.add(undefined);
 					break;
 				}
 
 				// TODO glean what we can from reassignments
 				// TODO one day, expose props and imports somehow
 
-				this.add(UNKNOWN);
+				this.values.add(UNKNOWN);
 				break;
 			}
 
@@ -322,7 +327,7 @@ class Evaluation {
 				const b = scope.evaluate(expression.right);
 
 				if (a.is_known && b.is_known) {
-					this.add(binary[expression.operator](a.value, b.value));
+					this.values.add(normalize(binary[expression.operator](a.value, b.value)));
 					break;
 				}
 
@@ -337,8 +342,8 @@ class Evaluation {
 					case '===':
 					case 'in':
 					case 'instanceof':
-						this.add(true);
-						this.add(false);
+						this.values.add(true);
+						this.values.add(false);
 						break;
 
 					case '%':
@@ -352,22 +357,22 @@ class Evaluation {
 					case '>>>':
 					case '^':
 					case '|':
-						this.add(NUMBER);
+						this.values.add(NUMBER);
 						break;
 
 					case '+':
 						if (a.is_string || b.is_string) {
-							this.add(STRING);
+							this.values.add(STRING);
 						} else if (a.is_number && b.is_number) {
-							this.add(NUMBER);
+							this.values.add(NUMBER);
 						} else {
-							this.add(STRING);
-							this.add(NUMBER);
+							this.values.add(STRING);
+							this.values.add(NUMBER);
 						}
 						break;
 
 					default:
-						this.add(UNKNOWN);
+						this.values.add(UNKNOWN);
 				}
 				break;
 			}
@@ -378,16 +383,16 @@ class Evaluation {
 				const alternate = scope.evaluate(expression.alternate);
 
 				if (test.is_known) {
-					for (const value of (test.value ? consequent : alternate).values.values()) {
-						this.add(value);
+					for (const value of (test.value ? consequent : alternate).values) {
+						this.values.add(value);
 					}
 				} else {
-					for (const value of consequent.values.values()) {
-						this.add(value);
+					for (const value of consequent.values) {
+						this.values.add(value);
 					}
 
-					for (const value of alternate.values.values()) {
-						this.add(value);
+					for (const value of alternate.values) {
+						this.values.add(value);
 					}
 				}
 				break;
@@ -399,7 +404,7 @@ class Evaluation {
 
 				if (a.is_known) {
 					if (b.is_known) {
-						this.add(logical[expression.operator](a.value, b.value));
+						this.values.add(normalize(logical[expression.operator](a.value, b.value)));
 						break;
 					}
 
@@ -408,22 +413,22 @@ class Evaluation {
 						(expression.operator === '||' && a.value) ||
 						(expression.operator === '??' && a.value != null)
 					) {
-						this.add(a.value);
+						this.values.add(normalize(a.value));
 					} else {
-						for (const value of b.values.values()) {
-							this.add(value);
+						for (const value of b.values) {
+							this.values.add(value);
 						}
 					}
 
 					break;
 				}
 
-				for (const value of a.values.values()) {
-					this.add(value);
+				for (const value of a.values) {
+					this.values.add(value);
 				}
 
-				for (const value of b.values.values()) {
-					this.add(value);
+				for (const value of b.values) {
+					this.values.add(value);
 				}
 				break;
 			}
@@ -432,33 +437,33 @@ class Evaluation {
 				const argument = scope.evaluate(expression.argument);
 
 				if (argument.is_known) {
-					this.add(unary[expression.operator](argument.value));
+					this.values.add(normalize(unary[expression.operator](argument.value)));
 					break;
 				}
 
 				switch (expression.operator) {
 					case '!':
 					case 'delete':
-						this.add(false);
-						this.add(true);
+						this.values.add(false);
+						this.values.add(true);
 						break;
 
 					case '+':
 					case '-':
 					case '~':
-						this.add(NUMBER);
+						this.values.add(NUMBER);
 						break;
 
 					case 'typeof':
-						this.add(STRING);
+						this.values.add(STRING);
 						break;
 
 					case 'void':
-						this.add(undefined);
+						this.values.add(undefined);
 						break;
 
 					default:
-						this.add(UNKNOWN);
+						this.values.add(UNKNOWN);
 				}
 				break;
 			}
@@ -477,17 +482,17 @@ class Evaluation {
 								if (arg) {
 									scope.evaluate(arg, this.values);
 								} else {
-									this.add(undefined);
+									this.values.add(undefined);
 								}
 								break;
 
 							case '$props.id':
-								this.add(STRING);
+								this.values.add(STRING);
 								break;
 
 							case '$effect.tracking':
-								this.add(false);
-								this.add(true);
+								this.values.add(false);
+								this.values.add(true);
 								break;
 
 							case '$derived.by':
@@ -496,11 +501,11 @@ class Evaluation {
 									break;
 								}
 
-								this.add(UNKNOWN);
+								this.values.add(UNKNOWN);
 								break;
 
 							default: {
-								this.add(UNKNOWN);
+								this.values.add(UNKNOWN);
 							}
 						}
 
@@ -515,16 +520,16 @@ class Evaluation {
 						const values = expression.arguments.map((arg) => scope.evaluate(arg));
 
 						if (fn && values.every((e) => e.is_known)) {
-							this.add(fn(...values.map((e) => e.value)));
+							this.values.add(normalize(fn(...values.map((e) => e.value))));
 						} else {
-							this.add(type);
+							this.values.add(type);
 						}
 
 						break;
 					}
 				}
 
-				this.add(UNKNOWN);
+				this.values.add(UNKNOWN);
 				break;
 			}
 
@@ -537,12 +542,12 @@ class Evaluation {
 					if (e.is_known) {
 						result += e.value + expression.quasis[i + 1].value.cooked;
 					} else {
-						this.add(STRING);
+						this.values.add(STRING);
 						break;
 					}
 				}
 
-				this.add(result);
+				this.values.add(result);
 				break;
 			}
 
@@ -550,27 +555,29 @@ class Evaluation {
 				const keypath = get_global_keypath(expression, scope);
 
 				if (keypath && Object.hasOwn(global_constants, keypath)) {
-					this.add(global_constants[keypath]);
+					this.values.add(global_constants[keypath]);
 					break;
 				}
 
-				this.add(UNKNOWN);
+				this.values.add(UNKNOWN);
 				break;
 			}
 
 			case 'ArrowFunctionExpression':
 			case 'FunctionExpression':
 			case 'FunctionDeclaration': {
-				this.add(FUNCTION);
+				this.values.add(FUNCTION);
 				break;
 			}
 
 			default: {
-				this.add(UNKNOWN);
+				this.values.add(UNKNOWN);
 			}
 		}
 
-		for (const value of this.values.values()) {
+		for (let value of this.values) {
+			if (value === NEGATIVE_ZERO) value = -0;
+
 			this.value = value; // saves having special logic for `size === 1`
 
 			if (value !== STRING && typeof value !== 'string') {
@@ -600,11 +607,6 @@ class Evaluation {
 		}
 
 		current_evaluations.delete(expression);
-	}
-
-	/** @param {any} value */
-	add(value) {
-		this.values.set(Object.is(value, -0) ? NEGATIVE_ZERO : value, value);
 	}
 }
 
@@ -804,9 +806,9 @@ export class Scope {
 	 * Only call this once scope has been fully generated in a first pass,
 	 * else this evaluates on incomplete data and may yield wrong results.
 	 * @param {Expression} expression
-	 * @param {Map<any, any>} [values]
+	 * @param {Set<any>} [values]
 	 */
-	evaluate(expression, values = new Map()) {
+	evaluate(expression, values = new Set()) {
 		const current = current_evaluations.get(expression);
 		if (current) return current;
 
