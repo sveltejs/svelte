@@ -17,12 +17,12 @@ import {
 	ERROR_VALUE,
 	MANAGED_EFFECT,
 	REACTION_RAN,
-	DESTROYING,
 	EFFECT_OFFSCREEN,
 	ASSIGNED,
 	ASYNC,
 	REACTION_IS_UPDATING,
-	BOUNDARY_EFFECT
+	BOUNDARY_EFFECT,
+	EAGER_VERSION
 } from '#client/constants';
 import { async_mode_flag, custom_renderers_flag } from '../../flags/index.js';
 import { deferred, define_property } from '../../shared/utils.js';
@@ -35,8 +35,10 @@ import {
 	is_destroying_effect,
 	is_dirty,
 	is_outdated,
+	new_deps,
 	promote_record,
 	prune_edges,
+	skipped_deps,
 	untrack,
 	update_effect,
 	write_version,
@@ -50,10 +52,10 @@ import {
 	eager_effects,
 	eager_effects_deferred,
 	flush_eager_effects,
-	source,
-	update
+	increment,
+	source
 } from './sources.js';
-import { eager_effect, eager_effects_used, teardown, unlink_effect } from './effects.js';
+import { eager_effect, eager_effects_used, unlink_effect } from './effects.js';
 import { UNINITIALIZED } from '../../../constants.js';
 import { set_signal_status, update_derived_status } from './status.js';
 import { invariant } from '../../shared/dev.js';
@@ -1928,13 +1930,57 @@ function eager_flush() {
 		const eager = eager_versions;
 		eager_versions = [];
 		for (const version of eager) {
-			update(version);
+			increment(version);
 		}
 	});
 }
 
-/** @type {Map<Reaction, Source<number>>} */
-var version_map = new Map();
+/**
+ * Find an existing eager version source already tracked by `parent`, or create one.
+ * Keeping the version on `parent`'s own dependencies avoids retaining reactions in a
+ * module-level map while preserving a stable version across reruns.
+ * @param {Reaction} parent
+ * @returns {Source<number>}
+ */
+function get_eager_version(parent) {
+	var updating = (parent.f & REACTION_IS_UPDATING) !== 0;
+
+	// Fast path: deps read in the same order as the previous run
+	if (
+		updating &&
+		new_deps === null &&
+		parent.deps !== null &&
+		skipped_deps < parent.deps.length &&
+		(parent.deps[skipped_deps].f & EAGER_VERSION) !== 0
+	) {
+		return /** @type {Source<number>} */ (parent.deps[skipped_deps]);
+	}
+
+	if (parent.edges !== null) {
+		for (const dep of parent.edges) {
+			if ((dep.f & EAGER_VERSION) !== 0) {
+				return /** @type {Source<number>} */ (dep);
+			}
+		}
+	}
+
+	if (updating && new_deps !== null) {
+		for (const dep of new_deps) {
+			if ((dep.f & EAGER_VERSION) !== 0) {
+				return /** @type {Source<number>} */ (dep);
+			}
+		}
+	}
+
+	var version = source(0);
+	version.f |= EAGER_VERSION;
+
+	if (DEV) {
+		version.label = '$state.eager version';
+	}
+
+	return version;
+}
 
 /**
  * Implementation of `$state.eager(fn())`
@@ -1950,18 +1996,7 @@ export function eager(fn) {
 		return fn();
 	}
 
-	let parent = active_reaction;
-
-	let version = version_map.get(parent) ?? source(0);
-	version_map.set(parent, version);
-
-	if (DEV) {
-		version.label ??= '$state.eager version';
-	}
-
-	teardown(() => {
-		if (parent.f & DESTROYING) version_map.delete(parent);
-	});
+	var version = get_eager_version(active_reaction);
 
 	get(version);
 
