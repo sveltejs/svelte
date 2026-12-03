@@ -6,12 +6,7 @@ import { get_descriptors, get_prototype_of } from '../../../shared/utils.js';
 import { create_event, delegate, delegated } from './events.js';
 import { add_form_reset_listener, autofocus } from './misc.js';
 import * as w from '../../warnings.js';
-import {
-	ATTRIBUTES_CACHE,
-	FORM_RESET_HANDLER,
-	IS_XHTML,
-	LOADING_ATTR_SYMBOL
-} from '#client/constants';
+import { ATTRIBUTES_CACHE, FORM_RESET_HANDLER, IS_XHTML } from '#client/constants';
 import { queue_micro_task } from '../task.js';
 import { is_capture_event, can_delegate_event, normalize_attribute } from '../../../../utils.js';
 import {
@@ -191,11 +186,6 @@ export function set_attribute(element, attribute, value, skip_warning) {
 
 	var previous = attributes[attribute];
 	if (previous === (attributes[attribute] = value)) return;
-
-	if (attribute === 'loading') {
-		// @ts-expect-error
-		element[LOADING_ATTR_SYMBOL] = value;
-	}
 
 	if (value == null) {
 		remove_attribute(element, attribute);
