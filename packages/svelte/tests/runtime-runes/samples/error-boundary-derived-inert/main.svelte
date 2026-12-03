@@ -1,14 +1,22 @@
 <script lang="ts">
-	import Child from './Child.svelte';
-
-	let counts = $state([0, 0, 0, 0]);
+	let n = $state(0);
 </script>
 
-{#each counts as n, i}
-	<button onclick={() => counts[i]++}>update</button>
-	<output>
-		<svelte:boundary onerror={(e) => console.log(e.message)}>
-			<Child {n} assigned={i > 1} />
-		</svelte:boundary>
-	</output>
-{/each}
+<button onclick={() => n++}>update</button>
+
+<output>
+	<svelte:boundary>
+		{let a = $derived.by(() => {
+			if (n > 0) throw new Error('boom');
+			return n;
+		})}
+
+		{let b = $derived(a + 1)}
+
+		<p>{b}</p>
+
+		{#snippet failed(e)}
+			<p>{e.message}</p>
+		{/snippet}
+	</svelte:boundary>
+</output>
