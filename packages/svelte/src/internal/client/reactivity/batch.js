@@ -1052,8 +1052,12 @@ export class Batch {
 
 			// (A first value has no value from before it, see `previous`. If the later batch's write is the first value,
 			// the value before this batch's write is taken to be that one: in the views of other batches and in
-			// teardowns, undoing this write then gives the real value, just like not undoing it would)
-			if (previous === undefined && source.v !== UNINITIALIZED) {
+			// teardowns, undoing this write then gives the real value, just like not undoing it would. For plain
+			// sources — state proxy keys — `UNINITIALIZED` represents an absent key, which is a valid previous state)
+			if (
+				previous === undefined &&
+				(source.v !== UNINITIALIZED || (source.f & (DERIVED | ASYNC)) === 0)
+			) {
 				previous = {
 					v: source.v,
 					wv: source.wv,
