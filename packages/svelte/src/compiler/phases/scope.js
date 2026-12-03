@@ -105,12 +105,6 @@ export class Binding {
 	 */
 	initial = null;
 
-	/**
-	 * The `VariableDeclarator` node that declared this binding, if any
-	 * @type {VariableDeclarator | null}
-	 */
-	declarator = null;
-
 	/** @type {Array<{ node: Identifier; path: AST.SvelteNode[] }>} */
 	references = [];
 
@@ -1222,7 +1216,6 @@ export function create_scopes(ast, root, allow_reactive_declarations, parent) {
 						node.kind,
 						declarator.id.type === 'Identifier' ? declarator.init : null
 					);
-					binding.declarator = declarator;
 					if (declarator.id.type !== 'Identifier' && declarator.init) {
 						binding.touches.push({ value: declarator.init, scope: state.scope });
 					}
