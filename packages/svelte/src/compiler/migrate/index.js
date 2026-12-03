@@ -1558,6 +1558,9 @@ function migrate_slot_usage(node, path, state) {
 			}
 		}
 
+		// `let:` only applies to the default slot, so without default slot content there's nothing to wrap
+		if (!inner_start) return;
+
 		if (!inner_end) {
 			inner_end = node.fragment.nodes[node.fragment.nodes.length - 1].end;
 		}
