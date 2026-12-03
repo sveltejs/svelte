@@ -18,6 +18,11 @@ export interface AnalysisState {
 	parent_element: string | null;
 	/** True if inside DeclarationTag */
 	in_declaration_tag: boolean;
+	/**
+	 * The `function_depth` of the current DeclarationTag's declaration, or `-1` if not inside one.
+	 * Reads at exactly this depth are evaluated once when the fragment is created
+	 */
+	declaration_tag_function_depth: number;
 	has_props_rune: boolean;
 	/** Which slots the current parent component has */
 	component_slots: Set<string>;

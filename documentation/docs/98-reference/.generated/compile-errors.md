@@ -623,6 +623,12 @@ Imports of `svelte/internal/*` are forbidden. It contains private runtime code w
 %message% is not compatible with `customRenderer`
 ```
 
+### inspect_invalid_placement
+
+```
+`$inspect(...)` can only be used as a standalone statement or template expression
+```
+
 ### inspect_trace_generator
 
 ```
@@ -1249,6 +1255,12 @@ Cannot use `%type%:` alongside existing `%existing%:` directive
 
 ```
 Cannot use multiple `%type%:` directives on a single element
+```
+
+### transition_invalid_modifier
+
+```
+Invalid transition modifier `%modifier%`. Valid modifiers are `local` and `global`
 ```
 
 ### typescript_invalid_feature
