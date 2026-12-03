@@ -30,6 +30,7 @@ export function DeclarationTag(node, context) {
 		// `function_depth` we're tracking here (`set_scope` doesn't update `function_depth`).
 		// align them so that `state_referenced_locally` warnings are calculated correctly
 		function_depth: context.state.scope.function_depth,
+		declaration_tag_function_depth: context.state.scope.function_depth,
 		expression: node.metadata.expression
 	});
 
@@ -43,7 +44,8 @@ export function DeclarationTag(node, context) {
  */
 export function mark_async_declaration(context, metadata, declarations) {
 	const has_await = metadata.expression.has_await;
-	const blockers = [...metadata.expression.dependencies]
+	// reads inside closures must block too, like they do in template expressions
+	const blockers = [...metadata.expression.references]
 		.map((dep) => dep.blocker)
 		.filter((b) => b !== null && b.object !== context.state.async_consts?.id);
 

@@ -86,14 +86,20 @@ declare namespace $state {
 			: T extends { toJSON(): infer R }
 				? R
 				: T extends readonly unknown[]
-					? { [K in keyof T]: Snapshot<T[K]> }
-					: T extends Array<infer U>
-						? Array<Snapshot<U>>
-						: T extends object
-							? T extends { [key: string]: any }
-								? { [K in keyof T]: Snapshot<T[K]> }
-								: never
-							: never;
+					? number extends T['length']
+						? T extends readonly [unknown, ...unknown[]] | readonly [...unknown[], unknown]
+							? { [K in keyof T]: Snapshot<T[K]> }
+							: T extends Array<infer U>
+								? Array<Snapshot<U>>
+								: T extends ReadonlyArray<infer U>
+									? ReadonlyArray<Snapshot<U>>
+									: never
+						: { [K in keyof T]: Snapshot<T[K]> }
+					: T extends object
+						? T extends { [key: string]: any }
+							? { [K in keyof T]: Snapshot<T[K]> }
+							: never
+						: never;
 
 	/**
 	 * Returns the latest `value`, even if the rest of the UI is suspending
@@ -261,7 +267,7 @@ declare function $effect(fn: () => void | (() => void)): void;
 declare namespace $effect {
 	/**
 	 * Runs code right before a component is mounted to the DOM, and then whenever its dependencies change, i.e. `$state` or `$derived` values.
-	 * The timing of the execution is right before the DOM is updated.
+	 * The timing of the execution is right before the DOM that comes after it is updated; parent DOM may already have been updated by the time it runs.
 	 *
 	 * Example:
 	 * ```ts

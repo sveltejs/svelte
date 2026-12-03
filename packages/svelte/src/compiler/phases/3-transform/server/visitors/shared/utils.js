@@ -1,6 +1,7 @@
 /** @import { Expression, Identifier, Node, Statement, BlockStatement, ArrayExpression } from 'estree' */
 /** @import { AST } from '#compiler' */
 /** @import { ComponentContext, ServerTransformState } from '../../types.js' */
+/** @import { ExpressionMetadata } from '../../../../nodes.js' */
 
 import { escape_html } from '../../../../../../escaping.js';
 import {
@@ -13,7 +14,6 @@ import * as b from '#compiler/builders';
 import { sanitize_template_string } from '../../../../../utils/sanitize_template_string.js';
 import { regex_whitespaces_strict } from '../../../../patterns.js';
 import { has_await_expression, save } from '../../../../../utils/ast.js';
-import { ExpressionMetadata } from '../../../../nodes.js';
 
 /** Opens an if/each block, so that we can remove nodes in the case of a mismatch */
 export const block_open = b.literal(BLOCK_OPEN);
@@ -181,6 +181,36 @@ export function build_template(template) {
 }
 
 /**
+ * Prepends a hydration marker (e.g. `<!--[0-->`) to a branch. The branch has already been
+ * turned into statements by `build_template`, so if it happens to start with a static
+ * `$$renderer.push(...)` we fold the marker into that call rather than emitting a second one.
+ * @param {BlockStatement} block
+ * @param {string} marker
+ */
+export function prepend_block_marker(block, marker) {
+	const first = block.body[0];
+
+	if (
+		first?.type === 'ExpressionStatement' &&
+		first.expression.type === 'CallExpression' &&
+		first.expression.callee.type === 'Identifier' &&
+		first.expression.callee.name === '$$renderer.push' &&
+		first.expression.arguments.length === 1 &&
+		first.expression.arguments[0].type === 'TemplateLiteral'
+	) {
+		const quasi = first.expression.arguments[0].quasis[0];
+
+		// markers never contain characters that need escaping in a template literal
+		quasi.value.cooked = marker + quasi.value.cooked;
+		quasi.value.raw = marker + quasi.value.raw;
+
+		return;
+	}
+
+	block.body.unshift(b.stmt(b.call(b.id('$$renderer.push'), b.literal(marker))));
+}
+
+/**
  *
  * @param {AST.Attribute['value']} value
  * @param {ComponentContext} context
@@ -286,10 +316,27 @@ export function build_getter(node, state) {
 	}
 
 	if (binding.kind === 'derived') {
-		return (binding.declaration_kind === 'var' ? b.maybe_call : b.call)(binding.node);
+		return (binding.declaration_kind === 'var' ? b.maybe_call : b.call)(node);
 	}
 
 	return node;
+}
+
+/**
+ * @param {Statement[]} statements
+ * @param {ArrayExpression} blockers
+ * @param {boolean} has_await
+ */
+export function create_child(statements, blockers, has_await) {
+	if (blockers.elements.length === 0 && !has_await) {
+		return statements;
+	}
+
+	const fn = b.arrow([b.id('$$renderer')], b.block(statements), has_await);
+
+	return blockers.elements.length > 0
+		? [b.stmt(b.call('$$renderer.async', blockers, fn))]
+		: [b.stmt(b.call('$$renderer.child', fn))];
 }
 
 /**
@@ -392,17 +439,7 @@ export class PromiseOptimiser {
 			return statements;
 		}
 
-		const fn = b.arrow(
-			[b.id('$$renderer')],
-			b.block([this.#apply(), ...statements]),
-			this.has_await
-		);
-
-		const blockers = this.blockers();
-
-		return blockers.elements.length > 0
-			? [b.stmt(b.call('$$renderer.async', blockers, fn))]
-			: [b.stmt(b.call('$$renderer.child', fn))];
+		return create_child([this.#apply(), ...statements], this.blockers(), this.has_await);
 	}
 
 	/**

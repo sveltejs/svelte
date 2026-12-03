@@ -1,14 +1,19 @@
 /** @import { Effect, Source, TemplateNode, } from '#client' */
 import {
 	BOUNDARY_EFFECT,
+	DESTROYED,
+	DESTROYING,
 	DIRTY,
 	EFFECT_PRESERVED,
-	EFFECT_TRANSPARENT,
-	MAYBE_DIRTY
+	EFFECT_TRANSPARENT
 } from '#client/constants';
-import { HYDRATION_START_ELSE, HYDRATION_START_FAILED } from '../../../../constants.js';
+import {
+	HYDRATION_ERROR,
+	HYDRATION_START_ELSE,
+	HYDRATION_START_FAILED
+} from '../../../../constants.js';
 import { component_context, set_component_context } from '../../context.js';
-import { handle_error, invoke_error_boundary } from '../../error-handling.js';
+import { invoke_error_boundary } from '../../error-handling.js';
 import {
 	block,
 	branch,
@@ -28,19 +33,23 @@ import {
 	hydrate_node,
 	hydrating,
 	next,
+	read_hydration_instruction,
 	skip_nodes,
-	set_hydrate_node
+	set_hydrate_node,
+	set_hydrating
 } from '../hydration.js';
 import { queue_micro_task } from '../task.js';
 import * as e from '../../errors.js';
 import * as w from '../../warnings.js';
 import { DEV } from 'esm-env';
-import { Batch, current_batch } from '../../reactivity/batch.js';
+import { Batch, current_batch, pending_boundaries } from '../../reactivity/batch.js';
 import { internal_set, source } from '../../reactivity/sources.js';
 import { tag } from '../../dev/tracing.js';
 import { createSubscriber } from '../../../../reactivity/create-subscriber.js';
-import { create_text } from '../operations.js';
-import { defer_effect } from '../../reactivity/utils.js';
+import { create_anchor, create_fragment, append_child, insert_before } from '../operations.js';
+import { set_signal_status } from '../../reactivity/status.js';
+import { push_renderer, pop_renderer } from '../../custom-renderer/state.js';
+import { async_mode_flag, custom_renderers_flag } from '../../../flags/index.js';
 
 /**
  * @typedef {{
@@ -53,6 +62,16 @@ import { defer_effect } from '../../reactivity/utils.js';
 var flags = EFFECT_TRANSPARENT | EFFECT_PRESERVED;
 
 /**
+ * Whether a `<svelte:boundary>` was ever created (i.e. `boundary` was called). Until then every boundary is a
+ * root boundary created by `mount`/`hydrate` (which construct `Boundary` directly), which has neither `failed` nor
+ * `onerror`, so `Boundary#error` always rethrows and the error handling of `<svelte:boundary>` can be skipped.
+ * Since this is only assigned in `boundary`, bundlers treat it as `false` when that isn't bundled, and remove
+ * the error handling it guards from apps without `<svelte:boundary>`. It must be the first operand of those
+ * guards so that they can be folded away
+ */
+let boundaries_used = false;
+
+/**
  * @param {TemplateNode} node
  * @param {BoundaryProps} props
  * @param {((anchor: Node) => void)} children
@@ -60,6 +79,7 @@ var flags = EFFECT_TRANSPARENT | EFFECT_PRESERVED;
  * @returns {void}
  */
 export function boundary(node, props, children, transform_error) {
+	boundaries_used = true;
 	new Boundary(node, props, children, transform_error);
 }
 
@@ -103,36 +123,34 @@ export class Boundary {
 	/** @type {DocumentFragment | null} */
 	#offscreen_fragment = null;
 
-	#local_pending_count = 0;
-	#pending_count = 0;
+	/**
+	 * The number of pending async deriveds/expressions. Public so that `pending()` can
+	 * create the `effect_pending` source with the current count
+	 */
+	local_pending_count = 0;
 	#pending_count_update_queued = false;
 
-	/** @type {Set<Effect>} */
-	#dirty_effects = new Set();
-
-	/** @type {Set<Effect>} */
-	#maybe_dirty_effects = new Set();
+	/**
+	 * User effects created inside this boundary. They will run when the boundary is revealed
+	 * @type {Effect[]}
+	 */
+	#effects = [];
 
 	/**
 	 * A source containing the number of pending async deriveds/expressions.
 	 * Only created if `$effect.pending()` is used inside the boundary,
 	 * otherwise updating the source results in needless `Batch.ensure()`
-	 * calls followed by no-op flushes
+	 * calls followed by no-op flushes. Created and cleared by `pending()` (outside the class, so
+	 * that `createSubscriber` is tree-shaken when `$effect.pending()` is unused)
 	 * @type {Source<number> | null}
 	 */
-	#effect_pending = null;
+	effect_pending = null;
 
-	#effect_pending_subscriber = createSubscriber(() => {
-		this.#effect_pending = source(this.#local_pending_count);
-
-		if (DEV) {
-			tag(this.#effect_pending, '$effect.pending()');
-		}
-
-		return () => {
-			this.#effect_pending = null;
-		};
-	});
+	/**
+	 * Subscribes the current reaction to `effect_pending`. Created by `pending()` on first use
+	 * @type {(() => void) | null}
+	 */
+	effect_pending_subscriber = null;
 
 	/**
 	 * @param {TemplateNode} node
@@ -160,16 +178,18 @@ export class Boundary {
 
 		this.#effect = block(() => {
 			if (hydrating) {
-				const comment = /** @type {Comment} */ (this.#hydrate_open);
+				const comment_data = read_hydration_instruction(
+					/** @type {TemplateNode} */ (this.#hydrate_open)
+				);
 				hydrate_next();
 
-				const server_rendered_pending = comment.data === HYDRATION_START_ELSE;
-				const server_rendered_failed = comment.data.startsWith(HYDRATION_START_FAILED);
+				const server_rendered_pending = async_mode_flag && comment_data === HYDRATION_START_ELSE;
+				const server_rendered_failed = comment_data.startsWith(HYDRATION_START_FAILED);
 
 				if (server_rendered_failed) {
 					// Server rendered the failed snippet - hydrate it.
 					// The serialized error is embedded in the comment: <!--[?<json>-->
-					const serialized_error = JSON.parse(comment.data.slice(HYDRATION_START_FAILED.length));
+					const serialized_error = JSON.parse(comment_data.slice(HYDRATION_START_FAILED.length));
 					this.#hydrate_failed_content(serialized_error);
 				} else if (server_rendered_pending) {
 					this.#hydrate_pending_content();
@@ -179,6 +199,12 @@ export class Boundary {
 			} else {
 				this.#render();
 			}
+
+			if (async_mode_flag && props.pending) {
+				return () => {
+					pending_boundaries.delete(this);
+				};
+			}
 		}, flags);
 
 		if (hydrating) {
@@ -187,9 +213,13 @@ export class Boundary {
 	}
 
 	#hydrate_resolved_content() {
+		var was_hydrating = hydrating;
+
 		try {
 			this.#main_effect = branch(() => this.#children(this.#anchor));
 		} catch (error) {
+			// a block with a hydration mismatch may have turned hydration off before throwing
+			if (was_hydrating) set_hydrating(true);
 			this.error(error);
 		}
 	}
@@ -199,245 +229,35 @@ export class Boundary {
 	 */
 	#hydrate_failed_content(error) {
 		const failed = this.#props.failed;
+		const { reset, invoke_onerror } = this.#create_reset(error);
+
+		// `onerror` may mutate state, which is disallowed while hydrating
+		queue_micro_task(invoke_onerror);
+
 		if (!failed) return;
 
 		this.#failed_effect = branch(() => {
 			failed(
 				this.#anchor,
 				() => error,
-				() => () => {}
+				() => reset
 			);
 		});
 	}
 
-	#hydrate_pending_content() {
-		const pending = this.#props.pending;
-		if (!pending) return;
-
-		this.is_pending = true;
-		this.#pending_effect = branch(() => pending(this.#anchor));
-
-		queue_micro_task(() => {
-			var fragment = (this.#offscreen_fragment = document.createDocumentFragment());
-			var anchor = create_text();
-
-			fragment.append(anchor);
-
-			this.#main_effect = this.#run(() => {
-				return branch(() => this.#children(anchor));
-			});
-
-			if (this.#pending_count === 0) {
-				this.#anchor.before(fragment);
-				this.#offscreen_fragment = null;
-
-				pause_effect(/** @type {Effect} */ (this.#pending_effect), () => {
-					this.#pending_effect = null;
-				});
-
-				this.#resolve(Batch.ensure());
-			}
-		});
-	}
-
-	#render() {
-		try {
-			this.is_pending = this.has_pending_snippet();
-			this.#pending_count = 0;
-			this.#local_pending_count = 0;
-
-			this.#main_effect = branch(() => {
-				this.#children(this.#anchor);
-			});
-
-			if (this.#pending_count > 0) {
-				var fragment = (this.#offscreen_fragment = document.createDocumentFragment());
-				move_effect(this.#main_effect, fragment);
-
-				const pending = /** @type {(anchor: Node) => void} */ (this.#props.pending);
-				this.#pending_effect = branch(() => pending(this.#anchor));
-			} else {
-				// `current_batch` can be null here — e.g. a `flushSync()` at the top
-				// level of a component script flushes and clears the batch while
-				// we are still rendering (#18522) — so ensure one exists
-				this.#resolve(Batch.ensure());
-			}
-		} catch (error) {
-			this.error(error);
-		}
-	}
-
 	/**
-	 * @param {Batch} batch
-	 */
-	#resolve(batch) {
-		this.is_pending = false;
-
-		// any effects that were previously deferred should be transferred
-		// to the batch, which will flush in the next microtask
-		batch.transfer_effects(this.#dirty_effects, this.#maybe_dirty_effects);
-	}
-
-	/**
-	 * Defer an effect inside a pending boundary until the boundary resolves
-	 * @param {Effect} effect
-	 */
-	defer_effect(effect) {
-		defer_effect(effect, this.#dirty_effects, this.#maybe_dirty_effects);
-	}
-
-	/**
-	 * Returns `false` if the effect exists inside a boundary whose pending snippet is shown
-	 * @returns {boolean}
-	 */
-	is_rendered() {
-		return !this.is_pending && (!this.parent || this.parent.is_rendered());
-	}
-
-	has_pending_snippet() {
-		return !!this.#props.pending;
-	}
-
-	/**
-	 * @template T
-	 * @param {() => T} fn
-	 */
-	#run(fn) {
-		var previous_effect = active_effect;
-		var previous_reaction = active_reaction;
-		var previous_ctx = component_context;
-
-		set_active_effect(this.#effect);
-		set_active_reaction(this.#effect);
-		set_component_context(this.#effect.ctx);
-
-		try {
-			Batch.ensure();
-			return fn();
-		} catch (e) {
-			handle_error(e);
-			return null;
-		} finally {
-			set_active_effect(previous_effect);
-			set_active_reaction(previous_reaction);
-			set_component_context(previous_ctx);
-		}
-	}
-
-	/**
-	 * Updates the pending count associated with the currently visible pending snippet,
-	 * if any, such that we can replace the snippet with content once work is done
-	 * @param {1 | -1} d
-	 * @param {Batch} batch
-	 */
-	#update_pending_count(d, batch) {
-		if (!this.has_pending_snippet()) {
-			if (this.parent) {
-				this.parent.#update_pending_count(d, batch);
-			}
-
-			// if there's no parent, we're in a scope with no pending snippet
-			return;
-		}
-
-		this.#pending_count += d;
-
-		if (this.#pending_count === 0) {
-			this.#resolve(batch);
-
-			if (this.#pending_effect) {
-				pause_effect(this.#pending_effect, () => {
-					this.#pending_effect = null;
-				});
-			}
-
-			if (this.#offscreen_fragment) {
-				this.#anchor.before(this.#offscreen_fragment);
-				this.#offscreen_fragment = null;
-			}
-		}
-	}
-
-	/**
-	 * Update the source that powers `$effect.pending()` inside this boundary,
-	 * and controls when the current `pending` snippet (if any) is removed.
-	 * Do not call from inside the class
-	 * @param {1 | -1} d
-	 * @param {Batch} batch
-	 */
-	update_pending_count(d, batch) {
-		this.#update_pending_count(d, batch);
-
-		this.#local_pending_count += d;
-
-		if (!this.#effect_pending || this.#pending_count_update_queued) return;
-		this.#pending_count_update_queued = true;
-
-		queue_micro_task(() => {
-			this.#pending_count_update_queued = false;
-			if (this.#effect_pending) {
-				internal_set(this.#effect_pending, this.#local_pending_count);
-			}
-		});
-	}
-
-	get_effect_pending() {
-		this.#effect_pending_subscriber();
-		return get(/** @type {Source<number>} */ (this.#effect_pending));
-	}
-
-	/** @param {unknown} error */
-	error(error) {
-		// If we have nothing to capture the error, or if we hit an error while
-		// rendering the fallback, re-throw for another boundary to handle
-		if (!this.#props.onerror && !this.#props.failed) {
-			throw error;
-		}
-
-		if (current_batch?.is_fork) {
-			if (this.#main_effect) current_batch.skip_effect(this.#main_effect);
-			if (this.#pending_effect) current_batch.skip_effect(this.#pending_effect);
-			if (this.#failed_effect) current_batch.skip_effect(this.#failed_effect);
-
-			current_batch.oncommit(() => {
-				this.#handle_error(error);
-			});
-		} else {
-			this.#handle_error(error);
-		}
-	}
-
-	/**
+	 * Creates the `reset` function for a failed boundary, along with a function
+	 * that invokes `onerror` with it (if provided)
 	 * @param {unknown} error
+	 * @returns {{ reset: () => void, invoke_onerror: () => void }}
 	 */
-	#handle_error(error) {
-		if (this.#main_effect) {
-			destroy_effect(this.#main_effect);
-			this.#main_effect = null;
-		}
-
-		if (this.#pending_effect) {
-			destroy_effect(this.#pending_effect);
-			this.#pending_effect = null;
-		}
-
-		if (this.#failed_effect) {
-			destroy_effect(this.#failed_effect);
-			this.#failed_effect = null;
-		}
-
-		if (hydrating) {
-			set_hydrate_node(/** @type {TemplateNode} */ (this.#hydrate_open));
-			next();
-			set_hydrate_node(skip_nodes());
-		}
-
-		var onerror = this.#props.onerror;
-		let failed = this.#props.failed;
+	#create_reset(error) {
 		var did_reset = false;
 		var calling_on_error = false;
 
 		const reset = () => {
+			if (this.#is_destroyed()) return;
+
 			if (did_reset) {
 				w.svelte_boundary_reset_noop();
 				return;
@@ -460,17 +280,259 @@ export class Boundary {
 			});
 		};
 
-		/** @param {unknown} transformed_error */
-		const handle_error_result = (transformed_error) => {
+		const invoke_onerror = () => {
+			if (this.#is_destroyed()) return;
+
 			try {
 				calling_on_error = true;
-				onerror?.(transformed_error, reset);
+				this.#props.onerror?.(error, reset);
 				calling_on_error = false;
-			} catch (error) {
-				invoke_error_boundary(error, this.#effect && this.#effect.parent);
+			} catch (err) {
+				invoke_error_boundary(err, this.#effect && this.#effect.parent);
 			}
+		};
 
-			if (failed) {
+		return { reset, invoke_onerror };
+	}
+
+	#is_destroyed() {
+		return (this.#effect.f & (DESTROYED | DESTROYING)) !== 0;
+	}
+
+	#hydrate_pending_content() {
+		const pending = this.#props.pending;
+		if (!async_mode_flag || !pending) return;
+
+		this.is_pending = true;
+		this.#pending_effect = branch(() => pending(this.#anchor));
+
+		queue_micro_task(() => {
+			if (this.#is_destroyed()) return;
+
+			var previous_renderer = custom_renderers_flag ? push_renderer(this.#effect.r) : null;
+			var fragment = (this.#offscreen_fragment = create_fragment());
+			var anchor = create_anchor();
+
+			append_child(fragment, anchor);
+
+			try {
+				this.#main_effect = this.#run(() => branch(() => this.#children(anchor)));
+
+				var batch = Batch.ensure(); // See explanation in `#render`
+
+				if (!async_mode_flag || this.is_ready(batch)) {
+					this.reveal();
+				} else {
+					pending_boundaries.add(this);
+				}
+			} catch (error) {
+				try {
+					this.error(error);
+				} catch (error) {
+					invoke_error_boundary(error, this.#effect.parent);
+				}
+			} finally {
+				if (custom_renderers_flag) pop_renderer(previous_renderer);
+			}
+		});
+	}
+
+	#render() {
+		try {
+			this.local_pending_count = 0;
+
+			this.#main_effect = branch(() => {
+				this.#children(this.#anchor);
+			});
+
+			const pending = async_mode_flag ? this.#props.pending : undefined;
+
+			// We use `Batch.ensure()` rather than `current_batch` because a Cartesian demon
+			// might have called `flushSync()` while we created `#main_effect`, in which case
+			// `current_batch` will either be `null` or (if an `$effect` was scheduled)
+			// the next batch, in which the boundary will be revealed.
+			var batch = Batch.ensure();
+
+			if (pending && !this.is_ready(batch)) {
+				this.is_pending = true;
+				var fragment = (this.#offscreen_fragment = create_fragment());
+				move_effect(this.#main_effect, fragment);
+
+				this.#pending_effect = branch(() => pending(this.#anchor));
+				pending_boundaries.add(this);
+			}
+		} catch (error) {
+			this.error(error);
+		}
+	}
+
+	/**
+	 * Defer an effect inside a pending boundary until the boundary resolves
+	 * @param {Effect} effect
+	 */
+	defer_effect(effect) {
+		this.#effects.push(effect);
+	}
+
+	/**
+	 * @template T
+	 * @param {() => T} fn
+	 */
+	#run(fn) {
+		var previous_effect = active_effect;
+		var previous_reaction = active_reaction;
+		var previous_ctx = component_context;
+
+		set_active_effect(this.#effect);
+		set_active_reaction(this.#effect);
+		set_component_context(this.#effect.ctx);
+
+		var previous_renderer = custom_renderers_flag ? push_renderer(this.#effect.r) : null;
+
+		try {
+			Batch.ensure();
+			return fn();
+		} finally {
+			set_active_effect(previous_effect);
+			set_active_reaction(previous_reaction);
+			set_component_context(previous_ctx);
+			if (custom_renderers_flag) pop_renderer(previous_renderer);
+		}
+	}
+
+	/**
+	 * @param {Batch} batch
+	 */
+	is_ready(batch) {
+		return batch.is_boundary_ready(/** @type {Effect} */ (this.#main_effect));
+	}
+
+	reveal() {
+		this.is_pending = false;
+		if (async_mode_flag) pending_boundaries.delete(this);
+
+		if (this.#pending_effect) {
+			pause_effect(this.#pending_effect, () => {
+				this.#pending_effect = null;
+			});
+		}
+
+		if (this.#offscreen_fragment) {
+			var previous_renderer = custom_renderers_flag ? push_renderer(this.#effect.r) : null;
+
+			try {
+				insert_before(this.#anchor, this.#offscreen_fragment);
+				this.#offscreen_fragment = null;
+			} finally {
+				if (custom_renderers_flag) pop_renderer(previous_renderer);
+			}
+		}
+	}
+
+	/**
+	 * @param {Effect[]} queue
+	 */
+	queue_effects(queue) {
+		for (const effect of this.#effects) {
+			set_signal_status(effect, DIRTY);
+			queue.push(effect);
+		}
+
+		this.#effects.length = 0;
+	}
+
+	/**
+	 * Update the source that powers `$effect.pending()` inside this boundary.
+	 * Do not call from inside the class
+	 * @param {1 | -1} d
+	 */
+	update_effect_pending(d) {
+		if (!async_mode_flag) return;
+
+		this.local_pending_count += d;
+
+		if (!this.effect_pending || this.#pending_count_update_queued) return;
+		this.#pending_count_update_queued = true;
+
+		queue_micro_task(() => {
+			this.#pending_count_update_queued = false;
+			if (this.effect_pending) {
+				internal_set(this.effect_pending, this.local_pending_count);
+			}
+		});
+	}
+
+	/** @param {unknown} error */
+	error(error) {
+		if (error === HYDRATION_ERROR) {
+			throw error;
+		}
+
+		// If we have nothing to capture the error, or if we hit an error while
+		// rendering the fallback, re-throw for another boundary to handle.
+		// (Without `boundaries_used`, this is a root boundary, which has neither — see its docs)
+		if (!boundaries_used || (!this.#props.onerror && !this.#props.failed)) {
+			throw error;
+		}
+
+		if (async_mode_flag && current_batch?.is_fork) {
+			if (this.#main_effect) current_batch.skip_effect(this.#main_effect);
+			if (this.#pending_effect) current_batch.skip_effect(this.#pending_effect);
+			if (this.#failed_effect) current_batch.skip_effect(this.#failed_effect);
+
+			current_batch.oncommit(() => {
+				if (!this.#is_destroyed()) this.#handle_error(error);
+			});
+		} else {
+			this.#handle_error(error);
+		}
+	}
+
+	/**
+	 * @param {unknown} error
+	 */
+	#handle_error(error) {
+		// Only reachable from `error()` after the check above, so unreachable without `boundaries_used`.
+		// This guard exists so that bundlers can drop the body (rollup can't remove unused class members)
+		if (!boundaries_used) return;
+
+		if (async_mode_flag && this.is_pending) {
+			this.is_pending = false;
+			pending_boundaries.delete(this);
+		}
+
+		if (this.#main_effect) {
+			destroy_effect(this.#main_effect);
+			this.#main_effect = null;
+		}
+
+		if (this.#pending_effect) {
+			destroy_effect(this.#pending_effect);
+			this.#pending_effect = null;
+		}
+
+		if (this.#failed_effect) {
+			destroy_effect(this.#failed_effect);
+			this.#failed_effect = null;
+		}
+
+		if (hydrating) {
+			set_hydrate_node(/** @type {TemplateNode} */ (this.#hydrate_open));
+			next();
+			set_hydrate_node(skip_nodes());
+		}
+
+		let failed = this.#props.failed;
+
+		/** @param {unknown} transformed_error */
+		const handle_error_result = (transformed_error) => {
+			if (this.#is_destroyed()) return;
+
+			const { reset, invoke_onerror } = this.#create_reset(transformed_error);
+
+			invoke_onerror();
+
+			if (failed && !this.#is_destroyed()) {
 				this.#failed_effect = this.#run(() => {
 					try {
 						return branch(() => {
@@ -496,6 +558,8 @@ export class Boundary {
 		};
 
 		queue_micro_task(() => {
+			if (this.#is_destroyed()) return;
+
 			// Run the error through the API-level transformError transform (e.g. SvelteKit's handleError)
 			/** @type {unknown} */
 			var result;
@@ -530,11 +594,27 @@ export function pending() {
 		e.effect_pending_outside_reaction();
 	}
 
-	var boundary = active_effect.b;
+	// `const` so that the `null` check below narrows `boundary` inside the closures too
+	const boundary = active_effect.b;
 
 	if (boundary === null) {
 		return 0; // TODO eventually we will need this to be global
 	}
 
-	return boundary.get_effect_pending();
+	// The subscriber is created here rather than in the `Boundary` class (rollup can't tree-shake
+	// class members), so that `createSubscriber` is only bundled if `$effect.pending()` is used
+	boundary.effect_pending_subscriber ??= createSubscriber(() => {
+		boundary.effect_pending = source(boundary.local_pending_count);
+
+		if (DEV) {
+			tag(boundary.effect_pending, '$effect.pending()');
+		}
+
+		return () => {
+			boundary.effect_pending = null;
+		};
+	});
+
+	boundary.effect_pending_subscriber();
+	return get(/** @type {Source<number>} */ (boundary.effect_pending));
 }
