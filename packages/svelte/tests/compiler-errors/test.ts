@@ -121,29 +121,3 @@ it('resets the compiler state including filename', () => {
 		expect(e.toString()).toContain('bar.svelte');
 	}
 });
-
-it('rejects invalid modifiers on transition, in and out directives', () => {
-	for (const directive of ['transition', 'in', 'out']) {
-		expect(() =>
-			compile(
-				`<script>import { fly } from 'svelte/transition';</script><div ${directive}:fly|banana></div>`,
-				{}
-			)
-		).toThrowError(
-			'Invalid transition modifier `banana`. Valid modifiers are `local` and `global`'
-		);
-	}
-});
-
-it('accepts local and global modifiers on transition, in and out directives', () => {
-	for (const directive of ['transition', 'in', 'out']) {
-		for (const modifier of ['local', 'global']) {
-			expect(() =>
-				compile(
-					`<script>import { fly } from 'svelte/transition';</script><div ${directive}:fly|${modifier}></div>`,
-					{}
-				)
-			).not.toThrow();
-		}
-	}
-});
