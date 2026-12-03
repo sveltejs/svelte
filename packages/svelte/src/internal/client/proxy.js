@@ -144,6 +144,29 @@ export function proxy(value) {
 		updating = false;
 	}
 
+	/**
+	 * Preserve an untouched property's value before mutating it, even if it cannot be proxied.
+	 * @param {string | symbol} prop
+	 * @param {PropertyDescriptor | undefined} descriptor
+	 */
+	var initial_source = (prop, descriptor) =>
+		with_parent(() => {
+			var value = descriptor?.writable ? descriptor.value : UNINITIALIZED;
+			var s = source(value, stack);
+
+			try {
+				s.v = proxy(value);
+			} catch {
+				// An opaque old value (e.g. a revoked Proxy) must not prevent replacing or deleting it.
+			}
+
+			if (DEV) {
+				tag(s, get_label(path, prop));
+			}
+
+			return s;
+		});
+
 	return new Proxy(/** @type {any} */ (value), {
 		defineProperty(_, prop, descriptor) {
 			if (
@@ -183,22 +206,12 @@ export function proxy(value) {
 
 			var s = sources.get(prop);
 
-			if (s === undefined) {
-				if (prop in target) {
-					var descriptor = get_descriptor(target, prop);
-					const s = with_parent(() =>
-						source(descriptor?.writable ? proxy(descriptor.value) : UNINITIALIZED, stack)
-					);
-					sources.set(prop, s);
+			if (s === undefined && prop in target) {
+				s = initial_source(prop, get_descriptor(target, prop));
+				sources.set(prop, s);
+			}
 
-					if (DEV) {
-						tag(s, get_label(path, prop));
-					}
-
-					unchecked_set(s, UNINITIALIZED);
-					unchecked_increment(version);
-				}
-			} else {
+			if (s !== undefined) {
 				unchecked_set(s, UNINITIALIZED);
 				unchecked_increment(version);
 			}
@@ -315,25 +328,13 @@ export function proxy(value) {
 			if (is_proxied_array && prop === 'length') {
 				for (var i = value; i < batch_value(/** @type {Source<number>} */ (s)); i += 1) {
 					var other_s = sources.get(i + '');
-					if (other_s !== undefined) {
-						unchecked_set(other_s, UNINITIALIZED);
-					} else if (i in target) {
-						// If the item exists in the original, create a source with its value before
-						// marking it uninitialized. This prevents a discarded fork from hiding the
-						// original item, while ensuring later reads don't recreate it after truncation.
-						var item_descriptor = get_descriptor(target, i);
-						other_s = with_parent(() =>
-							source(
-								item_descriptor?.writable ? proxy(item_descriptor.value) : UNINITIALIZED,
-								stack
-							)
-						);
+					if (other_s === undefined && i in target) {
+						// Keep the original value available to other batches and discarded forks.
+						other_s = initial_source(i + '', get_descriptor(target, i));
 						sources.set(i + '', other_s);
+					}
 
-						if (DEV) {
-							tag(other_s, get_label(path, i));
-						}
-
+					if (other_s !== undefined) {
 						unchecked_set(other_s, UNINITIALIZED);
 					}
 				}
@@ -347,11 +348,7 @@ export function proxy(value) {
 			// object property before writing to that property.
 			if (s === undefined) {
 				if (!has || descriptor?.writable) {
-					s = with_parent(() => source(has ? proxy(descriptor?.value) : UNINITIALIZED, stack));
-
-					if (DEV) {
-						tag(s, get_label(path, prop));
-					}
+					s = initial_source(prop, descriptor);
 					unchecked_set(s, proxy(value));
 
 					sources.set(prop, s);

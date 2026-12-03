@@ -2,6 +2,8 @@ import { proxy } from './proxy';
 import { assert, test } from 'vitest';
 import { disable_async_mode_flag, enable_async_mode_flag } from '../flags';
 import { fork } from './reactivity/batch';
+import { tag_proxy } from './dev/tracing';
+import { PROXY_PATH_SYMBOL } from './constants';
 
 test('does not mutate the original object', () => {
 	const original = { x: 1 };
@@ -145,6 +147,107 @@ test('deleting or truncating an accessor does not invoke its getter', () => {
 	items.length = 0;
 	assert.equal(items.length, 0);
 });
+
+test('proxy labelling preserves hook receivers and errors', () => {
+	const object = {
+		[PROXY_PATH_SYMBOL](label: string) {
+			assert.strictEqual(this, object);
+			assert.equal(label, 'object');
+			throw new Error('label failure');
+		}
+	};
+
+	assert.throws(() => tag_proxy(object, 'object'), /label failure/);
+});
+
+for (const async of [false, true]) {
+	for (const operation of ['overwrite', 'delete', 'truncate'] as const) {
+		test(`can ${operation} an unread revoked proxy (async: ${async})`, () => {
+			if (async) enable_async_mode_flag();
+
+			try {
+				const { proxy: child, revoke } = Proxy.revocable({}, {});
+				const original = { child };
+				const object = proxy<{ child?: object | null }>(original);
+				const array = proxy([child]);
+				revoke();
+
+				if (operation === 'overwrite') {
+					object.child = null;
+					assert.equal(object.child, null);
+					assert.equal('child' in object, true);
+				} else if (operation === 'delete') {
+					delete object.child;
+					assert.equal('child' in object, false);
+					assert.deepEqual(Object.keys(object), []);
+				} else {
+					array.length = 0;
+					assert.equal(array.length, 0);
+					assert.equal(0 in array, false);
+					assert.deepEqual(Object.keys(array), []);
+				}
+
+				assert.strictEqual(original.child, child);
+			} finally {
+				if (async) disable_async_mode_flag();
+			}
+		});
+	}
+}
+
+for (const commit of [false, true]) {
+	test(`${commit ? 'commits' : 'discards'} fork-local cleanup of unread revoked proxies`, async () => {
+		enable_async_mode_flag();
+
+		try {
+			const { proxy: child, revoke } = Proxy.revocable({}, {});
+			const original = { child };
+			const overwritten = proxy<{ child: object | null }>(original);
+			const deleted = proxy<{ child?: object }>(original);
+			const array = proxy([child]);
+			revoke();
+
+			const pending = fork(() => {
+				overwritten.child = null;
+				delete deleted.child;
+				array.length = 0;
+
+				assert.equal(overwritten.child, null);
+				assert.equal('child' in deleted, false);
+				assert.equal(0 in array, false);
+				assert.equal(array.length, 0);
+			});
+
+			assert.equal('child' in overwritten, true);
+			assert.deepEqual(Object.keys(deleted), ['child']);
+			assert.deepEqual(Object.keys(array), ['0']);
+			assert.equal(array.length, 1);
+
+			if (commit) {
+				await pending.commit();
+				assert.equal(overwritten.child, null);
+				assert.deepEqual(Object.keys(deleted), []);
+				assert.deepEqual(Object.keys(array), []);
+				assert.equal(array.length, 0);
+			} else {
+				pending.discard();
+				assert.strictEqual(overwritten.child, child);
+				assert.strictEqual(Object.getOwnPropertyDescriptor(deleted, 'child')?.value, child);
+				assert.strictEqual(array[0], child);
+				assert.equal(array.length, 1);
+			}
+
+			// Relabelling also traverses sources retained by a discarded fork.
+			tag_proxy(overwritten, 'overwritten');
+			tag_proxy(deleted, 'deleted');
+			tag_proxy(array, 'array');
+
+			assert.strictEqual(original.child, child);
+		} finally {
+			disable_async_mode_flag();
+		}
+	});
+}
 
 test('discards fork-local proxy changes', () => {
 	enable_async_mode_flag();
