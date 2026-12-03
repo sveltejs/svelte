@@ -1,5 +1,5 @@
 <Component>
 	{#snippet test()}
-		<div ></div>
+		<div></div>
 	{/snippet}
 </Component>

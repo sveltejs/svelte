@@ -6,19 +6,19 @@
     unchanged
 </Component>
 
-<Component >
+<Component>
     {#snippet children({ foo })}
         <div>{foo}</div>
     {/snippet}
 </Component>
 
-<Component >
+<Component>
     {#snippet children({ foo: bar })}
         <div>{bar}</div>
     {/snippet}
 </Component>
 
-<Component >
+<Component>
     {#snippet children({ foo })}
         <div>{foo}</div>
     {/snippet}
@@ -26,13 +26,13 @@
 
 <Component>
     {#snippet named()}
-        <div >x</div>
+        <div>x</div>
     {/snippet}
 </Component>
 
 <Component>
     {#snippet named()}
-        <div >
+        <div>
             <p>multi</p>
             <p>line</p>
         </div>
@@ -41,25 +41,25 @@
 
 <Component>
     {#snippet named()}
-        <svelte:element this={'div'} >x</svelte:element>
+        <svelte:element this={'div'}>x</svelte:element>
     {/snippet}
 </Component>
 
 <Component>
     {#snippet foo({ foo })}
-        <div  >{foo}</div>
+        <div>{foo}</div>
     {/snippet}
     {#snippet bar({ foo: bar })}
-        <div  >{bar}</div>
+        <div>{bar}</div>
     {/snippet}
 </Component>
 
-<Component >
+<Component>
     {#snippet children({ foo })}
         {foo}
         {/snippet}
     {#snippet named()}
-        <div >x</div>
+        <div>x</div>
     {/snippet}
 </Component>
 
@@ -77,58 +77,70 @@
 
 <Component>
     {#snippet foo()}
-        <div >foo</div>
+        <div>foo</div>
     {/snippet}
     OMG WHY
     {#snippet bar()}
-        <div >bar</div>
+        <div>bar</div>
     {/snippet}
 </Component>
 
 <Component>
     If you do mix slots like this
     {#snippet foo()}
-        <div >foo</div>
+        <div>foo</div>
     {/snippet}
     you're a monster
     {#snippet bar()}
-        <div >bar</div>
+        <div>bar</div>
     {/snippet}
 </Component>
 
-<Component >
+<Component>
     {#snippet foo()}
-        <div >foo</div>
+        <div>foo</div>
     {/snippet}
     {#snippet children({ omg })}
         {omg} WHY
         {/snippet}
     {#snippet bar()}
-        <div >bar</div>
+        <div>bar</div>
     {/snippet}
 </Component>
 
-<Component >{#snippet children({ monster })}
+<Component>{#snippet children({ monster })}
     
         If you do mix slots like this
          
     you're a {monster}{/snippet}
     {#snippet foo()}
-        <div >foo</div>
+        <div>foo</div>
     {/snippet}
     {#snippet bar()}
-        <div >bar</div>
+        <div>bar</div>
     {/snippet}
 </Component>
 
 <Component>
-	<span >should be children</span>
+	<span>should be children</span>
 </Component>
 
 <Component>
-	<span  >{#snippet children({ with_prop })}
+	<span>{#snippet children({ with_prop })}
                 should be children {with_prop} too            {/snippet}
         </span>
+</Component>
+
+<Component>
+    {#snippet a()}
+        <div class="a">x</div>
+    {/snippet}
+    {#snippet b()}
+        <div class="b">x</div>
+    {/snippet}
+    {#snippet c({ foo })}
+        <div>{foo}</div>
+    {/snippet}
 </Component>
 
 <c-e>
