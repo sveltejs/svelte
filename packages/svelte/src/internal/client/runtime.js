@@ -433,10 +433,9 @@ export function is_dirty(reaction) {
 /**
  * @param {Value} signal
  * @param {Effect} effect
- * @param {boolean} [root]
  * @param {Set<Reaction>} [seen]
  */
-function schedule_possible_effect_self_invalidation(signal, effect, root = true, seen) {
+function schedule_possible_effect_self_invalidation(signal, effect, seen) {
 	var reactions = signal.reactions;
 	if (reactions === null) return;
 
@@ -455,12 +454,10 @@ function schedule_possible_effect_self_invalidation(signal, effect, root = true,
 			if (seen.has(derived)) continue;
 			seen.add(derived);
 
-			schedule_possible_effect_self_invalidation(derived, effect, false, seen);
+			schedule_possible_effect_self_invalidation(derived, effect, seen);
 		} else if (effect === reaction) {
-			/** @type {Batch} */ (current_batch).schedule(
-				/** @type {Effect} */ (reaction),
-				root ? DIRTY : MAYBE_DIRTY
-			);
+			var batch = /** @type {Batch} */ (current_batch);
+			batch.schedule(effect, seen === undefined ? DIRTY : MAYBE_DIRTY);
 		}
 	}
 }
