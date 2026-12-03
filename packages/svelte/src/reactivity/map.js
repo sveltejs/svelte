@@ -5,7 +5,9 @@ import {
 	state,
 	check_mutation,
 	unchecked_set,
-	unchecked_increment
+	unchecked_increment,
+	defer_eager_effects,
+	flush_deferred_eager_effects
 } from '../internal/client/reactivity/sources.js';
 import { label, tag } from '../internal/client/dev/tracing.js';
 import { get, update_version } from '../internal/client/runtime.js';
@@ -199,27 +201,39 @@ export class SvelteMap extends Map {
 		var res = super.set(key, value);
 
 		if (!existed) {
-			unchecked_set(this.#size, super.size);
-			unchecked_increment(this.#version);
-			unchecked_increment(this.#missing);
-		} else if (prev_res !== value) {
-			if (s !== undefined) {
-				unchecked_increment(s);
+			defer_eager_effects();
+
+			try {
+				unchecked_set(this.#size, super.size);
+				unchecked_increment(this.#version);
+				unchecked_increment(this.#missing);
+			} finally {
+				flush_deferred_eager_effects();
 			}
+		} else if (prev_res !== value) {
+			defer_eager_effects();
 
-			// A reader of this key may have subscribed to `#missing` before the key
-			// was added (e.g. if it added the key itself inside `untrack`) and not
-			// re-run since. If not every such reader is a reader of `s`, notify them.
-			var missing = this.#missing;
-			var missing_reactions = missing.reactions;
+			try {
+				if (s !== undefined) {
+					unchecked_increment(s);
+				}
 
-			var s_reactions = s === undefined ? null : s.reactions;
-			if (
-				missing_reactions === null ||
-				s_reactions === null ||
-				!missing_reactions.every((r) => s_reactions?.includes(r))
-			) {
-				unchecked_increment(missing);
+				// A reader of this key may have subscribed to `#missing` before the key
+				// was added (e.g. if it added the key itself inside `untrack`) and not
+				// re-run since. If not every such reader is a reader of `s`, notify them.
+				var missing = this.#missing;
+				var missing_reactions = missing.reactions;
+
+				var s_reactions = s === undefined ? null : s.reactions;
+				if (
+					missing_reactions === null ||
+					s_reactions === null ||
+					!missing_reactions.every((r) => s_reactions?.includes(r))
+				) {
+					unchecked_increment(missing);
+				}
+			} finally {
+				flush_deferred_eager_effects();
 			}
 		}
 
@@ -235,15 +249,23 @@ export class SvelteMap extends Map {
 
 		var res = super.delete(key);
 
-		if (s !== undefined) {
-			sources.delete(key);
-			unchecked_set(s, -1);
-		}
+		if (res || s !== undefined) {
+			defer_eager_effects();
 
-		if (res) {
-			unchecked_set(this.#size, super.size);
-			unchecked_increment(this.#version);
-			unchecked_increment(this.#missing);
+			try {
+				if (s !== undefined) {
+					sources.delete(key);
+					unchecked_set(s, -1);
+				}
+
+				if (res) {
+					unchecked_set(this.#size, super.size);
+					unchecked_increment(this.#version);
+					unchecked_increment(this.#missing);
+				}
+			} finally {
+				flush_deferred_eager_effects();
+			}
 		}
 
 		return res;
@@ -258,17 +280,22 @@ export class SvelteMap extends Map {
 		// Clear first, so we get nice console.log outputs with $inspect
 		super.clear();
 		var sources = this.#sources;
-		unchecked_set(this.#size, 0);
-		for (var s of sources.values()) {
-			unchecked_set(s, -1);
+		defer_eager_effects();
+
+		try {
+			unchecked_set(this.#size, 0);
+			for (var s of sources.values()) {
+				unchecked_set(s, -1);
+			}
+			unchecked_increment(this.#version);
+			unchecked_increment(this.#missing);
+			sources.clear();
+		} finally {
+			flush_deferred_eager_effects();
 		}
-		unchecked_increment(this.#version);
-		unchecked_increment(this.#missing);
-		sources.clear();
 	}
 
 	#read_all() {
-		get(this.#version);
 		get(this.#missing);
 
 		var sources = this.#sources;
