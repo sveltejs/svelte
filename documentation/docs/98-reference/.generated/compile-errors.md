@@ -1257,6 +1257,12 @@ Cannot use `%type%:` alongside existing `%existing%:` directive
 Cannot use multiple `%type%:` directives on a single element
 ```
 
+### transition_invalid_modifier
+
+```
+Invalid transition modifier `%modifier%`. Valid modifiers are `local` and `global`
+```
+
 ### typescript_invalid_feature
 
 ```
