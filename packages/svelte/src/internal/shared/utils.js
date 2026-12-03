@@ -111,15 +111,15 @@ export function to_array(value, n) {
 		return value;
 	}
 
-	// if value is not iterable, or `n` is unspecified (indicates a rest
-	// element, which means we're not concerned about unbounded iterables)
-	// convert to an array with `Array.from`
-	if (n === undefined || !(Symbol.iterator in Object(value))) {
+	// if `n` is unspecified (indicates a rest element, which means
+	// we're not concerned about unbounded iterables) convert to an
+	// array with `Array.from`
+	if (n === undefined) {
 		return Array.from(value);
 	}
 
 	// if value is array-like but not iterable, copy at most `n` values
-	if (!(Symbol.iterator in value)) {
+	if (!(Symbol.iterator in Object(value))) {
 		const length = Math.min(n, /** @type {ArrayLike<T>} */ (value).length);
 		return Array.from({ length }, (_, i) => /** @type {ArrayLike<T>} */ (value)[i]);
 	}
