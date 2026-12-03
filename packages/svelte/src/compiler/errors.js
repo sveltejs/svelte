@@ -228,6 +228,15 @@ export function import_svelte_internal_forbidden(node) {
 }
 
 /**
+ * `$inspect(...)` can only be used as a standalone statement or template expression
+ * @param {null | number | NodeLike} node
+ * @returns {never}
+ */
+export function inspect_invalid_placement(node) {
+	e(node, 'inspect_invalid_placement', `\`$inspect(...)\` can only be used as a standalone statement or template expression\nhttps://svelte.dev/e/inspect_invalid_placement`);
+}
+
+/**
  * `$inspect.trace(...)` cannot be used inside a generator function
  * @param {null | number | NodeLike} node
  * @returns {never}
@@ -1195,6 +1204,16 @@ export function illegal_element_attribute(node, name) {
 }
 
 /**
+ * %message% is not compatible with `customRenderer`
+ * @param {null | number | NodeLike} node
+ * @param {string} message
+ * @returns {never}
+ */
+export function incompatible_with_custom_renderer(node, message) {
+	e(node, 'incompatible_with_custom_renderer', `${message} is not compatible with \`customRenderer\`\nhttps://svelte.dev/e/incompatible_with_custom_renderer`);
+}
+
+/**
  * %message%
  * @param {null | number | NodeLike} node
  * @param {string} message
@@ -1550,6 +1569,15 @@ export function svelte_meta_invalid_tag(node, list) {
 }
 
 /**
+ * `customRenderer` cannot be set in `<svelte:options>` unless the `experimental.customRenderer` compiler option is enabled
+ * @param {null | number | NodeLike} node
+ * @returns {never}
+ */
+export function svelte_options_customrenderer_disabled(node) {
+	e(node, 'svelte_options_customrenderer_disabled', `\`customRenderer\` cannot be set in \`<svelte:options>\` unless the \`experimental.customRenderer\` compiler option is enabled\nhttps://svelte.dev/e/svelte_options_customrenderer_disabled`);
+}
+
+/**
  * "tag" option is deprecated — use "customElement" instead
  * @param {null | number | NodeLike} node
  * @returns {never}
@@ -1707,6 +1735,16 @@ export function transition_conflict(node, type, existing) {
  */
 export function transition_duplicate(node, type) {
 	e(node, 'transition_duplicate', `Cannot use multiple \`${type}:\` directives on a single element\nhttps://svelte.dev/e/transition_duplicate`);
+}
+
+/**
+ * Invalid transition modifier `%modifier%`. Valid modifiers are `local` and `global`
+ * @param {null | number | NodeLike} node
+ * @param {string} modifier
+ * @returns {never}
+ */
+export function transition_invalid_modifier(node, modifier) {
+	e(node, 'transition_invalid_modifier', `Invalid transition modifier \`${modifier}\`. Valid modifiers are \`local\` and \`global\`\nhttps://svelte.dev/e/transition_invalid_modifier`);
 }
 
 /**
