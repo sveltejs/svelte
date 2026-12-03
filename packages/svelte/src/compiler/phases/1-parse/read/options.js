@@ -37,23 +37,13 @@ export default function read_options(node) {
 				break; // eslint doesn't know this is unnecessary
 			}
 			case 'customRenderer': {
-				const { value } = attribute;
-				const chunk = Array.isArray(value) ? value[0] : value;
+				const custom_renderer = read_custom_renderer(attribute);
 
-				if (chunk === true || !chunk || (Array.isArray(value) && value.length !== 1)) {
+				if (custom_renderer === undefined) {
 					e.svelte_options_invalid_attribute_value(attribute, 'a string or null');
 				}
 
-				if (chunk.type === 'Text') {
-					component_options.customRenderer = chunk.data;
-				} else if (
-					chunk.expression?.type === 'Literal' &&
-					(typeof chunk.expression.value === 'string' || chunk.expression.value === null)
-				) {
-					component_options.customRenderer = chunk.expression.value;
-				} else {
-					e.svelte_options_invalid_attribute_value(attribute, 'a string or null');
-				}
+				component_options.customRenderer = custom_renderer;
 				break;
 			}
 			case 'customElement': {
@@ -214,6 +204,34 @@ export default function read_options(node) {
 	}
 
 	return component_options;
+}
+
+/**
+ * Reads the `customRenderer` attribute of `<svelte:options>`. The parser needs this before the
+ * rest of the template is read, since HTML rules stop applying once a custom renderer is set
+ * @param {AST.Attribute} attribute
+ * @returns {string | null | undefined} `undefined` if the value is invalid, which `read_options` reports
+ */
+export function read_custom_renderer(attribute) {
+	const { value } = attribute;
+	const chunk = Array.isArray(value) ? value[0] : value;
+
+	if (chunk === true || !chunk || (Array.isArray(value) && value.length !== 1)) {
+		return undefined;
+	}
+
+	if (chunk.type === 'Text') {
+		return chunk.data;
+	}
+
+	if (
+		chunk.expression?.type === 'Literal' &&
+		(typeof chunk.expression.value === 'string' || chunk.expression.value === null)
+	) {
+		return chunk.expression.value;
+	}
+
+	return undefined;
 }
 
 /**

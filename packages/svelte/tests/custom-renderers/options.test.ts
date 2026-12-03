@@ -171,6 +171,39 @@ describe('customRenderer function resolver returning null', () => {
 	});
 });
 
+describe('customRenderer and HTML parsing rules', () => {
+	// HTML rules only make sense for elements the browser understands. Custom renderers give
+	// elements their own meaning, so `<p><div>` and `<input>children</input>` are valid there
+	const html = '<p><div>nested</div></p><input><span>label</span></input>';
+
+	it('does not apply HTML rules when the default renderer is a module', () => {
+		assert.doesNotThrow(() => compile(html, enabled));
+	});
+
+	it('does not apply HTML rules when the component opts in', () => {
+		assert.doesNotThrow(() =>
+			compile(`<svelte:options customRenderer="my-renderer" />${html}`, {
+				generate: 'client',
+				experimental: { customRenderer: true }
+			})
+		);
+	});
+
+	it('applies HTML rules when the component opts out', () => {
+		assert.throws(
+			() => compile(`<svelte:options customRenderer={null} />${html}`, enabled),
+			/element_invalid_closing_tag_autoclosed/
+		);
+	});
+
+	it('applies HTML rules when the feature is off', () => {
+		assert.throws(
+			() => compile(html, { generate: 'client', experimental: { customRenderer: true } }),
+			/element_invalid_closing_tag_autoclosed/
+		);
+	});
+});
+
 describe("customRenderer with css: 'injected'", () => {
 	const source = '<p>hello</p><style>p { color: red; }</style>';
 
