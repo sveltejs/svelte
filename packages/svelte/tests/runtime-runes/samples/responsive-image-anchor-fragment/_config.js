@@ -4,6 +4,7 @@ export default test({
 	mode: ['client'],
 
 	test({ assert, target }) {
-		assert.equal(target.querySelector('img')?.dataset.pageDocument, 'true');
+		const [output] = target.querySelectorAll('output');
+		assert.htmlEqual(output.innerHTML, 'false:true');
 	}
 });
