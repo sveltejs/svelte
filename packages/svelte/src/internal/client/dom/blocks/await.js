@@ -145,6 +145,7 @@ export function await_block(node, get_input, pending_fn, then_fn, catch_fn) {
 		if (is_promise(input)) {
 			var restore = capture();
 			var resolved = false;
+			var settling = true;
 
 			/**
 			 * @param {(set: (source: Source, value: any) => void) => void} fn
@@ -153,6 +154,23 @@ export function await_block(node, get_input, pending_fn, then_fn, catch_fn) {
 				if ((effect.f & DESTROYED) !== 0 || !is_latest(run, batch)) return;
 
 				resolved = true;
+
+				if (settling) {
+					// A synchronous thenable settles while this render effect and batch are still active.
+					// Stay in the current batch instead of deactivating it and flushing mid-traversal.
+					try {
+						fn((source, v) => {
+							if (owner(batch) === batch) {
+								batch.capture(source, v, source.equals(v));
+							} else {
+								internal_set(source, v);
+							}
+						});
+					} catch (error) {
+						invoke_error_boundary(error, effect);
+					}
+					return;
+				}
 
 				var target = owner(batch);
 
@@ -220,18 +238,22 @@ export function await_block(node, get_input, pending_fn, then_fn, catch_fn) {
 				}
 			);
 
-			if (hydrating) {
-				branches.ensure(PENDING, pending_fn);
-			} else {
-				// Wait a microtask before checking if we should show the pending state as
-				// the promise might have resolved by then
-				queue_micro_task(() => {
-					if (!resolved) {
-						resolve(() => {
-							branches.ensure(PENDING, pending_fn);
-						});
-					}
-				});
+			settling = false;
+
+			if (!resolved) {
+				if (hydrating) {
+					branches.ensure(PENDING, pending_fn);
+				} else {
+					// Wait a microtask before checking if we should show the pending state as
+					// the promise might have resolved by then
+					queue_micro_task(() => {
+						if (!resolved) {
+							resolve(() => {
+								branches.ensure(PENDING, pending_fn);
+							});
+						}
+					});
+				}
 			}
 		} else {
 			if (owner(batch) === batch) batch.capture(value, input, value.equals(input));
