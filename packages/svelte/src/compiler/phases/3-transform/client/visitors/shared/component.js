@@ -452,7 +452,7 @@ export function build_component(node, component_name, loc, context) {
 		// line up the `Foo` in `Foo(...)` and `<Foo>` for usable stack traces
 		callee.loc = loc;
 
-		return b.call(callee, node_id, props_expression);
+		return b.maybe_call(callee, node_id, props_expression);
 	};
 
 	if (bind_this !== null) {
