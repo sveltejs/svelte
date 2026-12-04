@@ -1512,38 +1512,45 @@ export class Batch {
 	}
 
 	/**
-	 * Schedule `effect` to be (re-)validated when this batch is processed. Its status only applies right
-	 * away if this is the batch currently being processed, or if it is an unstarted single batch (or a
-	 * running reaction invalidating itself). Otherwise, whether an effect is dirty depends on this batch's
-	 * view of the world, so other batches (which may be processed first) mustn't see it: it is kept in
-	 * `#unprocessed` until this batch is processed, and then checked against the exact versions of its
-	 * dependencies (i.e. MAYBE_DIRTY — unless the effect is currently updating, in which case its run would
-	 * record the version it didn't see, see `update_dependencies`)
+	 * Schedule `effect` to be (re-)validated when this batch is processed.
 	 * @param {Effect} effect
 	 * @param {number} status DIRTY or MAYBE_DIRTY
 	 */
 	schedule(effect, status) {
 		last_scheduled_effect = effect;
 
-		if (processing_batch !== this) {
-			if (
-				(view_batch !== null && view_batch !== this && effect !== active_reaction) ||
-				this.started ||
-				(active_reaction === null && (this.prev !== null || this.next !== null || this.is_fork))
-			) {
-				this.#add_dirty_effect(
-					effect,
-					(effect.f & REACTION_IS_UPDATING) !== 0 ? status : MAYBE_DIRTY
-				);
-				return;
-			}
-
-			if (active_reaction === null) {
-				status = MAYBE_DIRTY;
-			}
+		// 1. Actively processing this batch, or a running reaction invalidating itself
+		//    in the next (unstarted) batch — apply status immediately so `update_dependencies`
+		//    and `$inspect.trace` observe `DIRTY`.
+		if (
+			processing_batch === this ||
+			(!this.started && !this.is_fork && effect === active_reaction)
+		) {
+			this.#add(effect, status);
+			return;
 		}
 
-		this.#add(effect, status);
+		// 2. Outside active traversal, dependency versions decide unless the effect is
+		//    currently mid-run (otherwise `update_dependencies` would record the new version).
+		if ((effect.f & REACTION_IS_UPDATING) === 0) {
+			status = MAYBE_DIRTY;
+		}
+
+		// 3. Fast path for the common single-batch sync case: no other batches or active view,
+		//    so we can skip the `#unprocessed` Map round-trip.
+		if (
+			!this.started &&
+			!this.is_fork &&
+			this.prev === null &&
+			this.next === null &&
+			view_batch === null
+		) {
+			this.#add(effect, status);
+			return;
+		}
+
+		// 4. Any started (deferred) batch, fork, or concurrent-batch case: keep private until processed.
+		this.#add_dirty_effect(effect, status);
 	}
 
 	/**
