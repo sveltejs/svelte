@@ -85,12 +85,25 @@ const css_visitors = {
 			}
 		}
 
+		let local_scope = false;
 		// ensure `:global(...)` do not lead to invalid css after `:global()` is removed
 		for (const relative_selector of node.children) {
+			if (relative_selector.metadata.is_local) {
+				if (relative_selector !== node.children[0]) {
+					e.css_local_invalid_placement(relative_selector);
+				}
+
+				local_scope = true;
+			}
+
 			for (let i = 0; i < relative_selector.selectors.length; i++) {
 				const selector = relative_selector.selectors[i];
 
 				if (selector.type === 'PseudoClassSelector' && selector.name === 'global') {
+					if (local_scope) {
+						e.css_local_invalid_global_placement(relative_selector);
+					}
+
 					const child = selector.args?.children[0].children[0];
 					// ensure `:global(element)` to be at the first position in a compound selector
 					if (child?.selectors[0].type === 'TypeSelector' && i !== 0) {
@@ -115,6 +128,7 @@ const css_visitors = {
 			}
 		}
 
+		node.metadata.is_local ||= local_scope;
 		node.metadata.rule = context.state.rule;
 
 		node.metadata.is_global = node.children.every(
@@ -142,6 +156,23 @@ const css_visitors = {
 	RelativeSelector(node, context) {
 		const parent = /** @type {AST.CSS.ComplexSelector} */ (context.path.at(-1));
 
+		for (const child of node.selectors) {
+			if (child.type === 'PseudoClassSelector' && child.name === 'local') {
+				if (
+					node.selectors.length > 1 ||
+					context.path.findLast((selector) => selector.type === 'PseudoClassSelector')
+				) {
+					e.css_local_invalid_placement(child);
+				}
+
+				if (child.args !== null && child.args.children.length > 1) {
+					e.css_local_invalid_selector(child);
+				}
+
+				node.metadata.is_local = true;
+			}
+		}
+
 		if (
 			node.combinator != null &&
 			!context.state.rule?.metadata.parent_rule &&
@@ -152,6 +183,15 @@ const css_visitors = {
 		}
 
 		node.metadata.is_global = node.selectors.length >= 1 && is_global(node);
+
+		if (
+			node.metadata.is_global &&
+			context.path.findLast(
+				(selector) => selector.type === 'RelativeSelector' && selector.metadata.is_local
+			)
+		) {
+			e.css_local_invalid_global_placement(node);
+		}
 
 		if (
 			node.selectors.length >= 1 &&
@@ -198,6 +238,7 @@ const css_visitors = {
 		node.metadata.parent_rule = context.state.rule;
 
 		// We gotta allow :global x, :global y because CSS preprocessors might generate that from :global { x, y {...} }
+		// Same with :local block
 		for (const complex_selector of node.prelude.children) {
 			let is_global_block = false;
 
@@ -268,10 +309,55 @@ const css_visitors = {
 		// visit selector list first, to populate child selector metadata
 		context.visit(node.prelude, state);
 
+		// prevent `:local(...)` from being nested inside another rule
+		// allowed inside top level permitted atrules
+		const local_selectors = node.prelude.children.filter((child) => child.metadata.is_local);
+		const rule_is_local = local_selectors.length >= 1;
+		if (rule_is_local) {
+			for (const ancestor of context.path) {
+				if (ancestor.type === 'StyleSheet' || ancestor.type === 'Block') continue;
+				if (
+					ancestor.type === 'Atrule' &&
+					!['media', 'supports', 'container', 'layer'].includes(ancestor.name.toLowerCase())
+				) {
+					e.css_local_invalid_at_rule(local_selectors[0].children[0]);
+				}
+				if (ancestor.type === 'Rule') {
+					e.css_local_invalid_placement(local_selectors[0].children[0]);
+				}
+			}
+
+			for (const selector of local_selectors) {
+				if (
+					selector.children.length === 1 &&
+					selector.children[0].selectors[0].type === 'PseudoClassSelector' &&
+					selector.children[0].selectors[0].args === null
+				) {
+					const declaration = node.block.children.find((child) => child.type === 'Declaration');
+					if (declaration) {
+						e.css_local_block_invalid_declaration(declaration);
+					}
+
+					break;
+				}
+			}
+		}
+
+		const local_scope = node.metadata.parent_rule?.metadata.in_local_scope || rule_is_local;
+
 		for (const selector of node.prelude.children) {
 			node.metadata.has_global_selectors ||= selector.metadata.is_global;
 			node.metadata.has_local_selectors ||= !selector.metadata.is_global;
+
+			if (local_scope) {
+				const relative_selector = selector.children.find((child) => child.metadata.is_global);
+				if (relative_selector) {
+					e.css_local_invalid_global_placement(relative_selector);
+				}
+			}
 		}
+
+		node.metadata.in_local_scope = local_scope;
 
 		// if this rule has a ComplexSelector whose RelativeSelector children are all
 		// `:global(...)`, and the rule contains declarations (rather than just

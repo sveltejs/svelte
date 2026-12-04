@@ -58,6 +58,10 @@ export namespace _CSS {
 			 * `true` if the rule contains a `:global` selector, and therefore everything inside should be unscoped
 			 */
 			is_global_block: boolean;
+			/**
+			 * `true` if the rule contains a `:local` selector, or is a descendant of such a rule
+			 */
+			in_local_scope: boolean;
 		};
 	}
 
@@ -85,6 +89,11 @@ export namespace _CSS {
 		metadata: {
 			rule: null | Rule;
 			is_global: boolean;
+			/**
+			 * `true` if this selector starts with a valid ':local' RelativeSelector
+			 * and contains no global selector
+			 */
+			is_local: boolean;
 			/** True if this selector applies to an element. For global selectors, this is defined in css-analyze, for others in css-prune while scoping */
 			used: boolean;
 		};
@@ -114,6 +123,12 @@ export namespace _CSS {
 			is_global: boolean;
 			/** `:root`, `:host`, `::view-transition`, or selectors after a `:global` */
 			is_global_like: boolean;
+			/**
+			 * `true` if the selector is a valid `:local` selector, meaning
+			 * it has no combinator, and is an individual PseudoClassSelector
+			 * with only one arg
+			 */
+			is_local: boolean;
 			scoped: boolean;
 		};
 	}

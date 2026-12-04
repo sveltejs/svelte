@@ -1,0 +1,13 @@
+	.svelte-xyz .child {
+		.a {
+			color: red;
+
+			.b {
+				color: blue;
+			}
+		}
+
+		.c .d {
+			text-align: center;
+		}
+	}

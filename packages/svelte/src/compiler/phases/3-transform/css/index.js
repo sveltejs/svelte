@@ -348,6 +348,17 @@ const visitors = {
 				while (i--) {
 					const selector = relative_selector.selectors[i];
 
+					if (selector.type === 'PseudoClassSelector' && selector.name === 'local') {
+						if (selector.args === null) {
+							context.state.code.update(selector.start, selector.start + ':local'.length, modifier);
+						} else {
+							context.state.code
+								.update(selector.start, selector.start + ':local('.length, `${modifier} `)
+								.remove(selector.end - 1, selector.end);
+						}
+						continue;
+					}
+
 					if (
 						selector.type === 'PseudoElementSelector' ||
 						selector.type === 'PseudoClassSelector'

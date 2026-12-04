@@ -1,0 +1,33 @@
+	.svelte-xyz {
+		.a {
+			color: red;
+		}
+
+		.b .c {
+			color: white;
+		}
+
+		.d, .e {
+			color: grey;
+		}
+	}
+
+	.svelte-xyz .w, .svelte-xyz .x {
+		color: purple;
+
+		.y {
+			color: yellow;
+		}
+
+		> .z {
+			color: skyblue;
+		}
+	}
+
+	@media (min-width: 1px) {
+		.svelte-xyz {
+			.a {
+				color: red
+			}
+		}
+	}
