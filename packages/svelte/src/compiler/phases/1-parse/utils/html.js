@@ -66,7 +66,7 @@ export function decode_character_references(html, is_attribute_value) {
 				return match;
 			}
 
-			return String.fromCodePoint(validate_code(code, is_attribute_value));
+			return String.fromCodePoint(validate_code(code));
 		}
 	);
 }
@@ -81,17 +81,10 @@ export function decode_character_references(html, is_attribute_value) {
 
 /**
  * @param {number} code
- * @param {boolean} is_attribute_value
  */
-function validate_code(code, is_attribute_value) {
-	// line feed becomes generic whitespace, since it is collapsed along with the
-	// surrounding whitespace anyway. In an attribute value it is significant, so it
-	// is left alone there
-	if (code === 10 && !is_attribute_value) {
-		return 32;
-	}
-
+function validate_code(code) {
 	// ASCII range. (Why someone would use HTML entities for ASCII characters I don't know, but...)
+	// A line feed stays a line feed, like a literal one, so `<pre>a&#10;b</pre>` keeps its line break
 	if (code < 128) {
 		// NUL is replaced with U+FFFD, per the numeric character reference spec
 		return code === 0 ? 0xfffd : code;
