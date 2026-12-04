@@ -531,6 +531,10 @@ export class Batch {
 			// or because they were scheduled twice)
 			if ((effect.f & DESTROYED) !== 0 || (effect.f & (DIRTY | MAYBE_DIRTY)) === 0) continue;
 
+			// traversal never reaches an effect inside a branch this batch skips, so its markers
+			// would outlive the batch and be read as 'root already collected' by the next one
+			if (this.is_skipped(effect)) continue;
+
 			var e = effect;
 			var covered = false;
 
