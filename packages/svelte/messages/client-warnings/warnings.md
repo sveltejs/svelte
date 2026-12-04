@@ -130,6 +130,12 @@ A `$derived` value created inside an effect will stop updating when the effect i
 
 > %handler% should be a function. Did you mean to %suggestion%?
 
+## flush_sync_in_reaction
+
+> Using `flushSync` inside %context% is strongly discouraged, and may be disallowed in a future Svelte version
+
+Calling `flushSync` during component initialisation, or inside an effect or derived, can interrupt Svelte's ongoing work. Let Svelte batch updates instead, or move the call to an event handler or other imperative code outside the reactive context.
+
 ## hydratable_missing_but_expected
 
 > Expected to find a hydratable with key `%key%` during hydration, but did not.

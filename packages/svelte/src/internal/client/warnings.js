@@ -99,6 +99,18 @@ export function event_handler_invalid(handler, suggestion) {
 }
 
 /**
+ * Using `flushSync` inside %context% is strongly discouraged, and may be disallowed in a future Svelte version
+ * @param {string} context
+ */
+export function flush_sync_in_reaction(context) {
+	if (DEV) {
+		console.warn(`%c[svelte] flush_sync_in_reaction\n%cUsing \`flushSync\` inside ${context} is strongly discouraged, and may be disallowed in a future Svelte version\nhttps://svelte.dev/e/flush_sync_in_reaction`, bold, normal);
+	} else {
+		console.warn(`https://svelte.dev/e/flush_sync_in_reaction`);
+	}
+}
+
+/**
  * Expected to find a hydratable with key `%key%` during hydration, but did not.
  * @param {string} key
  */

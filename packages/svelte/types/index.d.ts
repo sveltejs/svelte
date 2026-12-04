@@ -511,16 +511,6 @@ declare module 'svelte' {
 	 * @deprecated Use [`$effect`](https://svelte.dev/docs/svelte/$effect) instead
 	 * */
 	export function afterUpdate(fn: () => void): void;
-	export function hydratable<T>(key: string, fn: () => T): T;
-	/**
-	 * Create a snippet programmatically
-	 * */
-	export function createRawSnippet<Params extends unknown[]>(fn: (...params: Getters<Params>) => {
-		render: () => string;
-		setup?: (element: Element) => void | (() => void);
-	}): Snippet<Params>;
-	/** Anything except a function */
-	type NotFunction<T> = T extends Function ? never : T;
 	/**
 	 * Synchronously flush any pending updates.
 	 * Returns void if no callback is provided, otherwise returns the result of calling the callback.
@@ -544,6 +534,16 @@ declare module 'svelte' {
 	 * @since 5.42
 	 */
 	export function fork(fn: () => void): Fork;
+	export function hydratable<T>(key: string, fn: () => T): T;
+	/**
+	 * Create a snippet programmatically
+	 * */
+	export function createRawSnippet<Params extends unknown[]>(fn: (...params: Getters<Params>) => {
+		render: () => string;
+		setup?: (element: Element) => void | (() => void);
+	}): Snippet<Params>;
+	/** Anything except a function */
+	type NotFunction<T> = T extends Function ? never : T;
 	/**
 	 * Returns a `[get, set, has]` triplet of functions for working with context in a type-safe way.
 	 *
