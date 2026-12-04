@@ -1341,6 +1341,10 @@ export function update_effect(effect) {
 		}
 
 		execute_effect_teardown(effect);
+
+		// A teardown may have destroyed this effect or one of its ancestors.
+		if ((effect.f & DESTROYED) !== 0) return;
+
 		var teardown = update_reaction(effect);
 		effect.teardown = typeof teardown === 'function' ? teardown : null;
 
