@@ -43,6 +43,7 @@ import {
 	abort_record
 } from '../runtime.js';
 import * as e from '../errors.js';
+import * as w from '../warnings.js';
 import { flush_tasks, queue_micro_task } from '../dom/task.js';
 import { DEV } from 'esm-env';
 import { invoke_error_boundary } from '../error-handling.js';
@@ -59,7 +60,7 @@ import { set_signal_status, update_derived_status } from './status.js';
 import { invariant } from '../../shared/dev.js';
 import { OBSOLETE } from './deriveds.js';
 import { is_runes } from '../context.js';
-import { merge_target } from './async.js';
+import { current_runner, merge_target } from './async.js';
 
 /** @type {Batch | null} */
 export let first_batch = null;
@@ -1674,14 +1675,35 @@ export function set_before_effects(fn) {
 	before_effects = fn;
 }
 
+/** Whether a synchronous drain would interrupt unfinished runtime work. */
+function is_flush_blocked() {
+	// A derived read inside an ordinary effect is still a disallowed context.
+	var reaction = active_reaction ?? active_effect;
+
+	return (
+		(reaction !== null && (reaction.f & (EFFECT | ROOT_EFFECT)) === 0) ||
+		collected_effects !== null ||
+		current_runner !== null ||
+		current_batch?.is_fork ||
+		is_destroying_effect
+	);
+}
+
 /**
  * Synchronously flush any pending updates.
  * Returns void if no callback is provided, otherwise returns the result of calling the callback.
+ * During guarded runtime phases, the callback runs without draining pending work.
  * @template [T=void]
  * @param {(() => T) | undefined} [fn]
  * @returns {T}
  */
 export function flushSync(fn) {
+	// async mode only to prevent breaking change in sync mode
+	if (async_mode_flag && is_flush_blocked()) {
+		if (DEV) w.flush_sync_ignored();
+		return /** @type {T} */ (fn?.());
+	}
+
 	var was_flushing_sync = is_flushing_sync;
 	// e.g. flushSync during effect flushing phase - we gotta restore the view_batch afterwards in that case
 	var previous_view_batch = view_batch !== current_batch ? view_batch : null;
@@ -2090,7 +2112,7 @@ export function fork(fn) {
 		e.experimental_async_required('fork');
 	}
 
-	if (active_effect !== null || current_batch?.is_fork) {
+	if (active_effect !== null || is_flush_blocked()) {
 		e.fork_timing();
 	}
 

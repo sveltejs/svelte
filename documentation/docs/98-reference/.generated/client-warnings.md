@@ -148,6 +148,23 @@ A `$derived` value created inside an effect will stop updating when the effect i
 %handler% should be a function. Did you mean to %suggestion%?
 ```
 
+### flush_sync_ignored
+
+```
+`flushSync` cannot flush updates synchronously during tree construction, reactive rendering, a fork, or teardown. Its callback will still run, but pending updates will not be flushed by this call
+```
+
+When async mode is enabled, `flushSync` cannot force updates while:
+- evaluating deriveds, forks, or teardowns
+- constructing components or branches
+- running render effects (this includes template updates, `$effect.pre`, and the legacy `update` method of an action)
+
+Flushing in these contexts can interrupt unfinished runtime work, and is therefore ignored (though if you pass a callback to `flushSync` it's still called).
+
+Ordinary `$effect` callbacks and standalone `$effect.root` scopes are exempt from the reactive-context restriction.
+
+To fix this, move the `flushSync` call to an event handler or other imperative code.
+
 ### hydratable_missing_but_expected
 
 ```
