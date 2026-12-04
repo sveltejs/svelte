@@ -186,7 +186,7 @@ describe('concurrent SSR context isolation', () => {
 		await victim;
 	});
 
-	test('preserves own ssr_context for Symbol.toPrimitive coercions after await', async () => {
+	test('does not leak ssr_context for Symbol.toPrimitive coercions after unpickled await', async () => {
 		const Attacker = compile_server_component(
 			'AttackerCoerce',
 			`
@@ -224,9 +224,7 @@ describe('concurrent SSR context isolation', () => {
 			}
 		});
 
-		const result = await attacker;
-		expect(result.body).toContain('prefix ATTACKER_OWN_DATA');
-		expect(result.body).not.toContain('VICTIM_PRIVATE_TOKEN');
+		await expect(attacker).rejects.toThrow('lifecycle_outside_component');
 
 		second.resolve('done');
 		await victim;

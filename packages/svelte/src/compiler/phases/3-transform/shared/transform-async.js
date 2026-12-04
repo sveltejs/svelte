@@ -74,13 +74,13 @@ function pickle_awaits(body) {
 				}
 
 				if (is_internal_await_call(node, 'track_reactivity_loss')) {
-					const last = is_last_evaluated(context.path, node);
+					const needs_context = needs_context_after(context.path, node);
 					const await_node = /** @type {ESTree.AwaitExpression} */ (node.callee);
 					const track_call = /** @type {ESTree.CallExpression} */ (await_node.argument);
 					const arg = track_call.arguments[0];
 					const visited = /** @type {ESTree.Expression} */ (context.visit(arg));
 
-					if (pickled || !last) {
+					if (pickled || needs_context) {
 						pickled = true;
 						return b.call({ ...await_node, argument: b.call('$.save', visited) });
 					}
@@ -94,10 +94,10 @@ function pickle_awaits(body) {
 			},
 
 			AwaitExpression(node, context) {
-				const last = is_last_evaluated(context.path, node);
+				const needs_context = needs_context_after(context.path, node);
 				const argument = /** @type {ESTree.Expression} */ (context.visit(node.argument));
 
-				if (pickled || !last) {
+				if (pickled || needs_context) {
 					pickled = true;
 					return b.call({ ...node, argument: b.call('$.save', argument) });
 				}
@@ -116,65 +116,236 @@ function pickle_awaits(body) {
  * @param {string} name
  */
 function is_internal_await_call(node, name) {
+	if (
+		node.arguments.length !== 0 ||
+		node.callee.type !== 'AwaitExpression' ||
+		node.callee.argument.type !== 'CallExpression' ||
+		node.callee.argument.arguments.length !== 1
+	) {
+		return false;
+	}
+
+	const callee = node.callee.argument.callee;
+
 	return (
-		node.arguments.length === 0 &&
-		node.callee.type === 'AwaitExpression' &&
-		node.callee.argument.type === 'CallExpression' &&
-		node.callee.argument.arguments.length === 1 &&
-		node.callee.argument.callee.type === 'MemberExpression' &&
-		node.callee.argument.callee.object.type === 'Identifier' &&
-		node.callee.argument.callee.object.name === '$' &&
-		node.callee.argument.callee.property.type === 'Identifier' &&
-		node.callee.argument.callee.property.name === name
+		(callee.type === 'Identifier' && callee.name === `$.${name}`) ||
+		(callee.type === 'MemberExpression' &&
+			!callee.computed &&
+			callee.object.type === 'Identifier' &&
+			callee.object.name === '$' &&
+			callee.property.type === 'Identifier' &&
+			callee.property.name === name)
 	);
 }
 
 /**
- * Returns `true` if no code in the same async function executes after `node` finishes evaluating.
+ * Matches internal compiler calls that don't read reactive state or component/SSR context
+ * (`$.escape(...)`, `$.html(...)`, or `$$renderer.push(...)` with a non-function argument).
+ * @param {ESTree.CallExpression} node
+ */
+function is_context_free_internal_call(node) {
+	const callee = node.callee;
+
+	const name =
+		callee.type === 'Identifier'
+			? callee.name
+			: callee.type === 'MemberExpression' &&
+				  !callee.computed &&
+				  callee.object.type === 'Identifier' &&
+				  callee.property.type === 'Identifier'
+				? `${callee.object.name}.${callee.property.name}`
+				: null;
+
+	if (name === '$.escape' || name === '$.html') {
+		return true;
+	}
+
+	if (
+		name === '$$renderer.push' &&
+		node.arguments.length === 1 &&
+		node.arguments[0].type !== 'ArrowFunctionExpression' &&
+		node.arguments[0].type !== 'FunctionExpression'
+	) {
+		return true;
+	}
+
+	return false;
+}
+
+/**
+ * Returns `true` if evaluating `node` is guaranteed not to read reactive state,
+ * access component/SSR context, or invoke user code.
+ * @param {ESTree.Node | null | undefined} node
+ * @returns {boolean}
+ */
+function is_context_free(node) {
+	if (!node) return true;
+
+	switch (node.type) {
+		case 'Literal':
+		case 'Identifier':
+		case 'FunctionExpression':
+		case 'ArrowFunctionExpression':
+			return true;
+
+		case 'AssignmentExpression':
+			return node.left.type === 'Identifier' && is_context_free(node.right);
+
+		case 'UnaryExpression':
+			return node.operator !== 'delete' && is_context_free(node.argument);
+
+		case 'BinaryExpression':
+		case 'LogicalExpression':
+			return is_context_free(node.left) && is_context_free(node.right);
+
+		case 'ConditionalExpression':
+			return (
+				is_context_free(node.test) &&
+				is_context_free(node.consequent) &&
+				is_context_free(node.alternate)
+			);
+
+		case 'ArrayExpression':
+			return node.elements.every(
+				(el) => el === null || (el.type !== 'SpreadElement' && is_context_free(el))
+			);
+
+		case 'ObjectExpression':
+			return node.properties.every(
+				(prop) =>
+					prop.type === 'Property' &&
+					(!prop.computed || is_context_free(prop.key)) &&
+					is_context_free(prop.value)
+			);
+
+		case 'TemplateLiteral':
+		case 'SequenceExpression':
+			return node.expressions.every(is_context_free);
+
+		case 'CallExpression':
+			return (
+				is_context_free_internal_call(node) &&
+				node.arguments.every((arg) => arg.type !== 'SpreadElement' && is_context_free(arg))
+			);
+
+		default:
+			return false;
+	}
+}
+
+/**
+ * @param {ESTree.Statement} stmt
+ * @returns {boolean}
+ */
+function is_context_free_statement(stmt) {
+	switch (stmt.type) {
+		case 'EmptyStatement':
+			return true;
+		case 'ExpressionStatement':
+			return is_context_free(stmt.expression);
+		case 'ReturnStatement':
+			return is_context_free(stmt.argument);
+		default:
+			return false;
+	}
+}
+
+/**
+ * Returns `true` if any code executing after `node` in the same async function
+ * might read reactive state, access component/SSR context, or invoke user code.
  * @param {ESTree.Node[]} path
  * @param {ESTree.Node} node
  * @returns {boolean}
  */
-function is_last_evaluated(path, node) {
+function needs_context_after(path, node) {
 	let i = path.length;
 
 	while (i--) {
 		const parent = path[i];
 
 		switch (parent.type) {
-			case 'ArrayExpression':
-				if (node !== parent.elements.at(-1)) return false;
-				break;
-
-			case 'AssignmentExpression':
-				// left is evaluated before right; destructuring, member setters, and compound operators execute after right
-				if (node === parent.left || parent.left.type !== 'Identifier' || parent.operator !== '=') {
-					return false;
+			case 'ArrayExpression': {
+				const index = parent.elements.indexOf(/** @type {any} */ (node));
+				for (let j = index + 1; j < parent.elements.length; j++) {
+					const el = parent.elements[j];
+					if (el !== null && (el.type === 'SpreadElement' || !is_context_free(el))) {
+						return true;
+					}
 				}
 				break;
+			}
 
+			case 'AssignmentExpression':
+				// destructuring or member-expression setters run after `right`
+				if (parent.left.type !== 'Identifier') return true;
+				if (node === parent.left && !is_context_free(parent.right)) return true;
+				break;
+
+			case 'BinaryExpression':
 			case 'LogicalExpression':
-				if (node === parent.left) return false;
+				if (node === parent.left && !is_context_free(parent.right)) return true;
+				break;
+
+			case 'UnaryExpression':
+				if (parent.operator === 'delete') return true;
 				break;
 
 			case 'ConditionalExpression':
-				if (node === parent.test) return false;
+				if (
+					node === parent.test &&
+					(!is_context_free(parent.consequent) || !is_context_free(parent.alternate))
+				) {
+					return true;
+				}
 				break;
+
+			case 'CallExpression': {
+				if (!is_context_free_internal_call(parent)) return true;
+				const index = parent.arguments.indexOf(/** @type {any} */ (node));
+				for (let j = index + 1; j < parent.arguments.length; j++) {
+					const arg = parent.arguments[j];
+					if (arg.type === 'SpreadElement' || !is_context_free(arg)) return true;
+				}
+				break;
+			}
 
 			case 'MemberExpression':
-				return false;
+				return true;
 
-			case 'ObjectExpression':
-				if (node !== parent.properties.at(-1)) return false;
+			case 'ObjectExpression': {
+				const index = parent.properties.indexOf(/** @type {any} */ (node));
+				for (let j = index + 1; j < parent.properties.length; j++) {
+					const prop = parent.properties[j];
+					if (
+						prop.type !== 'Property' ||
+						(prop.computed && !is_context_free(prop.key)) ||
+						!is_context_free(prop.value)
+					) {
+						return true;
+					}
+				}
 				break;
+			}
 
 			case 'Property':
-				if (node === parent.key) return false;
+				if (node === parent.key && !is_context_free(parent.value)) return true;
 				break;
 
-			case 'SequenceExpression':
-				if (node !== parent.expressions.at(-1)) return false;
+			case 'SequenceExpression': {
+				const index = parent.expressions.indexOf(/** @type {any} */ (node));
+				for (let j = index + 1; j < parent.expressions.length; j++) {
+					if (!is_context_free(parent.expressions[j])) return true;
+				}
 				break;
+			}
+
+			case 'TemplateLiteral': {
+				const index = parent.expressions.indexOf(/** @type {any} */ (node));
+				for (let j = index + 1; j < parent.expressions.length; j++) {
+					if (!is_context_free(parent.expressions[j])) return true;
+				}
+				break;
+			}
 
 			case 'ChainExpression':
 				break;
@@ -190,34 +361,38 @@ function is_last_evaluated(path, node) {
 						ancestor.finalizer &&
 						path[j + 1] !== ancestor.finalizer
 					) {
-						return false;
+						return true;
 					}
 				}
-				return true;
+				return false;
 
-			case 'BlockStatement':
-				if (node !== parent.body.at(-1)) return false;
+			case 'BlockStatement': {
+				const index = parent.body.indexOf(/** @type {any} */ (node));
+				for (let j = index + 1; j < parent.body.length; j++) {
+					if (!is_context_free_statement(parent.body[j])) return true;
+				}
 				break;
+			}
 
 			case 'IfStatement':
-				if (node === parent.test) return false;
+				if (node === parent.test) return true;
 				break;
 
 			case 'TryStatement':
-				if (parent.finalizer && node !== parent.finalizer) return false;
+				if (parent.finalizer && node !== parent.finalizer) return true;
 				break;
 
 			case 'CatchClause':
 				break;
 
 			default:
-				return false;
+				return true;
 		}
 
 		node = parent;
 	}
 
-	return true;
+	return false;
 }
 
 /**

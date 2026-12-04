@@ -111,20 +111,23 @@ export function pop() {
  * `await a + b()` becomes `(await $.save(a))() + b()`, meaning `b()` will have access
  * to the context of its component.
  * @template T
- * @param {Promise<T>} promise
+ * @param {T | Promise<T>} value
  * @returns {Promise<() => T>}
  */
-export async function save(promise) {
+export async function save(value) {
 	var previous_context = ssr_context;
+	// `await` reads a thenable's `then` synchronously, which may read context,
+	// so read it while `ssr_context` is still active
+	var promise = Promise.resolve(value);
 	// the context restored by an earlier `save` in this expression must not
 	// outlive the synchronous segment that is about to end at this `await`
 	unsave();
-	var value = await promise;
+	var resolved = await promise;
 
 	return () => {
 		ssr_context = previous_context;
 		restored = true;
-		return value;
+		return resolved;
 	};
 }
 

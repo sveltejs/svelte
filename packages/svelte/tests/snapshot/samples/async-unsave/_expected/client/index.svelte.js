@@ -33,13 +33,7 @@ export default function Async_unsave($$anchor, $$props) {
 			let f;
 
 			var promises = $.run([
-				async () => a = await $.async_derived(async () => {
-					try {
-						return (await $.save(1))() + 2;
-					} finally {
-						$.unsave();
-					}
-				}),
+				async () => a = await $.async_derived(async () => await 1 + 2),
 				() => $$promises[1].promise,
 				async () => computed_const = await $.async_derived(async () => {
 					try {
@@ -50,38 +44,16 @@ export default function Async_unsave($$anchor, $$props) {
 						$.unsave();
 					}
 				}),
-
-				async () => c = await $.async_derived(async () => {
-					try {
-						return (await $.save(1))() + 2;
-					} finally {
-						$.unsave();
-					}
-				}),
-
+				async () => c = await $.async_derived(async () => await 1 + 2),
 				async () => {
 					try {
-						d = (await $.save($.async_derived(async () => {
-							try {
-								return (await $.save(1))() + 2;
-							} finally {
-								$.unsave();
-							}
-						})))();
-
+						d = (await $.save($.async_derived(async () => await 1 + 2)))();
 						e = (await $.save(3))();
 					} finally {
 						$.unsave();
 					}
 				},
-
-				async () => {
-					try {
-						return f = (await $.save(1))() + 2;
-					} finally {
-						$.unsave();
-					}
-				}
+				async () => f = await 1 + 2
 			]);
 
 			var p_1 = root();

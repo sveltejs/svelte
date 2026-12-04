@@ -11,15 +11,7 @@ export default function Async_unsave($$renderer, $$props) {
 		]);
 
 		$$renderer.push(`<p>`);
-
-		$$renderer.async([$$promises[0]], ($$renderer) => $$renderer.push(async () => {
-			try {
-				return $.escape((await $.save(fn()))());
-			} finally {
-				$.unsave();
-			}
-		}));
-
+		$$renderer.async([$$promises[0]], ($$renderer) => $$renderer.push(async () => $.escape(await fn())));
 		$$renderer.push(`</p> `);
 
 		$$renderer.async([$$promises[1]], async ($$renderer) => {
@@ -54,13 +46,7 @@ export default function Async_unsave($$renderer, $$props) {
 			let f;
 
 			var promises = $$renderer.run([
-				async () => {
-					try {
-						return a = (await $.save(1))() + 2;
-					} finally {
-						$.unsave();
-					}
-				},
+				async () => a = await 1 + 2,
 				() => $$promises[1],
 				async () => {
 					try {
@@ -69,38 +55,16 @@ export default function Async_unsave($$renderer, $$props) {
 						$.unsave();
 					}
 				},
-
-				async () => c = await $.async_derived(async () => {
-					try {
-						return (await $.save(1))() + 2;
-					} finally {
-						$.unsave();
-					}
-				}),
-
+				async () => c = await $.async_derived(async () => await 1 + 2),
 				async () => {
 					try {
-						d = (await $.save($.async_derived(async () => {
-							try {
-								return (await $.save(1))() + 2;
-							} finally {
-								$.unsave();
-							}
-						})))();
-
+						d = (await $.save($.async_derived(async () => await 1 + 2)))();
 						e = (await $.save(3))();
 					} finally {
 						$.unsave();
 					}
 				},
-
-				async () => {
-					try {
-						return f = (await $.save(1))() + 2;
-					} finally {
-						$.unsave();
-					}
-				}
+				async () => f = await 1 + 2
 			]);
 
 			$$renderer.push(`<p>`);
