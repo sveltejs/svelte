@@ -140,6 +140,33 @@ export function set_checked(element, checked) {
 }
 
 /**
+ * @param {HTMLSelectElement} select
+ * @param {any} value
+ */
+export function set_multiple(select, value) {
+	// a string sets the attribute, so it's present even when empty
+	var multiple = typeof value === 'string' || !!value;
+
+	if (select.multiple === multiple) {
+		return;
+	}
+
+	select.multiple = multiple;
+
+	if (!multiple) return;
+
+	// options are parsed while the select is still single, which collapses their
+	// selectedness to the last one. re-adding the attribute restores it, unlike
+	// setting `selected`, which dirties the option and blocks `defaultValue`
+	for (var option of select.options) {
+		if (option.defaultSelected && !option.selected) {
+			remove_attribute(option, 'selected');
+			set_attribute_op(option, 'selected', '');
+		}
+	}
+}
+
+/**
  * Applies the default checked property without influencing the current checked property.
  * @param {HTMLInputElement} element
  * @param {boolean} checked
@@ -366,6 +393,12 @@ function set_attributes(
 				// for the <option value={undefined}> case, so we're not losing any functionality here.
 				// @ts-ignore
 				element.value = element.__value = '';
+				current[key] = value;
+				continue;
+			}
+
+			if (is_select_element && key === 'multiple' && current_renderer == null) {
+				set_multiple(/** @type {HTMLSelectElement} */ (element), value);
 				current[key] = value;
 				continue;
 			}
