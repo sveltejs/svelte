@@ -166,8 +166,14 @@ export function set_untracked_writes(value) {
  **/
 export let write_version = 1;
 
-/** @type {number} Used to version each read of a source of derived to avoid duplicating dependencies inside a reaction */
+/**
+ * @type {number} The version of the current reaction run, which it gives each source or derived it reads
+ * to avoid duplicating dependencies. Every run gets a new one, and a run that ends restores the one it replaced
+ */
 let read_version = 0;
+
+/** @type {number} The `read_version` of the latest reaction run */
+let last_read_version = 0;
 
 export let update_version = read_version;
 
@@ -649,6 +655,7 @@ export function update_reaction(reaction) {
 	var previous_component_context = component_context;
 	var previous_untracking = untracking;
 	var previous_update_version = update_version;
+	var previous_read_version = read_version;
 
 	var flags = reaction.f;
 
@@ -661,7 +668,7 @@ export function update_reaction(reaction) {
 	current_sources = null;
 	set_component_context(reaction.ctx);
 	untracking = false;
-	update_version = ++read_version;
+	update_version = read_version = ++last_read_version;
 
 	var previous_abort_controller = abort_controller;
 	abort_controller = null;
@@ -696,27 +703,7 @@ export function update_reaction(reaction) {
 			}
 		}
 
-		// If we are returning to an previous reaction then
-		// we need to increment the read version to ensure that
-		// any dependencies in this reaction aren't marked with
-		// the same version
 		if (previous_reaction !== null && previous_reaction !== reaction) {
-			read_version++;
-
-			// update the `rv` of the previous reaction's deps — both existing and new —
-			// so that they are not added again
-			if (previous_reaction.deps !== null) {
-				for (let i = 0; i < previous_skipped_deps; i += 1) {
-					previous_reaction.deps[i].rv = read_version;
-				}
-			}
-
-			if (previous_deps !== null) {
-				for (const dep of previous_deps) {
-					dep.rv = read_version;
-				}
-			}
-
 			if (untracked_writes !== null) {
 				if (previous_untracked_writes === null) {
 					previous_untracked_writes = untracked_writes;
@@ -767,6 +754,7 @@ export function update_reaction(reaction) {
 		set_component_context(previous_component_context);
 		untracking = previous_untracking;
 		update_version = previous_update_version;
+		read_version = previous_read_version;
 		abort_controller = previous_abort_controller;
 	}
 }
@@ -967,8 +955,10 @@ function update_record(reaction, flags, length, value, error) {
 		if (new_deps !== null) {
 			// the edges may be a run's `deps` as well, see `update_dependencies`
 			reaction.edges = edges = edges.slice();
+			var known = new Set(edges);
 			for (dep of new_deps) {
-				if (!includes.call(edges, dep)) {
+				if (!known.has(dep)) {
+					known.add(dep);
 					edges.push(dep);
 					if (tracking) (dep.reactions ??= []).push(reaction);
 				}
@@ -1204,11 +1194,28 @@ export function prune_edges(effect) {
 	if (edges === deps || has_batch_record(effect)) return;
 
 	// (the edges are a superset of `deps`, so nothing needs to be connected)
+	var kept = new Set(deps);
+
 	for (var dep of /** @type {Value[]} */ (edges)) {
-		if (deps === null || !includes.call(deps, dep)) remove_reaction(effect, dep);
+		if (!kept.has(dep)) remove_reaction(effect, dep);
 	}
 
 	effect.edges = deps;
+}
+
+/**
+ * Whether the current run of the active reaction read `signal` already
+ * @param {Value} signal
+ * @param {Value[] | null} deps
+ */
+function has_read(signal, deps) {
+	if (new_deps !== null && includes.call(new_deps, signal)) return true;
+
+	for (var i = 0; i < skipped_deps; i++) {
+		if (/** @type {Value[]} */ (deps)[i] === signal) return true;
+	}
+
+	return false;
 }
 
 /**
@@ -1436,18 +1443,24 @@ export function get(signal) {
 
 			if ((active_reaction.f & REACTION_IS_UPDATING) !== 0) {
 				// we're in the effect init/update cycle
-				if (signal.rv < read_version) {
+				var rv = signal.rv;
+
+				if (rv !== read_version) {
 					signal.rv = read_version;
 
-					// If the signal is accessing the same dependencies in the same
-					// order as it did last time, increment `skipped_deps`
-					// rather than updating `new_deps`, which creates GC cost
-					if (new_deps === null && deps !== null && deps[skipped_deps] === signal) {
-						skipped_deps++;
-					} else if (new_deps === null) {
-						new_deps = [signal];
-					} else {
-						new_deps.push(signal);
+					// A higher `rv` means that a reaction that ran inside this one read the signal last,
+					// so this run may have read it before that
+					if (rv < read_version || !has_read(signal, deps)) {
+						// If the signal is accessing the same dependencies in the same
+						// order as it did last time, increment `skipped_deps`
+						// rather than updating `new_deps`, which creates GC cost
+						if (new_deps === null && deps !== null && deps[skipped_deps] === signal) {
+							skipped_deps++;
+						} else if (new_deps === null) {
+							new_deps = [signal];
+						} else {
+							new_deps.push(signal);
+						}
 					}
 				}
 			} else {

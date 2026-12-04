@@ -2682,6 +2682,40 @@ describe('signals', () => {
 		};
 	});
 
+	test('a reaction does not duplicate a dependency that a nested reaction read in between', () => {
+		const a = state(0);
+		const b = state(0);
+		let outer!: Effect;
+		let runs = 0;
+
+		const destroy = effect_root(() => {
+			outer = render_effect(() => {
+				runs++;
+				$.get(a);
+				$.get(b);
+
+				render_effect(() => {
+					$.get(a);
+				});
+
+				$.get(a);
+				$.get(b);
+			});
+		});
+
+		return () => {
+			flushSync();
+			assert.deepEqual(outer.deps, [a, b]);
+
+			flushSync(() => set(b, 1));
+			assert.equal(runs, 2);
+			assert.deepEqual(outer.deps, [a, b]);
+			assert.equal(b.reactions?.length, 1);
+
+			destroy();
+		};
+	});
+
 	// https://github.com/sveltejs/svelte/issues/18414
 	test('a reaction that throws after first-reading a fresh derived does not leak it', () => {
 		const src = state(0);
