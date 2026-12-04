@@ -4,6 +4,41 @@ import { walk } from 'zimmerframe';
 import * as b from '#compiler/builders';
 
 /**
+ * Wraps an async function body so that any `await` whose result is followed by
+ * more code (plus every subsequent `await` in the same function) is pickled with
+ * `(await $.save(...))()`, and if any `await` was pickled, wraps the body in
+ * `try { ... } finally { $.unsave(); }` so the restored context cannot leak into
+ * foreign microtasks or concurrent SSR renders.
+ *
+ * @param {ESTree.Expression | ESTree.BlockStatement} body
+ * @param {ESTree.Pattern[]} [params]
+ * @returns {ESTree.ArrowFunctionExpression}
+ */
+export function async_arrow(body, params = []) {
+	const result = pickle_awaits(body);
+
+	if (!result.pickled) {
+		return b.arrow(params, result.body, true);
+	}
+
+	const block =
+		result.body.type === 'BlockStatement' ? result.body : b.block([b.return(result.body)]);
+
+	return b.arrow(
+		params,
+		b.block([
+			{
+				type: 'TryStatement',
+				block,
+				handler: null,
+				finalizer: b.block([b.stmt(b.call('$.unsave'))])
+			}
+		]),
+		true
+	);
+}
+
+/**
  * Walks an async function body (stopping at nested function boundaries) and wraps
  * any `await` that isn't the last evaluated expression — as well as every `await`
  * that follows a pickled one — in `(await $.save(...))()`.
@@ -15,7 +50,7 @@ import * as b from '#compiler/builders';
  * @param {T} body
  * @returns {{ body: T, pickled: boolean }}
  */
-export function pickle_awaits(body) {
+function pickle_awaits(body) {
 	let pickled = false;
 
 	const result = /** @type {T} */ (
@@ -112,18 +147,14 @@ function is_last_evaluated(path, node) {
 				break;
 
 			case 'AssignmentExpression':
-				// left is evaluated before right; destructuring patterns also execute after right
-				if (node === parent.left || parent.left.type !== 'Identifier') return false;
+				// left is evaluated before right; destructuring, member setters, and compound operators execute after right
+				if (node === parent.left || parent.left.type !== 'Identifier' || parent.operator !== '=') {
+					return false;
+				}
 				break;
 
-			case 'BinaryExpression':
 			case 'LogicalExpression':
 				if (node === parent.left) return false;
-				break;
-
-			case 'CallExpression':
-			case 'NewExpression':
-				if (node !== parent.arguments.at(-1)) return false;
 				break;
 
 			case 'ConditionalExpression':
@@ -142,10 +173,6 @@ function is_last_evaluated(path, node) {
 				break;
 
 			case 'SequenceExpression':
-				if (node !== parent.expressions.at(-1)) return false;
-				break;
-
-			case 'TemplateLiteral':
 				if (node !== parent.expressions.at(-1)) return false;
 				break;
 

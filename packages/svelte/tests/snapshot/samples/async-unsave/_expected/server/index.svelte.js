@@ -11,13 +11,34 @@ export default function Async_unsave($$renderer, $$props) {
 		]);
 
 		$$renderer.push(`<p>`);
-		$$renderer.async([$$promises[0]], ($$renderer) => $$renderer.push(async () => $.escape(await fn())));
+
+		$$renderer.async([$$promises[0]], ($$renderer) => $$renderer.push(async () => {
+			try {
+				return $.escape((await $.save(fn()))());
+			} finally {
+				$.unsave();
+			}
+		}));
+
 		$$renderer.push(`</p> `);
 
 		$$renderer.async([$$promises[1]], async ($$renderer) => {
-			const [$$0, $$1] = (await $.save(Promise.all([(async () => (await $.save(obj))().b)(), 3])))();
+			try {
+				const [$$0, $$1] = (await $.save(Promise.all([
+					(async () => {
+						try {
+							return (await $.save(obj))().b;
+						} finally {
+							$.unsave();
+						}
+					})(),
+					3
+				])))();
 
-			$$renderer.push(`<div${$.attr_style('', { color: `${$.stringify($$0)} ${$.stringify($$1)}` })}></div>`);
+				$$renderer.push(`<div${$.attr_style('', { color: `${$.stringify($$0)} ${$.stringify($$1)}` })}></div>`);
+			} finally {
+				$.unsave();
+			}
 		});
 
 		$$renderer.push(` `);
@@ -33,15 +54,53 @@ export default function Async_unsave($$renderer, $$props) {
 			let f;
 
 			var promises = $$renderer.run([
-				async () => a = (await $.save(1))() + 2,
-				() => $$promises[1],
-				async () => ({ b = 1 } = (await $.save(obj))()),
-				async () => c = await $.async_derived(async () => (await $.save(1))() + 2),
 				async () => {
-					d = (await $.save($.async_derived(async () => (await $.save(1))() + 2)))();
-					e = (await $.save(3))();
+					try {
+						return a = (await $.save(1))() + 2;
+					} finally {
+						$.unsave();
+					}
 				},
-				async () => f = (await $.save(1))() + 2
+				() => $$promises[1],
+				async () => {
+					try {
+						return { b = 1 } = (await $.save(obj))();
+					} finally {
+						$.unsave();
+					}
+				},
+
+				async () => c = await $.async_derived(async () => {
+					try {
+						return (await $.save(1))() + 2;
+					} finally {
+						$.unsave();
+					}
+				}),
+
+				async () => {
+					try {
+						d = (await $.save($.async_derived(async () => {
+							try {
+								return (await $.save(1))() + 2;
+							} finally {
+								$.unsave();
+							}
+						})))();
+
+						e = (await $.save(3))();
+					} finally {
+						$.unsave();
+					}
+				},
+
+				async () => {
+					try {
+						return f = (await $.save(1))() + 2;
+					} finally {
+						$.unsave();
+					}
+				}
 			]);
 
 			$$renderer.push(`<p>`);

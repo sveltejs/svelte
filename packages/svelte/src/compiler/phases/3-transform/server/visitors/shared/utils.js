@@ -14,7 +14,7 @@ import * as b from '#compiler/builders';
 import { sanitize_template_string } from '../../../../../utils/sanitize_template_string.js';
 import { regex_whitespaces_strict } from '../../../../patterns.js';
 import { has_await_expression } from '../../../../../utils/ast.js';
-import { pickle_awaits } from '../../../shared/transform-async.js';
+import { async_arrow } from '../../../shared/transform-async.js';
 
 /** Opens an if/each block, so that we can remove nodes in the case of a mismatch */
 export const block_open = b.literal(BLOCK_OPEN);
@@ -88,10 +88,7 @@ export function process_children(nodes, { visit, state }) {
 
 			let call = b.call(
 				'$$renderer.push',
-				b.thunk(
-					node.metadata.expression.has_await ? pickle_awaits(escaped).body : escaped,
-					node.metadata.expression.has_await
-				)
+				node.metadata.expression.has_await ? async_arrow(escaped) : b.thunk(escaped)
 			);
 
 			const blockers = node.metadata.expression.blockers();
@@ -338,11 +335,9 @@ export function create_child(statements, blockers, has_await) {
 	}
 
 	const block = b.block(statements);
-	const fn = b.arrow(
-		[b.id('$$renderer')],
-		has_await ? pickle_awaits(block).body : block,
-		has_await
-	);
+	const fn = has_await
+		? async_arrow(block, [b.id('$$renderer')])
+		: b.arrow([b.id('$$renderer')], block);
 
 	return blockers.elements.length > 0
 		? [b.stmt(b.call('$$renderer.async', blockers, fn))]
@@ -360,11 +355,9 @@ export function create_child_block(statements, blockers, has_await) {
 	}
 
 	const block = b.block(statements);
-	const fn = b.arrow(
-		[b.id('$$renderer')],
-		has_await ? pickle_awaits(block).body : block,
-		has_await
-	);
+	const fn = has_await
+		? async_arrow(block, [b.id('$$renderer')])
+		: b.arrow([b.id('$$renderer')], block);
 
 	return blockers.elements.length > 0
 		? [b.stmt(b.call('$$renderer.async_block', blockers, fn))]
@@ -427,7 +420,7 @@ export class PromiseOptimiser {
 			this.expressions.map((expression) => {
 				return expression.type === 'AwaitExpression' && !has_await_expression(expression.argument)
 					? expression.argument
-					: b.call(b.thunk(pickle_awaits(expression).body, true));
+					: b.call(async_arrow(expression));
 			})
 		);
 

@@ -6,7 +6,7 @@
 import * as b from '#compiler/builders';
 import { dev } from '../../../state.js';
 import { is_simple_expression } from '../../../utils/ast.js';
-import { pickle_awaits } from '../shared/transform-async.js';
+import { async_arrow } from '../shared/transform-async.js';
 import {
 	PROPS_IS_LAZY_INITIAL,
 	PROPS_IS_IMMUTABLE,
@@ -136,27 +136,7 @@ export function is_prop_source(binding, state) {
  * @param {Expression | BlockStatement} body
  */
 export function async_thunk(body) {
-	const result = pickle_awaits(body);
-
-	if (!result.pickled) {
-		return b.arrow([], result.body, true);
-	}
-
-	const block =
-		result.body.type === 'BlockStatement' ? result.body : b.block([b.return(result.body)]);
-
-	return b.arrow(
-		[],
-		b.block([
-			{
-				type: 'TryStatement',
-				block,
-				handler: null,
-				finalizer: b.block([b.stmt(b.call('$.unsave'))])
-			}
-		]),
-		true
-	);
+	return async_arrow(body);
 }
 
 /**
