@@ -54,6 +54,7 @@ import {
 	current_batch,
 	first_batch,
 	flushSync,
+	is_eager,
 	push_teardown_context,
 	teardown_context,
 	view_batch,
@@ -542,7 +543,7 @@ function abort_replaced(reaction, flags) {
 	var is_derived = (flags & DERIVED) !== 0;
 
 	// a teardown's run of a derived doesn't replace anything (see `teardown_view`)
-	if (is_derived && is_destroying_effect) return;
+	if (is_derived && is_destroying_effect && !is_eager) return;
 
 	var real = batch === null || !batch.is_fork;
 
@@ -811,7 +812,7 @@ function update_dependencies(reaction, flags, value, error) {
 		abort_controller = null;
 	}
 
-	if ((flags & DERIVED) !== 0 && is_destroying_effect) {
+	if ((flags & DERIVED) !== 0 && is_destroying_effect && !is_eager) {
 		// The run belongs to the teardown's view of the world (see `teardown_view`).
 		// Its value can't be more recent than what it read
 		var wv = 0;
@@ -1340,6 +1341,10 @@ export function update_effect(effect) {
 		}
 
 		execute_effect_teardown(effect);
+
+		// A teardown may have destroyed this effect or one of its ancestors.
+		if ((effect.f & DESTROYED) !== 0) return;
+
 		var teardown = update_reaction(effect);
 		effect.teardown = typeof teardown === 'function' ? teardown : null;
 
@@ -1413,6 +1418,7 @@ export function settled() {
 export function get(signal) {
 	var flags = signal.f;
 	var is_derived = (flags & DERIVED) !== 0;
+	var should_connect = false;
 
 	captured_signals?.add(signal);
 
@@ -1427,6 +1433,10 @@ export function get(signal) {
 		var destroyed = active_effect !== null && (active_effect.f & DESTROYED) !== 0;
 
 		if (!destroyed && (current_sources === null || !current_sources.has(signal))) {
+			// Only connect deriveds when this read is recorded by a connected reaction.
+			should_connect =
+				is_derived && (signal.f & CONNECTED) === 0 && (active_reaction.f & CONNECTED) !== 0;
+
 			var deps = active_reaction.deps;
 
 			if ((active_reaction.f & REACTION_IS_UPDATING) !== 0) {
@@ -1515,7 +1525,7 @@ export function get(signal) {
 		}
 	}
 
-	if (is_destroying_effect) {
+	if (is_destroying_effect && !is_eager) {
 		// teardowns have their own view of the world; nothing read here is recorded
 		var held = teardown_view(signal);
 
@@ -1534,13 +1544,6 @@ export function get(signal) {
 
 	if (is_derived) {
 		var derived = /** @type {Derived} */ (signal);
-
-		// connect disconnected deriveds when reading them inside a connected reaction
-		var should_connect =
-			(derived.f & CONNECTED) === 0 &&
-			!untracking &&
-			active_reaction !== null &&
-			(active_reaction.f & CONNECTED) !== 0;
 
 		var is_new = (derived.f & REACTION_RAN) === 0;
 

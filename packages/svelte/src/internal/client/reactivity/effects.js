@@ -32,7 +32,6 @@ import {
 	HEAD_EFFECT,
 	MAYBE_DIRTY,
 	EFFECT_PRESERVED,
-	USER_EFFECT,
 	ASYNC,
 	CONNECTED,
 	MANAGED_EFFECT,
@@ -239,7 +238,7 @@ export function user_effect(fn) {
  * @param {() => void | (() => void)} fn
  */
 export function create_user_effect(fn) {
-	return create_effect(EFFECT | USER_EFFECT, fn);
+	return create_effect(EFFECT, fn);
 }
 
 /**
@@ -254,7 +253,7 @@ export function user_pre_effect(fn) {
 			value: '$effect.pre'
 		});
 	}
-	return create_effect(RENDER_EFFECT | USER_EFFECT, fn);
+	return create_effect(RENDER_EFFECT, fn);
 }
 
 /**
@@ -460,6 +459,9 @@ export function branch(fn) {
 export function execute_effect_teardown(effect) {
 	var teardown = effect.teardown;
 	if (teardown !== null) {
+		// Destroying the effect from its own teardown must not call it again.
+		effect.teardown = null;
+
 		const previously_destroying_effect = is_destroying_effect;
 		const previous_teardown_version = teardown_version;
 		const previous_teardown_context = teardown_context;

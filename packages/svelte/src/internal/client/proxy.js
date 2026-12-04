@@ -22,8 +22,8 @@ import {
 	check_mutation,
 	unchecked_set,
 	unchecked_increment,
-	flush_eager_effects,
-	set_eager_effects_deferred
+	defer_eager_effects,
+	flush_deferred_eager_effects
 } from './reactivity/sources.js';
 import { COMPONENT_SYMBOL, PROXY_PATH_SYMBOL, STATE_SYMBOL } from '#client/constants';
 import { UNINITIALIZED } from '../../constants.js';
@@ -31,7 +31,7 @@ import * as e from './errors.js';
 import { tag } from './dev/tracing.js';
 import { get_error } from '../shared/dev.js';
 import { tracing_mode_flag } from '../flags/index.js';
-import { batch_values, teardown_context } from './reactivity/batch.js';
+import { batch_values, is_eager, teardown_context } from './reactivity/batch.js';
 
 // TODO move all regexes into shared module?
 const regex_is_valid_identifier = /^[a-zA-Z_$][a-zA-Z_$0-9]*$/;
@@ -54,7 +54,7 @@ function batch_value(source) {
  */
 function observed_value(source) {
 	var entry =
-		is_destroying_effect && source.wv <= teardown_version
+		is_destroying_effect && !is_eager && source.wv <= teardown_version
 			? teardown_context?.reverted_values.get(source)
 			: undefined;
 
@@ -477,10 +477,12 @@ function inspectable_array(array) {
 			 * @param {any[]} args
 			 */
 			return function (...args) {
-				set_eager_effects_deferred();
-				var result = value.apply(this, args);
-				flush_eager_effects();
-				return result;
+				defer_eager_effects();
+				try {
+					return value.apply(this, args);
+				} finally {
+					flush_deferred_eager_effects();
+				}
 			};
 		}
 	});
