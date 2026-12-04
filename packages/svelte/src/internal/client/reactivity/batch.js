@@ -1531,13 +1531,7 @@ export class Batch {
 			return;
 		}
 
-		// 2. Outside active traversal, dependency versions decide unless the effect is
-		//    currently mid-run (otherwise `update_dependencies` would record the new version).
-		if ((effect.f & REACTION_IS_UPDATING) === 0) {
-			status = MAYBE_DIRTY;
-		}
-
-		// 3. Fast path for the common single-batch sync case: no other batches or active view,
+		// 2. Fast path for the common single-batch sync case: no other batches or active view,
 		//    so we can skip the `#unprocessed` Map round-trip.
 		if (
 			!this.started &&
@@ -1548,6 +1542,12 @@ export class Batch {
 		) {
 			this.#add(effect, status);
 			return;
+		}
+
+		// 3. Outside active traversal, dependency versions decide unless the effect is
+		//    currently mid-run (otherwise `update_dependencies` would record the new version).
+		if ((effect.f & REACTION_IS_UPDATING) === 0) {
+			status = MAYBE_DIRTY;
 		}
 
 		// 4. Any started (deferred) batch, fork, or concurrent-batch case: keep private until processed.
