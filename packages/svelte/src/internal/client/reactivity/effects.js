@@ -460,6 +460,9 @@ export function branch(fn) {
 export function execute_effect_teardown(effect) {
 	var teardown = effect.teardown;
 	if (teardown !== null) {
+		// Destroying the effect from its own teardown must not call it again.
+		effect.teardown = null;
+
 		const previously_destroying_effect = is_destroying_effect;
 		const previous_teardown_version = teardown_version;
 		const previous_teardown_context = teardown_context;
