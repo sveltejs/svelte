@@ -2,7 +2,7 @@
 /** @import { AST } from '#compiler' */
 /** @import { ComponentContext } from '../types' */
 import * as b from '#compiler/builders';
-import { async_thunk } from '../utils.js';
+import { async_arrow } from '../../shared/transform-async.js';
 import { build_expression, add_svelte_meta } from './shared/utils.js';
 
 /**
@@ -32,7 +32,7 @@ export function KeyBlock(node, context) {
 					'$.async',
 					context.state.node,
 					node.metadata.expression.blockers(),
-					has_await ? b.array([async_thunk(expression)]) : b.void0,
+					has_await ? b.array([async_arrow(expression)]) : b.void0,
 					b.arrow(
 						has_await ? [context.state.node, b.id('$$key')] : [context.state.node],
 						b.block([statement])

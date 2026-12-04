@@ -12,9 +12,9 @@ import {
 import { dev } from '../../../../state.js';
 import { extract_paths } from '../../../../utils/ast.js';
 import * as b from '#compiler/builders';
-import { async_thunk } from '../utils.js';
 import { get_value } from './shared/declarations.js';
 import { build_expression, add_svelte_meta } from './shared/utils.js';
+import { async_arrow } from '../../shared/transform-async.js';
 
 /**
  * @param {AST.EachBlock} node
@@ -314,7 +314,7 @@ export function EachBlock(node, context) {
 
 	const has_await = node.metadata.expression.has_await;
 
-	const get_collection = has_await ? async_thunk(collection) : b.thunk(collection);
+	const get_collection = has_await ? async_arrow(collection) : b.thunk(collection);
 	const thunk = has_await ? b.thunk(b.call('$.get', b.id('$$collection'))) : get_collection;
 
 	const render_args = [b.id('$$anchor'), item];

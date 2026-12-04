@@ -129,17 +129,6 @@ export function is_prop_source(binding, state) {
 }
 
 /**
- * An async thunk. Pickles any `await` whose result is followed by more code in
- * the thunk (plus every later `await` in the same thunk), and if any `await` was
- * pickled, wraps the body in `try { ... } finally { $.unsave(); }` so the restored
- * context cannot leak into foreign microtasks that run before the returned promise settles.
- * @param {Expression | BlockStatement} body
- */
-export function async_thunk(body) {
-	return async_arrow(body);
-}
-
-/**
  * Svelte legacy mode should use safe equals in most places, runes mode shouldn't
  * @param {ComponentClientTransformState} state
  * @param {Expression | BlockStatement} expression
@@ -151,7 +140,7 @@ export function create_derived(state, expression, async = false, label) {
 		return b.await(
 			b.call(
 				'$.async_derived',
-				async_thunk(expression),
+				async_arrow(expression),
 				dev && label ? b.literal(label) : undefined
 			)
 		);

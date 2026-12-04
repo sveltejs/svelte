@@ -9,7 +9,8 @@ import { sanitize_template_string } from '../../../../../utils/sanitize_template
 import { regex_directive_name_separator, regex_is_valid_identifier } from '../../../../patterns.js';
 import is_reference from 'is-reference';
 import { dev, is_ignored, locator, component_name } from '../../../../../state.js';
-import { async_thunk, build_getter, is_state_source } from '../../utils.js';
+import { build_getter, is_state_source } from '../../utils.js';
+import { async_arrow } from '../../../shared/transform-async.js';
 
 /**
  * A utility for extracting complex expressions (such as call expressions)
@@ -84,7 +85,7 @@ export class Memoizer {
 		if (this.#async.length === 0) return;
 		// use `b.arrow` rather than `b.thunk` so that deferred async/template effects
 		// always read live bindings rather than a possibly stale snapshot.
-		return b.array(this.#async.map((memo) => async_thunk(memo.expression)));
+		return b.array(this.#async.map((memo) => async_arrow(memo.expression)));
 	}
 
 	sync_values() {

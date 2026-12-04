@@ -2,8 +2,8 @@
 /** @import { ComponentContext } from '../types' */
 import { dev, is_ignored, locator } from '../../../../state.js';
 import * as b from '#compiler/builders';
-import { async_thunk } from '../utils.js';
 import { build_expression } from './shared/utils.js';
+import { async_arrow } from '../../shared/transform-async.js';
 
 /**
  * @param {AST.HtmlTag} node
@@ -55,7 +55,7 @@ export function HtmlTag(node, context) {
 					'$.async',
 					context.state.node,
 					node.metadata.expression.blockers(),
-					has_await ? b.array([async_thunk(expression)]) : b.void0,
+					has_await ? b.array([async_arrow(expression)]) : b.void0,
 					b.arrow(
 						has_await ? [context.state.node, b.id('$$html')] : [context.state.node],
 						b.block([statement])
