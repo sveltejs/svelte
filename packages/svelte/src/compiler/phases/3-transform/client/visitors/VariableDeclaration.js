@@ -26,7 +26,6 @@ export function VariableDeclaration(node, context) {
 				!rune ||
 				rune === '$effect.tracking' ||
 				rune === '$effect.root' ||
-				rune === '$inspect' ||
 				rune === '$inspect.trace' ||
 				rune === '$state.snapshot' ||
 				rune === '$state.eager' ||

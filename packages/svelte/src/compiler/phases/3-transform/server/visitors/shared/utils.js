@@ -327,6 +327,23 @@ export function build_getter(node, state) {
  * @param {ArrayExpression} blockers
  * @param {boolean} has_await
  */
+export function create_child(statements, blockers, has_await) {
+	if (blockers.elements.length === 0 && !has_await) {
+		return statements;
+	}
+
+	const fn = b.arrow([b.id('$$renderer')], b.block(statements), has_await);
+
+	return blockers.elements.length > 0
+		? [b.stmt(b.call('$$renderer.async', blockers, fn))]
+		: [b.stmt(b.call('$$renderer.child', fn))];
+}
+
+/**
+ * @param {Statement[]} statements
+ * @param {ArrayExpression} blockers
+ * @param {boolean} has_await
+ */
 export function create_child_block(statements, blockers, has_await) {
 	if (blockers.elements.length === 0 && !has_await) {
 		return statements;
@@ -422,17 +439,7 @@ export class PromiseOptimiser {
 			return statements;
 		}
 
-		const fn = b.arrow(
-			[b.id('$$renderer')],
-			b.block([this.#apply(), ...statements]),
-			this.has_await
-		);
-
-		const blockers = this.blockers();
-
-		return blockers.elements.length > 0
-			? [b.stmt(b.call('$$renderer.async', blockers, fn))]
-			: [b.stmt(b.call('$$renderer.child', fn))];
+		return create_child([this.#apply(), ...statements], this.blockers(), this.has_await);
 	}
 
 	/**
