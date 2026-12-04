@@ -1956,7 +1956,7 @@ function apply(source, entry) {
 let eager_versions = [];
 
 function eager_flush() {
-	flushSync(() => { 
+	flushSync(() => {
 		const eager = eager_versions;
 		eager_versions = [];
 		for (const version of eager) {
