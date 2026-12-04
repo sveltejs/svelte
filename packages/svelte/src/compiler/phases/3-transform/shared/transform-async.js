@@ -106,7 +106,7 @@ export function async_arrow(body, params = []) {
 
 			pending = saved_pending;
 			has_pickled = saved_pickled;
-			if (node.alternate) context.visit(node.alternate);
+			context.visit(node.alternate);
 
 			for (const p of consequent_pending) pending.add(p);
 			has_pickled ||= consequent_pickled;
