@@ -4,7 +4,7 @@
 /** @import { Analysis } from '../../types.js' */
 /** @import { Scope } from '../../scope.js' */
 import * as b from '#compiler/builders';
-import { dev } from '../../../state.js';
+import { dev, runes } from '../../../state.js';
 import { is_simple_expression } from '../../../utils/ast.js';
 import { async_arrow } from '../shared/transform-async.js';
 import {
@@ -130,27 +130,23 @@ export function is_prop_source(binding, state) {
 
 /**
  * Svelte legacy mode should use safe equals in most places, runes mode shouldn't
- * @param {ComponentClientTransformState} state
  * @param {Expression | BlockStatement} expression
- * @param {boolean} [async]
  * @param {string} [label]
  */
-export function create_derived(state, expression, async = false, label) {
-	if (async) {
-		return b.await(
-			b.call(
-				'$.async_derived',
-				async_arrow(expression),
-				dev && label ? b.literal(label) : undefined
-			)
-		);
-	}
-
-	let call = b.call(
-		state.analysis.runes ? '$.derived' : '$.derived_safe_equal',
-		b.thunk(expression)
-	);
+export function create_derived(expression, label) {
+	let call = b.call(runes ? '$.derived' : '$.derived_safe_equal', b.thunk(expression));
 	return dev && label ? b.call('$.tag', call, b.literal(label)) : call;
+}
+
+/**
+ * `$derived(await ...) => `$.async_derived(...)`
+ * @param {Expression | BlockStatement} expression
+ * @param {string} [label]
+ */
+export function create_async_derived(expression, label) {
+	return b.await(
+		b.call('$.async_derived', async_arrow(expression), dev && label ? b.literal(label) : undefined)
+	);
 }
 
 /**

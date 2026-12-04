@@ -4,7 +4,7 @@
 import { dev } from '../../../../state.js';
 import { extract_identifiers } from '../../../../utils/ast.js';
 import * as b from '#compiler/builders';
-import { create_derived } from '../utils.js';
+import { create_async_derived, create_derived } from '../utils.js';
 import { get_value } from './shared/declarations.js';
 import { build_expression } from './shared/utils.js';
 import { add_async_declaration } from './DeclarationTag.js';
@@ -19,12 +19,9 @@ export function ConstTag(node, context) {
 	if (declaration.id.type === 'Identifier') {
 		const init = build_expression(context, declaration.init, node.metadata.expression);
 
-		const expression = create_derived(
-			context.state,
-			init,
-			node.metadata.expression.has_await,
-			declaration.id.name
-		);
+		const expression = node.metadata.expression.has_await
+			? create_async_derived(init, declaration.id.name)
+			: create_derived(init, declaration.id.name);
 
 		context.state.transform[declaration.id.name] = { read: get_value };
 
@@ -70,12 +67,9 @@ export function ConstTag(node, context) {
 					b.return(b.object(identifiers.map((node) => b.prop('init', node, node))))
 				]);
 
-		const expression = create_derived(
-			context.state,
-			block,
-			node.metadata.expression.has_await,
-			'[@const]'
-		);
+		const expression = node.metadata.expression.has_await
+			? create_async_derived(block, '[@const]')
+			: create_derived(block, '[@const]');
 
 		add_const_declaration(context, tmp, expression, node.metadata);
 
