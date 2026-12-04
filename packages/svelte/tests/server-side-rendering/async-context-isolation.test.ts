@@ -193,8 +193,11 @@ describe('concurrent SSR context isolation', () => {
 			<script>
 				import { getContext } from 'svelte';
 				let { gate } = $props();
+				async function coerce() {
+					return \`prefix \${await gate}\`;
+				}
 			</script>
-			<p>{\`prefix \${await gate}\`}</p>
+			<p>{await coerce()}</p>
 			`
 		);
 

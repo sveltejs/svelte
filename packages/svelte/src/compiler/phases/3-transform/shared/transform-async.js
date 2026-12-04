@@ -83,6 +83,13 @@ export function async_arrow(body, params = []) {
 			}
 		},
 
+		TemplateLiteral(node, context) {
+			for (const expression of node.expressions) {
+				context.visit(expression);
+				if (!is_primitive(expression)) tag_pending();
+			}
+		},
+
 		UnaryExpression(node, context) {
 			context.next();
 			if (
