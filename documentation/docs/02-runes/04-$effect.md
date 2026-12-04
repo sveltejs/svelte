@@ -78,7 +78,7 @@ When the teardown function runs, the state change that _caused_ the effect to re
 ```svelte
 <!--- file: App.svelte --->
 <script>
-	let count = $state(0);
+	let count = $state(1);
 
 	$effect(() => {
 		console.log('value in effect:', count);
@@ -87,6 +87,7 @@ When the teardown function runs, the state change that _caused_ the effect to re
 			// changing `count` from 1 to 2 causes the effect
 			// to re-run, but inside here `count` is still `1`
 			console.log('value in teardown:', count);
+			// to see the latest value, wrap it in $state.eager
 			console.log('latest value:', $state.eager(count));
 		};
 	});
