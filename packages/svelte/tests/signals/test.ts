@@ -1,4 +1,6 @@
 import { describe, assert, it } from 'vitest';
+import { setFlagsFromString } from 'node:v8';
+import { runInNewContext } from 'node:vm';
 import { flushSync, fork, tick } from '../../src/index-client';
 import * as $ from '../../src/internal/client/runtime';
 import { push, pop } from '../../src/internal/client/context';
@@ -23,7 +25,7 @@ import type { Derived, Effect, Source, Value } from '../../src/internal/client/t
 import { proxy } from '../../src/internal/client/proxy';
 import { derived, user_derived } from '../../src/internal/client/reactivity/deriveds';
 import { capture, unset_context } from '../../src/internal/client/reactivity/async';
-import { Batch, source_stacks } from '../../src/internal/client/reactivity/batch';
+import { Batch, eager, source_stacks } from '../../src/internal/client/reactivity/batch';
 import { snapshot } from '../../src/internal/shared/clone.js';
 import { SvelteSet } from '../../src/reactivity/set';
 import { CLEAN, CONNECTED, DESTROYED } from '../../src/internal/client/constants';
@@ -2939,6 +2941,128 @@ describe('signals', () => {
 			flushSync();
 			disable_async_mode_flag();
 		}
+	});
+
+	it.each(['effect', 'derived'])('collects eager %s after destruction', async (kind) => {
+		setFlagsFromString('--expose-gc');
+		const gc = runInNewContext('gc') as () => void;
+		setFlagsFromString('--no-expose-gc');
+
+		const external = state(1);
+
+		function create() {
+			const payload = { value: 1 };
+			const ref = new WeakRef(payload);
+			const destroy = effect_root(() => {
+				const fn = () => eager(() => $.get(external) + payload.value);
+				if (kind === 'derived') {
+					const d = derived(fn);
+					render_effect(() => {
+						$.get(d);
+					});
+				} else {
+					render_effect(() => {
+						fn();
+					});
+				}
+			});
+			destroy();
+			return ref;
+		}
+
+		const ref = create();
+		assert.equal(external.reactions, null);
+		// Release dev-mode debugging references to the previous batch.
+		flushSync(() => effect_root(noop)());
+		// WeakRef targets are kept alive until the end of the current job.
+		await new Promise((resolve) => setTimeout(resolve, 0));
+		gc();
+		assert.equal(ref.deref(), undefined);
+	});
+
+	test('multiple eager reads share a version, survive reordered deps, and stop on destruction', () => {
+		const a = state(0);
+		const b = state(10);
+		const trigger = state(0);
+		const extra = state(100);
+		const log: number[] = [];
+		let sum!: Derived<number>;
+
+		const destroy = effect_root(() => {
+			sum = derived(() => {
+				const t = $.get(trigger);
+				if (t > 0) $.get(extra);
+				return eager(() => $.get(a)) + eager(() => $.get(b));
+			});
+			render_effect(() => {
+				log.push($.get(sum));
+			});
+		});
+
+		return () => {
+			assert.deepEqual(log, [10]);
+			// trigger + single shared eager version
+			assert.equal(sum.deps?.length, 2);
+
+			flushSync(() => {
+				set(a, 1);
+				set(trigger, 1);
+			});
+			// trigger + extra + single shared eager version (reused despite reordered deps)
+			assert.equal(sum.deps?.length, 3);
+
+			flushSync(() => set(b, 20));
+			assert.equal($.get(sum), 21);
+			assert.deepEqual(log, [10, 11, 21]);
+
+			// Destroy while an eager version update is still queued.
+			set(a, 2);
+			destroy();
+			flushSync();
+			assert.deepEqual(log, [10, 11, 21]);
+			assert.equal(sum.v, 21);
+			assert.equal(a.reactions, null);
+			assert.equal(b.reactions, null);
+		};
+	});
+
+	test('flushing eager updates during an effect does not leak version into unrelated reaction', () => {
+		const a = state(0);
+		const trigger = state(0);
+		const eager_log: number[] = [];
+		const other_log: number[] = [];
+
+		const destroy = effect_root(() => {
+			render_effect(() => {
+				eager_log.push(eager(() => $.get(a)));
+			});
+
+			effect(() => {
+				const t = $.get(trigger);
+				other_log.push(t);
+				if (t === 1) {
+					set(a, 1);
+					flushSync();
+				}
+			});
+		});
+
+		return () => {
+			flushSync();
+			assert.deepEqual(eager_log, [0]);
+			assert.deepEqual(other_log, [0]);
+
+			flushSync(() => set(trigger, 1));
+			assert.deepEqual(eager_log, [0, 1]);
+			assert.deepEqual(other_log, [0, 1]);
+
+			// Subsequent eager updates must not re-trigger the unrelated effect.
+			flushSync(() => set(a, 2));
+			assert.deepEqual(eager_log, [0, 1, 2]);
+			assert.deepEqual(other_log, [0, 1]);
+
+			destroy();
+		};
 	});
 
 	it('state proxy membership uses fork-local values', () => {

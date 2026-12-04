@@ -63,6 +63,10 @@ export const HAS_ABORT_CONTROLLER = 1 << 27;
 /** The global state of the derived is a value that was assigned to it, rather than a run of it */
 export const ASSIGNED = 1 << 26;
 
+// Flags exclusive to sources
+/** Marks the internal version source created by `$state.eager()` */
+export const EAGER_VERSION = 1 << 28;
+
 export const STATE_SYMBOL = Symbol('$state');
 /** Marks component export objects, so that `proxy(...)` leaves them untouched */
 export const COMPONENT_SYMBOL = Symbol('component');
