@@ -27,7 +27,7 @@ export function async_arrow(body, params = []) {
 	/** Whether a pickled await has already executed on the current control-flow path */
 	let has_pickled = false;
 
-	function need_context() {
+	function tag_pending() {
 		if (pending.size > 0) {
 			for (const node of pending) {
 				pickled.add(node);
@@ -41,9 +41,9 @@ export function async_arrow(body, params = []) {
 	 * @param {ESTree.Node} _
 	 * @param {Context<ESTree.Node, null>} context
 	 */
-	function visit_and_need_context(_, context) {
+	function visit_and_tag_pending(_, context) {
 		context.next();
-		need_context();
+		tag_pending();
 	}
 
 	// Pass 1: walk in execution order to discover which awaits need `$.save`
@@ -57,7 +57,7 @@ export function async_arrow(body, params = []) {
 			context.next();
 			// `await` synchronously reads `.then` on its argument (which can read state/context),
 			// and any await after a pickled await must also go through `$.save` to run `unsave()`
-			need_context();
+			tag_pending();
 			if (has_pickled) {
 				pickled.add(node);
 			} else {
@@ -68,14 +68,14 @@ export function async_arrow(body, params = []) {
 		CallExpression(node, context) {
 			context.next();
 			if (!is_context_free_internal_call(node)) {
-				need_context();
+				tag_pending();
 			}
 		},
 
 		UnaryExpression(node, context) {
 			context.next();
 			if (node.operator === 'delete') {
-				need_context();
+				tag_pending();
 			}
 		},
 
@@ -85,12 +85,12 @@ export function async_arrow(body, params = []) {
 			} else if (node.left.type === 'MemberExpression') {
 				context.visit(node.left);
 				context.visit(node.right);
-				need_context();
+				tag_pending();
 			} else {
 				// destructuring pattern: RHS evaluates before pattern defaults/computed keys
 				context.visit(node.right);
 				context.visit(node.left);
-				need_context();
+				tag_pending();
 			}
 		},
 
@@ -116,15 +116,15 @@ export function async_arrow(body, params = []) {
 			if (node.init) context.visit(node.init);
 			if (node.id.type !== 'Identifier') {
 				context.visit(node.id);
-				need_context();
+				tag_pending();
 			}
 		},
 
-		MemberExpression: visit_and_need_context,
-		NewExpression: visit_and_need_context,
-		SpreadElement: visit_and_need_context,
-		TaggedTemplateExpression: visit_and_need_context,
-		UpdateExpression: visit_and_need_context
+		MemberExpression: visit_and_tag_pending,
+		NewExpression: visit_and_tag_pending,
+		SpreadElement: visit_and_tag_pending,
+		TaggedTemplateExpression: visit_and_tag_pending,
+		UpdateExpression: visit_and_tag_pending
 	});
 
 	if (pickled.size === 0) {
