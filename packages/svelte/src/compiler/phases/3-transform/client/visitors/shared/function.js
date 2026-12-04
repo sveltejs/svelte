@@ -11,7 +11,7 @@ export const visit_function = (node, context) => {
 	context.next({
 		...context.state,
 		in_constructor:
-			node.type !== 'FunctionExpression' ||
+			node.type === 'FunctionExpression' &&
 			(parent.type === 'MethodDefinition' && parent.kind === 'constructor'),
 		in_async: !!node.async
 	});
