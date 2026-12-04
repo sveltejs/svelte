@@ -74,7 +74,12 @@ export function async_arrow(body, params = []) {
 
 		UnaryExpression(node, context) {
 			context.next();
-			if (node.operator === 'delete') {
+			if (
+				node.operator === 'delete' ||
+				node.operator === '+' ||
+				node.operator === '-' ||
+				node.operator === '~'
+			) {
 				tag_pending();
 			}
 		},
