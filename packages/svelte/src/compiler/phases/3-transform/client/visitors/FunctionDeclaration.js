@@ -6,7 +6,9 @@
  * @param {ComponentContext} context
  */
 export function FunctionDeclaration(node, context) {
-	const state = { ...context.state, in_constructor: false, in_derived: false };
-
-	context.next(state);
+	context.next({
+		...context.state,
+		in_constructor: false,
+		in_async: !!node.async
+	});
 }

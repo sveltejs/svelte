@@ -42,11 +42,21 @@ export function CallExpression(node, context) {
 			return b.call(callee, value);
 		}
 
-		case '$derived':
+		case '$derived': {
+			let fn = /** @type {Expression} */ (
+				context.visit(node.arguments[0], {
+					...context.state,
+					in_async: false
+				})
+			);
+
+			return b.call('$.derived', b.thunk(fn));
+		}
+
 		case '$derived.by': {
 			let fn = /** @type {Expression} */ (context.visit(node.arguments[0]));
 
-			return b.call('$.derived', rune === '$derived' ? b.thunk(fn) : fn);
+			return b.call('$.derived', fn);
 		}
 
 		case '$state.eager':
