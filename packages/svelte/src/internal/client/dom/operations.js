@@ -31,10 +31,11 @@ export var $document;
 /** @type {boolean} */
 export var is_firefox;
 
+// If the side-effect import was removed by a bundler, report why DOM traversal cannot work.
 /** @type {() => Node | null} */
-var first_child_getter;
+var first_child_getter = e.invalid_bundler_config;
 /** @type {() => Node | null} */
-var next_sibling_getter;
+var next_sibling_getter = e.invalid_bundler_config;
 
 /**
  * Initialize these lazily to avoid issues when using the runtime in a server context
@@ -47,7 +48,6 @@ export function init_operations() {
 
 	$window = window;
 	$document = document;
-	is_firefox = /Firefox/.test(navigator.userAgent);
 
 	var element_prototype = Element.prototype;
 	var node_prototype = Node.prototype;
@@ -72,6 +72,8 @@ export function init_operations() {
 	}
 
 	if (DEV) {
+		is_firefox = /Firefox/.test(navigator.userAgent);
+
 		define_property(element_prototype, '__svelte_meta', {
 			value: null,
 			enumerable: false,
@@ -673,18 +675,6 @@ export function set_inner_html(element, value) {
 		e.custom_renderer_unsupported_operation('innerHTML');
 	}
 	element.innerHTML = value;
-}
-
-/**
- * @param {Node} node
- * @param {boolean} deep
- * @returns {Node}
- */
-export function clone_node(node, deep) {
-	if (current_renderer) {
-		e.custom_renderer_unsupported_operation('cloneNode');
-	}
-	return node.cloneNode(deep);
 }
 
 /**

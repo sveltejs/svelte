@@ -113,7 +113,7 @@ export const OBSOLETE = Symbol('obsolete');
  * @param {() => V | Promise<V>} fn
  * @param {string} [label]
  * @param {string} [location] If provided, print a warning if the value is not read immediately after update
- * @param {(error: unknown) => void} [onready] Called when the first result is captured; receives its error, if any
+ * @param {(error: unknown) => void} [onready] Called when the first result is captured or the expression is destroyed; receives its error, if any
  * @returns {Source<V>}
  */
 /*#__NO_SIDE_EFFECTS__*/
@@ -147,7 +147,8 @@ export function async_expression(fn, label, location, onready) {
 	 * @param {boolean} [continued]
 	 */
 	function flush_waiting(continued = false) {
-		var fns = /** @type {Array<() => void>} */ (waiting);
+		var fns = waiting;
+		if (fns === null) return;
 		waiting = continued ? null : [];
 		if (continued) resolver = null;
 		for (const fn of fns) fn();
@@ -173,24 +174,25 @@ export function async_expression(fn, label, location, onready) {
 			// The then getter may also call `getAbortSignal()`, so capture its signal afterwards.
 			var abort_signal = abort_controller?.signal;
 
-			// We call `unset_context` to undo any `save` calls that happen inside `fn()`
-			promise
-				.then(
-					(value) => {
-						if (!abort_signal?.aborted) d.resolve(value);
-					},
-					(e) => {
-						// An aborted run waits for its replacement, even if the user catches the abort.
-						// A script awaiting another reaction's aborted promise must release its resolver:
-						// the eager merge includes the signal's owner, but not necessarily this waiter.
-						if (abort_signal?.aborted || (e === STALE_REACTION && runner === null)) {
-							return;
-						}
-
-						d.reject(e === STALE_REACTION ? OBSOLETE : e);
+			// We call `unset_context` before settling `d` to undo any `save` calls that happen
+			// inside `fn()` before `handler` runs
+			promise.then(
+				(value) => {
+					unset_context();
+					if (!abort_signal?.aborted) d.resolve(value);
+				},
+				(e) => {
+					unset_context();
+					// An aborted run waits for its replacement, even if the user catches the abort.
+					// A script awaiting another reaction's aborted promise must release its resolver:
+					// the eager merge includes the signal's owner, but not necessarily this waiter.
+					if (abort_signal?.aborted || (e === STALE_REACTION && runner === null)) {
+						return;
 					}
-				)
-				.finally(unset_context);
+
+					d.reject(e === STALE_REACTION ? OBSOLETE : e);
+				}
+			);
 		} catch (error) {
 			d.reject(error);
 		}
@@ -306,9 +308,17 @@ export function async_expression(fn, label, location, onready) {
 	});
 
 	teardown(() => {
+		// Unlike a superseded run, a destroyed expression cannot supply a first value.
+		onready?.(OBSOLETE);
+		onready = undefined;
+
 		for (const d of deferreds) {
 			d.reject(OBSOLETE);
 		}
+
+		// Settled results may still be waiting for the initialization script to continue.
+		// Release them outside the teardown's batch view, like the rejected runs above.
+		if (waiting !== null) queueMicrotask(() => flush_waiting(true));
 	});
 
 	return signal;

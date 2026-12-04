@@ -1378,7 +1378,10 @@ declare module 'svelte/compiler' {
 			declaration: VariableDeclaration;
 		}
 
-		/** A `{@debug ...}` tag */
+		/**
+		 * A `{@debug ...}` tag
+		 * @deprecated Use `$inspect(...)` instead.
+		 */
 		export interface DebugTag extends BaseNode {
 			type: 'DebugTag';
 			identifiers: Identifier[];
@@ -2675,7 +2678,7 @@ declare module 'svelte/reactivity' {
 	export function createSubscriber(start: (update: () => void) => (() => void) | void): () => void;
 	class ReactiveValue<T> {
 
-		constructor(fn: () => T, onsubscribe: (update: () => void) => void);
+		constructor(fn: () => T, onsubscribe: (update: () => void) => (() => void) | void);
 		get current(): T;
 		#private;
 	}
@@ -2740,7 +2743,7 @@ declare module 'svelte/reactivity/window' {
 	};
 	class ReactiveValue<T> {
 
-		constructor(fn: () => T, onsubscribe: (update: () => void) => void);
+		constructor(fn: () => T, onsubscribe: (update: () => void) => (() => void) | void);
 		get current(): T;
 		#private;
 	}
@@ -3644,14 +3647,20 @@ declare namespace $state {
 			: T extends { toJSON(): infer R }
 				? R
 				: T extends readonly unknown[]
-					? { [K in keyof T]: Snapshot<T[K]> }
-					: T extends Array<infer U>
-						? Array<Snapshot<U>>
-						: T extends object
-							? T extends { [key: string]: any }
-								? { [K in keyof T]: Snapshot<T[K]> }
-								: never
-							: never;
+					? number extends T['length']
+						? T extends readonly [unknown, ...unknown[]] | readonly [...unknown[], unknown]
+							? { [K in keyof T]: Snapshot<T[K]> }
+							: T extends Array<infer U>
+								? Array<Snapshot<U>>
+								: T extends ReadonlyArray<infer U>
+									? ReadonlyArray<Snapshot<U>>
+									: never
+						: { [K in keyof T]: Snapshot<T[K]> }
+					: T extends object
+						? T extends { [key: string]: any }
+							? { [K in keyof T]: Snapshot<T[K]> }
+							: never
+						: never;
 
 	/**
 	 * Returns the latest `value`, even if the rest of the UI is suspending
