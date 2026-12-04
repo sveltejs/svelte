@@ -136,6 +136,25 @@ export function multiplier(getCount, k) {
 }
 ```
 
+With the `browser` condition configured above, you can assert a `$derived` value directly after changing its dependency. Reading the derived value recalculates it.
+
+```js
+/// file: name.svelte.test.js
+import { expect, test } from 'vitest';
+
+test('updates a derived value when its state changes', () => {
+	let firstName = $state('Ada');
+	let fullName = $derived(`${firstName} Lovelace`);
+	const readName = () => fullName;
+
+	expect(readName()).toBe('Ada Lovelace');
+
+	firstName = 'Augusta';
+
+	expect(readName()).toBe('Augusta Lovelace');
+});
+```
+
 If the code being tested uses effects, you need to wrap the test inside `$effect.root`:
 
 ```js
