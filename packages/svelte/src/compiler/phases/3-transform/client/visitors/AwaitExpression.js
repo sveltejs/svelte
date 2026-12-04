@@ -1,5 +1,4 @@
 /** @import { AwaitExpression, Expression } from 'estree' */
-/** @import { AST } from '#compiler' */
 /** @import { Context } from '../types' */
 import { dev, is_ignored } from '../../../../state.js';
 import * as b from '../../../../utils/builders.js';
