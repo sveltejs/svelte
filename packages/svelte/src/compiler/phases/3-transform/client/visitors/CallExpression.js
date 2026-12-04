@@ -11,6 +11,7 @@ import { get_inspect_args } from '../../utils.js';
  */
 export function CallExpression(node, context) {
 	const rune = get_rune(node, context.state.scope);
+	const arg = node.arguments[0];
 
 	switch (rune) {
 		case '$host':
@@ -22,13 +23,11 @@ export function CallExpression(node, context) {
 		// transform state field assignments in constructors
 		case '$state':
 		case '$state.raw': {
-			let arg = node.arguments[0];
-
 			/** @type {Expression | undefined} */
 			let value = undefined;
 
 			if (arg) {
-				value = /** @type {Expression} */ (context.visit(node.arguments[0]));
+				value = /** @type {Expression} */ (context.visit(arg));
 
 				if (
 					rune === '$state' &&
@@ -43,8 +42,8 @@ export function CallExpression(node, context) {
 		}
 
 		case '$derived': {
-			let fn = /** @type {Expression} */ (
-				context.visit(node.arguments[0], {
+			const fn = /** @type {Expression} */ (
+				context.visit(arg, {
 					...context.state,
 					in_async: false
 				})
@@ -54,28 +53,24 @@ export function CallExpression(node, context) {
 		}
 
 		case '$derived.by': {
-			let fn = /** @type {Expression} */ (context.visit(node.arguments[0]));
-
+			const fn = /** @type {Expression} */ (context.visit(arg));
 			return b.call('$.derived', fn);
 		}
 
 		case '$state.eager':
-			return b.call(
-				'$.eager',
-				b.thunk(/** @type {Expression} */ (context.visit(node.arguments[0])))
-			);
+			return b.call('$.eager', b.thunk(/** @type {Expression} */ (context.visit(arg))));
 
 		case '$state.snapshot':
 			return b.call(
 				'$.snapshot',
-				/** @type {Expression} */ (context.visit(node.arguments[0])),
+				/** @type {Expression} */ (context.visit(arg)),
 				is_ignored(node, 'state_snapshot_uncloneable') && b.true
 			);
 
 		case '$effect':
 		case '$effect.pre': {
 			const callee = rune === '$effect' ? '$.user_effect' : '$.user_pre_effect';
-			const func = /** @type {Expression} */ (context.visit(node.arguments[0]));
+			const func = /** @type {Expression} */ (context.visit(arg));
 
 			const expr = b.call(callee, /** @type {Expression} */ (func));
 			expr.callee.loc = node.callee.loc; // ensure correct mapping
