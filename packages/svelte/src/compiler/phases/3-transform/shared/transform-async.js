@@ -83,7 +83,6 @@ export function async_arrow(body, params = []) {
 		{
 			type: 'TryStatement',
 			block: transformed.type === 'BlockStatement' ? transformed : b.block([b.return(transformed)]),
-			handler: null,
 			finalizer: b.block([b.stmt(b.call('$.unsave'))])
 		}
 	]);
