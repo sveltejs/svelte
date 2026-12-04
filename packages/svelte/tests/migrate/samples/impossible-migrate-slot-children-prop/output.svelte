@@ -1,4 +1,4 @@
-<!-- @migration-task Error while migrating Svelte code: This migration would change the name of a slot (children to children_1) making the component unusable -->
+<!-- @migration-task Error while migrating Svelte code: `<slot>` conflicts with the `children` prop -->
 <script>
 	export let children;
 </script>
