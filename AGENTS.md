@@ -22,3 +22,7 @@ Most commonly, new tests will go in the `runtime-runes` suite. Observe the conve
 - try to put everything in a single `main.svelte` file unless you are specifically testing cross-module or child component behaviour, so the test is more portable.
 - Avoid using `props` unless necessary, and use buttons and inputs to change state rather than component exports
 - put the expected contents in an `<output>` element, get a reference to it with `const [output] = target.querySelectorAll('output')` (unlike `querySelector`, this tricks TypeScript into believing it exists, without non-null assertions). You can then `assert.htmlEqual(output.innerHTML, ...)` without having to include all the buttons etc
+
+## Pull requests
+
+When authoring pull request comments, don't include things like a 'Test plan' section or a list of completed checks such as `pnpm lint`. That's what CI is for. Repeating it is noisy and unnecessary.
