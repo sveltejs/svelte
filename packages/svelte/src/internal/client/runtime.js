@@ -431,15 +431,15 @@ export function is_dirty(reaction) {
 }
 
 /**
- * @param {Value} signal
+ * @param {Value} value
  * @param {Effect} effect
- * @param {boolean} [root]
+ * @param {Set<Reaction>} [seen]
  */
-function schedule_possible_effect_self_invalidation(signal, effect, root = true) {
-	var reactions = signal.reactions;
+function schedule_possible_effect_self_invalidation(value, effect, seen) {
+	var reactions = value.reactions;
 	if (reactions === null) return;
 
-	if (!async_mode_flag && current_sources !== null && current_sources.has(signal)) {
+	if (!async_mode_flag && current_sources !== null && current_sources.has(value)) {
 		return;
 	}
 
@@ -447,12 +447,17 @@ function schedule_possible_effect_self_invalidation(signal, effect, root = true)
 		var reaction = reactions[i];
 
 		if ((reaction.f & DERIVED) !== 0) {
-			schedule_possible_effect_self_invalidation(/** @type {Derived} */ (reaction), effect, false);
+			var derived = /** @type {Derived} */ (reaction);
+
+			// Shared deriveds can be reached through many paths, but only need to be walked once.
+			seen ??= new Set();
+			if (seen.has(derived)) continue;
+			seen.add(derived);
+
+			schedule_possible_effect_self_invalidation(derived, effect, seen);
 		} else if (effect === reaction) {
-			/** @type {Batch} */ (current_batch).schedule(
-				/** @type {Effect} */ (reaction),
-				root ? DIRTY : MAYBE_DIRTY
-			);
+			var batch = /** @type {Batch} */ (current_batch);
+			batch.schedule(effect, seen === undefined ? DIRTY : MAYBE_DIRTY);
 		}
 	}
 }
@@ -1408,6 +1413,7 @@ export function settled() {
 export function get(signal) {
 	var flags = signal.f;
 	var is_derived = (flags & DERIVED) !== 0;
+	var should_connect = false;
 
 	captured_signals?.add(signal);
 
@@ -1422,6 +1428,10 @@ export function get(signal) {
 		var destroyed = active_effect !== null && (active_effect.f & DESTROYED) !== 0;
 
 		if (!destroyed && (current_sources === null || !current_sources.has(signal))) {
+			// Only connect deriveds when this read is recorded by a connected reaction.
+			should_connect =
+				is_derived && (signal.f & CONNECTED) === 0 && (active_reaction.f & CONNECTED) !== 0;
+
 			var deps = active_reaction.deps;
 
 			if ((active_reaction.f & REACTION_IS_UPDATING) !== 0) {
@@ -1529,13 +1539,6 @@ export function get(signal) {
 
 	if (is_derived) {
 		var derived = /** @type {Derived} */ (signal);
-
-		// connect disconnected deriveds when reading them inside a connected reaction
-		var should_connect =
-			(derived.f & CONNECTED) === 0 &&
-			!untracking &&
-			active_reaction !== null &&
-			(active_reaction.f & CONNECTED) !== 0;
 
 		var is_new = (derived.f & REACTION_RAN) === 0;
 
