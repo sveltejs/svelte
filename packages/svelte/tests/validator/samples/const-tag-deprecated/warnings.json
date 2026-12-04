@@ -1,0 +1,8 @@
+[
+	{
+		"code": "const_tag_deprecated",
+		"message": "`{@const ...}` is deprecated in runes mode. Use declaration tags with `$derived` instead",
+		"start": { "line": 4, "column": 1 },
+		"end": { "line": 4, "column": 21 }
+	}
+]

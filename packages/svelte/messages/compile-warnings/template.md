@@ -30,6 +30,12 @@
 
 > `<%name%>` will be treated as an HTML element unless it begins with a capital letter
 
+## const_tag_deprecated
+
+> `{@const ...}` is deprecated in runes mode. Use declaration tags with `$derived` instead
+
+See [declaration tags](declaration-tags) for more info.
+
 ## element_implicitly_closed
 
 > This element is implicitly closed by the following `%tag%`, which can cause an unexpected DOM structure. Add an explicit `%closing%` to avoid surprises.

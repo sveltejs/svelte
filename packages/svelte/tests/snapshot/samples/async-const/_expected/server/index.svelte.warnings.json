@@ -1,0 +1,42 @@
+[
+	{
+		"code": "const_tag_deprecated",
+		"message": "`{@const ...}` is deprecated in runes mode. Use declaration tags with `$derived` instead\nhttps://svelte.dev/e/const_tag_deprecated",
+		"filename": "packages/svelte/tests/snapshot/samples/async-const/index.svelte",
+		"start": {
+			"line": 2,
+			"column": 1,
+			"character": 12
+		},
+		"end": {
+			"line": 2,
+			"column": 21,
+			"character": 32
+		},
+		"position": [
+			12,
+			32
+		],
+		"frame": "1: {#if true}\n2:   {@const a = await 1}\n                         ^\n3:   {@const b = a + 1}\n4: "
+	},
+	{
+		"code": "const_tag_deprecated",
+		"message": "`{@const ...}` is deprecated in runes mode. Use declaration tags with `$derived` instead\nhttps://svelte.dev/e/const_tag_deprecated",
+		"filename": "packages/svelte/tests/snapshot/samples/async-const/index.svelte",
+		"start": {
+			"line": 3,
+			"column": 1,
+			"character": 34
+		},
+		"end": {
+			"line": 3,
+			"column": 19,
+			"character": 52
+		},
+		"position": [
+			34,
+			52
+		],
+		"frame": "1: {#if true}\n2:   {@const a = await 1}\n3:   {@const b = a + 1}\n                       ^\n4: \n5:   <p>{b}</p>"
+	}
+]
