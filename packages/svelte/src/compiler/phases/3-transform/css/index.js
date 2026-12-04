@@ -3,7 +3,12 @@
 /** @import { ComponentAnalysis } from '../../types.js' */
 import MagicString from 'magic-string';
 import { walk } from 'zimmerframe';
-import { is_keyframes_node, regex_css_name_boundary, remove_css_prefix } from '../../css.js';
+import {
+	is_keyframes_node,
+	regex_css_important_suffix,
+	regex_css_name_boundary,
+	remove_css_prefix
+} from '../../css.js';
 import { merge_with_preprocessor_map } from '../../../utils/mapped_code.js';
 import { dev } from '../../../state.js';
 
@@ -107,7 +112,11 @@ const visitors = {
 				const character = state.code.original[index];
 
 				if (regex_css_name_boundary.test(character)) {
-					if (state.keyframes.includes(name)) {
+					// `fade!important` is valid without whitespace before the `!`
+					if (
+						state.keyframes.includes(name) ||
+						state.keyframes.includes(name.replace(regex_css_important_suffix, ''))
+					) {
 						state.code.prependRight(index - name.length, `${state.hash}-`);
 					}
 

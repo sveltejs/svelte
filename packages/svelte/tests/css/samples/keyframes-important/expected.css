@@ -1,0 +1,22 @@
+	@keyframes svelte-xyz-fade {
+		from { opacity: 0; }
+		to { opacity: 1; }
+	}
+
+	@keyframes svelte-xyz-important {
+		from { opacity: 1; }
+		to { opacity: 0; }
+	}
+
+	@keyframes svelte-xyz-a\!important {
+		from { opacity: 0; }
+		to { opacity: 1; }
+	}
+
+	.animated.svelte-xyz {
+		animation-name: svelte-xyz-fade!important;
+		animation: 1s svelte-xyz-fade!important;
+		animation: 1s svelte-xyz-important !important;
+		animation: /* hi! */ svelte-xyz-fade 1s;
+		animation-name: svelte-xyz-a\!important;
+	}
