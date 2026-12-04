@@ -49,7 +49,7 @@ export function LetDirective(node, context) {
 		};
 
 		context.state.let_directives.push(
-			b.const(name, create_derived(context.state, b.member(b.id('$$slotProps'), node.name)))
+			b.const(name, create_derived(b.member(b.id('$$slotProps'), node.name)))
 		);
 	}
 }

@@ -21,6 +21,11 @@ export interface ClientTransformState extends TransformState {
 	 */
 	readonly in_constructor: boolean;
 
+	/**
+	 * `true` if we're directly inside an async function, and not in a `$derived`
+	 */
+	readonly in_async: boolean;
+
 	readonly transform: Record<
 		string,
 		{

@@ -13,7 +13,8 @@ import {
 import * as b from '#compiler/builders';
 import { sanitize_template_string } from '../../../../../utils/sanitize_template_string.js';
 import { regex_whitespaces_strict } from '../../../../patterns.js';
-import { has_await_expression, save } from '../../../../../utils/ast.js';
+import { has_await_expression } from '../../../../../utils/ast.js';
+import { async_arrow } from '../../../shared/transform-async.js';
 
 /** Opens an if/each block, so that we can remove nodes in the case of a mismatch */
 export const block_open = b.literal(BLOCK_OPEN);
@@ -83,10 +84,11 @@ export function process_children(nodes, { visit, state }) {
 			flush();
 
 			const expression = /** @type {Expression} */ (visit(node.expression, state));
+			const escaped = b.call('$.escape', expression);
 
 			let call = b.call(
 				'$$renderer.push',
-				b.thunk(b.call('$.escape', expression), node.metadata.expression.has_await)
+				node.metadata.expression.has_await ? async_arrow(escaped) : b.thunk(escaped)
 			);
 
 			const blockers = node.metadata.expression.blockers();
@@ -332,7 +334,10 @@ export function create_child(statements, blockers, has_await) {
 		return statements;
 	}
 
-	const fn = b.arrow([b.id('$$renderer')], b.block(statements), has_await);
+	const block = b.block(statements);
+	const fn = has_await
+		? async_arrow(block, [b.id('$$renderer')])
+		: b.arrow([b.id('$$renderer')], block);
 
 	return blockers.elements.length > 0
 		? [b.stmt(b.call('$$renderer.async', blockers, fn))]
@@ -349,7 +354,10 @@ export function create_child_block(statements, blockers, has_await) {
 		return statements;
 	}
 
-	const fn = b.arrow([b.id('$$renderer')], b.block(statements), has_await);
+	const block = b.block(statements);
+	const fn = has_await
+		? async_arrow(block, [b.id('$$renderer')])
+		: b.arrow([b.id('$$renderer')], block);
 
 	return blockers.elements.length > 0
 		? [b.stmt(b.call('$$renderer.async_block', blockers, fn))]
@@ -412,13 +420,13 @@ export class PromiseOptimiser {
 			this.expressions.map((expression) => {
 				return expression.type === 'AwaitExpression' && !has_await_expression(expression.argument)
 					? expression.argument
-					: b.call(b.thunk(expression, true));
+					: b.call(async_arrow(expression));
 			})
 		);
 
 		return b.const(
 			b.array_pattern(this.expressions.map((_, i) => b.id(`$$${i}`))),
-			save(b.call('Promise.all', promises))
+			b.await(b.call('Promise.all', promises))
 		);
 	}
 

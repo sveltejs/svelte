@@ -1,6 +1,259 @@
 /** @import * as ESTree from 'estree' */
+/** @import { Context } from 'zimmerframe' */
 /** @import { ComponentAnalysis } from '../../types' */
+import { walk } from 'zimmerframe';
 import * as b from '#compiler/builders';
+
+/**
+ * Wraps an async function body so that any `await` whose result is followed by
+ * code that may read state/context (plus every subsequent `await` in the same
+ * function) is pickled with `(await $.save(...))()`, and if any `await` was
+ * pickled, wraps the body in `try { ... } finally { $.unsave(); }` so the restored
+ * context cannot leak into foreign microtasks or concurrent SSR renders.
+ *
+ * @param {ESTree.Expression | ESTree.BlockStatement} body
+ * @param {ESTree.Pattern[]} [params]
+ * @returns {ESTree.ArrowFunctionExpression}
+ */
+export function async_arrow(body, params = []) {
+	/** All awaits in `body` that need `(await $.save(...))()` */
+	/** @type {Set<ESTree.AwaitExpression>} */
+	const pickled = new Set();
+
+	/** Awaits on the current control-flow path that haven't needed context yet */
+	/** @type {Set<ESTree.AwaitExpression>} */
+	let pending = new Set();
+
+	/** Whether a pickled await has already executed on the current control-flow path */
+	let has_pickled = false;
+
+	function tag_pending() {
+		if (pending.size > 0) {
+			for (const node of pending) {
+				pickled.add(node);
+			}
+			pending.clear();
+			has_pickled = true;
+		}
+	}
+
+	/**
+	 * @param {ESTree.Node} _
+	 * @param {Context<ESTree.Node, null>} context
+	 */
+	function visit_and_tag_pending(_, context) {
+		context.next();
+		tag_pending();
+	}
+
+	// Pass 1: walk in execution order to discover which awaits need `$.save`
+	walk(/** @type {ESTree.Node} */ (body), null, {
+		// don't cross into nested functions
+		FunctionDeclaration() {},
+		FunctionExpression() {},
+		ArrowFunctionExpression() {},
+
+		AwaitExpression(node, context) {
+			context.next();
+			// `await` synchronously reads `.then` on its argument (which can read state/context),
+			// and any await after a pickled await must also go through `$.save` to run `unsave()`
+			tag_pending();
+			if (has_pickled) {
+				pickled.add(node);
+			} else {
+				pending.add(node);
+			}
+		},
+
+		CallExpression(node, context) {
+			context.next();
+			if (!is_context_free_internal_call(node)) {
+				tag_pending();
+			}
+		},
+
+		BinaryExpression(node, context) {
+			context.next();
+			if (
+				node.operator !== '===' &&
+				node.operator !== '!==' &&
+				(!is_primitive(node.left) || !is_primitive(node.right))
+			) {
+				tag_pending();
+			}
+		},
+
+		TemplateLiteral(node, context) {
+			for (const expression of node.expressions) {
+				context.visit(expression);
+				if (!is_primitive(expression)) tag_pending();
+			}
+		},
+
+		UnaryExpression(node, context) {
+			context.next();
+			if (
+				node.operator === 'delete' ||
+				((node.operator === '+' || node.operator === '-' || node.operator === '~') &&
+					!is_primitive(node.argument))
+			) {
+				tag_pending();
+			}
+		},
+
+		AssignmentExpression(node, context) {
+			if (node.left.type === 'Identifier') {
+				context.visit(node.right);
+			} else if (node.left.type === 'MemberExpression') {
+				context.visit(node.left);
+				context.visit(node.right);
+				tag_pending();
+			} else {
+				// destructuring pattern: RHS evaluates before pattern defaults/computed keys
+				context.visit(node.right);
+				context.visit(node.left);
+				tag_pending();
+			}
+		},
+
+		ConditionalExpression(node, context) {
+			context.visit(node.test);
+
+			const saved_pending = new Set(pending);
+			const saved_pickled = has_pickled;
+
+			context.visit(node.consequent);
+			const consequent_pending = pending;
+			const consequent_pickled = has_pickled;
+
+			pending = saved_pending;
+			has_pickled = saved_pickled;
+			context.visit(node.alternate);
+
+			for (const p of consequent_pending) pending.add(p);
+			has_pickled ||= consequent_pickled;
+		},
+
+		VariableDeclarator(node, context) {
+			if (node.init) context.visit(node.init);
+			if (node.id.type !== 'Identifier') {
+				context.visit(node.id);
+				tag_pending();
+			}
+		},
+
+		MemberExpression: visit_and_tag_pending,
+		NewExpression: visit_and_tag_pending,
+		SpreadElement: visit_and_tag_pending,
+		TaggedTemplateExpression: visit_and_tag_pending,
+		UpdateExpression: visit_and_tag_pending
+	});
+
+	if (pickled.size === 0) {
+		return b.arrow(params, body, true);
+	}
+
+	// Pass 2: rewrite only the discovered awaits and wrap in `try { ... } finally { $.unsave(); }`
+	const transformed = /** @type {ESTree.Expression | ESTree.BlockStatement} */ (
+		walk(/** @type {ESTree.Node} */ (body), null, {
+			FunctionDeclaration() {},
+			FunctionExpression() {},
+			ArrowFunctionExpression() {},
+
+			AwaitExpression(node, context) {
+				const argument = /** @type {ESTree.Expression} */ (context.visit(node.argument));
+
+				if (pickled.has(node)) {
+					return b.call({ ...node, argument: b.call('$.save', argument) });
+				}
+
+				if (argument !== node.argument) {
+					return { ...node, argument };
+				}
+			}
+		})
+	);
+
+	const block = b.block([
+		{
+			type: 'TryStatement',
+			block: transformed.type === 'BlockStatement' ? transformed : b.block([b.return(transformed)]),
+			finalizer: b.block([b.stmt(b.call('$.unsave'))])
+		}
+	]);
+
+	return b.arrow(params, block, true);
+}
+
+/**
+ * Returns `true` if `node` is statically guaranteed to evaluate to a primitive value
+ * (so coercing operators cannot invoke `valueOf`, `toString`, or `Symbol.toPrimitive`).
+ * @param {ESTree.Node} node
+ * @returns {boolean}
+ */
+function is_primitive(node) {
+	switch (node.type) {
+		case 'Literal':
+			return !('regex' in node);
+
+		case 'UnaryExpression':
+		case 'BinaryExpression':
+		case 'TemplateLiteral':
+		case 'UpdateExpression':
+			return true;
+
+		case 'AwaitExpression':
+			return is_primitive(node.argument);
+
+		case 'ConditionalExpression':
+			return is_primitive(node.consequent) && is_primitive(node.alternate);
+
+		case 'LogicalExpression':
+			return is_primitive(node.left) && is_primitive(node.right);
+
+		case 'SequenceExpression': {
+			const last = node.expressions.at(-1);
+			return last !== undefined && is_primitive(last);
+		}
+
+		default:
+			return false;
+	}
+}
+
+/**
+ * Matches internal compiler calls that don't read reactive state or component/SSR context
+ * (`$.escape(...)`, `$.html(...)`, or `$$renderer.push(...)` with a non-function argument).
+ * @param {ESTree.CallExpression} node
+ */
+function is_context_free_internal_call(node) {
+	const callee = node.callee;
+
+	const name =
+		callee.type === 'Identifier'
+			? callee.name
+			: callee.type === 'MemberExpression' &&
+				  !callee.computed &&
+				  callee.object.type === 'Identifier' &&
+				  callee.property.type === 'Identifier'
+				? `${callee.object.name}.${callee.property.name}`
+				: null;
+
+	if (name === '$.escape' || name === '$.html') {
+		return true;
+	}
+
+	if (
+		name === '$$renderer.push' &&
+		node.arguments.length === 1 &&
+		node.arguments[0].type !== 'ArrowFunctionExpression' &&
+		node.arguments[0].type !== 'FunctionExpression'
+	) {
+		return true;
+	}
+
+	return false;
+}
 
 /**
  * Transforms the body of the instance script in such a way that await expressions are made non-blocking as much as possible.

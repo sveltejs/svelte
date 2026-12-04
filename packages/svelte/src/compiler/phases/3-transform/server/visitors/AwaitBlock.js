@@ -2,6 +2,7 @@
 /** @import { AST } from '#compiler' */
 /** @import { ComponentContext } from '../types.js' */
 import * as b from '#compiler/builders';
+import { async_arrow } from '../../shared/transform-async.js';
 import { block_close, create_child_block } from './shared/utils.js';
 
 /**
@@ -13,7 +14,7 @@ export function AwaitBlock(node, context) {
 	if (node.metadata.expression.has_await) {
 		// If this is an await expression, turn it into a IIFE so that the result is a promise.
 		// {#await await ...} is special insofar that the await should not be waited on.
-		expression = b.call(b.arrow([], expression, true));
+		expression = b.call(async_arrow(expression));
 	}
 
 	/** @type {Statement} */
