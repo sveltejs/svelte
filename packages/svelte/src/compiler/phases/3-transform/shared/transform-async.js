@@ -1,4 +1,5 @@
 /** @import * as ESTree from 'estree' */
+/** @import { Context } from 'zimmerframe' */
 /** @import { ComponentAnalysis } from '../../types' */
 import { walk } from 'zimmerframe';
 import * as b from '#compiler/builders';
@@ -15,16 +16,16 @@ import * as b from '#compiler/builders';
  * @returns {ESTree.ArrowFunctionExpression}
  */
 export function async_arrow(body, params = []) {
+	/** All awaits in `body` that need `(await $.save(...))()` */
+	/** @type {Set<ESTree.AwaitExpression>} */
+	const pickled = new Set();
+
 	/** Awaits on the current control-flow path that haven't needed context yet */
 	/** @type {Set<ESTree.AwaitExpression>} */
 	let pending = new Set();
 
 	/** Whether a pickled await has already executed on the current control-flow path */
 	let has_pickled = false;
-
-	/** All awaits in `body` that need `(await $.save(...))()` */
-	/** @type {Set<ESTree.AwaitExpression>} */
-	const pickled = new Set();
 
 	function need_context() {
 		if (pending.size > 0) {
@@ -38,7 +39,7 @@ export function async_arrow(body, params = []) {
 
 	/**
 	 * @param {ESTree.Node} _
-	 * @param {import('zimmerframe').Context<ESTree.Node, null>} context
+	 * @param {Context<ESTree.Node, null>} context
 	 */
 	function visit_and_need_context(_, context) {
 		context.next();
@@ -47,7 +48,7 @@ export function async_arrow(body, params = []) {
 
 	/**
 	 * @param {ESTree.ConditionalExpression | ESTree.IfStatement} node
-	 * @param {import('zimmerframe').Context<ESTree.Node, null>} context
+	 * @param {Context<ESTree.Node, null>} context
 	 */
 	function visit_branch(node, context) {
 		context.visit(node.test);
