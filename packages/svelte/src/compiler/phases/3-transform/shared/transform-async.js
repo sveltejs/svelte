@@ -10,50 +10,17 @@ import * as b from '#compiler/builders';
  * `try { ... } finally { $.unsave(); }` so the restored context cannot leak into
  * foreign microtasks or concurrent SSR renders.
  *
+ * Also handles dev-mode `(await $.track_reactivity_loss(...))()` calls by replacing
+ * `$.track_reactivity_loss` with `$.save` when pickling.
+ *
  * @param {ESTree.Expression | ESTree.BlockStatement} body
  * @param {ESTree.Pattern[]} [params]
  * @returns {ESTree.ArrowFunctionExpression}
  */
 export function async_arrow(body, params = []) {
-	const result = pickle_awaits(body);
-
-	if (!result.pickled) {
-		return b.arrow(params, result.body, true);
-	}
-
-	const block =
-		result.body.type === 'BlockStatement' ? result.body : b.block([b.return(result.body)]);
-
-	return b.arrow(
-		params,
-		b.block([
-			{
-				type: 'TryStatement',
-				block,
-				handler: null,
-				finalizer: b.block([b.stmt(b.call('$.unsave'))])
-			}
-		]),
-		true
-	);
-}
-
-/**
- * Walks an async function body (stopping at nested function boundaries) and wraps
- * any `await` that isn't the last evaluated expression — as well as every `await`
- * that follows a pickled one — in `(await $.save(...))()`.
- *
- * Also handles dev-mode `(await $.track_reactivity_loss(...))()` calls by replacing
- * `$.track_reactivity_loss` with `$.save` when pickling.
- *
- * @template {ESTree.Expression | ESTree.BlockStatement} T
- * @param {T} body
- * @returns {{ body: T, pickled: boolean }}
- */
-function pickle_awaits(body) {
 	let pickled = false;
 
-	const result = /** @type {T} */ (
+	const transformed = /** @type {ESTree.Expression | ESTree.BlockStatement} */ (
 		walk(/** @type {ESTree.Node} */ (body), null, {
 			// don't cross into nested functions
 			FunctionDeclaration() {},
@@ -66,11 +33,10 @@ function pickle_awaits(body) {
 					const save_call = /** @type {ESTree.CallExpression} */ (await_node.argument);
 					const arg = save_call.arguments[0];
 					const visited = /** @type {ESTree.Expression} */ (context.visit(arg));
-					pickled = true;
 
-					return visited === arg
-						? node
-						: b.call({ ...await_node, argument: b.call('$.save', visited) });
+					if (visited !== arg) {
+						return b.call({ ...await_node, argument: b.call('$.save', visited) });
+					}
 				}
 
 				if (is_internal_await_call(node, 'track_reactivity_loss')) {
@@ -85,9 +51,9 @@ function pickle_awaits(body) {
 						return b.call({ ...await_node, argument: b.call('$.save', visited) });
 					}
 
-					return visited === arg
-						? node
-						: b.call({ ...await_node, argument: b.call('$.track_reactivity_loss', visited) });
+					if (visited !== arg) {
+						return b.call({ ...await_node, argument: b.call('$.track_reactivity_loss', visited) });
+					}
 				}
 
 				context.next();
@@ -102,12 +68,32 @@ function pickle_awaits(body) {
 					return b.call({ ...node, argument: b.call('$.save', argument) });
 				}
 
-				return argument === node.argument ? node : { ...node, argument };
+				if (argument !== node.argument) {
+					return { ...node, argument };
+				}
 			}
 		})
 	);
 
-	return { body: result, pickled };
+	if (transformed === body) {
+		return b.arrow(params, body, true);
+	}
+
+	const block =
+		transformed.type === 'BlockStatement' ? transformed : b.block([b.return(transformed)]);
+
+	return b.arrow(
+		params,
+		b.block([
+			{
+				type: 'TryStatement',
+				block,
+				handler: null,
+				finalizer: b.block([b.stmt(b.call('$.unsave'))])
+			}
+		]),
+		true
+	);
 }
 
 /**
