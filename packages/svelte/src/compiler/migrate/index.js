@@ -1460,7 +1460,8 @@ function migrate_slot_usage(node, path, state) {
 
 	// if we stop the transform because the name is not correct we don't want to
 	// remove the let directive and they could come before the name
-	let removal_queue = [];
+	/** @type {Array<AST.Attribute | AST.LetDirective>} */
+	let attributes_to_remove = [];
 
 	for (let attribute of node.attributes) {
 		if (
@@ -1494,11 +1495,7 @@ function migrate_slot_usage(node, path, state) {
 					}
 				}
 			}
-			// flush the queue after we found the name
-			for (let remove_let of removal_queue) {
-				remove_let();
-			}
-			state.str.remove(attribute.start, attribute.end);
+			attributes_to_remove.push(attribute);
 		}
 		if (attribute.type === 'LetDirective') {
 			snippet_props.push(
@@ -1507,15 +1504,24 @@ function migrate_slot_usage(node, path, state) {
 						? `: ${state.str.original.substring(/** @type {number} */ (attribute.expression.start), /** @type {number} */ (attribute.expression.end))}`
 						: '')
 			);
-			// we just add to the queue to remove them after we found if we need to migrate or we bail
-			removal_queue.push(() => state.str.remove(attribute.start, attribute.end));
+			attributes_to_remove.push(attribute);
 		}
 	}
 
-	if (removal_queue.length > 0) {
-		for (let remove_let of removal_queue) {
-			remove_let();
+	for (let i = 0; i < attributes_to_remove.length; i++) {
+		let start = attributes_to_remove[i].start;
+		let end = attributes_to_remove[i].end;
+
+		while (i + 1 < attributes_to_remove.length && attributes_to_remove[i + 1].start === end) {
+			i++;
+			end = attributes_to_remove[i].end;
 		}
+
+		if (/[\s/>]/.test(state.str.original[end])) {
+			while (start > 0 && /\s/.test(state.str.original[start - 1])) start--;
+		}
+
+		state.str.remove(start, end);
 	}
 
 	if (node.type === 'SvelteFragment' && node.fragment.nodes.length > 0) {
