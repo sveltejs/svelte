@@ -248,7 +248,9 @@ export function set_custom_element_data(node, prop, value) {
 			// because during their upgrade/instantiation they might add more setters.
 			// Instead, fall back to a simple "an object, then set as property" heuristic.
 			(setters_cache.has(get_attribute(node, 'is') || node_name(node)) ||
-			// customElements may not be available in browser extension contexts
+			// customElements may be null in browser extension contexts,
+			// or not declared at all in older browsers (e.g. Chromium < 54)
+			typeof customElements === 'undefined' ||
 			!customElements ||
 			customElements.get(get_attribute(node, 'is') || node_name(node).toLowerCase())
 				? get_setters(node).has(prop)
@@ -661,6 +663,7 @@ function get_setters(element) {
 
 	// an unregistered custom element can gain setters when it upgrades
 	if (
+		typeof customElements === 'undefined' ||
 		!customElements ||
 		!(is || cache_key.includes('-')) ||
 		customElements.get(is || cache_key.toLowerCase())
