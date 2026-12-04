@@ -183,20 +183,24 @@ export function adjust(state) {
 
 	if (typeof root_dir === 'string') {
 		const directory = root_dir.replace(/\/+$/, '') + '/';
-		const root = directory.match(/^(?:[a-z]:\/|\/\/[^/]+\/[^/]+\/|\/)/i)?.[0];
+		const root_pattern = /^(?:[a-z]:(?=\/)|\/\/[^/]+\/[^/]+(?=\/|$)|\/(?!\/))/i;
+		const root = root_dir.match(root_pattern)?.[0];
+		const file_root = filename.match(root_pattern)?.[0];
 
 		if (
 			root_dir === '' ||
-			filename === root_dir ||
-			filename.startsWith(root_dir.endsWith('/') ? root_dir : root_dir + '/')
+			(root === file_root &&
+				(filename === root_dir ||
+					filename.startsWith(root_dir.endsWith('/') ? root_dir : root_dir + '/')))
 		) {
 			filename = filename.slice(root_dir.length).replace(/^\//, '');
 		} else if (
 			root &&
-			filename.startsWith(root) &&
+			file_root &&
+			root.toLowerCase() === file_root.toLowerCase() &&
 			!/(?:^|\/)\.{1,2}(?:\/|$)|\/\//.test(directory.slice(root.length))
 		) {
-			filename = get_relative_path(directory, filename);
+			filename = get_relative_path(directory, root + filename.slice(file_root.length));
 		}
 	}
 
