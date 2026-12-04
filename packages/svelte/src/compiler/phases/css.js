@@ -1,7 +1,6 @@
 /** @import { AST } from '#compiler' */
 const regex_css_browser_prefix = /^-((webkit)|(moz)|(o)|(ms))-/;
 export const regex_css_name_boundary = /^[\s,;}]$/;
-export const regex_css_important_suffix = /!important$/i;
 
 /**
  * @param {string} name
