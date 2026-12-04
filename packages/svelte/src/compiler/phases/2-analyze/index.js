@@ -287,10 +287,9 @@ export function analyze_module(source, options) {
 		runes: true,
 		immutable: true,
 		tracing: false,
-		async_deriveds: new Map(),
+		async_deriveds: new Set(),
 		comments,
-		classes: new Map(),
-		pickled_awaits: new Set()
+		classes: new Map()
 	};
 
 	state.adjust({
@@ -318,8 +317,7 @@ export function analyze_module(source, options) {
 			parent_element: null,
 			in_declaration_tag: false,
 			declaration_tag_function_depth: -1,
-			reactive_statement: null,
-			derived_function_depth: -1
+			reactive_statement: null
 		},
 		visitors
 	);
@@ -591,8 +589,7 @@ export function analyze_component(root, source, options) {
 		source,
 		snippet_renderers: new Map(),
 		snippets: new Set(),
-		async_deriveds: new Map(),
-		pickled_awaits: new Set(),
+		async_deriveds: new Set(),
 		instance_body: {
 			sync: [],
 			async: [],
@@ -762,8 +759,7 @@ export function analyze_component(root, source, options) {
 				expression: null,
 				state_fields: new Map(),
 				function_depth: scope.function_depth,
-				reactive_statement: null,
-				derived_function_depth: -1
+				reactive_statement: null
 			};
 
 			walk(/** @type {AST.SvelteNode} */ (ast), state, visitors);
@@ -832,8 +828,7 @@ export function analyze_component(root, source, options) {
 				component_slots: new Set(),
 				expression: null,
 				state_fields: new Map(),
-				function_depth: scope.function_depth,
-				derived_function_depth: -1
+				function_depth: scope.function_depth
 			};
 
 			walk(/** @type {AST.SvelteNode} */ (ast), state, visitors);

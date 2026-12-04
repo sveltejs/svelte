@@ -6,6 +6,7 @@
 import { build_fallback, extract_paths } from '../../../../utils/ast.js';
 import * as b from '#compiler/builders';
 import { get_rune } from '../../../scope.js';
+import { pickle_awaits } from '../../shared/transform-async.js';
 import { walk } from 'zimmerframe';
 
 /**
@@ -92,7 +93,7 @@ export function VariableDeclaration(node, context) {
 					);
 
 				let init = is_async
-					? b.await(b.call('$.async_derived', b.thunk(value, true)))
+					? b.await(b.call('$.async_derived', b.thunk(pickle_awaits(value).body, true)))
 					: b.call('$.derived', rune === '$derived' ? b.thunk(value) : value);
 
 				if (declarator.id.type === 'Identifier') {

@@ -16,9 +16,7 @@ export function AwaitBlock(node, context) {
 
 	// Visit {#await <expression>} first to ensure that scopes are in the correct order
 	const input = build_expression(context, node.expression, node.metadata.expression);
-	const expression = node.metadata.expression.has_await
-		? async_thunk(input, node.metadata.expression)
-		: b.thunk(input);
+	const expression = node.metadata.expression.has_await ? async_thunk(input) : b.thunk(input);
 
 	let then_block;
 	let catch_block;

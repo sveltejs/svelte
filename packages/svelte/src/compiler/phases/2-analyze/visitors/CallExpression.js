@@ -267,20 +267,15 @@ export function CallExpression(node, context) {
 		context.next({
 			...context.state,
 			function_depth: context.state.function_depth + 1,
-			derived_function_depth: context.state.function_depth + 1,
 			expression
 		});
 
 		if (expression.has_await) {
-			context.state.analysis.async_deriveds.set(node, expression);
+			context.state.analysis.async_deriveds.add(node);
 		}
 
 		// Tell surrounding declaration tag about metadata for correct calculation of blockers etc
-		if (context.state.in_declaration_tag && context.state.expression) {
-			const has_pickled_await = context.state.expression.has_pickled_await;
-			context.state.expression.merge(expression);
-			context.state.expression.has_pickled_await = has_pickled_await;
-		}
+		if (context.state.in_declaration_tag) context.state.expression?.merge(expression);
 	} else if (rune === '$inspect') {
 		context.next({ ...context.state, function_depth: context.state.function_depth + 1 });
 	} else {

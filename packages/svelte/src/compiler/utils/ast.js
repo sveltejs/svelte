@@ -626,11 +626,3 @@ export function has_await_expression(node) {
 
 	return has_await;
 }
-
-/**
- * Turns `await ...` to `(await $.save(...))()`
- * @param {ESTree.Expression} expression
- */
-export function save(expression) {
-	return b.call(b.await(b.call('$.save', expression)));
-}

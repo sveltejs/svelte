@@ -4,9 +4,11 @@ import 'svelte/internal/flags/async';
 import * as $ from 'svelte/internal/client';
 
 var root = $.from_html(`<p> </p>`);
-var root_1 = $.from_html(`<p> </p> <!>`, 1);
+var root_1 = $.from_html(`<p> </p> <div></div> <!>`, 1);
 
-export default function Async_unsave($$anchor) {
+export default function Async_unsave($$anchor, $$props) {
+	$.push($$props, true);
+
 	var fn, obj;
 
 	var $$promises = $.run([
@@ -17,7 +19,9 @@ export default function Async_unsave($$anchor) {
 	var fragment = root_1();
 	var p = $.first_child(fragment);
 	var text = $.only_child(p, true);
-	var node = $.sibling(p, 2);
+	var div = $.sibling(p, 2);
+	let styles;
+	var node = $.sibling(div, 2);
 
 	{
 		var consequent = ($$anchor) => {
@@ -26,6 +30,7 @@ export default function Async_unsave($$anchor) {
 			let c;
 			let d;
 			let e;
+			let f;
 
 			var promises = $.run([
 				async () => a = await $.async_derived(async () => {
@@ -46,21 +51,33 @@ export default function Async_unsave($$anchor) {
 					}
 				}),
 
-				async () => {
-					c = await $.async_derived(async () => {
-						try {
-							return (await $.save(1))() + 2;
-						} finally {
-							$.unsave();
-						}
-					});
+				async () => c = await $.async_derived(async () => {
+					try {
+						return (await $.save(1))() + 2;
+					} finally {
+						$.unsave();
+					}
+				}),
 
-					d = await 3;
+				async () => {
+					try {
+						d = (await $.save($.async_derived(async () => {
+							try {
+								return (await $.save(1))() + 2;
+							} finally {
+								$.unsave();
+							}
+						})))();
+
+						e = (await $.save(3))();
+					} finally {
+						$.unsave();
+					}
 				},
 
 				async () => {
 					try {
-						return e = (await $.save(1))() + 2;
+						return f = (await $.save(1))() + 2;
 					} finally {
 						$.unsave();
 					}
@@ -70,7 +87,14 @@ export default function Async_unsave($$anchor) {
 			var p_1 = root();
 			var text_1 = $.only_child(p_1);
 
-			$.template_effect(() => $.set_text(text_1, `${$.get(a) ?? ''} ${$.get(computed_const).b ?? ''} ${$.get(c) ?? ''} ${d ?? ''} ${e}`), void 0, void 0, [promises[0], promises[2], promises[3], promises[4]]);
+			$.template_effect(() => $.set_text(text_1, `${$.get(a) ?? ''} ${$.get(computed_const).b ?? ''} ${$.get(c) ?? ''} ${$.get(d) ?? ''} ${e ?? ''} ${f}`), void 0, void 0, [
+				promises[0],
+				promises[2],
+				promises[3],
+				promises[4],
+				promises[5]
+			]);
+
 			$.append($$anchor, p_1);
 		};
 
@@ -79,6 +103,25 @@ export default function Async_unsave($$anchor) {
 		});
 	}
 
-	$.template_effect(($0) => $.set_text(text, $0), void 0, [() => fn()], [$$promises[0]]);
+	$.template_effect(
+		($0, $1) => {
+			$.set_text(text, $0);
+			styles = $.set_style(div, '', styles, { color: $1 });
+		},
+		void 0,
+		[
+			() => fn(),
+			async () => {
+				try {
+					return `${(await $.save(obj))().b ?? ''} ${(await $.save(3))() ?? ''}`;
+				} finally {
+					$.unsave();
+				}
+			}
+		],
+		[$$promises[0], $$promises[1]]
+	);
+
 	$.append($$anchor, fragment);
+	$.pop();
 }

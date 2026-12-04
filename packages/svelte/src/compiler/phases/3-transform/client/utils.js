@@ -2,10 +2,11 @@
 /** @import { Binding } from '#compiler' */
 /** @import { ClientTransformState, ComponentClientTransformState } from './types.js' */
 /** @import { Analysis } from '../../types.js' */
-/** @import { ExpressionMetadata } from '../../nodes.js' */
 /** @import { Scope } from '../../scope.js' */
 import * as b from '#compiler/builders';
+import { dev } from '../../../state.js';
 import { is_simple_expression } from '../../../utils/ast.js';
+import { pickle_awaits } from '../shared/transform-async.js';
 import {
 	PROPS_IS_LAZY_INITIAL,
 	PROPS_IS_IMMUTABLE,
@@ -128,18 +129,21 @@ export function is_prop_source(binding, state) {
 }
 
 /**
- * An async thunk. If an `await` inside restores the reaction context via `$.save`,
- * the body exits through `$.unsave` so the context cannot leak into foreign microtasks
- * that run before the returned promise settles
+ * An async thunk. Pickles any `await` whose result is followed by more code in
+ * the thunk (plus every later `await` in the same thunk), and if any `await` was
+ * pickled, wraps the body in `try { ... } finally { $.unsave(); }` so the restored
+ * context cannot leak into foreign microtasks that run before the returned promise settles.
  * @param {Expression | BlockStatement} body
- * @param {ExpressionMetadata} metadata
  */
-export function async_thunk(body, metadata) {
-	if (!metadata.has_pickled_await) {
-		return b.arrow([], body, true);
+export function async_thunk(body) {
+	const result = pickle_awaits(body);
+
+	if (!result.pickled) {
+		return b.arrow([], result.body, true);
 	}
 
-	const block = body.type === 'BlockStatement' ? body : b.block([b.return(body)]);
+	const block =
+		result.body.type === 'BlockStatement' ? result.body : b.block([b.return(result.body)]);
 
 	return b.arrow(
 		[],
@@ -159,14 +163,25 @@ export function async_thunk(body, metadata) {
  * Svelte legacy mode should use safe equals in most places, runes mode shouldn't
  * @param {ComponentClientTransformState} state
  * @param {Expression | BlockStatement} expression
- * @param {ExpressionMetadata} [metadata]
+ * @param {boolean} [async]
+ * @param {string} [label]
  */
-export function create_derived(state, expression, metadata) {
-	if (metadata?.has_await) {
-		return b.await(b.call('$.async_derived', async_thunk(expression, metadata)));
+export function create_derived(state, expression, async = false, label) {
+	if (async) {
+		return b.await(
+			b.call(
+				'$.async_derived',
+				async_thunk(expression),
+				dev && label ? b.literal(label) : undefined
+			)
+		);
 	}
 
-	return b.call(state.analysis.runes ? '$.derived' : '$.derived_safe_equal', b.thunk(expression));
+	let call = b.call(
+		state.analysis.runes ? '$.derived' : '$.derived_safe_equal',
+		b.thunk(expression)
+	);
+	return dev && label ? b.call('$.tag', call, b.literal(label)) : call;
 }
 
 /**

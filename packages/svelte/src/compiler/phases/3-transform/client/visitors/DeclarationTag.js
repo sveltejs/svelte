@@ -60,16 +60,8 @@ export function build_async_declaration_parts(declaration) {
  * @param {Identifier[]} ids
  * @param {ExpressionStatement[]} assignments
  * @param {VariableDeclaration['kind']} [kind]
- * @param {boolean} [has_pickled_await]
  */
-export function add_async_declaration(
-	context,
-	metadata,
-	ids,
-	assignments,
-	kind = 'let',
-	has_pickled_await = metadata.expression.has_pickled_await
-) {
+export function add_async_declaration(context, metadata, ids, assignments, kind = 'let') {
 	const run = (context.state.async_consts ??= {
 		id: /** @type {Identifier} */ (metadata.promises_id),
 		thunks: []
@@ -94,9 +86,5 @@ export function add_async_declaration(
 		metadata.expression.has_await ||
 		assignments.some((assignment) => has_await_expression(assignment));
 	const body = assignments.length === 1 ? assignments[0].expression : b.block(assignments);
-	run.thunks.push(
-		has_pickled_await
-			? async_thunk(body, metadata.expression)
-			: b.thunk(body, has_await)
-	);
+	run.thunks.push(has_await ? async_thunk(body) : b.thunk(body));
 }

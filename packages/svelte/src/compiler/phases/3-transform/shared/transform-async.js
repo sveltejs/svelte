@@ -1,6 +1,197 @@
 /** @import * as ESTree from 'estree' */
 /** @import { ComponentAnalysis } from '../../types' */
+import { walk } from 'zimmerframe';
 import * as b from '#compiler/builders';
+
+/**
+ * Walks an async function body (stopping at nested function boundaries) and wraps
+ * any `await` that isn't the last evaluated expression — as well as every `await`
+ * that follows a pickled one — in `(await $.save(...))()`.
+ *
+ * Also handles dev-mode `(await $.track_reactivity_loss(...))()` calls by replacing
+ * `$.track_reactivity_loss` with `$.save` when pickling.
+ *
+ * @template {ESTree.Expression | ESTree.BlockStatement} T
+ * @param {T} body
+ * @returns {{ body: T, pickled: boolean }}
+ */
+export function pickle_awaits(body) {
+	let pickled = false;
+
+	const result = /** @type {T} */ (
+		walk(/** @type {ESTree.Node} */ (body), null, {
+			// don't cross into nested functions
+			FunctionDeclaration() {},
+			FunctionExpression() {},
+			ArrowFunctionExpression() {},
+
+			CallExpression(node, context) {
+				if (is_internal_await_call(node, 'save')) {
+					const await_node = /** @type {ESTree.AwaitExpression} */ (node.callee);
+					const save_call = /** @type {ESTree.CallExpression} */ (await_node.argument);
+					const arg = save_call.arguments[0];
+					const visited = /** @type {ESTree.Expression} */ (context.visit(arg));
+					pickled = true;
+
+					return visited === arg
+						? node
+						: b.call({ ...await_node, argument: b.call('$.save', visited) });
+				}
+
+				if (is_internal_await_call(node, 'track_reactivity_loss')) {
+					const last = is_last_evaluated(context.path, node);
+					const await_node = /** @type {ESTree.AwaitExpression} */ (node.callee);
+					const track_call = /** @type {ESTree.CallExpression} */ (await_node.argument);
+					const arg = track_call.arguments[0];
+					const visited = /** @type {ESTree.Expression} */ (context.visit(arg));
+
+					if (pickled || !last) {
+						pickled = true;
+						return b.call({ ...await_node, argument: b.call('$.save', visited) });
+					}
+
+					return visited === arg
+						? node
+						: b.call({ ...await_node, argument: b.call('$.track_reactivity_loss', visited) });
+				}
+
+				context.next();
+			},
+
+			AwaitExpression(node, context) {
+				const last = is_last_evaluated(context.path, node);
+				const argument = /** @type {ESTree.Expression} */ (context.visit(node.argument));
+
+				if (pickled || !last) {
+					pickled = true;
+					return b.call({ ...node, argument: b.call('$.save', argument) });
+				}
+
+				return argument === node.argument ? node : { ...node, argument };
+			}
+		})
+	);
+
+	return { body: result, pickled };
+}
+
+/**
+ * Matches `(await $.<name>(arg))()`
+ * @param {ESTree.CallExpression} node
+ * @param {string} name
+ */
+function is_internal_await_call(node, name) {
+	return (
+		node.arguments.length === 0 &&
+		node.callee.type === 'AwaitExpression' &&
+		node.callee.argument.type === 'CallExpression' &&
+		node.callee.argument.arguments.length === 1 &&
+		node.callee.argument.callee.type === 'MemberExpression' &&
+		node.callee.argument.callee.object.type === 'Identifier' &&
+		node.callee.argument.callee.object.name === '$' &&
+		node.callee.argument.callee.property.type === 'Identifier' &&
+		node.callee.argument.callee.property.name === name
+	);
+}
+
+/**
+ * Returns `true` if no code in the same async function executes after `node` finishes evaluating.
+ * @param {ESTree.Node[]} path
+ * @param {ESTree.Node} node
+ * @returns {boolean}
+ */
+function is_last_evaluated(path, node) {
+	let i = path.length;
+
+	while (i--) {
+		const parent = path[i];
+
+		switch (parent.type) {
+			case 'ArrayExpression':
+				if (node !== parent.elements.at(-1)) return false;
+				break;
+
+			case 'AssignmentExpression':
+				// left is evaluated before right; destructuring patterns also execute after right
+				if (node === parent.left || parent.left.type !== 'Identifier') return false;
+				break;
+
+			case 'BinaryExpression':
+			case 'LogicalExpression':
+				if (node === parent.left) return false;
+				break;
+
+			case 'CallExpression':
+			case 'NewExpression':
+				if (node !== parent.arguments.at(-1)) return false;
+				break;
+
+			case 'ConditionalExpression':
+				if (node === parent.test) return false;
+				break;
+
+			case 'MemberExpression':
+				return false;
+
+			case 'ObjectExpression':
+				if (node !== parent.properties.at(-1)) return false;
+				break;
+
+			case 'Property':
+				if (node === parent.key) return false;
+				break;
+
+			case 'SequenceExpression':
+				if (node !== parent.expressions.at(-1)) return false;
+				break;
+
+			case 'TemplateLiteral':
+				if (node !== parent.expressions.at(-1)) return false;
+				break;
+
+			case 'ChainExpression':
+				break;
+
+			case 'ExpressionStatement':
+				break;
+
+			case 'ReturnStatement':
+				for (let j = i - 1; j >= 0; j--) {
+					const ancestor = path[j];
+					if (
+						ancestor.type === 'TryStatement' &&
+						ancestor.finalizer &&
+						path[j + 1] !== ancestor.finalizer
+					) {
+						return false;
+					}
+				}
+				return true;
+
+			case 'BlockStatement':
+				if (node !== parent.body.at(-1)) return false;
+				break;
+
+			case 'IfStatement':
+				if (node === parent.test) return false;
+				break;
+
+			case 'TryStatement':
+				if (parent.finalizer && node !== parent.finalizer) return false;
+				break;
+
+			case 'CatchClause':
+				break;
+
+			default:
+				return false;
+		}
+
+		node = parent;
+	}
+
+	return true;
+}
 
 /**
  * Transforms the body of the instance script in such a way that await expressions are made non-blocking as much as possible.
