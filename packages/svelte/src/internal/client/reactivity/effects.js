@@ -45,7 +45,13 @@ import { DEV } from 'esm-env';
 import { define_property } from '../../shared/utils.js';
 import { get_next_sibling, remove_node, append_child } from '../dom/operations.js';
 import { component_context, dev_current_component_function, dev_stack } from '../context.js';
-import { Batch, collected_effects, set_teardown_context, teardown_context } from './batch.js';
+import {
+	Batch,
+	collected_effects,
+	current_batch,
+	set_teardown_context,
+	teardown_context
+} from './batch.js';
 import { flatten } from './async.js';
 import { set_signal_status } from './status.js';
 import { push_renderer, current_renderer, pop_renderer } from '../custom-renderer/state.js';
@@ -497,6 +503,13 @@ export function destroy_effect_children(signal, remove_dom = false) {
 		if ((effect.f & ROOT_EFFECT) !== 0) {
 			// this is now an independent root
 			effect.parent = null;
+			effect.prev = effect.next = null;
+
+			// the markers this batch put on the path into the root have no traversal left to
+			// consume them now that it is out of the tree, so it has to be traversed on its own
+			if (collected_effects !== null && current_batch !== null && (effect.f & CLEAN) === 0) {
+				current_batch.detach(effect);
+			}
 		} else {
 			destroy_effect(effect, remove_dom);
 		}
