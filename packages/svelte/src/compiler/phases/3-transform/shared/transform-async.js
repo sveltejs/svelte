@@ -10,9 +10,6 @@ import * as b from '#compiler/builders';
  * `try { ... } finally { $.unsave(); }` so the restored context cannot leak into
  * foreign microtasks or concurrent SSR renders.
  *
- * Also handles dev-mode `(await $.track_reactivity_loss(...))()` calls by replacing
- * `$.track_reactivity_loss` with `$.save` when pickling.
- *
  * @param {ESTree.Expression | ESTree.BlockStatement} body
  * @param {ESTree.Pattern[]} [params]
  * @returns {ESTree.ArrowFunctionExpression}
@@ -26,38 +23,6 @@ export function async_arrow(body, params = []) {
 			FunctionDeclaration() {},
 			FunctionExpression() {},
 			ArrowFunctionExpression() {},
-
-			CallExpression(node, context) {
-				if (is_internal_await_call(node, 'save')) {
-					const await_node = /** @type {ESTree.AwaitExpression} */ (node.callee);
-					const save_call = /** @type {ESTree.CallExpression} */ (await_node.argument);
-					const arg = save_call.arguments[0];
-					const visited = /** @type {ESTree.Expression} */ (context.visit(arg));
-
-					if (visited !== arg) {
-						return b.call({ ...await_node, argument: b.call('$.save', visited) });
-					}
-				}
-
-				if (is_internal_await_call(node, 'track_reactivity_loss')) {
-					const needs_context = needs_context_after(context.path, node);
-					const await_node = /** @type {ESTree.AwaitExpression} */ (node.callee);
-					const track_call = /** @type {ESTree.CallExpression} */ (await_node.argument);
-					const arg = track_call.arguments[0];
-					const visited = /** @type {ESTree.Expression} */ (context.visit(arg));
-
-					if (pickled || needs_context) {
-						pickled = true;
-						return b.call({ ...await_node, argument: b.call('$.save', visited) });
-					}
-
-					if (visited !== arg) {
-						return b.call({ ...await_node, argument: b.call('$.track_reactivity_loss', visited) });
-					}
-				}
-
-				context.next();
-			},
 
 			AwaitExpression(node, context) {
 				const needs_context = needs_context_after(context.path, node);
@@ -88,34 +53,6 @@ export function async_arrow(body, params = []) {
 	]);
 
 	return b.arrow(params, block, true);
-}
-
-/**
- * Matches `(await $.<name>(arg))()`
- * @param {ESTree.CallExpression} node
- * @param {string} name
- */
-function is_internal_await_call(node, name) {
-	if (
-		node.arguments.length !== 0 ||
-		node.callee.type !== 'AwaitExpression' ||
-		node.callee.argument.type !== 'CallExpression' ||
-		node.callee.argument.arguments.length !== 1
-	) {
-		return false;
-	}
-
-	const callee = node.callee.argument.callee;
-
-	return (
-		(callee.type === 'Identifier' && callee.name === `$.${name}`) ||
-		(callee.type === 'MemberExpression' &&
-			!callee.computed &&
-			callee.object.type === 'Identifier' &&
-			callee.object.name === '$' &&
-			callee.property.type === 'Identifier' &&
-			callee.property.name === name)
-	);
 }
 
 /**
