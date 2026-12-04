@@ -259,8 +259,9 @@ export function version_of(signal) {
  * don't evaluate a derived that the reaction would no longer read (e.g. `a ? b : c` where `a` changed)
  * @param {Value[] | null} deps
  * @param {number[]} dv
+ * @param {Effect | null} [owner] the owner, if it was alive when the check began
  */
-export function is_current(deps, dv) {
+export function is_current(deps, dv, owner = null) {
 	if (deps !== null) {
 		// Within an outermost derived read in a batch's view, as in `is_dirty` for the real world: only pay
 		// for a memo once repeated paths through the graph might be expensive (see `get_view_check`)
@@ -271,7 +272,13 @@ export function is_current(deps, dv) {
 		}
 
 		for (var i = 0; i < dv.length; i++) {
-			if (version_of(deps[i]) !== dv[i]) return false;
+			var version = version_of(deps[i]);
+
+			// A dependency can throw into a boundary that destroys the owner. The result
+			// of this check will be discarded, so don't evaluate the rest of the graph.
+			if (owner !== null && (owner.f & DESTROYED) !== 0) return true;
+
+			if (version !== dv[i]) return false;
 		}
 	}
 
@@ -293,13 +300,16 @@ export function is_current(deps, dv) {
  * values its run in the view read was written after the assignment
  * @param {Value[] | null} deps
  * @param {number} wv
+ * @param {Effect | null} [owner] the owner, if it was alive when the check began
  * @param {Set<Derived | DerivedRecord | BatchValue> | null} [unchanged] runs that this walk found unchanged,
  * to avoid walking a derived that is reachable by more than one path (e.g. a diamond) once per path. Only valid
  * within one top-level call: `wv` and the view are fixed, and the walk itself doesn't write anything
  */
-export function changed_since(deps, wv, unchanged = null) {
+export function changed_since(deps, wv, owner = null, unchanged = null) {
 	if (deps !== null) {
 		for (var i = 0; i < deps.length; i++) {
+			if (owner !== null && (owner.f & DESTROYED) !== 0) return false;
+
 			var dep = deps[i];
 
 			if ((dep.f & DERIVED) === 0) {
@@ -317,6 +327,8 @@ export function changed_since(deps, wv, unchanged = null) {
 				run = get_view(/** @type {Derived} */ (dep));
 			}
 
+			if (owner !== null && (owner.f & DESTROYED) !== 0) return false;
+
 			// (an equal value keeps its version, so a derived whose value didn't change since doesn't count either)
 			if (run.wv > wv) {
 				var assigned = run === dep ? (dep.f & ASSIGNED) !== 0 : !('dv' in run);
@@ -330,7 +342,7 @@ export function changed_since(deps, wv, unchanged = null) {
 					continue;
 				}
 
-				if (changed_since(/** @type {DerivedRecord} */ (run).deps, wv, unchanged)) {
+				if (changed_since(/** @type {DerivedRecord} */ (run).deps, wv, owner, unchanged)) {
 					return true;
 				}
 
@@ -354,6 +366,21 @@ export function run_of(reaction) {
 }
 
 /**
+ * The effect owning a reaction, if it is still alive. Checks started after teardown must
+ * still reach `execute_derived`, which freezes the derived and warns about the stale read.
+ * @param {Reaction} reaction
+ * @returns {Effect | null}
+ */
+export function get_live_effect(reaction) {
+	var effect =
+		(reaction.f & DERIVED) !== 0
+			? /** @type {Derived} */ (reaction).parent
+			: /** @type {Effect} */ (reaction);
+
+	return effect !== null && (effect.f & DESTROYED) !== 0 ? null : effect;
+}
+
+/**
  * Determines whether a derived or effect is dirty.
  * If it is MAYBE_DIRTY (or an assigned derived) and isn't, will set the status to CLEAN.
  * Deriveds are only checked like this in the real world — within the view of a batch,
@@ -368,10 +395,12 @@ export function is_dirty(reaction) {
 		return false;
 	}
 
+	var owner = get_live_effect(reaction);
+
 	if ((flags & ASSIGNED) !== 0) {
 		// A value assigned to a derived holds until one of its dependencies is written after it, which its flags
 		// can't tell: writes that don't change the real world (e.g. those of a fork) mark the derived, too
-		if (changed_since(reaction.deps, reaction.wv)) return true;
+		if (changed_since(reaction.deps, reaction.wv, owner)) return true;
 	} else if ((flags & DIRTY) !== 0) {
 		return true;
 	} else {
@@ -400,13 +429,8 @@ export function is_dirty(reaction) {
 				}
 			}
 
-			for (var i = 0, length = dv.length; i < length; i++) {
-				var dependency = /** @type {Value[]} */ (deps)[i];
-
-				update_derived(dependency);
-
-				if (dependency.wv !== dv[i]) return true;
-			}
+			if (!is_current(deps, dv, owner)) return true;
+			if (owner !== null && (owner.f & DESTROYED) !== 0) return false;
 
 			// A write may have invalidated dependencies we already visited. Clearing the
 			// memo alone wouldn't stop this in-flight check from adding a stale result.
@@ -419,10 +443,12 @@ export function is_dirty(reaction) {
 				// deriveds must stay MAYBE_DIRTY, but need not be checked once per path.
 				derived_checks?.set(/** @type {Derived} */ (reaction), null);
 			}
-		} else if (!is_current(deps, dv)) {
+		} else if (!is_current(deps, dv, owner)) {
 			return true;
 		}
 	}
+
+	if (owner !== null && (owner.f & DESTROYED) !== 0) return false;
 
 	if ((flags & CONNECTED) !== 0) {
 		set_signal_status(reaction, CLEAN);
