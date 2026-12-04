@@ -79,21 +79,16 @@ export function async_arrow(body, params = []) {
 		return b.arrow(params, body, true);
 	}
 
-	const block =
-		transformed.type === 'BlockStatement' ? transformed : b.block([b.return(transformed)]);
+	const block = b.block([
+		{
+			type: 'TryStatement',
+			block: transformed.type === 'BlockStatement' ? transformed : b.block([b.return(transformed)]),
+			handler: null,
+			finalizer: b.block([b.stmt(b.call('$.unsave'))])
+		}
+	]);
 
-	return b.arrow(
-		params,
-		b.block([
-			{
-				type: 'TryStatement',
-				block,
-				handler: null,
-				finalizer: b.block([b.stmt(b.call('$.unsave'))])
-			}
-		]),
-		true
-	);
+	return b.arrow(params, block, true);
 }
 
 /**
