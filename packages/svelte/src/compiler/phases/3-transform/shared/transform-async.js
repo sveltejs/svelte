@@ -120,6 +120,7 @@ export function async_arrow(body, params = []) {
 			}
 		},
 
+		BinaryExpression: visit_and_tag_pending,
 		MemberExpression: visit_and_tag_pending,
 		NewExpression: visit_and_tag_pending,
 		SpreadElement: visit_and_tag_pending,
