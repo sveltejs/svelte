@@ -649,20 +649,21 @@ export class Batch {
 				try {
 					this.#traverse(root, effects, render_effects);
 				} catch (e) {
+					const is_deferred = this.#is_deferred();
+
+					if (is_deferred) {
+						// Preserve scheduled effects before resetting the root clears their status.
+						this.#defer_effects(this.#scheduled);
+						this.#scheduled = [];
+					}
+
 					reset_branch(root, true);
 					// If there's no async work left, this branch is now dead and needs
 					// to be discarded to not become a zombie that is never cleaned up.
 					// See https://github.com/sveltejs/svelte/issues/18221#issuecomment-4497918414
 					// for a (non-minimal) reproduction that demonstrates a case where this is necessary
 					// to not get follow-up false-positives via "batch has scheduled roots" invariant errors.
-					if (!this.#is_deferred()) {
-						this.discard();
-					} else if (this.#scheduled.length > 0) {
-						for (const effect of this.#scheduled) {
-							this.#add_dirty_effect(effect, MAYBE_DIRTY);
-						}
-						this.#scheduled = [];
-					}
+					if (!is_deferred) this.discard();
 					throw e;
 				}
 			}
