@@ -46,28 +46,6 @@ export function async_arrow(body, params = []) {
 		need_context();
 	}
 
-	/**
-	 * @param {ESTree.ConditionalExpression | ESTree.IfStatement} node
-	 * @param {Context<ESTree.Node, null>} context
-	 */
-	function visit_branch(node, context) {
-		context.visit(node.test);
-
-		const saved_pending = new Set(pending);
-		const saved_pickled = has_pickled;
-
-		context.visit(node.consequent);
-		const consequent_pending = pending;
-		const consequent_pickled = has_pickled;
-
-		pending = saved_pending;
-		has_pickled = saved_pickled;
-		if (node.alternate) context.visit(node.alternate);
-
-		for (const p of consequent_pending) pending.add(p);
-		has_pickled ||= consequent_pickled;
-	}
-
 	// Pass 1: walk in execution order to discover which awaits need `$.save`
 	walk(/** @type {ESTree.Node} */ (body), null, {
 		// don't cross into nested functions
@@ -116,6 +94,24 @@ export function async_arrow(body, params = []) {
 			}
 		},
 
+		ConditionalExpression(node, context) {
+			context.visit(node.test);
+
+			const saved_pending = new Set(pending);
+			const saved_pickled = has_pickled;
+
+			context.visit(node.consequent);
+			const consequent_pending = pending;
+			const consequent_pickled = has_pickled;
+
+			pending = saved_pending;
+			has_pickled = saved_pickled;
+			if (node.alternate) context.visit(node.alternate);
+
+			for (const p of consequent_pending) pending.add(p);
+			has_pickled ||= consequent_pickled;
+		},
+
 		VariableDeclarator(node, context) {
 			if (node.init) context.visit(node.init);
 			if (node.id.type !== 'Identifier') {
@@ -128,15 +124,7 @@ export function async_arrow(body, params = []) {
 		NewExpression: visit_and_need_context,
 		SpreadElement: visit_and_need_context,
 		TaggedTemplateExpression: visit_and_need_context,
-		UpdateExpression: visit_and_need_context,
-		ForStatement: visit_and_need_context,
-		ForInStatement: visit_and_need_context,
-		ForOfStatement: visit_and_need_context,
-		WhileStatement: visit_and_need_context,
-		DoWhileStatement: visit_and_need_context,
-
-		ConditionalExpression: visit_branch,
-		IfStatement: visit_branch
+		UpdateExpression: visit_and_need_context
 	});
 
 	if (pickled.size === 0) {
