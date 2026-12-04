@@ -68,6 +68,11 @@ const SYNTAX_PREDICATES = {
 		kinds: [ts.SyntaxKind.ForOfStatement],
 		predicate: (node) => ts.isForOfStatement(node) && node.awaitModifier !== undefined
 	},
+	// Note: `javascript.classes.public_class_fields` is intentionally omitted.
+	// Public instance fields work in Safari 14+ and static fields in Safari 14.1+,
+	// but MDN BCD / `web-features` marks full support as Safari 16 (Baseline 2022)
+	// due to an edge-case bug with parenthesized initializers (WebKit bug 236843)
+	// that Svelte's runtime doesn't trigger.
 	'javascript.classes.private_class_fields': {
 		kinds: [ts.SyntaxKind.PropertyDeclaration],
 		predicate: (node) => ts.isPropertyDeclaration(node) && ts.isPrivateIdentifier(node.name)
