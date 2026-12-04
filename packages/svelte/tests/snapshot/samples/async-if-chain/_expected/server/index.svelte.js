@@ -32,14 +32,10 @@ export default function Async_if_chain($$renderer) {
 				$$renderer.push('<!--[-1-->');
 
 				$$renderer.child_block(async ($$renderer) => {
-					try {
-						if ((await $.save(baz))()) {
-							$$renderer.push(`<!--[0-->baz`);
-						} else {
-							$$renderer.push(`<!--[-1-->else`);
-						}
-					} finally {
-						$.unsave();
+					if (await baz) {
+						$$renderer.push(`<!--[0-->baz`);
+					} else {
+						$$renderer.push(`<!--[-1-->else`);
 					}
 				});
 
@@ -62,14 +58,10 @@ export default function Async_if_chain($$renderer) {
 				$$renderer.push('<!--[-1-->');
 
 				$$renderer.async_block([$$promises[0]], async ($$renderer) => {
-					try {
-						if ((await $.save(foo))() > 5) {
-							$$renderer.push(`<!--[0-->baz`);
-						} else {
-							$$renderer.push(`<!--[-1-->else`);
-						}
-					} finally {
-						$.unsave();
+					if (await foo > 5) {
+						$$renderer.push(`<!--[0-->baz`);
+					} else {
+						$$renderer.push(`<!--[-1-->else`);
 					}
 				});
 

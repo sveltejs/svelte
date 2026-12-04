@@ -158,6 +158,7 @@ export function client_component(analysis, options) {
 		state_fields: new Map(),
 		transform: {},
 		in_constructor: false,
+		in_async: false,
 		instance_level_snippets: [],
 		module_level_snippets: [],
 		is_standalone: false,
@@ -765,6 +766,7 @@ export function client_module(analysis, options) {
 		state_fields: new Map(),
 		transform: {},
 		in_constructor: false,
+		in_async: false,
 		is_instance: false
 	};
 
