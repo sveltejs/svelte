@@ -116,6 +116,77 @@ function count_dependency_checks(values: Derived<number>[], oncheck?: () => void
 }
 
 describe('signals', () => {
+	for (const render of [false, true]) {
+		it(`does not re-enter a ${render ? 'render' : 'user'} effect during an untracked nested flush`, () => {
+			enable_async_mode_flag();
+			push({}, true);
+			const signal = state(0);
+			const other = state(0);
+			const destroy = effect_root(() => {
+				(render ? render_effect : effect)(() => {
+					if ($.get(signal) > 0) {
+						$.untrack(() => flushSync(() => update(other)));
+					}
+				});
+			});
+			pop();
+
+			try {
+				flushSync();
+				flushSync(() => set(signal, 1));
+				assert.equal($.get(other), 1);
+				flushSync(() => set(signal, 2));
+				assert.equal($.get(other), 2);
+			} finally {
+				destroy();
+				disable_async_mode_flag();
+			}
+		});
+	}
+
+	it('flushes new work synchronously with multiple ancestor batches in flight', () => {
+		enable_async_mode_flag();
+		push({}, true);
+		const signal = state(0);
+		const other = state(0);
+		const last = state(0);
+		const log: string[] = [];
+		let observed = 0;
+		const destroy = effect_root(() => {
+			effect(() => {
+				if ($.get(signal) > 0) {
+					log.push('outer start');
+					$.untrack(() => flushSync(() => update(other)));
+					log.push(`outer end: ${observed}`);
+				}
+			});
+			effect(() => {
+				const value = $.get(other);
+				if (value > 0) {
+					log.push('inner start');
+					$.untrack(() => flushSync(() => set(last, value)));
+					log.push(`inner end: ${observed}`);
+				}
+			});
+			render_effect(() => {
+				observed = $.get(last);
+			});
+		});
+		pop();
+
+		try {
+			flushSync();
+			for (let i = 1; i <= 2; i++) {
+				flushSync(() => set(signal, i));
+				assert.deepEqual(log, ['outer start', 'inner start', `inner end: ${i}`, `outer end: ${i}`]);
+				log.length = 0;
+			}
+		} finally {
+			destroy();
+			disable_async_mode_flag();
+		}
+	});
+
 	for (const [async, render] of [
 		[false, false],
 		[true, false],
