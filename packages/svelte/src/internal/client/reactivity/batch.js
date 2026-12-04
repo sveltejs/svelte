@@ -22,7 +22,8 @@ import {
 	ASSIGNED,
 	ASYNC,
 	REACTION_IS_UPDATING,
-	BOUNDARY_EFFECT
+	BOUNDARY_EFFECT,
+	PAUSED
 } from '#client/constants';
 import { async_mode_flag, custom_renderers_flag } from '../../flags/index.js';
 import { deferred, define_property } from '../../shared/utils.js';
@@ -53,7 +54,13 @@ import {
 	source,
 	update
 } from './sources.js';
-import { eager_effect, eager_effects_used, teardown, unlink_effect } from './effects.js';
+import {
+	eager_effect,
+	eager_effects_used,
+	resume_effect,
+	teardown,
+	unlink_effect
+} from './effects.js';
 import { UNINITIALIZED } from '../../../constants.js';
 import { set_signal_status, update_derived_status } from './status.js';
 import { invariant } from '../../shared/dev.js';
@@ -477,6 +484,11 @@ export class Batch {
 			// that so far only existed offscreen (possibly for another batch, whose view of the world its
 			// effects ran in), or that a batch whose writes are part of its view skips (and so didn't run the
 			// effects that its writes affect, or reset them) — re-validate its effects in this batch's view
+			// (content that was kept offscreen for another batch is paused, and so inert: resume it first)
+			if ((effect.f & (PAUSED | EFFECT_OFFSCREEN)) === (PAUSED | EFFECT_OFFSCREEN)) {
+				resume_effect(effect);
+			}
+
 			this.revalidate_branch(effect);
 		}
 
