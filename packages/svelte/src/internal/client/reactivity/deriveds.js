@@ -174,24 +174,25 @@ export function async_expression(fn, label, location, onready) {
 			// The then getter may also call `getAbortSignal()`, so capture its signal afterwards.
 			var abort_signal = abort_controller?.signal;
 
-			// We call `unset_context` to undo any `save` calls that happen inside `fn()`
-			promise
-				.then(
-					(value) => {
-						if (!abort_signal?.aborted) d.resolve(value);
-					},
-					(e) => {
-						// An aborted run waits for its replacement, even if the user catches the abort.
-						// A script awaiting another reaction's aborted promise must release its resolver:
-						// the eager merge includes the signal's owner, but not necessarily this waiter.
-						if (abort_signal?.aborted || (e === STALE_REACTION && runner === null)) {
-							return;
-						}
-
-						d.reject(e === STALE_REACTION ? OBSOLETE : e);
+			// We call `unset_context` before settling `d` to undo any `save` calls that happen
+			// inside `fn()` before `handler` runs
+			promise.then(
+				(value) => {
+					unset_context();
+					if (!abort_signal?.aborted) d.resolve(value);
+				},
+				(e) => {
+					unset_context();
+					// An aborted run waits for its replacement, even if the user catches the abort.
+					// A script awaiting another reaction's aborted promise must release its resolver:
+					// the eager merge includes the signal's owner, but not necessarily this waiter.
+					if (abort_signal?.aborted || (e === STALE_REACTION && runner === null)) {
+						return;
 					}
-				)
-				.finally(unset_context);
+
+					d.reject(e === STALE_REACTION ? OBSOLETE : e);
+				}
+			);
 		} catch (error) {
 			d.reject(error);
 		}
