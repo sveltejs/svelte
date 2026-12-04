@@ -3,6 +3,7 @@
 /** @import { AnalysisState, Visitors } from './types' */
 /** @import { Analysis, ComponentAnalysis, Js, ReactiveStatement, Template } from '../types' */
 /** @import { Scope } from '../scope.js' */
+/** @import { RuneName } from '../../../utils.js' */
 import { walk } from 'zimmerframe';
 import { parse } from '../1-parse/acorn.js';
 import * as e from '../../errors.js';
@@ -316,6 +317,7 @@ export function analyze_module(source, options) {
 			fragment: null,
 			parent_element: null,
 			in_declaration_tag: false,
+			declaration_tag_function_depth: -1,
 			reactive_statement: null,
 			derived_function_depth: -1
 		},
@@ -360,7 +362,18 @@ export function analyze_component(root, source, options) {
 
 		const store_name = name.slice(1);
 		const declaration = instance.scope.get(store_name);
-		const init = /** @type {ESTree.Node | undefined} */ (declaration?.initial);
+
+		/** @type {RuneName | null} */
+		let rune = null;
+
+		if (declaration !== null && is_rune(name)) {
+			for (const [declarator, bindings] of declaration.scope.declarators) {
+				if (declarator.type === 'VariableDeclarator' && bindings.includes(declaration)) {
+					rune = get_rune(declarator.init, instance.scope);
+					break;
+				}
+			}
+		}
 
 		// If we're not in legacy mode through the compiler option, assume the user
 		// is referencing a rune and not a global store.
@@ -369,9 +382,9 @@ export function analyze_component(root, source, options) {
 			!is_rune(name) ||
 			(declaration !== null &&
 				// const state = $state(0) is valid
-				(get_rune(init, instance.scope) === null ||
+				(rune === null ||
 					// rune-line names received as props are valid too (but we have to protect against $props as store)
-					(store_name !== 'props' && get_rune(init, instance.scope) === '$props')) &&
+					(store_name !== 'props' && rune === '$props')) &&
 				// allow `import { derived } from 'svelte/store'` in the same file as `const x = $derived(..)` because one is not a subscription to the other
 				!(
 					name === '$derived' &&
@@ -743,6 +756,7 @@ export function analyze_component(root, source, options) {
 				fragment: ast === template.ast ? ast : null,
 				parent_element: null,
 				in_declaration_tag: false,
+				declaration_tag_function_depth: -1,
 				has_props_rune: false,
 				component_slots: new Set(),
 				expression: null,
@@ -811,6 +825,7 @@ export function analyze_component(root, source, options) {
 				fragment: ast === template.ast ? ast : null,
 				parent_element: null,
 				in_declaration_tag: false,
+				declaration_tag_function_depth: -1,
 				has_props_rune: false,
 				ast_type: ast === instance.ast ? 'instance' : ast === template.ast ? 'template' : 'module',
 				reactive_statement: null,
@@ -1008,8 +1023,8 @@ function calculate_blockers(instance, analysis) {
 						if (binding) {
 							touched.add(binding);
 
-							for (const assignment of binding.assignments) {
-								touch(assignment.value, assignment.scope, touched, seen);
+							for (const { value, scope } of binding.touches) {
+								touch(value, scope, touched, seen);
 							}
 						}
 					}
