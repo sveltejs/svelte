@@ -489,6 +489,16 @@ export {
 export { escape_html as escape };
 
 /**
+ * Like `escape`, but adds a newline if the result starts with one, since the
+ * HTML parser drops the first newline inside `<pre>` and `<textarea>`
+ * @param {any} value
+ */
+export function escape_leading_newline(value) {
+	const escaped = escape_html(value);
+	return escaped[0] === '\n' ? '\n' + escaped : escaped;
+}
+
+/**
  * @template T
  * @param {()=>T} fn
  * @returns {(new_value?: T) => (T | void)}
