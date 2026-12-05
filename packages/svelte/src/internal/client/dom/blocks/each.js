@@ -349,8 +349,7 @@ export function each(node, flags, get_collection, get_key, render_fn, fallback_f
 	 * Destroys the offscreen items that no pending batch selects anymore. Offscreen items only exist
 	 * for the batches that select them: they were created in their view, or kept for them when a
 	 * commit removed them (see `destroy_effects`). A batch stops selecting an item when it's discarded,
-	 * or when its block runs again without it. `reconcile` doesn't destroy such an item if it was kept,
-	 * as kept items are paused, and it leaves paused items alone (taking them to be outroing)
+	 * or when its block runs again without it. `reconcile` leaves offscreen items alone
 	 */
 	function destroy_unselected() {
 		/** @type {Set<Effect> | undefined} */
@@ -507,6 +506,14 @@ export function each(node, flags, get_collection, get_key, render_fn, fallback_f
 			} else {
 				commit(batch);
 			}
+		} else if (batch?.is_fork) {
+			// the fork's selection holds until it's committed or discarded, so that its items are kept
+			// for it when another batch adopts the outer branch without them (see `BranchManager#ensure`)
+			pending.set(batch, keys);
+			for (const item of items.values()) batch.unskip_new_effect(item.e);
+
+			batch.oncommit(commit);
+			batch.ondiscard(discard);
 		}
 
 		if (mismatch) {
@@ -739,15 +746,16 @@ function reconcile(state, array, anchor, flags, get_key) {
 
 		if (seen !== undefined) {
 			for (effect of seen) {
-				if ((effect.f & INERT) === 0) {
+				if ((effect.f & (INERT | EFFECT_OFFSCREEN)) === 0) {
 					to_destroy.push(effect);
 				}
 			}
 		}
 
 		while (current !== null) {
-			// If the each block isn't inert, then inert effects are currently outroing and will be removed once the transition is finished
-			if ((current.f & INERT) === 0 && current !== state.fallback) {
+			// If the each block isn't inert, then inert effects are currently outroing and will be removed once the transition is finished.
+			// Offscreen items aren't part of what is shown: `destroy_unselected` removes them once no batch selects them
+			if ((current.f & (INERT | EFFECT_OFFSCREEN)) === 0 && current !== state.fallback) {
 				to_destroy.push(current);
 			}
 

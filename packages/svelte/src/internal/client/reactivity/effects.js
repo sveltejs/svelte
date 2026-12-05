@@ -753,7 +753,8 @@ function resume_children(effect, local) {
 	var needs_reveal = async_mode_flag && (effect.f & BOUNDARY_EFFECT) !== 0 && effect.b?.is_pending;
 
 	if ((effect.f & CLEAN) === 0 || needs_reveal) {
-		// Assumption: This happens during the commit phase of the batch, causing another flush, but it's safe
+		// During the commit phase of a batch this causes another flush. While a batch is processed
+		// (see `Batch#unskip_effect`), the effect becomes part of it
 		Batch.ensure().schedule(effect, MAYBE_DIRTY);
 	}
 
