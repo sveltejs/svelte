@@ -10,6 +10,12 @@ import { mark_subtree_dynamic } from './shared/fragment.js';
  * @param {Context} context
  */
 export function TransitionDirective(node, context) {
+	for (const modifier of node.modifiers) {
+		if (modifier !== 'local' && modifier !== 'global') {
+			e.transition_invalid_modifier(node, modifier);
+		}
+	}
+
 	if (custom_renderer) {
 		const directive = node.intro && node.outro ? '`transition:`' : node.intro ? '`in:`' : '`out:`';
 		e.incompatible_with_custom_renderer(node, directive);

@@ -32,12 +32,12 @@ import {
 	HEAD_EFFECT,
 	MAYBE_DIRTY,
 	EFFECT_PRESERVED,
-	USER_EFFECT,
 	ASYNC,
 	CONNECTED,
 	MANAGED_EFFECT,
 	DESTROYING,
-	PAUSED
+	PAUSED,
+	BOUNDARY_EFFECT
 } from '#client/constants';
 import { invoke_error_boundary } from '../error-handling.js';
 import * as e from '../errors.js';
@@ -49,7 +49,7 @@ import { Batch, collected_effects, set_teardown_context, teardown_context } from
 import { flatten } from './async.js';
 import { set_signal_status } from './status.js';
 import { push_renderer, current_renderer, pop_renderer } from '../custom-renderer/state.js';
-import { custom_renderers_flag } from '../../flags/index.js';
+import { async_mode_flag, custom_renderers_flag } from '../../flags/index.js';
 
 /**
  * @param {'$effect' | '$effect.pre' | '$inspect'} rune
@@ -238,7 +238,7 @@ export function user_effect(fn) {
  * @param {() => void | (() => void)} fn
  */
 export function create_user_effect(fn) {
-	return create_effect(EFFECT | USER_EFFECT, fn);
+	return create_effect(EFFECT, fn);
 }
 
 /**
@@ -253,11 +253,21 @@ export function user_pre_effect(fn) {
 			value: '$effect.pre'
 		});
 	}
-	return create_effect(RENDER_EFFECT | USER_EFFECT, fn);
+	return create_effect(RENDER_EFFECT, fn);
 }
+
+/**
+ * Whether an eager effect (`$inspect`, `$state.eager`) was ever created. Until then no reaction
+ * has the `EAGER_EFFECT` flag, so code that handles eager effects can be skipped. Since this is only
+ * assigned in `eager_effect`, bundlers treat it as `false` when that isn't bundled, and remove
+ * the eager-effect handling it guards from apps that use neither `$state.eager` nor `$inspect`.
+ * It must be the first operand of those guards so that they can be folded away
+ */
+export let eager_effects_used = false;
 
 /** @param {() => void | (() => void)} fn */
 export function eager_effect(fn) {
+	eager_effects_used = true;
 	return create_effect(EAGER_EFFECT, fn);
 }
 
@@ -413,7 +423,7 @@ export function deferred_template_effect(fn, sync = [], async = [], blockers = [
 }
 
 /**
- * @param {(() => void)} fn
+ * @param {() => void | (() => void)} fn
  * @param {number} flags
  */
 export function block(fn, flags = 0) {
@@ -449,6 +459,9 @@ export function branch(fn) {
 export function execute_effect_teardown(effect) {
 	var teardown = effect.teardown;
 	if (teardown !== null) {
+		// Destroying the effect from its own teardown must not call it again.
+		effect.teardown = null;
+
 		const previously_destroying_effect = is_destroying_effect;
 		const previous_teardown_version = teardown_version;
 		const previous_teardown_context = teardown_context;
@@ -736,7 +749,10 @@ function resume_children(effect, local) {
 	// schedule the effect to update. we don't use `is_dirty`
 	// here because we don't want to eagerly recompute a derived like
 	// `{#if foo}{foo.bar()}{/if}` if `foo` is now `undefined`.
-	if ((effect.f & CLEAN) === 0) {
+	// Even clean pending boundaries need another readiness check after resuming.
+	var needs_reveal = async_mode_flag && (effect.f & BOUNDARY_EFFECT) !== 0 && effect.b?.is_pending;
+
+	if ((effect.f & CLEAN) === 0 || needs_reveal) {
 		// Assumption: This happens during the commit phase of the batch, causing another flush, but it's safe
 		Batch.ensure().schedule(effect, MAYBE_DIRTY);
 	}
