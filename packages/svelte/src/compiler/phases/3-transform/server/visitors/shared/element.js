@@ -66,11 +66,19 @@ export function build_element_attributes(node, context, transform) {
 						attribute.value[0].data = '\n' + attribute.value[0].data;
 					}
 
-					const first = Array.isArray(attribute.value) ? attribute.value[0] : attribute.value;
+					const chunks =
+						attribute.value === true
+							? []
+							: Array.isArray(attribute.value)
+								? attribute.value
+								: [attribute.value];
+
+					// skip the empty text left behind when a source newline after `<textarea>` is stripped
+					const first = chunks.find((chunk) => chunk.type !== 'Text' || chunk.data !== '');
 
 					content = b.call(
 						// a dynamic value can start with a newline that the HTML parser would drop
-						first.type === 'ExpressionTag' ? '$.escape_leading_newline' : '$.escape',
+						first?.type === 'ExpressionTag' ? '$.escape_leading_newline' : '$.escape',
 						build_attribute_value(attribute.value, context, transform)
 					);
 				} else if (node.name !== 'select') {

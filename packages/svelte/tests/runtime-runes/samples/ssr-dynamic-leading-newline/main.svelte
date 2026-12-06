@@ -6,3 +6,5 @@
 <textarea>{value}</textarea>
 <textarea value={value}></textarea>
 <textarea bind:value={value}></textarea>
+<textarea>
+{value}</textarea>

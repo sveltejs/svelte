@@ -6,7 +6,7 @@ export default test({
 	withoutNormalizeHtml: true,
 
 	ssrHtml:
-		'<!--[--><pre>\nfoo</pre> <textarea>\nfoo</textarea> <textarea>\nfoo</textarea> <textarea>\nfoo</textarea><!--]-->',
+		'<!--[--><pre>\nfoo</pre> <textarea>\nfoo</textarea> <textarea>\nfoo</textarea> <textarea>\nfoo</textarea> <textarea>\nfoo</textarea><!--]-->',
 
 	test({ assert, target }) {
 		const pre = target.querySelector('pre');
@@ -16,5 +16,6 @@ export default test({
 		assert.equal(textareas[0].value, '\nfoo');
 		assert.equal(textareas[1].value, '\nfoo');
 		assert.equal(textareas[2].value, '\nfoo');
+		assert.equal(textareas[3].value, '\nfoo');
 	}
 });
