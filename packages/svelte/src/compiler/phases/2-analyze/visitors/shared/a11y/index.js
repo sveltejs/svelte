@@ -5,6 +5,7 @@ import {
 	a11y_distracting_elements,
 	a11y_implicit_semantics,
 	a11y_interactive_handlers,
+	a11y_interactive_element_to_noninteractive_role_exceptions,
 	a11y_labelable,
 	a11y_nested_implicit_semantics,
 	a11y_non_interactive_element_to_interactive_role_exceptions,
@@ -234,7 +235,10 @@ export function check_element(node, context) {
 					if (
 						!has_spread &&
 						is_interactive &&
-						(is_non_interactive_roles(current_role) || is_presentation_role(current_role))
+						(is_non_interactive_roles(current_role) || is_presentation_role(current_role)) &&
+						!a11y_interactive_element_to_noninteractive_role_exceptions[node.name]?.includes(
+							current_role
+						)
 					) {
 						w.a11y_no_interactive_element_to_noninteractive_role(node, node.name, current_role);
 					}
