@@ -1590,7 +1590,7 @@ function migrate_slot_usage(node, path, state) {
 		}
 	} else {
 		// Named slot or `svelte:fragment`: wrap element itself in a snippet
-		state.str.prependLeft(
+		state.str.appendLeft(
 			node.start,
 			`{#snippet ${snippet_name}(${props})}\n${state.indent.repeat(path.length - 2)}`
 		);
