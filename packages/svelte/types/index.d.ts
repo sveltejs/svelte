@@ -341,30 +341,42 @@ declare module 'svelte' {
 		? TElement | TTextNode | TComment
 		: never;
 
+	/**
+	 * Options for `mount()`.
+	 *
+	 * When mounting into the DOM, `target` is a `Document`, `Element`, or `ShadowRoot`.
+	 * Pass an optional `anchor` node inside `target` to mount immediately before it.
+	 */
+	type MountDOMOptions = {
+		/**
+		 * Target element where the component will be mounted.
+		 */
+		target: Document | Element | ShadowRoot;
+		/**
+		 * Optional node inside `target`. When specified, it is used to render the component immediately before it.
+		 */
+		anchor?: Node;
+		/** Custom renderer to use instead of the DOM. */
+		renderer?: undefined;
+	};
+
+	// Implementation note: `Renderer extends undefined` needs to be checked first, because without
+	// `strictNullChecks`, `undefined` is assignable to everything (and would therefore extend `MountRenderer`)
 	export type MountOptions<
 		Props extends Record<string, any> = Record<string, any>,
 		Renderer = undefined
-	> = (Renderer extends MountRenderer
-		? {
-				/** Custom renderer to use instead of the DOM. */
-				renderer: Renderer;
-				/** Target node where the component will be mounted. */
-				target: MountRendererTarget<Renderer>;
-				/** Optional node inside `target`. When specified, it is used to render the component immediately before it. */
-				anchor?: MountRendererAnchor<Renderer>;
-			}
-		: {
-				/**
-				 * Target element where the component will be mounted.
-				 */
-				target: Document | Element | ShadowRoot;
-				/**
-				 * Optional node inside `target`. When specified, it is used to render the component immediately before it.
-				 */
-				anchor?: Node;
-				/** Custom renderer to use instead of the DOM. */
-				renderer?: undefined;
-			}) & {
+	> = (Renderer extends undefined
+		? MountDOMOptions
+		: Renderer extends MountRenderer
+			? {
+					/** Custom renderer to use instead of the DOM. */
+					renderer: Renderer;
+					/** Target node where the component will be mounted. */
+					target: MountRendererTarget<Renderer>;
+					/** Optional node inside `target`. When specified, it is used to render the component immediately before it. */
+					anchor?: MountRendererAnchor<Renderer>;
+				}
+			: MountDOMOptions) & {
 		/**
 		 * Allows the specification of events.
 		 * @deprecated Use callback props instead.
@@ -1366,7 +1378,10 @@ declare module 'svelte/compiler' {
 			declaration: VariableDeclaration;
 		}
 
-		/** A `{@debug ...}` tag */
+		/**
+		 * A `{@debug ...}` tag
+		 * @deprecated Use `$inspect(...)` instead.
+		 */
 		export interface DebugTag extends BaseNode {
 			type: 'DebugTag';
 			identifiers: Identifier[];
@@ -2663,7 +2678,7 @@ declare module 'svelte/reactivity' {
 	export function createSubscriber(start: (update: () => void) => (() => void) | void): () => void;
 	class ReactiveValue<T> {
 
-		constructor(fn: () => T, onsubscribe: (update: () => void) => void);
+		constructor(fn: () => T, onsubscribe: (update: () => void) => (() => void) | void);
 		get current(): T;
 		#private;
 	}
@@ -2728,7 +2743,7 @@ declare module 'svelte/reactivity/window' {
 	};
 	class ReactiveValue<T> {
 
-		constructor(fn: () => T, onsubscribe: (update: () => void) => void);
+		constructor(fn: () => T, onsubscribe: (update: () => void) => (() => void) | void);
 		get current(): T;
 		#private;
 	}
@@ -3632,14 +3647,20 @@ declare namespace $state {
 			: T extends { toJSON(): infer R }
 				? R
 				: T extends readonly unknown[]
-					? { [K in keyof T]: Snapshot<T[K]> }
-					: T extends Array<infer U>
-						? Array<Snapshot<U>>
-						: T extends object
-							? T extends { [key: string]: any }
-								? { [K in keyof T]: Snapshot<T[K]> }
-								: never
-							: never;
+					? number extends T['length']
+						? T extends readonly [unknown, ...unknown[]] | readonly [...unknown[], unknown]
+							? { [K in keyof T]: Snapshot<T[K]> }
+							: T extends Array<infer U>
+								? Array<Snapshot<U>>
+								: T extends ReadonlyArray<infer U>
+									? ReadonlyArray<Snapshot<U>>
+									: never
+						: { [K in keyof T]: Snapshot<T[K]> }
+					: T extends object
+						? T extends { [key: string]: any }
+							? { [K in keyof T]: Snapshot<T[K]> }
+							: never
+						: never;
 
 	/**
 	 * Returns the latest `value`, even if the rest of the UI is suspending

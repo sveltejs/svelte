@@ -55,10 +55,16 @@ export function set_eager_effects(v) {
 	eager_effects = v;
 }
 
-export let eager_effects_deferred = false;
+export let eager_effects_deferred = 0;
 
-export function set_eager_effects_deferred() {
-	eager_effects_deferred = true;
+export function defer_eager_effects() {
+	eager_effects_deferred++;
+}
+
+export function flush_deferred_eager_effects() {
+	if (--eager_effects_deferred === 0 && eager_effects.size > 0) {
+		flush_eager_effects();
+	}
 }
 
 /**
@@ -193,6 +199,21 @@ export function unchecked_set(source, value, should_proxy = false) {
 }
 
 /**
+ * Equivalent to `set(source, value)` for a number/bigint (used by `update`, `update_pre` and `increment`).
+ * It exists so those functions don't reference `set` → `unchecked_set` → `proxy`, which would
+ * otherwise keep all of `proxy.js` in bundles that only increment/decrement state.
+ * Skipping `tag_proxy` is fine: it is a no-op for primitives
+ * @template {number | bigint} V
+ * @param {Value<V>} source
+ * @param {V} value
+ * @returns {V}
+ */
+function set_number(source, value) {
+	check_mutation(source);
+	return internal_set(source, value, legacy_updates);
+}
+
+/**
  * @template V
  * @param {Value<V>} source
  * @param {V} value
@@ -272,8 +293,6 @@ export function internal_set(source, value, updated_during_traversal = null) {
 }
 
 export function flush_eager_effects() {
-	eager_effects_deferred = false;
-
 	// eager effects run in the real world, not in the view of a batch
 	in_real_world(run_eager_effects);
 }
@@ -315,7 +334,7 @@ export function update(source, d = 1) {
 	var value = get(source);
 	var result = d === 1 ? value++ : value--;
 
-	set(source, value);
+	set_number(source, value);
 
 	// @ts-expect-error
 	return result;
@@ -332,7 +351,7 @@ export function update_pre(source, d = 1) {
 
 	// @ts-expect-error
 	// eslint-disable-next-line no-useless-assignment -- `++`/`--` used for return value, not side effect on `value`
-	return set(source, d === 1 ? ++value : --value);
+	return set_number(source, d === 1 ? ++value : --value);
 }
 
 /**
@@ -340,7 +359,7 @@ export function update_pre(source, d = 1) {
  * @param {Source<number>} source
  */
 export function increment(source) {
-	set(source, source.v + 1);
+	set_number(source, source.v + 1);
 }
 
 /**

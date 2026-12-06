@@ -8,6 +8,6 @@ export default test({
 		assert.throws(() => {
 			btn?.click();
 			flushSync();
-		}, /invalid_snippet/);
+		}, /invalid_snippet_nullish/);
 	}
 });

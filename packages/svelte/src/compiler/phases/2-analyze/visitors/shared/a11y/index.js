@@ -456,11 +456,12 @@ export function check_element(node, context) {
 			break;
 		}
 		case 'img': {
-			const alt_attribute = get_static_text_value(attribute_map.get('alt'));
+			const alt_attribute = attribute_map.get('alt');
+			const alt_text = get_static_text_value(alt_attribute);
 			const aria_hidden = get_static_value(attribute_map.get('aria-hidden'));
-			if (alt_attribute && !aria_hidden && !has_spread) {
-				if (regex_redundant_img_alt.test(alt_attribute)) {
-					w.a11y_img_redundant_alt(node);
+			if (alt_text && aria_hidden !== true && aria_hidden !== 'true' && !has_spread) {
+				if (regex_redundant_img_alt.test(alt_text)) {
+					w.a11y_img_redundant_alt(/** @type {AST.Attribute} */ (alt_attribute));
 				}
 			}
 			break;

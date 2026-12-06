@@ -52,13 +52,17 @@ export function decode_character_references(html, is_attribute_value) {
 			// Handle named entities
 			if (entity[0] !== '#') {
 				code = entities[entity];
+
+				if (Array.isArray(code)) {
+					return String.fromCodePoint(...code);
+				}
 			} else if (entity[1] === 'x' || entity[1] === 'X') {
 				code = parseInt(entity.substring(2), 16);
 			} else {
 				code = parseInt(entity.substring(1), 10);
 			}
 
-			if (!code) {
+			if (code === undefined || Number.isNaN(code)) {
 				return match;
 			}
 
@@ -66,8 +70,6 @@ export function decode_character_references(html, is_attribute_value) {
 		}
 	);
 }
-
-const NUL = 0;
 
 // some code points are verboten. If we were inserting HTML, the browser would replace the illegal
 // code points with alternatives in some cases - since we're bypassing that mechanism, we need
@@ -91,7 +93,8 @@ function validate_code(code, is_attribute_value) {
 
 	// ASCII range. (Why someone would use HTML entities for ASCII characters I don't know, but...)
 	if (code < 128) {
-		return code;
+		// NUL is replaced with U+FFFD, per the numeric character reference spec
+		return code === 0 ? 0xfffd : code;
 	}
 
 	// code points 128-159 are dealt with leniently by browsers, but they're incorrect. We need
@@ -105,30 +108,18 @@ function validate_code(code, is_attribute_value) {
 		return code;
 	}
 
-	// UTF-16 surrogate halves
+	// UTF-16 surrogate halves are replaced with U+FFFD, per the numeric
+	// character reference spec
 	if (code <= 57343) {
-		return NUL;
+		return 0xfffd;
 	}
 
-	// rest of the basic multilingual plane
-	if (code <= 65535) {
+	// rest of Unicode (BMP above surrogates through plane 16)
+	if (code <= 0x10ffff) {
 		return code;
 	}
 
-	// supplementary multilingual plane 0x10000 - 0x1ffff
-	if (code >= 65536 && code <= 131071) {
-		return code;
-	}
-
-	// supplementary ideographic plane 0x20000 - 0x2ffff
-	if (code >= 131072 && code <= 196607) {
-		return code;
-	}
-
-	// supplementary special-purpose plane 0xe0000 - 0xe07f and 0xe0100 - 0xe01ef
-	if ((code >= 917504 && code <= 917631) || (code >= 917760 && code <= 917999)) {
-		return code;
-	}
-
-	return NUL;
+	// values above U+10FFFF are replaced with U+FFFD, per the numeric
+	// character reference spec
+	return 0xfffd;
 }
