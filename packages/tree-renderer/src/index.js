@@ -134,6 +134,30 @@ export function createTreeRenderer(config) {
 	}
 
 	/**
+	 * The root of each platform root, so that there is only one per platform root: several
+	 * crossings can render into the same container, and Svelte relies on getting the same
+	 * object back to keep their content in order (and the tree has to know about all of the
+	 * root's children to compute the right indices)
+	 * @type {WeakMap<object, TreeFragment<P>>}
+	 */
+	const roots = new WeakMap();
+
+	/**
+	 * @param {R} node
+	 * @returns {TreeFragment<P>}
+	 */
+	function get_root(node) {
+		// only objects can be keys of a WeakMap
+		if ((typeof node !== 'object' || node === null) && typeof node !== 'function') {
+			return create_fragment(node);
+		}
+
+		let root = roots.get(node);
+		if (root === undefined) roots.set(node, (root = create_fragment(node)));
+		return root;
+	}
+
+	/**
 	 * @param {string} name
 	 * @param {E} node
 	 * @returns {TreeElement<P>}
@@ -146,7 +170,7 @@ export function createTreeRenderer(config) {
 	const renderer = {
 		// the platform's root is what makes a fragment a root: changes to the children of a
 		// fragment are only passed to the platform if it has a `node`
-		createRoot: (root) => create_fragment(root),
+		createRoot: (root) => get_root(root),
 
 		// what Svelte creates its templates with, so it never reaches the platform
 		createFragment: () => create_fragment(undefined),
@@ -217,7 +241,7 @@ export function createTreeRenderer(config) {
 	if (embed) {
 		renderer.embed = (context) => {
 			const connection = embed(context);
-			return { ...connection, container: create_fragment(connection.container) };
+			return { ...connection, container: get_root(connection.container) };
 		};
 	}
 

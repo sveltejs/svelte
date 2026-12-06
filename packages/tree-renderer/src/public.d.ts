@@ -118,6 +118,8 @@ export interface TreeRendererConfig<P extends PlatformNodes = PlatformNodes> {
 	 * different renderer (`host` is `null` for the DOM). Return the root the content will be
 	 * rendered into as `container` and, optionally, a `node` owned by the host that
 	 * represents the content in the host tree. `parent` and `anchor` belong to the host.
+	 * Returning the same `container` more than once is fine (e.g. several scenes rendered into
+	 * the same canvas): their content is kept in the order of their host nodes.
 	 *
 	 * Without `embed` or `host`, combining this renderer with others throws.
 	 */

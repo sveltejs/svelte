@@ -14,10 +14,15 @@ export const connections = { open: 0 };
 export default createTreeRenderer<Platform>({
 	...create_platform(calls),
 
-	// tree content inside the DOM: rendered into a platform root, shown as `<tree-root>`
-	embed({ host }) {
+	// tree content inside the DOM: rendered into a platform root, shown as `<tree-root>`. All the
+	// tree content inside a DOM element with a `shared` attribute is rendered into the same
+	// platform root (like several scenes rendered into the same canvas), stored on the element
+	embed({ host, parent }) {
 		if (host !== null) throw new Error('only the DOM is combined with this renderer');
-		const container = create_root('container');
+		const container =
+			parent instanceof Element && parent.hasAttribute('shared')
+				? ((parent as any).platform ??= create_root('container'))
+				: create_root('container');
 		const node = document.createElement('tree-root');
 		(node as any).platform = container;
 		connections.open += 1;

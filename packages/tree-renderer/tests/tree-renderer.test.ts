@@ -240,6 +240,31 @@ describe('combining with other renderers', () => {
 		assert.deepEqual(calls, ['insert <p> into container at 0 before end']);
 	});
 
+	it('embed: uses the same root each time the same container is returned', () => {
+		const container = create_root('container');
+
+		const { calls, renderer, root, platform_root } = setup({
+			embed: () => ({ container })
+		});
+
+		const context = { host: null, parent: {}, anchor: {} };
+		const first = renderer.embed!(context).container;
+		const second = renderer.embed!(context).container;
+
+		// Svelte needs the same object to keep the content of the crossings in order, and the
+		// tree needs to know about every child of the container to pass the right indices
+		assert.equal(first, second);
+		assert.equal(renderer.createRoot(container), first);
+		assert.equal(renderer.createRoot(platform_root), root);
+
+		renderer.insert(first, renderer.createElement('a'), null);
+		renderer.insert(second, renderer.createElement('b'), null);
+		assert.deepEqual(calls, [
+			'insert <a> into container at 0 before end',
+			'insert <b> into container at 1 before end'
+		]);
+	});
+
 	it("host: turns the node into an element, and passes the platform's parent", () => {
 		const host_view = create_element('dom-host');
 		const parents: unknown[] = [];
