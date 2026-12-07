@@ -269,7 +269,7 @@ function is_primitive(node) {
 
 /**
  * Matches internal compiler calls that don't read reactive state or component/SSR context
- * (`$.escape(...)`, `$.html(...)` with a primitive argument, or `$$renderer.push(...)` with a non-function argument).
+ * (`$.escape(...)` or `$.html(...)` with a primitive argument, or `$$renderer.push(...)` with a non-function argument).
  * @param {ESTree.CallExpression} node
  */
 function is_context_free_internal_call(node) {
@@ -285,11 +285,7 @@ function is_context_free_internal_call(node) {
 				? `${callee.object.name}.${callee.property.name}`
 				: null;
 
-	if (name === '$.escape') {
-		return true;
-	}
-
-	if (name === '$.html') {
+	if (name === '$.escape' || name === '$.html') {
 		return node.arguments.length === 1 && is_primitive(node.arguments[0]);
 	}
 

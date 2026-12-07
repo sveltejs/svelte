@@ -233,6 +233,46 @@ describe('concurrent SSR context isolation', () => {
 		await victim;
 	});
 
+	test.each(['toString', Symbol.toPrimitive])(
+		'preserves ssr_context for awaited text coercion via %s across concurrent renders',
+		async (method) => {
+			const Text = compile_server_component(
+				'AwaitedText',
+				`
+				<script>
+					let { gate } = $props();
+				</script>
+				<output>{await gate}</output>
+				`
+			);
+
+			const gates = [deferred<object>(), deferred<object>()];
+			const renders = gates.map((gate, i) =>
+				Promise.resolve(
+					render(Text, {
+						props: { gate: gate.promise },
+						context: new Map([['secret', `<RENDER_${i}>`]])
+					})
+				)
+			);
+
+			for (const gate of gates) {
+				gate.resolve({
+					[method]() {
+						return getContext('secret');
+					}
+				});
+			}
+
+			const results = await Promise.all(renders);
+			for (const [i, result] of results.entries()) {
+				expect(result.body).toContain(`<output>&lt;RENDER_${i}></output>`);
+				expect(result.body).not.toContain(`RENDER_${1 - i}`);
+			}
+			expect(() => getContext('secret')).toThrow('lifecycle_outside_component');
+		}
+	);
+
 	test('preserves ssr_context for {@html await ...} and computed property keys without leaking across concurrent renders', async () => {
 		const Attacker = compile_server_component(
 			'AttackerHtmlAndKey',

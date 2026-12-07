@@ -16,7 +16,14 @@ export default function Async_each_hoisting($$renderer) {
 				let item = each_array[$$index];
 
 				$$renderer.push(`<!---->`);
-				$$renderer.push(async () => $.escape(await item));
+
+				$$renderer.push(async () => {
+					try {
+						return $.escape((await $.save(item))());
+					} finally {
+						$.unsave();
+					}
+				});
 			}
 		} finally {
 			$.unsave();

@@ -11,7 +11,15 @@ export default function Async_unsave($$renderer, $$props) {
 		]);
 
 		$$renderer.push(`<p>`);
-		$$renderer.async([$$promises[0]], ($$renderer) => $$renderer.push(async () => $.escape(await fn())));
+
+		$$renderer.async([$$promises[0]], ($$renderer) => $$renderer.push(async () => {
+			try {
+				return $.escape((await $.save(fn()))());
+			} finally {
+				$.unsave();
+			}
+		}));
+
 		$$renderer.push(`</p> `);
 
 		$$renderer.async([$$promises[1]], async ($$renderer) => {
