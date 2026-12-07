@@ -8,10 +8,10 @@ Svelte (`packages/svelte`) is a compiler and client/server UI framework. At buil
 
 Untrusted input enters primarily through application data rendered by Svelte components:
 
-- Dynamic text interpolations (`{expr}`), attributes, spread attributes (`{...props}`), `class` and `style` directives, and dynamic `<svelte:element this={tag}>` tags during both SSR (`packages/svelte/src/escaping.js`, `packages/svelte/src/internal/server/`) and client DOM rendering/hydration (`packages/svelte/src/internal/client/dom/`).
-- Serialization and deserialization of hydration data and SSR metadata (`hydratable()` in `packages/svelte/src/internal/server/hydratable.js` and `packages/svelte/src/internal/client/hydratable.js`, plus `render()` options such as CSP nonces and head/body rendering).
-- Concurrent server-side rendering context isolation (`packages/svelte/src/internal/server/context.js`, `render-context.js`, `renderer.js`), where state leaking across concurrent requests can expose one user's data to another.
-- Untrusted application data passed into reactive proxies, stores, bindings, and shared attribute or cloning helpers (`packages/svelte/src/internal/client/proxy.js`, `packages/svelte/src/internal/shared/`).
+- Dynamic text interpolations (`{expr}`), attributes, spread attributes (`{...props}`), `class` and `style` directives, and dynamic `<svelte:element this={tag}>` tags during both SSR and client DOM rendering/hydration.
+- Serialization and deserialization of hydration data and SSR metadata (`hydratable()`, plus `render()` options such as CSP nonces and head/body rendering).
+- Concurrent server-side rendering context isolation, where state leaking across concurrent requests can expose one user's data to another.
+- Untrusted application data passed into reactive proxies, stores, bindings, and shared attribute or cloning helpers.
 - Supply-chain and CI risks in how this repository builds, tests, or publishes itself (for example `.github/workflows/`).
 
 Primary vulnerability classes of interest:
@@ -23,15 +23,9 @@ Primary vulnerability classes of interest:
 
 ## Components that matter most / least
 
-- **Most important**:
-  - `packages/svelte/src/escaping.js`
-  - `packages/svelte/src/internal/server/` (SSR renderer, `renderer.js`, `hydratable.js`, `hydration.js`, `context.js`, `render-context.js`, `blocks/`)
-  - `packages/svelte/src/internal/client/dom/` (DOM rendering, hydration, `elements/attributes.js`, `elements/style.js`, `elements/class.js`, `elements/events.js`, `blocks/svelte-element.js`, `blocks/svelte-head.js`, `blocks/html.js`, `reconciler.js`, `template.js`)
-  - `packages/svelte/src/internal/client/hydratable.js`, `proxy.js`, `context.js`, `runtime.js`
-  - `packages/svelte/src/internal/shared/` (`attributes.js`, `clone.js`, `validate.js`, `utils.js`)
-  - `packages/svelte/src/compiler/phases/3-transform/` where generated client or server code affects escaping, attribute/event handling, hydration, or SSR/client parity.
-- **Less important**:
-  - `packages/svelte/src/compiler/phases/1-parse/`, `2-analyze/`, `preprocess/`, `migrate/`, and `print/` are build-time tools that normally operate on developer-authored source. Report issues here only if they cause unsafe generated output for safe-looking components (for example, broken escaping or code/XSS injection from runtime data or standard template constructs), or severe code execution when compiling untrusted templates (with the trust boundary stated clearly).
+- **Most important — runtime code**: Server (SSR), client DOM, hydration, escaping, and shared runtime code in `packages/svelte/src`, since it directly handles untrusted application data at runtime.
+- **Second — compiler**: The compiler generates the client and server JavaScript that applications run. Issues in compiling components or modules that lead to unsafe runtime behavior (such as broken escaping, unsafe attribute/event handling, code injection, or SSR/client mismatches) are in scope.
+- **Least important — auxiliary tooling**: Utilities such as `migrate`, `print`, and `preprocess` operate on developer-authored source at dev or build time. Only report issues here if they produce unsafe output or lead to severe code execution (with the trust boundary stated clearly).
 - **Out of scope**:
   - `documentation/`, `playgrounds/`, `benchmarking/`, `assets/`, and test fixtures under `packages/svelte/tests/`.
   - Issues only present in third-party dependencies (report those upstream).
