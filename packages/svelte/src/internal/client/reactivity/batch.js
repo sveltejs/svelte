@@ -265,16 +265,16 @@ export class Batch {
 	 * and append new ones by calling the functions added inside (if/each/key/etc) blocks.
 	 * Each callback maps to the writes that apply in the teardowns it causes, if it was added
 	 * while block effects re-ran eagerly (see `eager_block_writes`)
-	 * @type {Map<(batch: Batch) => void, Map<Value, BatchValue> | null>}
+	 * @type {Map<(batch: Batch) => void, Map<Value, BatchValue> | null> | null}
 	 */
-	#commit_callbacks = new Map();
+	#commit_callbacks = null;
 
 	/**
 	 * If a fork is discarded, we need to destroy any effects that are no longer needed
 	 * (see `#commit_callbacks`)
-	 * @type {Map<(batch: Batch) => void, Map<Value, BatchValue> | null>}
+	 * @type {Map<(batch: Batch) => void, Map<Value, BatchValue> | null> | null}
 	 */
-	#discard_callbacks = new Map();
+	#discard_callbacks = null;
 
 	/**
 	 * Async effects that are currently in flight
@@ -1301,12 +1301,18 @@ export class Batch {
 
 	/** @param {(batch: Batch) => void} fn */
 	oncommit(fn) {
-		this.#commit_callbacks.set(fn, eager_block_writes?.size ? eager_block_writes : null);
+		(this.#commit_callbacks ??= new Map()).set(
+			fn,
+			eager_block_writes?.size ? eager_block_writes : null
+		);
 	}
 
 	/** @param {(batch: Batch) => void} fn */
 	ondiscard(fn) {
-		this.#discard_callbacks.set(fn, eager_block_writes?.size ? eager_block_writes : null);
+		(this.#discard_callbacks ??= new Map()).set(
+			fn,
+			eager_block_writes?.size ? eager_block_writes : null
+		);
 	}
 
 	/**
@@ -1316,9 +1322,11 @@ export class Batch {
 	 * run's view, like they would have during the run: of the values that the current teardown context
 	 * reverts, the writes of the effects that ran before the one whose writes caused the run are restored.
 	 * Callbacks run untracked, because a batch can commit while an effect runs (e.g. one that calls `flushSync`)
-	 * @param {Map<(batch: Batch) => void, Map<Value, BatchValue> | null>} callbacks
+	 * @param {Map<(batch: Batch) => void, Map<Value, BatchValue> | null> | null} callbacks
 	 */
 	#run_callbacks(callbacks) {
+		if (callbacks === null || callbacks.size === 0) return;
+
 		untrack(() => {
 			for (const [fn, writes] of callbacks) {
 				if (writes === null) {
