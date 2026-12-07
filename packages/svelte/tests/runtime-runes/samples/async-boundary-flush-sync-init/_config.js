@@ -3,7 +3,7 @@ import { test } from '../../test';
 
 export default test({
 	warnings: [
-		'`flushSync` cannot flush updates synchronously during tree construction, reactive rendering, a fork, or teardown. Its callback will still run, but pending updates will not be flushed by this call'
+		'`flushSync` is a no-op while updates are being processed. Its callback will still run, but pending updates will not be flushed by this call'
 	],
 	async test({ assert, target, logs }) {
 		await tick();
