@@ -32,17 +32,10 @@ Primary vulnerability classes of interest:
   - Issues that can only be exploited when the underlying platform (browser or server runtime) is already compromised.
   - Denial of service via excessive legitimate use.
   - Dev-time-only denial of service (for example, crafted `.svelte` source strings that cause slow compilation or ReDoS in `parse`, `compile`, or `preprocess`); per Svelte's Security Policy, these are regular bugs rather than security vulnerabilities.
-  - Issues only present in experimental features explicitly gated behind an `experimental.<name>` compiler flag (per Svelte's Security Policy, these are out of scope by default unless unusually severe or trivial to exploit).
 
 ## How to exercise it
 
-- Build: `pnpm build`
-- Full test suite: `pnpm test`
-- Single test suite: `pnpm test <suite>` (for example `pnpm test server-side-rendering`, `pnpm test hydration`, `pnpm test runtime-runes`, `pnpm test runtime-browser`)
-- Filtered test within a suite: `pnpm test <suite> -t <name>`
-- Bypass cached compiled test fixtures: `NO_COMPILE_CACHE=true pnpm test <suite>`
-- Real browser execution: Chromium is installed via Playwright (`PLAYWRIGHT_BROWSERS_PATH=/opt/playwright`) and used by `packages/svelte/tests/runtime-browser/test.ts`, enabling browser-level verification of DOM XSS and hydration behavior in addition to jsdom (`runtime-runes`, `hydration`) and Node SSR (`server-side-rendering`).
-- Type checking and linting: `pnpm -r check` and `pnpm lint`.
+Follow the instructions in CONTRIBUTING.md — `pnpm test` to test everything, `pnpm test <suite> -t <name>` to filter by suite (e.g. `runtime-runes`) and test name (e.g. `async-`), `pnpm -r check` and `pnpm lint` before pushing.
 
 ## How you rate severity
 
@@ -56,5 +49,4 @@ Primary vulnerability classes of interest:
 - `{@html ...}` is explicitly unsanitized raw HTML injection; passing untrusted user content to `{@html ...}` is an application bug, not a Svelte vulnerability.
 - Passing untrusted URLs directly to URL attributes such as `href`, `src`, `action`, `formaction`, or `xlink:href` (for example `javascript:` URLs) is the application's responsibility to validate; do not report this unless Svelte transforms a safe value into an executable one.
 - Dev-time-only compiler DoS or parser/preprocessor ReDoS on malicious `.svelte` source files.
-- Issues solely affecting `experimental.*` features unless unusually severe (and always note the experimental flag clearly).
 - Vulnerabilities in third-party dependencies (`acorn`, `esrap`, `devalue`, `clsx`, `jsdom`, `vitest`, etc.) unless caused by how Svelte invokes or wraps them.
