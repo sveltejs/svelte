@@ -283,7 +283,7 @@ export function each(node, flags, get_collection, get_key, render_fn, fallback_f
 				!(typeof collection === 'object' && 'length' in collection) &&
 				!(
 					typeof Symbol === 'function' &&
-					typeof collection === 'object' &&
+					(typeof collection === 'object' || typeof collection === 'function') &&
 					Symbol.iterator in collection
 				)
 			) {

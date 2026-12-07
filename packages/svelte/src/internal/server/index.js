@@ -444,7 +444,8 @@ export function ensure_array_like(array_like_or_iterator) {
 			!(typeof array_like_or_iterator === 'object' && 'length' in array_like_or_iterator) &&
 			!(
 				typeof Symbol === 'function' &&
-				typeof array_like_or_iterator === 'object' &&
+				(typeof array_like_or_iterator === 'object' ||
+					typeof array_like_or_iterator === 'function') &&
 				Symbol.iterator in array_like_or_iterator
 			)
 		) {
