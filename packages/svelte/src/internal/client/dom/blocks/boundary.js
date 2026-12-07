@@ -96,45 +96,74 @@ export class Boundary {
 	 */
 	transform_error;
 
-	/** @type {TemplateNode} */
-	#anchor;
+	/**
+	 * @type {TemplateNode}
+	 * @private
+	 */
+	anchor;
 
-	/** @type {TemplateNode | null} */
-	#hydrate_open = hydrating ? hydrate_node : null;
+	/**
+	 * @type {TemplateNode | null}
+	 * @private
+	 */
+	hydrate_open = hydrating ? hydrate_node : null;
 
-	/** @type {BoundaryProps} */
-	#props;
+	/**
+	 * @type {BoundaryProps}
+	 * @private
+	 */
+	props;
 
-	/** @type {((anchor: Node) => void)} */
-	#children;
+	/**
+	 * @type {((anchor: Node) => void)}
+	 * @private
+	 */
+	children;
 
-	/** @type {Effect} */
-	#effect;
+	/**
+	 * @type {Effect}
+	 * @private
+	 */
+	effect;
 
-	/** @type {Effect | null} */
-	#main_effect = null;
+	/**
+	 * @type {Effect | null}
+	 * @private
+	 */
+	main_effect = null;
 
-	/** @type {Effect | null} */
-	#pending_effect = null;
+	/**
+	 * @type {Effect | null}
+	 * @private
+	 */
+	pending_effect = null;
 
-	/** @type {Effect | null} */
-	#failed_effect = null;
+	/**
+	 * @type {Effect | null}
+	 * @private
+	 */
+	failed_effect = null;
 
-	/** @type {DocumentFragment | null} */
-	#offscreen_fragment = null;
+	/**
+	 * @type {DocumentFragment | null}
+	 * @private
+	 */
+	offscreen_fragment = null;
 
 	/**
 	 * The number of pending async deriveds/expressions. Public so that `pending()` can
 	 * create the `effect_pending` source with the current count
 	 */
 	local_pending_count = 0;
-	#pending_count_update_queued = false;
+	/** @private */
+	pending_count_update_queued = false;
 
 	/**
 	 * User effects created inside this boundary. They will run when the boundary is revealed
 	 * @type {Effect[]}
+	 * @private
 	 */
-	#effects = [];
+	effects = [];
 
 	/**
 	 * A source containing the number of pending async deriveds/expressions.
@@ -159,10 +188,10 @@ export class Boundary {
 	 * @param {((error: unknown) => unknown) | undefined} [transform_error]
 	 */
 	constructor(node, props, children, transform_error) {
-		this.#anchor = node;
-		this.#props = props;
+		this.anchor = node;
+		this.props = props;
 
-		this.#children = (anchor) => {
+		this.children = (anchor) => {
 			var effect = /** @type {Effect} */ (active_effect);
 
 			effect.b = this;
@@ -176,10 +205,10 @@ export class Boundary {
 		// Inherit transform_error from parent boundary, or use the provided one, or default to identity
 		this.transform_error = transform_error ?? this.parent?.transform_error ?? ((e) => e);
 
-		this.#effect = block(() => {
+		this.effect = block(() => {
 			if (hydrating) {
 				const comment_data = read_hydration_instruction(
-					/** @type {TemplateNode} */ (this.#hydrate_open)
+					/** @type {TemplateNode} */ (this.hydrate_open)
 				);
 				hydrate_next();
 
@@ -208,7 +237,7 @@ export class Boundary {
 		}, flags);
 
 		if (hydrating) {
-			this.#anchor = hydrate_node;
+			this.anchor = hydrate_node;
 		}
 	}
 
@@ -216,7 +245,7 @@ export class Boundary {
 		var was_hydrating = hydrating;
 
 		try {
-			this.#main_effect = branch(() => this.#children(this.#anchor));
+			this.main_effect = branch(() => this.children(this.anchor));
 		} catch (error) {
 			// a block with a hydration mismatch may have turned hydration off before throwing
 			if (was_hydrating) set_hydrating(true);
@@ -228,7 +257,7 @@ export class Boundary {
 	 * @param {unknown} error The deserialized error from the server's hydration comment
 	 */
 	#hydrate_failed_content(error) {
-		const failed = this.#props.failed;
+		const failed = this.props.failed;
 		const { reset, invoke_onerror } = this.#create_reset(error);
 
 		// `onerror` may mutate state, which is disallowed while hydrating
@@ -236,9 +265,9 @@ export class Boundary {
 
 		if (!failed) return;
 
-		this.#failed_effect = branch(() => {
+		this.failed_effect = branch(() => {
 			failed(
-				this.#anchor,
+				this.anchor,
 				() => error,
 				() => reset
 			);
@@ -269,9 +298,9 @@ export class Boundary {
 				e.svelte_boundary_reset_onerror();
 			}
 
-			if (this.#failed_effect !== null) {
-				pause_effect(this.#failed_effect, () => {
-					this.#failed_effect = null;
+			if (this.failed_effect !== null) {
+				pause_effect(this.failed_effect, () => {
+					this.failed_effect = null;
 				});
 			}
 
@@ -285,10 +314,10 @@ export class Boundary {
 
 			try {
 				calling_on_error = true;
-				this.#props.onerror?.(error, reset);
+				this.props.onerror?.(error, reset);
 				calling_on_error = false;
 			} catch (err) {
-				invoke_error_boundary(err, this.#effect && this.#effect.parent);
+				invoke_error_boundary(err, this.effect && this.effect.parent);
 			}
 		};
 
@@ -296,27 +325,27 @@ export class Boundary {
 	}
 
 	#is_destroyed() {
-		return (this.#effect.f & (DESTROYED | DESTROYING)) !== 0;
+		return (this.effect.f & (DESTROYED | DESTROYING)) !== 0;
 	}
 
 	#hydrate_pending_content() {
-		const pending = this.#props.pending;
+		const pending = this.props.pending;
 		if (!async_mode_flag || !pending) return;
 
 		this.is_pending = true;
-		this.#pending_effect = branch(() => pending(this.#anchor));
+		this.pending_effect = branch(() => pending(this.anchor));
 
 		queue_micro_task(() => {
 			if (this.#is_destroyed()) return;
 
-			var previous_renderer = custom_renderers_flag ? push_renderer(this.#effect.r) : null;
-			var fragment = (this.#offscreen_fragment = create_fragment());
+			var previous_renderer = custom_renderers_flag ? push_renderer(this.effect.r) : null;
+			var fragment = (this.offscreen_fragment = create_fragment());
 			var anchor = create_anchor();
 
 			append_child(fragment, anchor);
 
 			try {
-				this.#main_effect = this.#run(() => branch(() => this.#children(anchor)));
+				this.main_effect = this.#run(() => branch(() => this.children(anchor)));
 
 				var batch = Batch.ensure(); // See explanation in `#render`
 
@@ -329,7 +358,7 @@ export class Boundary {
 				try {
 					this.error(error);
 				} catch (error) {
-					invoke_error_boundary(error, this.#effect.parent);
+					invoke_error_boundary(error, this.effect.parent);
 				}
 			} finally {
 				if (custom_renderers_flag) pop_renderer(previous_renderer);
@@ -341,24 +370,24 @@ export class Boundary {
 		try {
 			this.local_pending_count = 0;
 
-			this.#main_effect = branch(() => {
-				this.#children(this.#anchor);
+			this.main_effect = branch(() => {
+				this.children(this.anchor);
 			});
 
-			const pending = async_mode_flag ? this.#props.pending : undefined;
+			const pending = async_mode_flag ? this.props.pending : undefined;
 
 			// We use `Batch.ensure()` rather than `current_batch` because a Cartesian demon
-			// might have called `flushSync()` while we created `#main_effect`, in which case
+			// might have called `flushSync()` while we created `main_effect`, in which case
 			// `current_batch` will either be `null` or (if an `$effect` was scheduled)
 			// the next batch, in which the boundary will be revealed.
 			var batch = Batch.ensure();
 
 			if (pending && !this.is_ready(batch)) {
 				this.is_pending = true;
-				var fragment = (this.#offscreen_fragment = create_fragment());
-				move_effect(this.#main_effect, fragment);
+				var fragment = (this.offscreen_fragment = create_fragment());
+				move_effect(this.main_effect, fragment);
 
-				this.#pending_effect = branch(() => pending(this.#anchor));
+				this.pending_effect = branch(() => pending(this.anchor));
 				pending_boundaries.add(this);
 			}
 		} catch (error) {
@@ -371,7 +400,7 @@ export class Boundary {
 	 * @param {Effect} effect
 	 */
 	defer_effect(effect) {
-		this.#effects.push(effect);
+		this.effects.push(effect);
 	}
 
 	/**
@@ -383,11 +412,11 @@ export class Boundary {
 		var previous_reaction = active_reaction;
 		var previous_ctx = component_context;
 
-		set_active_effect(this.#effect);
-		set_active_reaction(this.#effect);
-		set_component_context(this.#effect.ctx);
+		set_active_effect(this.effect);
+		set_active_reaction(this.effect);
+		set_component_context(this.effect.ctx);
 
-		var previous_renderer = custom_renderers_flag ? push_renderer(this.#effect.r) : null;
+		var previous_renderer = custom_renderers_flag ? push_renderer(this.effect.r) : null;
 
 		try {
 			Batch.ensure();
@@ -404,25 +433,25 @@ export class Boundary {
 	 * @param {Batch} batch
 	 */
 	is_ready(batch) {
-		return batch.is_boundary_ready(/** @type {Effect} */ (this.#main_effect));
+		return batch.is_boundary_ready(/** @type {Effect} */ (this.main_effect));
 	}
 
 	reveal() {
 		this.is_pending = false;
 		if (async_mode_flag) pending_boundaries.delete(this);
 
-		if (this.#pending_effect) {
-			pause_effect(this.#pending_effect, () => {
-				this.#pending_effect = null;
+		if (this.pending_effect) {
+			pause_effect(this.pending_effect, () => {
+				this.pending_effect = null;
 			});
 		}
 
-		if (this.#offscreen_fragment) {
-			var previous_renderer = custom_renderers_flag ? push_renderer(this.#effect.r) : null;
+		if (this.offscreen_fragment) {
+			var previous_renderer = custom_renderers_flag ? push_renderer(this.effect.r) : null;
 
 			try {
-				insert_before(this.#anchor, this.#offscreen_fragment);
-				this.#offscreen_fragment = null;
+				insert_before(this.anchor, this.offscreen_fragment);
+				this.offscreen_fragment = null;
 			} finally {
 				if (custom_renderers_flag) pop_renderer(previous_renderer);
 			}
@@ -433,12 +462,12 @@ export class Boundary {
 	 * @param {Effect[]} queue
 	 */
 	queue_effects(queue) {
-		for (const effect of this.#effects) {
+		for (const effect of this.effects) {
 			set_signal_status(effect, DIRTY);
 			queue.push(effect);
 		}
 
-		this.#effects.length = 0;
+		this.effects.length = 0;
 	}
 
 	/**
@@ -451,11 +480,11 @@ export class Boundary {
 
 		this.local_pending_count += d;
 
-		if (!this.effect_pending || this.#pending_count_update_queued) return;
-		this.#pending_count_update_queued = true;
+		if (!this.effect_pending || this.pending_count_update_queued) return;
+		this.pending_count_update_queued = true;
 
 		queue_micro_task(() => {
-			this.#pending_count_update_queued = false;
+			this.pending_count_update_queued = false;
 			if (this.effect_pending) {
 				internal_set(this.effect_pending, this.local_pending_count);
 			}
@@ -471,14 +500,14 @@ export class Boundary {
 		// If we have nothing to capture the error, or if we hit an error while
 		// rendering the fallback, re-throw for another boundary to handle.
 		// (Without `boundaries_used`, this is a root boundary, which has neither — see its docs)
-		if (!boundaries_used || (!this.#props.onerror && !this.#props.failed)) {
+		if (!boundaries_used || (!this.props.onerror && !this.props.failed)) {
 			throw error;
 		}
 
 		if (async_mode_flag && current_batch?.is_fork) {
-			if (this.#main_effect) current_batch.skip_effect(this.#main_effect);
-			if (this.#pending_effect) current_batch.skip_effect(this.#pending_effect);
-			if (this.#failed_effect) current_batch.skip_effect(this.#failed_effect);
+			if (this.main_effect) current_batch.skip_effect(this.main_effect);
+			if (this.pending_effect) current_batch.skip_effect(this.pending_effect);
+			if (this.failed_effect) current_batch.skip_effect(this.failed_effect);
 
 			current_batch.oncommit(() => {
 				if (!this.#is_destroyed()) this.#handle_error(error);
@@ -501,28 +530,28 @@ export class Boundary {
 			pending_boundaries.delete(this);
 		}
 
-		if (this.#main_effect) {
-			destroy_effect(this.#main_effect);
-			this.#main_effect = null;
+		if (this.main_effect) {
+			destroy_effect(this.main_effect);
+			this.main_effect = null;
 		}
 
-		if (this.#pending_effect) {
-			destroy_effect(this.#pending_effect);
-			this.#pending_effect = null;
+		if (this.pending_effect) {
+			destroy_effect(this.pending_effect);
+			this.pending_effect = null;
 		}
 
-		if (this.#failed_effect) {
-			destroy_effect(this.#failed_effect);
-			this.#failed_effect = null;
+		if (this.failed_effect) {
+			destroy_effect(this.failed_effect);
+			this.failed_effect = null;
 		}
 
 		if (hydrating) {
-			set_hydrate_node(/** @type {TemplateNode} */ (this.#hydrate_open));
+			set_hydrate_node(/** @type {TemplateNode} */ (this.hydrate_open));
 			next();
 			set_hydrate_node(skip_nodes());
 		}
 
-		let failed = this.#props.failed;
+		let failed = this.props.failed;
 
 		/** @param {unknown} transformed_error */
 		const handle_error_result = (transformed_error) => {
@@ -533,7 +562,7 @@ export class Boundary {
 			invoke_onerror();
 
 			if (failed && !this.#is_destroyed()) {
-				this.#failed_effect = this.#run(() => {
+				this.failed_effect = this.#run(() => {
 					try {
 						return branch(() => {
 							// errors in `failed` snippets cause the boundary to error again
@@ -544,13 +573,13 @@ export class Boundary {
 							effect.f |= BOUNDARY_EFFECT;
 
 							failed(
-								this.#anchor,
+								this.anchor,
 								() => transformed_error,
 								() => reset
 							);
 						});
 					} catch (error) {
-						invoke_error_boundary(error, /** @type {Effect} */ (this.#effect.parent));
+						invoke_error_boundary(error, /** @type {Effect} */ (this.effect.parent));
 						return null;
 					}
 				});
@@ -566,7 +595,7 @@ export class Boundary {
 			try {
 				result = this.transform_error(error);
 			} catch (e) {
-				invoke_error_boundary(e, this.#effect && this.#effect.parent);
+				invoke_error_boundary(e, this.effect && this.effect.parent);
 				return;
 			}
 
@@ -579,7 +608,7 @@ export class Boundary {
 				/** @type {any} */ (result).then(
 					handle_error_result,
 					/** @param {unknown} e */
-					(e) => invoke_error_boundary(e, this.#effect && this.#effect.parent)
+					(e) => invoke_error_boundary(e, this.effect && this.effect.parent)
 				);
 			} else {
 				// Synchronous result — handle immediately
