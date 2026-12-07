@@ -68,6 +68,8 @@ The key expression in a keyed each block must return the same value when called 
 
 Effects can only be created while a parent effect is running. This means that they cannot, for example, be created inside an event handler or after an `await` expression (unless the `await` occurs directly inside a component's `<script>` tag, and not inside an async function).
 
+Code at the top level of a `.svelte.js` module or a `<script module>` block runs once, when the module is first imported, rather than while a component is being initialised, so `$effect`, `$effect.pre` and `$inspect` can't be used there either. Move the code into a function and call that from the top level of a component's `<script>` instead.
+
 In very rare cases, it is appropriate to use [`$effect.root`]($effect#$effect.root) so that you can create effects outside the normal component lifecycle.
 
 ## effect_pending_outside_reaction
@@ -170,10 +172,6 @@ This can happen if you render a hydratable on the client that was not rendered o
 Svelte relies on side-effect-only imports to initialize its DOM operations and enable runtime features. If a library bundles Svelte into its distribution and marks those files as side-effect-free (for example, with `"sideEffects": false` or `"sideEffects": ["**/*.css"]`), the consuming app's bundler may remove these imports.
 
 If you maintain the library, prefer leaving `svelte` external rather than bundling it. If you are using a library that bundles Svelte, ask its maintainers to correct its packaging configuration.
-
-## invalid_snippet
-
-> Could not `{@render}` snippet due to the expression being `null` or `undefined`. Consider using optional chaining `{@render snippet?.()}`
 
 ## invalid_snippet_in_custom_renderer
 

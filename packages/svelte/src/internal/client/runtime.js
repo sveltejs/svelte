@@ -54,6 +54,7 @@ import {
 	current_batch,
 	first_batch,
 	flushSync,
+	is_eager,
 	push_teardown_context,
 	teardown_context,
 	view_batch,
@@ -431,15 +432,15 @@ export function is_dirty(reaction) {
 }
 
 /**
- * @param {Value} signal
+ * @param {Value} value
  * @param {Effect} effect
- * @param {boolean} [root]
+ * @param {Set<Reaction>} [seen]
  */
-function schedule_possible_effect_self_invalidation(signal, effect, root = true) {
-	var reactions = signal.reactions;
+function schedule_possible_effect_self_invalidation(value, effect, seen) {
+	var reactions = value.reactions;
 	if (reactions === null) return;
 
-	if (!async_mode_flag && current_sources !== null && current_sources.has(signal)) {
+	if (!async_mode_flag && current_sources !== null && current_sources.has(value)) {
 		return;
 	}
 
@@ -447,12 +448,17 @@ function schedule_possible_effect_self_invalidation(signal, effect, root = true)
 		var reaction = reactions[i];
 
 		if ((reaction.f & DERIVED) !== 0) {
-			schedule_possible_effect_self_invalidation(/** @type {Derived} */ (reaction), effect, false);
+			var derived = /** @type {Derived} */ (reaction);
+
+			// Shared deriveds can be reached through many paths, but only need to be walked once.
+			seen ??= new Set();
+			if (seen.has(derived)) continue;
+			seen.add(derived);
+
+			schedule_possible_effect_self_invalidation(derived, effect, seen);
 		} else if (effect === reaction) {
-			/** @type {Batch} */ (current_batch).schedule(
-				/** @type {Effect} */ (reaction),
-				root ? DIRTY : MAYBE_DIRTY
-			);
+			var batch = /** @type {Batch} */ (current_batch);
+			batch.schedule(effect, seen === undefined ? DIRTY : MAYBE_DIRTY);
 		}
 	}
 }
@@ -537,7 +543,7 @@ function abort_replaced(reaction, flags) {
 	var is_derived = (flags & DERIVED) !== 0;
 
 	// a teardown's run of a derived doesn't replace anything (see `teardown_view`)
-	if (is_derived && is_destroying_effect) return;
+	if (is_derived && is_destroying_effect && !is_eager) return;
 
 	var real = batch === null || !batch.is_fork;
 
@@ -806,7 +812,7 @@ function update_dependencies(reaction, flags, value, error) {
 		abort_controller = null;
 	}
 
-	if ((flags & DERIVED) !== 0 && is_destroying_effect) {
+	if ((flags & DERIVED) !== 0 && is_destroying_effect && !is_eager) {
 		// The run belongs to the teardown's view of the world (see `teardown_view`).
 		// Its value can't be more recent than what it read
 		var wv = 0;
@@ -1335,6 +1341,10 @@ export function update_effect(effect) {
 		}
 
 		execute_effect_teardown(effect);
+
+		// A teardown may have destroyed this effect or one of its ancestors.
+		if ((effect.f & DESTROYED) !== 0) return;
+
 		var teardown = update_reaction(effect);
 		effect.teardown = typeof teardown === 'function' ? teardown : null;
 
@@ -1373,8 +1383,12 @@ export async function tick() {
 		return new Promise((f) => {
 			// Race them against each other - in almost all cases requestAnimationFrame will fire first,
 			// but e.g. in case the window is not focused or a view transition happens, requestAnimationFrame
-			// will be delayed and setTimeout helps us resolve fast enough in that case
-			requestAnimationFrame(() => f());
+			// will be delayed and setTimeout helps us resolve fast enough in that case.
+			// Custom renderers can run where `requestAnimationFrame` doesn't exist (e.g. Node with
+			// the `svelte-custom-renderer` condition), in which case `setTimeout` alone is enough
+			if (typeof requestAnimationFrame === 'function') {
+				requestAnimationFrame(() => f());
+			}
 			setTimeout(() => f());
 		});
 	}
@@ -1404,6 +1418,7 @@ export function settled() {
 export function get(signal) {
 	var flags = signal.f;
 	var is_derived = (flags & DERIVED) !== 0;
+	var should_connect = false;
 
 	captured_signals?.add(signal);
 
@@ -1418,6 +1433,10 @@ export function get(signal) {
 		var destroyed = active_effect !== null && (active_effect.f & DESTROYED) !== 0;
 
 		if (!destroyed && (current_sources === null || !current_sources.has(signal))) {
+			// Only connect deriveds when this read is recorded by a connected reaction.
+			should_connect =
+				is_derived && (signal.f & CONNECTED) === 0 && (active_reaction.f & CONNECTED) !== 0;
+
 			var deps = active_reaction.deps;
 
 			if ((active_reaction.f & REACTION_IS_UPDATING) !== 0) {
@@ -1506,7 +1525,7 @@ export function get(signal) {
 		}
 	}
 
-	if (is_destroying_effect) {
+	if (is_destroying_effect && !is_eager) {
 		// teardowns have their own view of the world; nothing read here is recorded
 		var held = teardown_view(signal);
 
@@ -1525,13 +1544,6 @@ export function get(signal) {
 
 	if (is_derived) {
 		var derived = /** @type {Derived} */ (signal);
-
-		// connect disconnected deriveds when reading them inside a connected reaction
-		var should_connect =
-			(derived.f & CONNECTED) === 0 &&
-			!untracking &&
-			active_reaction !== null &&
-			(active_reaction.f & CONNECTED) !== 0;
 
 		var is_new = (derived.f & REACTION_RAN) === 0;
 

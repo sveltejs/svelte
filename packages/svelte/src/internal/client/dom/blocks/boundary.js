@@ -5,8 +5,7 @@ import {
 	DESTROYING,
 	DIRTY,
 	EFFECT_PRESERVED,
-	EFFECT_TRANSPARENT,
-	MAYBE_DIRTY
+	EFFECT_TRANSPARENT
 } from '#client/constants';
 import {
 	HYDRATION_ERROR,
@@ -43,7 +42,7 @@ import { queue_micro_task } from '../task.js';
 import * as e from '../../errors.js';
 import * as w from '../../warnings.js';
 import { DEV } from 'esm-env';
-import { Batch, current_batch } from '../../reactivity/batch.js';
+import { Batch, current_batch, pending_boundaries } from '../../reactivity/batch.js';
 import { internal_set, source } from '../../reactivity/sources.js';
 import { tag } from '../../dev/tracing.js';
 import { createSubscriber } from '../../../../reactivity/create-subscriber.js';
@@ -138,13 +137,6 @@ export class Boundary {
 	#effects = [];
 
 	/**
-	 * Async effects that are currently in flight, grouped by the batch that started them.
-	 * A speculative fork's work must not hold up the real world's boundary.
-	 * @type {Map<Batch, Map<Effect, number>>}
-	 */
-	#pending = new Map();
-
-	/**
 	 * A source containing the number of pending async deriveds/expressions.
 	 * Only created if `$effect.pending()` is used inside the boundary,
 	 * otherwise updating the source results in needless `Batch.ensure()`
@@ -191,7 +183,7 @@ export class Boundary {
 				);
 				hydrate_next();
 
-				const server_rendered_pending = comment_data === HYDRATION_START_ELSE;
+				const server_rendered_pending = async_mode_flag && comment_data === HYDRATION_START_ELSE;
 				const server_rendered_failed = comment_data.startsWith(HYDRATION_START_FAILED);
 
 				if (server_rendered_failed) {
@@ -206,6 +198,12 @@ export class Boundary {
 				}
 			} else {
 				this.#render();
+			}
+
+			if (async_mode_flag && props.pending) {
+				return () => {
+					pending_boundaries.delete(this);
+				};
 			}
 		}, flags);
 
@@ -303,7 +301,7 @@ export class Boundary {
 
 	#hydrate_pending_content() {
 		const pending = this.#props.pending;
-		if (!pending) return;
+		if (!async_mode_flag || !pending) return;
 
 		this.is_pending = true;
 		this.#pending_effect = branch(() => pending(this.#anchor));
@@ -312,35 +310,26 @@ export class Boundary {
 			if (this.#is_destroyed()) return;
 
 			var previous_renderer = custom_renderers_flag ? push_renderer(this.#effect.r) : null;
+			var fragment = (this.#offscreen_fragment = create_fragment());
+			var anchor = create_anchor();
+
+			append_child(fragment, anchor);
 
 			try {
-				var fragment = (this.#offscreen_fragment = create_fragment());
-				var anchor = create_anchor();
+				this.#main_effect = this.#run(() => branch(() => this.#children(anchor)));
 
-				append_child(fragment, anchor);
+				var batch = Batch.ensure(); // See explanation in `#render`
 
-				this.#main_effect = this.#run(() => {
-					try {
-						return branch(() => this.#children(anchor));
-					} catch (error) {
-						try {
-							this.error(error);
-						} catch (error) {
-							invoke_error_boundary(error, this.#effect.parent);
-						}
-
-						return null;
-					}
-				});
-
-				if (this.#main_effect !== null && this.#pending.size === 0) {
-					this.is_pending = false;
-					insert_before(this.#anchor, fragment);
-					this.#offscreen_fragment = null;
-
-					pause_effect(/** @type {Effect} */ (this.#pending_effect), () => {
-						this.#pending_effect = null;
-					});
+				if (!async_mode_flag || this.is_ready(batch)) {
+					this.reveal();
+				} else {
+					pending_boundaries.add(this);
+				}
+			} catch (error) {
+				try {
+					this.error(error);
+				} catch (error) {
+					invoke_error_boundary(error, this.#effect.parent);
 				}
 			} finally {
 				if (custom_renderers_flag) pop_renderer(previous_renderer);
@@ -350,24 +339,27 @@ export class Boundary {
 
 	#render() {
 		try {
-			this.is_pending = this.has_pending_snippet();
 			this.local_pending_count = 0;
 
 			this.#main_effect = branch(() => {
 				this.#children(this.#anchor);
 			});
 
-			if (!async_mode_flag || this.#pending.size === 0) {
-				this.is_pending = false;
-			} else {
-				const pending = this.#props.pending;
+			const pending = async_mode_flag ? this.#props.pending : undefined;
 
-				if (pending) {
-					var fragment = (this.#offscreen_fragment = create_fragment());
-					move_effect(this.#main_effect, fragment);
+			// We use `Batch.ensure()` rather than `current_batch` because a Cartesian demon
+			// might have called `flushSync()` while we created `#main_effect`, in which case
+			// `current_batch` will either be `null` or (if an `$effect` was scheduled)
+			// the next batch, in which the boundary will be revealed.
+			var batch = Batch.ensure();
 
-					this.#pending_effect = branch(() => pending(this.#anchor));
-				}
+			if (pending && !this.is_ready(batch)) {
+				this.is_pending = true;
+				var fragment = (this.#offscreen_fragment = create_fragment());
+				move_effect(this.#main_effect, fragment);
+
+				this.#pending_effect = branch(() => pending(this.#anchor));
+				pending_boundaries.add(this);
 			}
 		} catch (error) {
 			this.error(error);
@@ -380,10 +372,6 @@ export class Boundary {
 	 */
 	defer_effect(effect) {
 		this.#effects.push(effect);
-	}
-
-	has_pending_snippet() {
-		return !!this.#props.pending;
 	}
 
 	/**
@@ -416,38 +404,12 @@ export class Boundary {
 	 * @param {Batch} batch
 	 */
 	is_ready(batch) {
-		if (!async_mode_flag) return true;
-
-		if (batch.is_fork && this.#pending.size > 0) {
-			return false;
-		}
-
-		for (const [owner, pending] of this.#pending) {
-			if (owner.is_fork) continue;
-
-			for (const effect of pending.keys()) {
-				if (batch.is_blocked_by(effect, this.#main_effect)) {
-					return false;
-				}
-			}
-		}
-
-		return true;
+		return batch.is_boundary_ready(/** @type {Effect} */ (this.#main_effect));
 	}
 
-	/**
-	 * @param {Effect[]} effects
-	 */
-	reveal(effects) {
+	reveal() {
 		this.is_pending = false;
-
-		// Add any deferred effects to the batch's effect queue
-		for (const effect of this.#effects) {
-			set_signal_status(effect, DIRTY);
-			effects.push(effect);
-		}
-
-		this.#effects.length = 0;
+		if (async_mode_flag) pending_boundaries.delete(this);
 
 		if (this.#pending_effect) {
 			pause_effect(this.#pending_effect, () => {
@@ -468,50 +430,15 @@ export class Boundary {
 	}
 
 	/**
-	 * @param {Effect} effect
-	 * @param {Batch} batch
+	 * @param {Effect[]} queue
 	 */
-	increment(effect, batch) {
-		if (!async_mode_flag) return;
-
-		var pending = this.#pending.get(batch);
-
-		if (pending === undefined) {
-			this.#pending.set(batch, (pending = new Map()));
+	queue_effects(queue) {
+		for (const effect of this.#effects) {
+			set_signal_status(effect, DIRTY);
+			queue.push(effect);
 		}
 
-		var count = pending.get(effect) ?? 0;
-		pending.set(effect, count + 1);
-	}
-
-	/**
-	 * @param {Effect} effect
-	 * @param {Batch} batch
-	 */
-	decrement(effect, batch) {
-		if (!async_mode_flag) return;
-
-		var pending = /** @type {Map<Effect, number>} */ (this.#pending.get(batch));
-		var count = /** @type {number} */ (pending.get(effect));
-
-		if (count === 1) {
-			pending.delete(effect);
-
-			if (pending.size === 0) {
-				this.#pending.delete(batch);
-			}
-
-			// The remaining work may belong to speculative forks. Check again in a normal batch,
-			// after the result's batch has flushed, so that we reveal committed content and run
-			// deferred effects in the same view.
-			queue_micro_task(() => {
-				if (this.is_pending && !this.#is_destroyed()) {
-					Batch.ensure().schedule(this.#effect, MAYBE_DIRTY);
-				}
-			});
-		} else {
-			pending.set(effect, count - 1);
-		}
+		this.#effects.length = 0;
 	}
 
 	/**
@@ -568,6 +495,11 @@ export class Boundary {
 		// Only reachable from `error()` after the check above, so unreachable without `boundaries_used`.
 		// This guard exists so that bundlers can drop the body (rollup can't remove unused class members)
 		if (!boundaries_used) return;
+
+		if (async_mode_flag && this.is_pending) {
+			this.is_pending = false;
+			pending_boundaries.delete(this);
+		}
 
 		if (this.#main_effect) {
 			destroy_effect(this.#main_effect);

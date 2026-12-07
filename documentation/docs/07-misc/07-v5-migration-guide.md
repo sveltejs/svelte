@@ -731,6 +731,22 @@ Content inside component tags becomes a snippet prop called `children`. You cann
 
 Some breaking changes only apply once your component is in runes mode.
 
+### State is proxied
+
+Objects and arrays declared with `$state` are deeply reactive [proxies](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Proxy), not the plain objects you passed in. Third-party APIs — and some built-ins like `structuredClone` — may not accept a proxy and can throw errors or behave unexpectedly when given one.
+
+If you need a plain, static copy of your state to pass to such an API, use [`$state.snapshot`]($state#$state.snapshot):
+
+```js
+let user = $state({ name: 'Ada' });
+
+// fails, because `user` is a proxy rather than a plain object
+structuredClone(user);
+
+// works — snapshot returns a plain object
+structuredClone($state.snapshot(user));
+```
+
 ### Bindings to component exports are not allowed
 
 Exports from runes mode components cannot be bound to directly. For example, having `export const foo = ...` in component `A` and then doing `<A bind:foo />` causes an error. Use `bind:this` instead — `<A bind:this={a} />` — and access the export as `a.foo`. This change makes things easier to reason about, as it enforces a clear separation between props and exports.
@@ -898,6 +914,40 @@ The `foreign` namespace was only useful for Svelte Native, which we're planning 
 `beforeUpdate/afterUpdate` no longer run when the component contains a `<slot>` and its content is updated.
 
 Both functions are disallowed in runes mode — use `$effect.pre(...)` and `$effect(...)` instead.
+
+### `$:` statements can see bound values before `onMount`
+
+In Svelte 4, if a child component set a bound prop during initialisation (for example through a default value like `export let foo = true`), the parent's `$:` statements only saw that value after `onMount` had run. In Svelte 5, they see it before `onMount`:
+
+```svelte
+<!--- file: App.svelte --->
+<script>
+	import { onMount } from 'svelte';
+	import Child from './Child.svelte';
+
+	let foo;
+
+	onMount(() => {
+		foo = false;
+	});
+
+	$: if (foo) {
+		// runs in Svelte 5, but not in Svelte 4
+		console.log('foo is true');
+	}
+</script>
+
+<Child bind:foo />
+```
+
+```svelte
+<!--- file: Child.svelte --->
+<script>
+	export let foo = true;
+</script>
+```
+
+If the parent should decide the initial value, initialise it where it's declared (`let foo = false`) instead of in `onMount`.
 
 ### `contenteditable` behavior change
 
