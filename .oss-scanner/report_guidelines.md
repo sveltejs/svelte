@@ -2,9 +2,10 @@
 
 ## Layout and length
 
-- Keep each report concise and readable in a few minutes (aim for one to two pages).
-- Use these sections in this order: Summary, Impact, Affected component and versions, Attacker position, Reproduction, Root cause, Suggested fix.
-- Summary: two or three sentences stating what an attacker can achieve, through which Svelte feature or API, and under what conditions.
+- Follow the https://github.com/sveltejs/svelte/security/advisories/new template
+- The 'Summary' section should describe the issue in concise, broad, straightforward terms. This is what will eventually be published, and should not include details that make it trivial for an attacker to exploit the vulnerability. It should consist of two or three sentences stating what an attacker can achieve, through which Svelte feature or API, and under what conditions. 
+- The 'Details' section is aimed at maintainers, and may or may not be redacted before publication.
+- Keep each report concise and readable in a few minutes.
 
 ## What every report should state
 
