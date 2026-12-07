@@ -594,6 +594,24 @@ describe('signals', () => {
 		};
 	});
 
+	test('an effect destroyed during teardown keeps the version of its last run', () => {
+		const count = source(0);
+		let tracked: Effect;
+		const destroy = effect_root(() => {
+			tracked = effect(() => {
+				$.get(count);
+				return () => destroy();
+			});
+		});
+
+		return () => {
+			flushSync();
+			const version = tracked.wv;
+			flushSync(() => set(count, 1));
+			assert.equal(tracked.wv, version);
+		};
+	});
+
 	test('effects correctly handle unowned derived values that do not change', () => {
 		const log: number[] = [];
 

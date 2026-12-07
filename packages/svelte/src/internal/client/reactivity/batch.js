@@ -649,13 +649,21 @@ export class Batch {
 				try {
 					this.#traverse(root, effects, render_effects);
 				} catch (e) {
+					const is_deferred = this.#is_deferred();
+
+					if (is_deferred) {
+						// Preserve scheduled effects before resetting the root clears their status.
+						this.#defer_effects(this.#scheduled);
+						this.#scheduled = [];
+					}
+
 					reset_branch(root, true);
 					// If there's no async work left, this branch is now dead and needs
 					// to be discarded to not become a zombie that is never cleaned up.
 					// See https://github.com/sveltejs/svelte/issues/18221#issuecomment-4497918414
 					// for a (non-minimal) reproduction that demonstrates a case where this is necessary
 					// to not get follow-up false-positives via "batch has scheduled roots" invariant errors.
-					if (!this.#is_deferred()) this.discard();
+					if (!is_deferred) this.discard();
 					throw e;
 				}
 			}
@@ -929,6 +937,10 @@ export class Batch {
 	 * @param {Batch} batch
 	 */
 	#merge(batch) {
+		if (DEV) {
+			invariant(batch.#scheduled.length === 0, 'Batch has scheduled effects');
+		}
+
 		for (const target of batch.merge_requests) this.merge_requests.add(target);
 		batch.merge_requests.clear();
 
@@ -1225,9 +1237,7 @@ export class Batch {
 				// this batch is now obsolete and can be discarded
 				batch.discard();
 			} else if (sources.length > 0) {
-				// The microtask queue can contain the batch already scheduled to run right
-				// after this one is finished, so throwing the invariant would be wrong here.
-				if (DEV && !batch.#decrement_queued) {
+				if (DEV) {
 					invariant(batch.#scheduled.length === 0, 'Batch has scheduled effects');
 				}
 
@@ -1503,39 +1513,45 @@ export class Batch {
 	}
 
 	/**
-	 * Schedule `effect` to be (re-)validated when this batch is processed. Its status only applies right
-	 * away if this is the batch that the current flush processes (next), or if a reaction is running (which
-	 * may have read what changed). Otherwise, whether an effect is dirty depends on this batch's view of the
-	 * world, so other batches (which may be processed first) mustn't see it: it is kept with this batch until
-	 * it is processed, and then checked against the exact versions of its dependencies (i.e. MAYBE_DIRTY)
+	 * Schedule `effect` to be (re-)validated when this batch is processed.
 	 * @param {Effect} effect
 	 * @param {number} status DIRTY or MAYBE_DIRTY
 	 */
 	schedule(effect, status) {
 		last_scheduled_effect = effect;
 
-		// While another batch is committed, effects that this batch's writes affect (other than the one
-		// that is running, i.e. writing) wait for it to be processed, rather than running as part of that commit.
-		// They may still run as part of it (for that batch's reasons) and see the write, so versions decide — unless
-		// the effect is running, in which case it would record the version it didn't see (see `update_dependencies`)
-		if (view_batch !== null && view_batch !== this && effect !== active_reaction) {
-			this.#add_dirty_effect(
-				effect,
-				(effect.f & REACTION_IS_UPDATING) !== 0 ? status : MAYBE_DIRTY
-			);
+		// 1. Actively processing this batch, or a running reaction invalidating itself
+		//    in the next (unstarted) batch — apply status immediately so `update_dependencies`
+		//    and `$inspect.trace` observe `DIRTY`.
+		if (
+			processing_batch === this ||
+			(!this.started && !this.is_fork && effect === active_reaction)
+		) {
+			this.#add(effect, status);
 			return;
 		}
 
-		if (processing_batch !== this && active_reaction === null) {
-			if (this.prev !== null || this.next !== null || this.is_fork) {
-				this.#add_dirty_effect(effect, MAYBE_DIRTY);
-				return;
-			}
+		// 2. Fast path for the common single-batch sync case: no other batches or active view,
+		//    so we can skip the `#unprocessed` Map round-trip.
+		if (
+			!this.started &&
+			!this.is_fork &&
+			this.prev === null &&
+			this.next === null &&
+			view_batch === null
+		) {
+			this.#add(effect, status);
+			return;
+		}
 
+		// 3. Outside active traversal, dependency versions decide unless the effect is
+		//    currently mid-run (otherwise `update_dependencies` would record the new version).
+		if ((effect.f & REACTION_IS_UPDATING) === 0) {
 			status = MAYBE_DIRTY;
 		}
 
-		this.#add(effect, status);
+		// 4. Any started (deferred) batch, fork, or concurrent-batch case: keep private until processed.
+		this.#add_dirty_effect(effect, status);
 	}
 
 	/**
@@ -1941,17 +1957,26 @@ function eager_flush() {
 var version_map = new Map();
 
 /**
+ * Whether we are currently evaluating a `$state.eager(...)` expression
+ */
+export var is_eager = false;
+
+/**
  * Implementation of `$state.eager(fn())`
  * @template T
  * @param {() => T} fn
  * @returns {T}
  */
 export function eager(fn) {
-	var initial = true;
-	var value = /** @type {T} */ (undefined);
-
 	if (active_reaction === null) {
-		return fn();
+		var was_eager = is_eager;
+
+		try {
+			is_eager = true;
+			return in_real_world(fn);
+		} finally {
+			is_eager = was_eager;
+		}
 	}
 
 	let parent = active_reaction;
@@ -1971,7 +1996,10 @@ export function eager(fn) {
 
 	// evaluate in the real world — including recording the versions of the dependencies,
 	// so that the eager effect is dirty-checked correctly later (see `flush_eager_effects`)
-	in_real_world(() => {
+	return in_real_world(() => {
+		var initial = true;
+		var value = /** @type {T} */ (undefined);
+
 		eager_effect(() => {
 			if (initial) {
 				// the first time this runs, we create an eager effect
@@ -1989,16 +2017,16 @@ export function eager(fn) {
 
 			eager_versions.push(version);
 		});
+
+		initial = false;
+		return value;
 	});
-
-	initial = false;
-
-	return value;
 }
 
 /**
  * Run `fn` with the real world (i.e. the latest values) as the active view, regardless of which batch is active
- * @param {() => void} fn
+ * @template T
+ * @param {() => T} fn
  */
 export function in_real_world(fn) {
 	var previous_batch_values = batch_values;
@@ -2009,7 +2037,7 @@ export function in_real_world(fn) {
 	batch_values = view_cache = view_batch = null;
 
 	try {
-		fn();
+		return fn();
 	} finally {
 		batch_values = previous_batch_values;
 		view_cache = previous_view_cache;

@@ -54,6 +54,7 @@ import {
 	current_batch,
 	first_batch,
 	flushSync,
+	is_eager,
 	push_teardown_context,
 	teardown_context,
 	view_batch,
@@ -542,7 +543,7 @@ function abort_replaced(reaction, flags) {
 	var is_derived = (flags & DERIVED) !== 0;
 
 	// a teardown's run of a derived doesn't replace anything (see `teardown_view`)
-	if (is_derived && is_destroying_effect) return;
+	if (is_derived && is_destroying_effect && !is_eager) return;
 
 	var real = batch === null || !batch.is_fork;
 
@@ -811,7 +812,7 @@ function update_dependencies(reaction, flags, value, error) {
 		abort_controller = null;
 	}
 
-	if ((flags & DERIVED) !== 0 && is_destroying_effect) {
+	if ((flags & DERIVED) !== 0 && is_destroying_effect && !is_eager) {
 		// The run belongs to the teardown's view of the world (see `teardown_view`).
 		// Its value can't be more recent than what it read
 		var wv = 0;
@@ -1340,6 +1341,10 @@ export function update_effect(effect) {
 		}
 
 		execute_effect_teardown(effect);
+
+		// A teardown may have destroyed this effect or one of its ancestors.
+		if ((effect.f & DESTROYED) !== 0) return;
+
 		var teardown = update_reaction(effect);
 		effect.teardown = typeof teardown === 'function' ? teardown : null;
 
@@ -1520,7 +1525,7 @@ export function get(signal) {
 		}
 	}
 
-	if (is_destroying_effect) {
+	if (is_destroying_effect && !is_eager) {
 		// teardowns have their own view of the world; nothing read here is recorded
 		var held = teardown_view(signal);
 
