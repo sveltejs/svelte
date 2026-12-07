@@ -4,6 +4,7 @@ import { noop, render_effect } from 'svelte/internal/client';
 import { ATTACHMENT_KEY } from '../constants.js';
 import { untrack } from '../index-client.js';
 import { teardown } from '../internal/client/reactivity/effects.js';
+import { EFFECT_POST_RENDER } from '../internal/client/constants.js';
 
 /**
  * Creates an object key that will be recognised as an attachment when the object is spread onto an element,
@@ -102,7 +103,7 @@ export function fromAction(action, fn = /** @type {() => T} */ (noop)) {
 			render_effect(() => {
 				const arg = fn();
 				if (ran) update(arg);
-			});
+			}, EFFECT_POST_RENDER);
 			ran = true;
 		}
 

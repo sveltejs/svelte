@@ -49,6 +49,8 @@ export const EAGER_EFFECT = 1 << 17;
 export const HEAD_EFFECT = 1 << 18;
 export const EFFECT_PRESERVED = 1 << 19;
 export const EFFECT_OFFSCREEN = 1 << 25;
+/** A render effect that must run after block commit callbacks, including in synchronous mode. */
+export const EFFECT_POST_RENDER = 1 << 20;
 
 // Flags used for async
 export const REACTION_IS_UPDATING = 1 << 21;

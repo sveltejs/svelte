@@ -1,4 +1,5 @@
 /** @import { ActionPayload } from '#client' */
+import { EFFECT_POST_RENDER } from '#client/constants';
 import { effect, render_effect } from '../../reactivity/effects.js';
 import { safe_not_equal } from '../../reactivity/equality.js';
 import { deep_read_state, untrack } from '../../runtime.js';
@@ -31,7 +32,7 @@ export function action(dom, action, get_value) {
 					prev = value;
 					/** @type {Function} */ (payload.update)(value);
 				}
-			});
+			}, EFFECT_POST_RENDER);
 
 			inited = true;
 		}
