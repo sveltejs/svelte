@@ -66,8 +66,12 @@ export function async_arrow(body, params = []) {
 		},
 
 		CallExpression(node, context) {
-			context.next();
-			if (!is_context_free_internal_call(node)) {
+			if (is_context_free_internal_call(node)) {
+				for (const arg of node.arguments) {
+					context.visit(arg);
+				}
+			} else {
+				context.next();
 				tag_pending();
 			}
 		},
@@ -104,6 +108,14 @@ export function async_arrow(body, params = []) {
 		AssignmentExpression(node, context) {
 			if (node.left.type === 'Identifier') {
 				context.visit(node.right);
+				if (
+					node.operator !== '=' &&
+					node.operator !== '&&=' &&
+					node.operator !== '||=' &&
+					node.operator !== '??='
+				) {
+					tag_pending();
+				}
 			} else if (node.left.type === 'MemberExpression') {
 				context.visit(node.left);
 				context.visit(node.right);
@@ -113,6 +125,39 @@ export function async_arrow(body, params = []) {
 				context.visit(node.right);
 				context.visit(node.left);
 				tag_pending();
+			}
+		},
+
+		Property(node, context) {
+			if (node.computed) {
+				context.visit(node.key);
+				if (!is_primitive(node.key)) tag_pending();
+			}
+			context.visit(node.value);
+		},
+
+		ClassExpression(node, context) {
+			if (node.superClass) {
+				context.visit(node.superClass);
+				tag_pending();
+			}
+			context.visit(node.body);
+		},
+
+		MethodDefinition(node, context) {
+			if (node.computed) {
+				context.visit(node.key);
+				if (!is_primitive(node.key)) tag_pending();
+			}
+		},
+
+		PropertyDefinition(node, context) {
+			if (node.computed) {
+				context.visit(node.key);
+				if (!is_primitive(node.key)) tag_pending();
+			}
+			if (node.static && node.value) {
+				context.visit(node.value);
 			}
 		},
 
@@ -142,6 +187,7 @@ export function async_arrow(body, params = []) {
 			}
 		},
 
+		ImportExpression: visit_and_tag_pending,
 		MemberExpression: visit_and_tag_pending,
 		NewExpression: visit_and_tag_pending,
 		SpreadElement: visit_and_tag_pending,
@@ -223,7 +269,7 @@ function is_primitive(node) {
 
 /**
  * Matches internal compiler calls that don't read reactive state or component/SSR context
- * (`$.escape(...)`, `$.html(...)`, or `$$renderer.push(...)` with a non-function argument).
+ * (`$.escape(...)` or `$.html(...)` with a primitive argument, or `$$renderer.push(...)` with a non-function argument).
  * @param {ESTree.CallExpression} node
  */
 function is_context_free_internal_call(node) {
@@ -240,7 +286,7 @@ function is_context_free_internal_call(node) {
 				: null;
 
 	if (name === '$.escape' || name === '$.html') {
-		return true;
+		return node.arguments.length === 1 && is_primitive(node.arguments[0]);
 	}
 
 	if (

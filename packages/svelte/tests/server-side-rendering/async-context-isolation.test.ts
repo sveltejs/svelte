@@ -232,4 +232,98 @@ describe('concurrent SSR context isolation', () => {
 		second.resolve('done');
 		await victim;
 	});
+
+	test.each(['toString', Symbol.toPrimitive])(
+		'preserves ssr_context for awaited text coercion via %s across concurrent renders',
+		async (method) => {
+			const Text = compile_server_component(
+				'AwaitedText',
+				`
+				<script>
+					let { gate } = $props();
+				</script>
+				<output>{await gate}</output>
+				`
+			);
+
+			const gates = [deferred<object>(), deferred<object>()];
+			const renders = gates.map((gate, i) =>
+				Promise.resolve(
+					render(Text, {
+						props: { gate: gate.promise },
+						context: new Map([['secret', `<RENDER_${i}>`]])
+					})
+				)
+			);
+
+			for (const gate of gates) {
+				gate.resolve({
+					[method]() {
+						return getContext('secret');
+					}
+				});
+			}
+
+			const results = await Promise.all(renders);
+			for (const [i, result] of results.entries()) {
+				expect(result.body).toContain(`<output>&lt;RENDER_${i}></output>`);
+				expect(result.body).not.toContain(`RENDER_${1 - i}`);
+			}
+			expect(() => getContext('secret')).toThrow('lifecycle_outside_component');
+		}
+	);
+
+	test('preserves ssr_context for {@html await ...} and computed property keys without leaking across concurrent renders', async () => {
+		const Attacker = compile_server_component(
+			'AttackerHtmlAndKey',
+			`
+			<script>
+				import { getContext } from 'svelte';
+				let { htmlGate, keyGate } = $props();
+				const obj = $derived({ [await keyGate]: 1 });
+			</script>
+			<p>{@html await htmlGate}|{Object.keys(obj)[0]}</p>
+			`
+		);
+
+		const htmlGate = deferred<{ toString(): string }>();
+		const keyGate = deferred<{ [Symbol.toPrimitive](): string }>();
+		const first = deferred();
+		const second = deferred<string>();
+		const entered = deferred();
+
+		const attacker = Promise.resolve(
+			render(Attacker, {
+				props: { htmlGate: htmlGate.promise, keyGate: keyGate.promise },
+				context: new Map([['secret', 'ATTACKER_OWN_DATA']])
+			})
+		);
+		const victim = Promise.resolve(
+			render(Victim, {
+				props: { first: first.promise, second: second.promise, entered: entered.resolve },
+				context: new Map([['secret', 'VICTIM_PRIVATE_TOKEN']])
+			})
+		);
+
+		first.resolve();
+		await entered.promise;
+		htmlGate.resolve({
+			toString() {
+				return getContext('secret');
+			}
+		});
+		keyGate.resolve({
+			[Symbol.toPrimitive]() {
+				return getContext('secret');
+			}
+		});
+
+		const result = await attacker;
+		expect(result.body).toContain('ATTACKER_OWN_DATA');
+		expect(result.body).toContain('|ATTACKER_OWN_DATA');
+		expect(result.body).not.toContain('VICTIM_PRIVATE_TOKEN');
+
+		second.resolve('done');
+		await victim;
+	});
 });

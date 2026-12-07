@@ -1,8 +1,8 @@
-/** @import { ArrowFunctionExpression, FunctionExpression, Node } from 'estree' */
+/** @import { ArrowFunctionExpression, FunctionDeclaration, FunctionExpression, Node } from 'estree' */
 /** @import { ComponentContext } from '../../types' */
 
 /**
- * @param {ArrowFunctionExpression | FunctionExpression} node
+ * @param {ArrowFunctionExpression | FunctionDeclaration | FunctionExpression} node
  * @param {ComponentContext} context
  */
 export const visit_function = (node, context) => {

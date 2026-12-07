@@ -13,11 +13,25 @@ export default function Async_each_fallback_hoisting($$renderer) {
 					let item = each_array[$$index];
 
 					$$renderer.push(`<!---->`);
-					$$renderer.push(async () => $.escape(await Promise.reject('This should never be reached')));
+
+					$$renderer.push(async () => {
+						try {
+							return $.escape((await $.save(Promise.reject('This should never be reached')))());
+						} finally {
+							$.unsave();
+						}
+					});
 				}
 			} else {
 				$$renderer.push(`<!--[!--><!---->`);
-				$$renderer.push(async () => $.escape(await Promise.resolve(4)));
+
+				$$renderer.push(async () => {
+					try {
+						return $.escape((await $.save(Promise.resolve(4)))());
+					} finally {
+						$.unsave();
+					}
+				});
 			}
 		} finally {
 			$.unsave();
