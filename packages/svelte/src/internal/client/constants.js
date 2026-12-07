@@ -19,7 +19,7 @@ export const BOUNDARY_EFFECT = 1 << 7;
  * Set on the effect that `pause_effect` was called on, i.e. the root of a paused subtree,
  * as opposed to its descendants which are merely `INERT`. This allows `resume_effect` on
  * an ancestor to skip subtrees that were paused for their own reasons (such as a block
- * whose condition is still false) rather than resurrecting them
+ * whose condition is still false) rather than resurrecting them.
  */
 export const PAUSED = 1 << 8;
 /**
@@ -48,7 +48,6 @@ export const EFFECT_TRANSPARENT = 1 << 16;
 export const EAGER_EFFECT = 1 << 17;
 export const HEAD_EFFECT = 1 << 18;
 export const EFFECT_PRESERVED = 1 << 19;
-export const USER_EFFECT = 1 << 20;
 export const EFFECT_OFFSCREEN = 1 << 25;
 
 // Flags used for async
@@ -57,11 +56,17 @@ export const ASYNC = 1 << 22;
 
 export const ERROR_VALUE = 1 << 23;
 
+/** A run of the reaction asked for an abort signal (see `getAbortSignal`) */
+export const HAS_ABORT_CONTROLLER = 1 << 27;
+
+// Flags exclusive to deriveds
+/** The global state of the derived is a value that was assigned to it, rather than a run of it */
+export const ASSIGNED = 1 << 26;
+
 export const STATE_SYMBOL = Symbol('$state');
 /** Marks component export objects, so that `proxy(...)` leaves them untouched */
 export const COMPONENT_SYMBOL = Symbol('component');
 export const LEGACY_PROPS = Symbol('legacy props');
-export const LOADING_ATTR_SYMBOL = Symbol('');
 export const PROXY_PATH_SYMBOL = Symbol('proxy path');
 export const ATTRIBUTES_CACHE = Symbol('attributes');
 export const CLASS_CACHE = Symbol('class');
@@ -85,3 +90,10 @@ export const ELEMENT_NODE = 1;
 export const TEXT_NODE = 3;
 export const COMMENT_NODE = 8;
 export const DOCUMENT_FRAGMENT_NODE = 11;
+
+export const CUSTOM_RENDERER_NODE_TYPE_MAP = /** @type {const} */ ({
+	fragment: DOCUMENT_FRAGMENT_NODE,
+	element: ELEMENT_NODE,
+	text: TEXT_NODE,
+	comment: COMMENT_NODE
+});
