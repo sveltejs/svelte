@@ -676,6 +676,51 @@ export function css_global_invalid_selector_list(node) {
 }
 
 /**
+ * A top-level `:local {...}` block can only contain rules, not declarations
+ * @param {null | number | NodeLike} node
+ * @returns {never}
+ */
+export function css_local_block_invalid_declaration(node) {
+	e(node, 'css_local_block_invalid_declaration', `A top-level \`:local {...}\` block can only contain rules, not declarations\nhttps://svelte.dev/e/css_local_block_invalid_declaration`);
+}
+
+/**
+ * `:local` can only be used inside `@media`, `@supports`, `@container` or `@layer` rules
+ * @param {null | number | NodeLike} node
+ * @returns {never}
+ */
+export function css_local_invalid_at_rule(node) {
+	e(node, 'css_local_invalid_at_rule', `\`:local\` can only be used inside \`@media\`, \`@supports\`, \`@container\` or \`@layer\` rules\nhttps://svelte.dev/e/css_local_invalid_at_rule`);
+}
+
+/**
+ * `:global` cannot be used inside `:local`
+ * @param {null | number | NodeLike} node
+ * @returns {never}
+ */
+export function css_local_invalid_global_placement(node) {
+	e(node, 'css_local_invalid_global_placement', `\`:global\` cannot be used inside \`:local\`\nhttps://svelte.dev/e/css_local_invalid_global_placement`);
+}
+
+/**
+ * `:local` must be the first selector in a top-level rule and cannot be part of a compound selector
+ * @param {null | number | NodeLike} node
+ * @returns {never}
+ */
+export function css_local_invalid_placement(node) {
+	e(node, 'css_local_invalid_placement', `\`:local\` must be the first selector in a top-level rule and cannot be part of a compound selector\nhttps://svelte.dev/e/css_local_invalid_placement`);
+}
+
+/**
+ * `:local(...)` must contain exactly one selector
+ * @param {null | number | NodeLike} node
+ * @returns {never}
+ */
+export function css_local_invalid_selector(node) {
+	e(node, 'css_local_invalid_selector', `\`:local(...)\` must contain exactly one selector\nhttps://svelte.dev/e/css_local_invalid_selector`);
+}
+
+/**
  * Nesting selectors can only be used inside a rule or as the first selector inside a lone `:global(...)`
  * @param {null | number | NodeLike} node
  * @returns {never}

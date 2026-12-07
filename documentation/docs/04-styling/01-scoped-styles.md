@@ -38,3 +38,37 @@ If a component defines `@keyframes`, the name is scoped to the component using t
 	}
 </style>
 ```
+
+## :local(...)
+
+To explicitly scope a rule as a descendant of this component, use the `:local(...)` modifier. The selector is kept as written and scoped to this component, so it applies whether or not it appears in this file's markup, and it is never reported as unused:
+
+```svelte
+<div>
+	<Widget />
+</div>
+
+<style>
+	:local(.title) {
+		font-size: 1.25rem;
+	}
+</style>
+```
+
+## :local {...}
+
+To scope a group of rules the same way, use a `:local` block:
+
+```svelte
+<style>
+	:local {
+		.title {
+			font-size: 1.25rem;
+		}
+
+		.body {
+			color: gray;
+		}
+	}
+</style>
+```

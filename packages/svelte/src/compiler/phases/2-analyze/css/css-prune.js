@@ -91,6 +91,7 @@ const nesting_selector = {
 	metadata: {
 		is_global: false,
 		is_global_like: false,
+		is_local: false,
 		scoped: false
 	}
 };
@@ -112,6 +113,7 @@ const any_selector = {
 	metadata: {
 		is_global: false,
 		is_global_like: false,
+		is_local: false,
 		scoped: false
 	}
 };
@@ -144,6 +146,42 @@ export function prune(stylesheet, elements) {
 			// Global and ICSS export rules do not depend on an element in this component
 			if (every_is_global(selectors, 0, selectors.length, rule)) {
 				node.metadata.used = true;
+			}
+
+			// :local must be the first relative selector and the only selector in it
+			if (
+				selectors.length >= 1 &&
+				selectors[0].selectors.length === 1 &&
+				selectors[0].selectors[0].type === 'PseudoClassSelector' &&
+				selectors[0].selectors[0].name === 'local'
+			) {
+				node.metadata.used = true;
+				selectors[0].metadata.scoped = true;
+
+				walk(node, null, {
+					ComplexSelector(node, context) {
+						node.metadata.used = true;
+						context.next();
+					}
+				});
+
+				walk(/** @type {Compiler.AST.CSS.Node} */ (rule.block), null, {
+					ComplexSelector(node, context) {
+						node.metadata.used = true;
+						context.next();
+					}
+				});
+
+				for (const element of elements) {
+					if (!is_inside_svelte_head(element)) {
+						element.metadata.scoped ||= !element.metadata.path.some(
+							(e) => e.type === 'RegularElement' || e.type === 'SvelteElement'
+						);
+					}
+				}
+				// we don't need to analyze this further since
+				// apply_selector marks all elements scoped when a PseudoClassSelector is present
+				return;
 			}
 
 			for (const element of elements) {
