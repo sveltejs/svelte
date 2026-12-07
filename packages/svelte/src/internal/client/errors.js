@@ -5,12 +5,12 @@ import { DEV } from 'esm-env';
 export *  from '../shared/errors.js';
 
 /**
- * Cannot create a `$derived(...)` with an `await` expression outside of an effect tree
+ * Can only create a `$derived(...)` with an `await` expression during component initialization or in a declaration tag
  * @returns {never}
  */
 export function async_derived_orphan() {
 	if (DEV) {
-		const error = new Error(`async_derived_orphan\nCannot create a \`$derived(...)\` with an \`await\` expression outside of an effect tree\nhttps://svelte.dev/e/async_derived_orphan`);
+		const error = new Error(`async_derived_orphan\nCan only create a \`$derived(...)\` with an \`await\` expression during component initialization or in a declaration tag\nhttps://svelte.dev/e/async_derived_orphan`);
 
 		error.name = 'Svelte error';
 
@@ -107,6 +107,23 @@ export function component_api_invalid_new(component, name) {
 		throw error;
 	} else {
 		throw new Error(`https://svelte.dev/e/component_api_invalid_new`);
+	}
+}
+
+/**
+ * `%operation%` is not supported when rendering with a custom renderer
+ * @param {string} operation
+ * @returns {never}
+ */
+export function custom_renderer_unsupported_operation(operation) {
+	if (DEV) {
+		const error = new Error(`custom_renderer_unsupported_operation\n\`${operation}\` is not supported when rendering with a custom renderer\nhttps://svelte.dev/e/custom_renderer_unsupported_operation`);
+
+		error.name = 'Svelte error';
+
+		throw error;
+	} else {
+		throw new Error(`https://svelte.dev/e/custom_renderer_unsupported_operation`);
 	}
 }
 
@@ -362,18 +379,34 @@ export function hydration_failed() {
 }
 
 /**
- * Could not `{@render}` snippet due to the expression being `null` or `undefined`. Consider using optional chaining `{@render snippet?.()}`
+ * Svelte's DOM operations have not been initialized. This can happen if a bundler incorrectly removes side-effect-only imports. Check the `sideEffects` setting in your package.json
  * @returns {never}
  */
-export function invalid_snippet() {
+export function invalid_bundler_config() {
 	if (DEV) {
-		const error = new Error(`invalid_snippet\nCould not \`{@render}\` snippet due to the expression being \`null\` or \`undefined\`. Consider using optional chaining \`{@render snippet?.()}\`\nhttps://svelte.dev/e/invalid_snippet`);
+		const error = new Error(`invalid_bundler_config\nSvelte's DOM operations have not been initialized. This can happen if a bundler incorrectly removes side-effect-only imports. Check the \`sideEffects\` setting in your package.json\nhttps://svelte.dev/e/invalid_bundler_config`);
 
 		error.name = 'Svelte error';
 
 		throw error;
 	} else {
-		throw new Error(`https://svelte.dev/e/invalid_snippet`);
+		throw new Error(`https://svelte.dev/e/invalid_bundler_config`);
+	}
+}
+
+/**
+ * `createRawSnippet` cannot be used with a custom renderer
+ * @returns {never}
+ */
+export function invalid_snippet_in_custom_renderer() {
+	if (DEV) {
+		const error = new Error(`invalid_snippet_in_custom_renderer\n\`createRawSnippet\` cannot be used with a custom renderer\nhttps://svelte.dev/e/invalid_snippet_in_custom_renderer`);
+
+		error.name = 'Svelte error';
+
+		throw error;
+	} else {
+		throw new Error(`https://svelte.dev/e/invalid_snippet_in_custom_renderer`);
 	}
 }
 
@@ -429,6 +462,24 @@ export function props_rest_readonly(property) {
 }
 
 /**
+ * Cannot render content belonging to %guest% inside %host%. A custom renderer must define `embed` or `host` to be combined with another renderer
+ * @param {string} guest
+ * @param {string} host
+ * @returns {never}
+ */
+export function renderer_cannot_cross(guest, host) {
+	if (DEV) {
+		const error = new Error(`renderer_cannot_cross\nCannot render content belonging to ${guest} inside ${host}. A custom renderer must define \`embed\` or \`host\` to be combined with another renderer\nhttps://svelte.dev/e/renderer_cannot_cross`);
+
+		error.name = 'Svelte error';
+
+		throw error;
+	} else {
+		throw new Error(`https://svelte.dev/e/renderer_cannot_cross`);
+	}
+}
+
+/**
  * The `%rune%` rune is only available inside `.svelte` and `.svelte.js/ts` files
  * @param {string} rune
  * @returns {never}
@@ -442,6 +493,22 @@ export function rune_outside_svelte(rune) {
 		throw error;
 	} else {
 		throw new Error(`https://svelte.dev/e/rune_outside_svelte`);
+	}
+}
+
+/**
+ * A snippet created in a component that was compiled without `experimental.customRenderer` cannot be rendered by a custom renderer
+ * @returns {never}
+ */
+export function snippet_renderer_mismatch() {
+	if (DEV) {
+		const error = new Error(`snippet_renderer_mismatch\nA snippet created in a component that was compiled without \`experimental.customRenderer\` cannot be rendered by a custom renderer\nhttps://svelte.dev/e/snippet_renderer_mismatch`);
+
+		error.name = 'Svelte error';
+
+		throw error;
+	} else {
+		throw new Error(`https://svelte.dev/e/snippet_renderer_mismatch`);
 	}
 }
 

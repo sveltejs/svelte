@@ -21,11 +21,12 @@ import {
 } from '../../src/internal/client/reactivity/sources';
 import type { Derived, Effect, Source, Value } from '../../src/internal/client/types';
 import { proxy } from '../../src/internal/client/proxy';
-import { derived } from '../../src/internal/client/reactivity/deriveds';
-import { source_stacks } from '../../src/internal/client/reactivity/batch';
+import { derived, user_derived } from '../../src/internal/client/reactivity/deriveds';
+import { capture, unset_context } from '../../src/internal/client/reactivity/async';
+import { Batch, source_stacks } from '../../src/internal/client/reactivity/batch';
 import { snapshot } from '../../src/internal/shared/clone.js';
 import { SvelteSet } from '../../src/reactivity/set';
-import { CONNECTED, DESTROYED } from '../../src/internal/client/constants';
+import { CLEAN, CONNECTED, DESTROYED } from '../../src/internal/client/constants';
 import { noop } from 'svelte/internal/client';
 import { disable_async_mode_flag, enable_async_mode_flag } from '../../src/internal/flags';
 
@@ -64,7 +65,168 @@ test.skip = (text: string, fn: (runes: boolean) => any) => {
 	it.skip(`${text} (runes mode)`, run_test(true, fn));
 };
 
+/** Each layer shares its predecessor through a diamond, with only three new bodies. */
+function create_diamond_chain(input: Source<number>, depth: number) {
+	const values: Derived<number>[] = [];
+	const runs: number[] = [];
+
+	function create(fn: () => number) {
+		const index = values.length;
+		runs.push(0);
+		const value = derived(() => {
+			runs[index]++;
+			return fn();
+		});
+		values.push(value);
+		return value;
+	}
+
+	let value = create(() => $.get(input));
+	for (let i = 0; i < depth; i++) {
+		const previous = value;
+		const left = create(() => $.get(previous));
+		const right = create(() => $.get(previous));
+		value = create(() => ($.get(left) + $.get(right)) / 2);
+	}
+
+	return { value, values, runs };
+}
+
+/** Count actual dependency-version comparisons, not elapsed time or derived executions. */
+function count_dependency_checks(values: Derived<number>[], oncheck?: () => void) {
+	const checks = { count: 0 };
+	for (const value of values) {
+		const dv = value.dv!;
+		for (let i = 0; i < dv.length; i++) {
+			let version = dv[i];
+			Object.defineProperty(dv, i, {
+				configurable: true,
+				get() {
+					checks.count++;
+					oncheck?.();
+					return version;
+				},
+				set(value) {
+					version = value;
+				}
+			});
+		}
+	}
+	return checks;
+}
+
 describe('signals', () => {
+	for (const [async, render] of [
+		[false, false],
+		[true, false],
+		[true, true]
+	]) {
+		test(`flushing writing ${render ? 'render' : 'user'} effects does linear work (async: ${async})`, () => {
+			if (async) enable_async_mode_flag();
+			const count = 100;
+			const trigger = state(0);
+			const create = render ? render_effect : effect;
+			const values = Array.from({ length: count }, () => state(0));
+			let visited = 0;
+
+			for (const [i, value] of values.entries()) {
+				create(() => {
+					if ($.get(trigger) === 0) return;
+					set(value, 1);
+					if (i === 0) {
+						// Count visits to batch writes, rather than asserting wall-clock timings.
+						const writes = Batch.ensure().current;
+						const iterate = writes[Symbol.iterator].bind(writes);
+						Object.defineProperty(writes, Symbol.iterator, {
+							value: function* () {
+								for (const entry of iterate()) {
+									visited++;
+									yield entry;
+								}
+							}
+						});
+					}
+				});
+			}
+
+			return () => {
+				try {
+					flushSync();
+					flushSync(() => set(trigger, 1));
+					assert.deepEqual(
+						values.map((value) => $.get(value)),
+						Array(count).fill(1)
+					);
+					assert.isAtMost(visited, count * 4);
+				} finally {
+					if (async) disable_async_mode_flag();
+				}
+			};
+		});
+	}
+
+	test('eager block teardowns retain the last write of an earlier effect', () => {
+		const trigger = state(0);
+		const earlier = state(0);
+		const show = state(true);
+		const log: string[] = [];
+
+		block(() => {
+			$.get(show);
+			return () => log.push(`${$.get(earlier)}:${$.get(show)}`);
+		});
+
+		effect(() => {
+			if ($.get(trigger) === 1) {
+				set(earlier, 1);
+				set(earlier, 2);
+			}
+		});
+
+		effect(() => {
+			if ($.get(trigger) === 1) set(show, false);
+		});
+
+		return () => {
+			flushSync();
+			flushSync(() => set(trigger, 1));
+			assert.deepEqual(log, ['2:true']);
+		};
+	});
+
+	it('invalidates batch view entries after their derived disconnects', () => {
+		enable_async_mode_flag();
+		try {
+			const input = source(0);
+			const value = derived(() => $.get(input) + 1);
+			const f = fork(() => {
+				const destroy = effect_root(() => {
+					render_effect(() => {
+						$.get(value);
+					});
+				});
+				assert.equal($.get(value), 1);
+				destroy();
+				assert.equal(input.reactions, null);
+
+				// The old cache entry relied on subscriptions. Subsequent reads must not.
+				assert.equal($.get(value), 1);
+				set(input, 1);
+				assert.equal($.get(value), 2);
+				set(input, 2);
+				assert.equal($.get(value), 3);
+
+				set(value, 10);
+				assert.equal($.get(value), 10);
+				set(input, 3);
+				assert.equal($.get(value), 4);
+			});
+			f.discard();
+		} finally {
+			disable_async_mode_flag();
+		}
+	});
+
 	test('nested commit retains latest block dependencies', () => {
 		const trigger = state(0);
 		const mode = state(0);
@@ -432,6 +594,24 @@ describe('signals', () => {
 		};
 	});
 
+	test('an effect destroyed during teardown keeps the version of its last run', () => {
+		const count = source(0);
+		let tracked: Effect;
+		const destroy = effect_root(() => {
+			tracked = effect(() => {
+				$.get(count);
+				return () => destroy();
+			});
+		});
+
+		return () => {
+			flushSync();
+			const version = tracked.wv;
+			flushSync(() => set(count, 1));
+			assert.equal(tracked.wv, version);
+		};
+	});
+
 	test('effects correctly handle unowned derived values that do not change', () => {
 		const log: number[] = [];
 
@@ -729,6 +909,40 @@ describe('signals', () => {
 		}
 	});
 
+	it.each([false, true])(
+		'processes successive batches without growing the stack (async: %s)',
+		(async_mode) => {
+			if (async_mode) enable_async_mode_flag();
+			push({}, true);
+			const value = state(0);
+			const depths: number[] = [];
+			const limit = Error.stackTraceLimit;
+			const destroy = effect_root(() => {
+				user_effect(() => {
+					const n = $.get(value);
+					if (n === 0 || n === 20) {
+						depths.push(new Error().stack!.split('\n').length);
+					}
+					if (n < 20) set(value, n + 1);
+				});
+			});
+
+			try {
+				// The default limit hides the recursive batch-processing frames.
+				Error.stackTraceLimit = Infinity;
+				flushSync();
+				assert.equal($.get(value), 20);
+				assert.lengthOf(depths, 2);
+				assert.equal(depths[1], depths[0]);
+			} finally {
+				Error.stackTraceLimit = limit;
+				destroy();
+				pop();
+				if (async_mode) disable_async_mode_flag();
+			}
+		}
+	);
+
 	test('schedules rerun when writing to signal before reading it', (runes) => {
 		if (!runes) return () => {};
 
@@ -753,7 +967,7 @@ describe('signals', () => {
 				console.error = error;
 			}
 		};
-	}, 60_000);
+	});
 
 	test('schedules rerun when updating deeply nested value', (runes) => {
 		if (!runes) return () => {};
@@ -841,6 +1055,114 @@ describe('signals', () => {
 			assert.deepEqual(log, [2, 20]);
 		};
 	});
+
+	for (const async of [false, true]) {
+		test(`self-invalidation walks shared deriveds once (async: ${async})`, () => {
+			if (async) enable_async_mode_flag();
+
+			const value = state(0);
+			const trigger = state(0);
+			const log: number[] = [];
+			let level: Value<number> = value;
+
+			for (let i = 0; i < 6; i++) {
+				const below = level;
+				const a = derived(() => $.get(below) + 1);
+				const b = derived(() => $.get(below) + 2);
+				level = derived(() => $.get(a) + $.get(b));
+			}
+
+			let visits = 0;
+			let reactions = level.reactions;
+			Object.defineProperty(level, 'reactions', {
+				get() {
+					visits++;
+					return reactions;
+				},
+				set(value) {
+					reactions = value;
+				}
+			});
+
+			effect(() => {
+				log.push($.get(level));
+			});
+
+			effect(() => {
+				set(value, $.get(trigger));
+				// Count the self-invalidation walk, not the initial marking of reactions.
+				visits = 0;
+			});
+
+			return () => {
+				try {
+					flushSync();
+					for (let i = 1; i <= 3; i++) {
+						flushSync(() => set(trigger, i));
+						assert.equal(visits, 1);
+					}
+					assert.deepEqual(log, [189, 253, 317, 381]);
+				} finally {
+					disable_async_mode_flag();
+				}
+			};
+		});
+
+		test(`a direct derived write still self-invalidates after an indirect write (async: ${async})`, () => {
+			if (async) enable_async_mode_flag();
+
+			const value = state(0);
+			const shared = derived(() => $.get(value) % 2);
+			const a = derived(() => $.get(shared));
+			const b = derived(() => $.get(shared));
+			const total = derived(() => $.get(a) + $.get(b));
+			const log: number[] = [];
+
+			effect(() => {
+				log.push($.get(total));
+				set(value, 2);
+				// The first walk reaches total indirectly. The second must still mark
+				// the effect DIRTY, even though the upstream derived value is unchanged.
+				set(total, 10);
+			});
+
+			return () => {
+				try {
+					flushSync();
+					assert.deepEqual(log, [0, 10]);
+				} finally {
+					disable_async_mode_flag();
+				}
+			};
+		});
+
+		for (const next of [1, 2]) {
+			test(`self-invalidation through shared deriveds respects equality (async: ${async}, next: ${next})`, () => {
+				if (async) enable_async_mode_flag();
+
+				const value = state(0);
+				const shared = derived(() => $.get(value) % 2);
+				const a = derived(() => $.get(shared));
+				const b = derived(() => $.get(shared));
+				const total = derived(() => $.get(a) + $.get(b));
+				const log: number[] = [];
+
+				effect(() => {
+					log.push($.get(total));
+					set(value, next);
+				});
+
+				return () => {
+					try {
+						flushSync();
+						assert.deepEqual(log, next === 1 ? [0, 2] : [0]);
+					} finally {
+						disable_async_mode_flag();
+					}
+				};
+			});
+		}
+	}
 
 	test('effect teardown is removed on re-run', () => {
 		const count = state(0);
@@ -1154,6 +1476,433 @@ describe('signals', () => {
 
 			assert.deepEqual(log, ['init', 'update', 'update']);
 		};
+	});
+
+	for (const depth of [18, 20]) {
+		for (const changed of [false, true]) {
+			test(`reconnecting derived validation bounds diamond work (depth ${depth}, ${changed ? 'changed' : 'unchanged'})`, () => {
+				return () => {
+					const input = state(0);
+					const chain = create_diamond_chain(input, depth);
+					let seen = -1;
+					const mount = () =>
+						effect_root(() => {
+							render_effect(() => {
+								seen = $.get(chain.value);
+							});
+						});
+
+					// Run while connected first, then leave the previously run graph disconnected.
+					mount()();
+					assert.equal(input.reactions, null);
+					const checks = count_dependency_checks(chain.values);
+					if (changed) flushSync(() => set(input, 1));
+
+					for (let read = 0; read < 2; read++) {
+						checks.count = 0;
+						const destroy = mount();
+						try {
+							assert.equal(seen, Number(changed));
+							assert.deepEqual(
+								chain.runs,
+								chain.values.map(() => 1 + Number(changed))
+							);
+							// Allow the lazy 100000-check prefix, followed by linear validation work.
+							assert.isBelow(checks.count, 100_000 + 100 * chain.values.length);
+							assert.isAbove(checks.count, 100_000 - 10 * chain.values.length);
+							if (read === 1) {
+								// No intervening write: the first read's memo must already have expired.
+								assert.isAbove(checks.count, 100_000);
+								flushSync(() => set(input, 2));
+								assert.equal(seen, 2);
+								assert.deepEqual(
+									chain.runs,
+									chain.values.map(() => 2 + Number(changed))
+								);
+							}
+						} finally {
+							destroy();
+						}
+						assert.equal(input.reactions, null);
+						assert.isTrue(chain.values.every((value) => value.reactions === null));
+					}
+				};
+			});
+		}
+	}
+
+	for (const changed of [false, true]) {
+		test(`nonreactive derived validation bounds diamond work (${changed ? 'changed' : 'unchanged'})`, () => {
+			return () => {
+				const input = state(0);
+				const chain = create_diamond_chain(input, 20);
+				assert.equal($.active_reaction, null);
+				assert.equal($.get(chain.value), 0);
+				const checks = count_dependency_checks(chain.values);
+				if (changed) set(input, 1);
+
+				for (let read = 0; read < 2; read++) {
+					checks.count = 0;
+					assert.equal($.get(chain.value), Number(changed));
+					assert.deepEqual(
+						chain.runs,
+						chain.values.map(() => 1 + Number(changed))
+					);
+					assert.isBelow(checks.count, 100_000 + 100 * chain.values.length);
+					// Even two reads in the same handler need separate, lazily allocated memos.
+					assert.isAbove(checks.count, 100_000 - 10 * chain.values.length);
+					assert.equal(input.reactions, null);
+					assert.isTrue(
+						chain.values.every((value) => value.reactions === null && (value.f & CONNECTED) === 0)
+					);
+				}
+
+				set(input, 2);
+				assert.equal($.get(chain.value), 2);
+				assert.deepEqual(
+					chain.runs,
+					chain.values.map(() => 2 + Number(changed))
+				);
+				assert.equal(input.reactions, null);
+			};
+		});
+	}
+
+	test('nonreactive derived validation also bounds untracked reads inside effects', () => {
+		const input = state(0);
+		const chain = create_diamond_chain(input, 18);
+		$.get(chain.value);
+		const checks = count_dependency_checks(chain.values);
+
+		return () => {
+			let seen = -1;
+			const destroy = effect_root(() => {
+				render_effect(() => {
+					seen = $.untrack(() => $.get(chain.value));
+				});
+			});
+			try {
+				assert.equal(seen, 0);
+				assert.isBelow(checks.count, 100_000 + 100 * chain.values.length);
+				assert.isAbove(checks.count, 100_000);
+				assert.equal(input.reactions, null);
+				assert.isTrue(
+					chain.values.every((value) => value.reactions === null && (value.f & CONNECTED) === 0)
+				);
+			} finally {
+				destroy();
+			}
+		};
+	});
+
+	for (const [during, forked] of [
+		[false, false],
+		[true, false],
+		[false, true]
+	]) {
+		test(`reconnecting derived validation invalidates memo on ${forked ? 'fork commits' : 'writes'} ${during ? 'during' : 'between'} cached checks`, () => {
+			return () => {
+				if (forked) enable_async_mode_flag();
+				const input = state(0);
+				const trigger = state(0);
+				const chain = create_diamond_chain(input, 18);
+				let pending: ReturnType<typeof fork> | undefined;
+				let checks_at_write = 0;
+				let checks: { count: number };
+				const writer = derived(() => {
+					if ($.get(trigger)) {
+						checks_at_write = checks.count;
+						if (forked) void pending!.commit();
+						else internal_set(input, 1);
+					}
+					return 0; // The writer's own result version must not change.
+				});
+				const checked = during
+					? derived(() => {
+							const value = $.get(chain.value);
+							$.get(writer);
+							return value;
+						})
+					: chain.value;
+				const again = derived(() => $.get(checked));
+				const result = derived(() => {
+					$.get(checked);
+					if (!during) $.get(writer);
+					return $.get(again);
+				});
+				let seen = -1;
+				const mount = () =>
+					effect_root(() => {
+						render_effect(() => {
+							seen = $.get(result);
+						});
+					});
+
+				mount()();
+				checks = count_dependency_checks(chain.values);
+				if (forked) pending = fork(() => set(input, 1));
+				flushSync(() => set(trigger, 1));
+				const destroy = mount();
+				try {
+					assert.isAbove(checks_at_write, 100_000);
+					assert.equal(seen, 1);
+					assert.deepEqual(
+						chain.runs,
+						chain.values.map(() => 2)
+					);
+				} finally {
+					destroy();
+					pending?.discard();
+					if (forked) disable_async_mode_flag();
+				}
+				assert.equal(input.reactions, null);
+				assert.equal(trigger.reactions, null);
+			};
+		});
+	}
+
+	test('reconnecting derived validation invalidates memo when a dependency is aborted', () => {
+		return () => {
+			const input = state(0);
+			const trigger = state(0);
+			const chain = create_diamond_chain(input, 18);
+			let runs = 0;
+			const leaf = derived(() => {
+				$.get_abort_signal($.active_reaction!);
+				return ++runs;
+			});
+			const a = derived(() => $.get(leaf));
+			const destroy_listener = effect_root(() => {
+				render_effect(() => {
+					$.get(leaf);
+				});
+			});
+			let checks_at_abort = 0;
+			let checks: { count: number };
+			const abort = derived(() => {
+				if ($.get(trigger)) {
+					checks_at_abort = checks.count;
+					destroy_listener();
+				}
+				return 0;
+			});
+			const c = derived(() => $.get(a));
+			const result = derived(() => {
+				$.get(chain.value);
+				$.get(a);
+				$.get(abort);
+				return $.get(c);
+			});
+			let seen = -1;
+			const mount = () =>
+				effect_root(() => {
+					render_effect(() => {
+						seen = $.get(result);
+					});
+				});
+
+			mount()();
+			checks = count_dependency_checks(chain.values);
+			flushSync(() => set(trigger, 1));
+			const destroy = mount();
+			try {
+				assert.isAbove(checks_at_abort, 100_000);
+				assert.equal(seen, 2);
+				assert.equal(runs, 2);
+			} finally {
+				destroy();
+				destroy_listener();
+			}
+			assert.equal(input.reactions, null);
+			assert.equal(trigger.reactions, null);
+		};
+	});
+
+	test('reconnecting derived validation marks a cached dependency clean when it connects', () => {
+		const input = state(0);
+		const trigger = state(0);
+		const chain = create_diamond_chain(input, 18);
+		const a = derived(() => $.get(input));
+		const b = derived(() => {
+			if ($.get(trigger)) render_effect(() => void $.get(a));
+			return 0;
+		});
+		const c = derived(() => $.get(a));
+		const result = derived(() => {
+			$.get(chain.value);
+			return $.get(a) + $.get(b) + $.get(c);
+		});
+		let seen = -1;
+		const mount = () =>
+			effect_root(() => {
+				render_effect(() => {
+					seen = $.get(result);
+				});
+			});
+
+		return () => {
+			mount()();
+			const checks = count_dependency_checks(chain.values);
+			flushSync(() => set(trigger, 1));
+			const destroy = mount();
+			try {
+				assert.isAbove(checks.count, 100_000);
+				assert.equal(seen, 0);
+				assert.equal(a.f & CONNECTED, CONNECTED);
+				assert.equal(a.f & CLEAN, CLEAN);
+			} finally {
+				destroy();
+			}
+		};
+	});
+
+	test('reconnecting derived validation expires memo after an exception', () => {
+		return () => {
+			const input = state(0);
+			const chain = create_diamond_chain(input, 18);
+			let seen = -1;
+			let caught: unknown;
+			const mount = () =>
+				effect_root(() => {
+					render_effect(() => {
+						try {
+							seen = $.get(chain.value);
+						} catch (error) {
+							caught = error;
+						}
+					});
+				});
+			mount()();
+
+			const error = new Error('validation failed');
+			let fail = true;
+			const checks = count_dependency_checks(chain.values, () => {
+				// Throw from validation itself, after the lazy memo has been allocated.
+				if (fail && checks.count === 100_001) throw error;
+			});
+			mount()();
+			assert.equal(caught, error);
+			assert.equal(input.reactions, null);
+
+			fail = false;
+			caught = undefined;
+			checks.count = 0;
+			const destroy = mount();
+			try {
+				assert.equal(caught, undefined);
+				assert.equal(seen, 0);
+				// No write clears the memo for us: the throwing read must do so in finally.
+				assert.isAbove(checks.count, 100_000);
+				assert.isBelow(checks.count, 100_000 + 100 * chain.values.length);
+				flushSync(() => set(input, 1));
+				assert.equal(seen, 1);
+			} finally {
+				destroy();
+			}
+			assert.equal(input.reactions, null);
+		};
+	});
+
+	it('nonreactive derived validation bounds diamond work in a batch view', () => {
+		enable_async_mode_flag();
+		try {
+			const input = source(0);
+			const chain = create_diamond_chain(input, 20);
+			// Run in the real world first, so that the view checks the global runs.
+			assert.equal($.get(chain.value), 0);
+			const checks = count_dependency_checks(chain.values);
+
+			const f = fork(() => {
+				for (let read = 0; read < 2; read++) {
+					checks.count = 0;
+					assert.equal($.get(chain.value), 0);
+					assert.deepEqual(
+						chain.runs,
+						chain.values.map(() => 1)
+					);
+					assert.isBelow(checks.count, 100_000 + 100 * chain.values.length);
+					// Each read has its own, lazily allocated memo.
+					assert.isAbove(checks.count, 100_000 - 10 * chain.values.length);
+				}
+			});
+			f.discard();
+			assert.equal(input.reactions, null);
+			assert.isTrue(chain.values.every((value) => (value.f & CONNECTED) === 0));
+		} finally {
+			disable_async_mode_flag();
+		}
+	});
+
+	for (const same of [false, true]) {
+		it(`batch view validation memo is invalidated by ${same ? 'writing the real value' : 'a write'} during the read`, () => {
+			enable_async_mode_flag();
+			try {
+				const input = source(0);
+				const other = source(0);
+				const trigger = source(0);
+				const chain = create_diamond_chain(input, 18);
+				const value = derived(() => $.get(other));
+				let checks_at_write = 0;
+				let checks: { count: number };
+				const result = derived(() => {
+					$.get(trigger);
+					// Checking the chain allocates the memo...
+					$.get(chain.value);
+					// ...which then holds what the view resolved for `value`.
+					const before = $.get(value);
+					if ($.get(trigger)) {
+						checks_at_write = checks.count;
+						// Writing the real value doesn't allocate a version, but changes what the view holds.
+						$.untrack(() => set(other, same ? 0 : 2));
+					}
+					return [before, $.get(value)];
+				});
+
+				assert.deepEqual($.get(result), [0, 0]);
+				checks = count_dependency_checks(chain.values);
+
+				const f = fork(() => {
+					if (same) set(other, 1);
+					set(trigger, 1);
+					assert.deepEqual($.get(result), same ? [1, 0] : [0, 2]);
+					assert.isAbove(checks_at_write, 100_000);
+				});
+				f.discard();
+				assert.deepEqual($.get(result), [0, 0]);
+			} finally {
+				disable_async_mode_flag();
+			}
+		});
+	}
+
+	it('batch view validation memo expires after an exception', () => {
+		enable_async_mode_flag();
+		try {
+			const input = source(0);
+			const chain = create_diamond_chain(input, 18);
+			assert.equal($.get(chain.value), 0);
+
+			const error = new Error('validation failed');
+			let fail = true;
+			const checks = count_dependency_checks(chain.values, () => {
+				// Throw from validation itself, after the lazy memo has been allocated.
+				if (fail && checks.count === 100_001) throw error;
+			});
+
+			const f = fork(() => {
+				assert.throws(() => $.get(chain.value), 'validation failed');
+
+				fail = false;
+				checks.count = 0;
+				assert.equal($.get(chain.value), 0);
+				// No write clears the memo for us: the throwing read must do so in finally.
+				assert.isAbove(checks.count, 100_000);
+				assert.isBelow(checks.count, 100_000 + 100 * chain.values.length);
+			});
+			f.discard();
+		} finally {
+			disable_async_mode_flag();
+		}
 	});
 
 	test('unowned deriveds are not added as reactions', () => {
@@ -1725,6 +2474,89 @@ describe('signals', () => {
 		};
 	});
 
+	// https://github.com/sveltejs/svelte/issues/19227
+	test('deriveds read in the reaction that created them do not retain their sources', () => {
+		return () => {
+			const long_lived = state(1);
+			const long_lived_derived = user_derived(() => $.get(long_lived) + 1);
+			const destroy = effect_root(() => {
+				const component_derived = user_derived(() => $.get(long_lived_derived) + 1);
+				render_effect(() => {
+					const local = user_derived(() => $.get(component_derived) + 1);
+					assert.equal($.get(local), 4);
+				});
+			});
+
+			flushSync();
+			destroy();
+			flushSync();
+			assert.equal(long_lived.reactions, null);
+			assert.equal(long_lived_derived.reactions, null);
+		};
+	});
+
+	test('same-reaction derived reads stay fresh and can later connect to a tracked reader', () => {
+		return () => {
+			const source = state(1);
+			let local!: Derived<number>;
+			const log: number[] = [];
+			const destroy_owner = effect_root(() => {
+				render_effect(() => {
+					local = user_derived(() => $.get(source) + 1);
+					log.push($.get(local), $.get(local));
+				});
+			});
+
+			assert.equal(source.reactions, null);
+			assert.equal(local.f & CONNECTED, 0);
+			flushSync(() => set(source, 2));
+			assert.deepEqual(log, [2, 2]);
+			assert.equal($.get(local), 3);
+			assert.equal(source.reactions, null);
+
+			const destroy_reader = effect_root(() => {
+				render_effect(() => {
+					log.push($.get(local));
+				});
+			});
+
+			flushSync(() => set(source, 3));
+			assert.deepEqual(log, [2, 2, 3, 4]);
+			assert.equal(source.reactions?.length, 1);
+			destroy_reader();
+			assert.equal(source.reactions, null);
+			destroy_owner();
+		};
+	});
+
+	test('a read in a restored destroyed effect context does not connect deriveds', () => {
+		return () => {
+			const source = state(1);
+			const value = derived(() => $.get(source) + 1);
+			const trigger = state(0);
+			let restore!: ReturnType<typeof capture>;
+			const destroy = effect_root(() => {
+				render_effect(() => {
+					$.get(trigger);
+					restore = capture();
+				});
+			});
+
+			destroy();
+			// Model an async continuation resuming after its effect was destroyed.
+			restore(null);
+			try {
+				assert.equal($.get(value), 2);
+			} finally {
+				unset_context(false);
+			}
+
+			assert.equal(source.reactions, null);
+			assert.equal(value.reactions, null);
+			assert.equal(value.f & CONNECTED, 0);
+		};
+	});
+
 	test('derived read in an untracked context should not leak in deps reactions', () => {
 		return () => {
 			let s = state('hello');
@@ -1977,6 +2809,91 @@ describe('signals', () => {
 		}
 	});
 
+	for (const async of [false, true]) {
+		for (const pre of [false, true]) {
+			test(`prunes obsolete global derived edges with a writing ${pre ? 'pre' : 'user'} effect (async: ${async})`, () => {
+				if (async) enable_async_mode_flag();
+				const host = proxy({ data: { items: [0] } });
+				const writes = state(0);
+				const first = derived(() => host.data.items[0]);
+				let value = -1;
+				(pre ? user_pre_effect : effect)(() => {
+					host.data;
+					$.untrack(() => update(writes));
+				});
+				effect(() => {
+					value = $.get(first);
+				});
+
+				return () => {
+					try {
+						for (let i = 1; i <= 5; i++) {
+							host.data = { items: [i] };
+							flushSync();
+							assert.equal(value, i);
+							assert.equal(first.deps?.length, 3);
+							// The latest global run and the previous run kept by the writing batch.
+							assert.isAtMost(first.edges?.length ?? 0, 5);
+						}
+					} finally {
+						if (async) disable_async_mode_flag();
+					}
+				};
+			});
+		}
+	}
+
+	it('retains derived edges needed by forks while pruning obsolete global reads', () => {
+		enable_async_mode_flag();
+		push({}, true);
+		const index = state(0);
+		const trigger = state(0);
+		const items = Array.from({ length: 6 }, (_, i) => state(i));
+		const first = derived(() => $.get(items[$.get(index)]));
+		const log: number[] = [];
+		const destroy = effect_root(() => {
+			block(() => {
+				$.get(trigger);
+				log.push($.get(first));
+			});
+		});
+		pop();
+		flushSync();
+		const pending = fork(() => set(trigger, 1));
+		flushSync(() => set(index, 1));
+		const later = fork(() => set(trigger, 2));
+
+		try {
+			for (let i = 2; i < items.length; i++) {
+				flushSync(() => set(index, i));
+				assert.include(items[0].reactions ?? [], first);
+				assert.include(items[1].reactions ?? [], first);
+				assert.include(items[i].reactions ?? [], first);
+				assert.isAtMost(first.edges?.length ?? 0, 4);
+				for (let j = 2; j < i; j++) assert.equal(items[j].reactions, null);
+			}
+			assert.equal(log.at(-1), 5);
+			later.discard();
+			flushSync(() => set(index, 4));
+			assert.include(items[0].reactions ?? [], first);
+			assert.equal(items[1].reactions, null);
+			assert.equal(items[5].reactions, null);
+
+			pending.discard();
+			flushSync(() => set(index, 3));
+			assert.equal(items[0].reactions, null);
+			assert.equal(items[4].reactions, null);
+			assert.include(items[3].reactions ?? [], first);
+			assert.equal(log.at(-1), 3);
+		} finally {
+			later.discard();
+			pending.discard();
+			destroy();
+			flushSync();
+			disable_async_mode_flag();
+		}
+	});
+
 	it('prunes the edges of a block effect once the batches that ran it commit', () => {
 		enable_async_mode_flag();
 		push({}, true);
@@ -2036,6 +2953,116 @@ describe('signals', () => {
 			assert.notEqual(index.reactions, null);
 		} finally {
 			pending.discard();
+			destroy();
+			flushSync();
+			disable_async_mode_flag();
+		}
+	});
+
+	it('state proxy membership uses fork-local values', () => {
+		enable_async_mode_flag();
+		push({}, true);
+
+		const object = proxy<{ x?: number }>({});
+		const destroy = effect_root(() => {
+			render_effect(() => {
+				void ('x' in object);
+			});
+		});
+
+		pop();
+
+		try {
+			flushSync();
+
+			fork(() => {
+				object.x = 1;
+				assert.equal('x' in object, true);
+				assert.deepEqual(Object.keys(object), ['x']);
+			}).discard();
+
+			assert.equal('x' in object, false);
+			assert.deepEqual(Object.keys(object), []);
+		} finally {
+			destroy();
+			flushSync();
+			disable_async_mode_flag();
+		}
+	});
+
+	it('state proxy teardowns during a flush see the structure from before it', () => {
+		enable_async_mode_flag();
+		push({}, true);
+
+		const object = proxy<Record<string, number>>({ z: 1 });
+		object.y = 1;
+		const log: unknown[] = [];
+
+		const destroy = effect_root(() => {
+			render_effect(() => {
+				void ('x' in object);
+			});
+
+			render_effect(() => {
+				void object.y;
+
+				return () => {
+					log.push('teardown', 'x' in object, 'y' in object, 'z' in object, Object.keys(object));
+				};
+			});
+		});
+
+		pop();
+
+		try {
+			flushSync();
+
+			flushSync(() => {
+				object.x = 1;
+				delete object.y;
+				delete object.z;
+			});
+
+			assert.deepEqual(log, ['teardown', false, true, true, ['z', 'y']]);
+			assert.equal('x' in object, true);
+			assert.equal('y' in object, false);
+			assert.equal('z' in object, false);
+			assert.deepEqual(Object.keys(object), ['x']);
+		} finally {
+			destroy();
+			flushSync();
+			disable_async_mode_flag();
+		}
+	});
+
+	it('writing back the original value after a discarded fork does not spuriously rerun effects', () => {
+		enable_async_mode_flag();
+		push({}, true);
+
+		const object = proxy({ x: 1 });
+		fork(() => {
+			object.x = 2;
+		}).discard();
+
+		let runs = 0;
+		const destroy = effect_root(() => {
+			render_effect(() => {
+				void object.x;
+				runs += 1;
+			});
+		});
+
+		pop();
+
+		try {
+			flushSync();
+			assert.equal(runs, 1);
+
+			flushSync(() => {
+				object.x = 1;
+			});
+			assert.equal(runs, 1);
+		} finally {
 			destroy();
 			flushSync();
 			disable_async_mode_flag();

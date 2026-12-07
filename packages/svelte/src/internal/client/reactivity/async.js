@@ -1,4 +1,4 @@
-/** @import { Blocker, Effect, Value } from '#client' */
+/** @import { Effect, Source, Value } from '#client' */
 /** @import { Batch } from './batch.js' */
 import { DESTROYED, EFFECT_TRANSPARENT, STALE_REACTION } from '#client/constants';
 import { DEV } from 'esm-env';
@@ -9,6 +9,8 @@ import {
 	set_component_context,
 	set_dev_stack
 } from '../context.js';
+import { current_renderer, set_renderer } from '../custom-renderer/state.js';
+import { async_mode_flag, custom_renderers_flag } from '../../flags/index.js';
 import { invoke_error_boundary } from '../error-handling.js';
 import {
 	active_effect,
@@ -26,7 +28,7 @@ import {
 	async_expression,
 	is_uninitialized
 } from './deriveds.js';
-import { aborted, async_effect, block, branch } from './effects.js';
+import { async_effect, block, branch } from './effects.js';
 
 /**
  * @param {Blocker[]} blockers
@@ -50,6 +52,11 @@ export function flatten(blockers, sync, async, fn) {
 		});
 	}
 
+	if (!async_mode_flag) {
+		fn(deriveds);
+		return;
+	}
+
 	// Filter out already-settled blockers - no need to wait for them
 	var pending = blockers.filter((b) => !b.settled);
 
@@ -63,7 +70,8 @@ export function flatten(blockers, sync, async, fn) {
 				return;
 			}
 
-			restore();
+			// Keep the caller's context, but use the script's batch to read its first values.
+			restore(pending[0].run.get_batch());
 
 			try {
 				run();
@@ -131,25 +139,29 @@ export function capture() {
 	var previous_reaction = active_reaction;
 	var previous_component_context = component_context;
 	var previous_batch = /** @type {Batch} */ (current_batch);
+	var previous_renderer = custom_renderers_flag ? current_renderer : null;
 
 	if (DEV) {
 		var previous_dev_stack = dev_stack;
 	}
 
 	/**
-	 * @param {boolean} [activate_batch]
 	 * @param {Batch | null} [batch] the batch to continue in, if not the one that was active before
 	 */
-	return function restore(activate_batch = true, batch = previous_batch) {
+	return function restore(batch = previous_batch) {
 		set_active_effect(previous_effect);
 		set_active_reaction(previous_reaction);
 		set_component_context(previous_component_context);
 
-		if (activate_batch && (previous_effect.f & DESTROYED) === 0) {
+		if (custom_renderers_flag) {
+			set_renderer(previous_renderer);
+		}
+
+		if (batch !== null && (previous_effect.f & DESTROYED) === 0) {
 			// A batch that was merged into another one continues as that one.
 			// TODO we only need the check here because `{#await ...}` blocks
 			// are anomalous. Once we retire them we can get rid of it
-			if (batch) merge_target(batch).activate();
+			merge_target(batch).activate();
 		}
 
 		if (DEV) {
@@ -167,20 +179,23 @@ var restored = false;
  * active before the expression evaluated can be reapplied afterwards —
  * `await a + b` becomes `(await $.save(a))() + b`
  * @template T
- * @param {Promise<T>} promise
+ * @param {T | Promise<T>} value
  * @returns {Promise<() => T>}
  */
-export async function save(promise) {
+export async function save(value) {
 	var restore = capture();
+	// `await` reads a thenable's `then` synchronously, which can read state (a
+	// SvelteKit remote query does), so read it while the context is still active
+	var promise = Promise.resolve(value);
 	// the context restored by an earlier `save` in this expression must not
 	// outlive the synchronous segment that is about to end at this `await`
 	unsave();
-	var value = await promise;
+	var resolved = await promise;
 
 	return () => {
 		restore();
 		restored = true;
-		return value;
+		return resolved;
 	};
 }
 
@@ -206,7 +221,6 @@ export function unsave(value) {
  * @returns {Promise<() => T>}
  */
 export async function track_reactivity_loss(promise) {
-	unsave();
 	var previous_reactivity_loss_tracker = reactivity_loss_tracker;
 	// Ensure that unrelated reads after an async operation is kicked off don't cause false positives
 	queueMicrotask(() => {
@@ -297,6 +311,9 @@ export function unset_context(deactivate_batch = true) {
 	set_active_effect(null);
 	set_active_reaction(null);
 	set_component_context(null);
+	if (custom_renderers_flag) {
+		set_renderer(null);
+	}
 	if (deactivate_batch) current_batch?.deactivate();
 
 	if (DEV) {
@@ -306,91 +323,184 @@ export function unset_context(deactivate_batch = true) {
 }
 
 /**
+ * The script's state while a `run` step executes.
+ * Async expressions set `batch` when they deliver their first value. `continued` holds callbacks
+ * to run after the script resumes, and `signals` lists the expressions in creation order.
+ * @type {Runner | null}
+ */
+export let current_runner = null;
+
+class Runner {
+	/** @type {ReturnType<typeof capture>} */
+	#restore;
+
+	/**
+	 * Other batches that share this run
+	 * @type {Set<Batch>}
+	 */
+	#adopters = new Set();
+
+	/** @type {Batch} */
+	#batch;
+
+	/** @type {Array<() => void>} */
+	continued = [];
+
+	/**
+	 * Async deriveds created during this run
+	 * @type {Source[]}
+	 */
+	signals = [];
+
+	/** Whether the full initialization promise chain is still pending. */
+	running = true;
+
+	constructor() {
+		// TODO this should be unnecessary! these should just be class initializers. but
+		// something somewhere (vitest?) must be doing some transpilation that breaks classes
+		this.#batch = /** @type {Batch} */ (current_batch);
+		this.#restore = capture();
+	}
+
+	/** The batch to continue in, even if the original fork was discarded. */
+	get_batch() {
+		if (!merge_target(this.#batch).linked) {
+			for (const b of this.#adopters) {
+				var target = merge_target(b);
+				if (target.linked) this.#batch = target;
+			}
+		}
+
+		return this.#batch;
+	}
+
+	restore() {
+		this.#restore(this.get_batch());
+	}
+
+	/**
+	 *
+	 * @param {Array<() => void | Promise<void>>} thunks
+	 */
+	run(thunks) {
+		var active = /** @type {Effect} */ (active_effect);
+
+		var promise = Promise.resolve(this.#invoke(thunks[0]));
+		var blockers = [new Blocker(this, promise)];
+
+		for (const fn of thunks.slice(1)) {
+			promise = promise.then(() => {
+				if ((active.f & DESTROYED) !== 0) {
+					throw STALE_REACTION;
+				}
+
+				try {
+					this.restore();
+					return this.#invoke(fn);
+				} finally {
+					// We gotta unset context directly in case the function returns a promise, in which case
+					// unset_context in .finally() would be too late
+					unset_context();
+					// Release buffered results now that the script has used the previous step's first values.
+					this.#continue();
+				}
+			});
+
+			blockers.push(new Blocker(this, promise));
+		}
+
+		promise = promise
+			.catch((error) => {
+				if ((active.f & DESTROYED) === 0) {
+					this.restore();
+
+					try {
+						invoke_error_boundary(error, active);
+					} finally {
+						unset_context();
+					}
+				}
+			})
+			// The last step has no following step to release its buffered results.
+			.finally(() => this.#continue());
+
+		async_effect(() => {
+			// Inside an effect so later adopting branches can rerun this
+			var batch = /** @type {Batch} */ (current_batch);
+			this.#adopters.add(batch);
+			var decrement_pending = increment_pending();
+
+			promise.finally(() => {
+				// An adopting batch must also run effects created after it adopted the script's branch.
+				var target = merge_target(batch);
+
+				if (target.linked && (active.f & DESTROYED) === 0) {
+					target.revalidate_branch(active);
+				}
+
+				decrement_pending();
+
+				this.running = false;
+			});
+		});
+
+		return blockers;
+	}
+
+	/**
+	 * Switch away from the previous batch (which is now obsolete)
+	 * to another one
+	 * @param {Batch} batch
+	 */
+	switch(batch) {
+		this.#batch = batch;
+	}
+
+	#continue() {
+		for (const fn of this.continued.splice(0)) fn();
+	}
+
+	/**
+	 * @param {() => void | Promise<void>} fn
+	 */
+	#invoke(fn) {
+		var previous_runner = current_runner;
+		current_runner = this;
+
+		try {
+			return fn();
+		} finally {
+			current_runner = previous_runner;
+		}
+	}
+}
+
+export class Blocker {
+	settled = false;
+	failed = false;
+
+	/**
+	 * @param {Runner} run
+	 * @param {Promise<any>} promise
+	 */
+	constructor(run, promise) {
+		this.run = run;
+		this.promise = promise
+			.catch(() => {
+				this.failed = true;
+			})
+			.finally(() => {
+				this.settled = true;
+				unset_context();
+			});
+	}
+}
+
+/**
  * @param {Array<() => void | Promise<void>>} thunks
  */
 export function run(thunks) {
-	var restore = capture();
-	var active = /** @type {Effect} */ (active_effect);
-
-	/** @type {null | { error: any }} */
-	var errored = null;
-
-	/** @param {any} error */
-	const handle_error = (error) => {
-		if (errored) return;
-
-		errored = { error }; // wrap in object in case a promise rejects with a falsy value
-
-		if (!aborted(active)) {
-			restore();
-
-			try {
-				invoke_error_boundary(error, active);
-			} finally {
-				unset_context();
-			}
-		}
-	};
-
-	var promise = Promise.resolve(thunks[0]()).catch(handle_error);
-
-	/** @type {Blocker} */
-	var blocker = { promise, settled: false, failed: false };
-	var blockers = [blocker];
-
-	promise.finally(() => {
-		blocker.settled = true;
-		blocker.failed = errored !== null;
-		unset_context();
-	});
-
-	for (const fn of thunks.slice(1)) {
-		promise = promise
-			.then(() => {
-				restore();
-
-				try {
-					if (errored) {
-						throw errored.error;
-					}
-
-					if (aborted(active)) {
-						throw STALE_REACTION;
-					}
-
-					return fn();
-				} finally {
-					// We gotta unset context directly in case the function returns a promise, in which case
-					// unset_context in .finally() would be too late ...
-					unset_context();
-				}
-			})
-			.catch(handle_error);
-
-		/** @type {Blocker} */
-		const blocker = { promise, settled: false, failed: false };
-		blockers.push(blocker);
-
-		promise.finally(() => {
-			blocker.settled = true;
-			blocker.failed = errored !== null;
-			// ... but we also need it after such a promise has resolved in case it restores our context
-			unset_context();
-		});
-	}
-
-	async_effect(() => {
-		// Inside an effect so later adopting branches can rerun this
-		promise
-			// wait one more tick, so that template effects are
-			// guaranteed to run before `$effect(...)`.
-			.then(() => Promise.resolve())
-			// The increment_pending() runs directly and finally
-			// will run its decrement.
-			.finally(increment_pending());
-	});
-
-	return blockers;
+	return new Runner().run(thunks);
 }
 
 /**
@@ -401,8 +511,8 @@ export function wait(blockers) {
 }
 
 /**
- * Adds pending work to the current batch, and to the boundary of the active effect. If the batch is merged
- * into another one before the work is done, it's that batch's from then on (see `Batch#merge`)
+ * Adds pending work to the current batch, and updates `$effect.pending()` on the active boundary.
+ * If the batch is merged into another one before the work is done, it's that batch's from then on (see `Batch#merge`)
  * @returns {() => void}
  */
 export function increment_pending() {
@@ -410,22 +520,13 @@ export function increment_pending() {
 	var boundary = effect.b; // undefined if called outside the render tree, e.g. a standalone $effect.root
 	var batch = merge_target(/** @type {Batch} */ (current_batch));
 
-	/** The nearest boundary with a pending snippet, if there is one */
-	var pending = boundary;
-
-	while (pending && !pending.is_pending) {
-		pending = pending.parent;
-	}
-
 	batch.increment(effect);
-	pending?.increment(effect, batch);
 	boundary?.update_effect_pending(1);
 
 	return () => {
-		merge_target(batch).decrement(effect);
-		// The boundary keeps counts under the originating batch, even if it was merged.
-		pending?.decrement(effect, batch);
+		// Update the pending source before the batch can flush and commit the resolved content.
 		boundary?.update_effect_pending(-1);
+		merge_target(batch).decrement(effect);
 	};
 }
 
