@@ -71,7 +71,7 @@ let last_batch = null;
 export let current_batch = null;
 
 /**
- * The batch currently being processed (see `#process`)
+ * The batch currently being processed (see `process`)
  * @type {Batch | null}
  */
 export let processing_batch = null;
@@ -158,7 +158,7 @@ let last_scheduled_effect = null;
 
 /**
  * Batches whose view of the world changed because another batch committed, and that
- * therefore need to be processed again once the current flush is done (see `#commit`)
+ * therefore need to be processed again once the current flush is done (see `commit`)
  * @type {Set<Batch>}
  */
 var rebases = new Set();
@@ -212,7 +212,7 @@ let last_processed = null;
 export class Batch {
 	id = uid++;
 
-	/** True as soon as `#process` was called */
+	/** True as soon as `process` was called */
 	started = false;
 
 	linked = true;
@@ -228,7 +228,7 @@ export class Batch {
 
 	/**
 	 * The current values (and their versions) of any sources that are updated in this batch,
-	 * including deriveds that were overridden via assignment — until it commits them (see `#commit`).
+	 * including deriveds that were overridden via assignment — until it commits them (see `commit`).
 	 * Its keys are those of `this.previous`, plus the sources this batch gave their first value. `e` says whether
 	 * the value is an error
 	 * @type {Map<Value, BatchValue>}
@@ -255,7 +255,7 @@ export class Batch {
 
 	/**
 	 * Earlier batches whose changes are part of this batch's view of the world, because
-	 * they intersect with it (this batch will be merged into them, see `#merge`)
+	 * they intersect with it (this batch will be merged into them, see `merge`)
 	 * @type {Batch[]}
 	 */
 	folded = [];
@@ -266,76 +266,85 @@ export class Batch {
 	 * Each callback maps to the writes that apply in the teardowns it causes, if it was added
 	 * while block effects re-ran eagerly (see `eager_block_writes`)
 	 * @type {Map<(batch: Batch) => void, Map<Value, BatchValue> | null>}
+	 * @private
 	 */
-	#commit_callbacks = new Map();
+	commit_callbacks = new Map();
 
 	/**
 	 * If a fork is discarded, we need to destroy any effects that are no longer needed
-	 * (see `#commit_callbacks`)
+	 * (see `commit_callbacks`)
 	 * @type {Map<(batch: Batch) => void, Map<Value, BatchValue> | null>}
+	 * @private
 	 */
-	#discard_callbacks = new Map();
+	discard_callbacks = new Map();
 
 	/**
 	 * Async effects that are currently in flight
 	 * @type {Map<Effect, number>}
+	 * @private
 	 */
-	#pending = new Map();
+	pending = new Map();
 
 	/**
-	 * Effects whose async work settled, waiting to be removed from `#pending`
+	 * Effects whose async work settled, waiting to be removed from `pending`
 	 * when this batch starts processing (so another batch flushing first doesn't
 	 * treat this batch's boundary work as rendered before it flushes)
 	 * @type {Effect[]}
+	 * @private
 	 */
-	#decremented = [];
+	decremented = [];
 
 	/**
 	 * A deferred that resolves when the batch is committed, used with `settled()`
 	 * TODO replace with Promise.withResolvers once supported widely enough
 	 * @type {{ promise: Promise<void>, resolve: (value?: any) => void, reject: (reason: unknown) => void } | null}
+	 * @private
 	 */
-	#deferred = null;
+	deferred = null;
 
 	/**
 	 * Effects to (re-)validate when this batch is processed next, and their status (DIRTY or MAYBE_DIRTY):
 	 * those that were scheduled while it wasn't being processed (see {@link schedule}), and those whose run
-	 * was deferred because it has pending work (see `#defer_effects`)
+	 * was deferred because it has pending work (see `defer_effects`)
 	 * @type {Map<Effect, number>}
+	 * @private
 	 */
-	#unprocessed = new Map();
+	unprocessed = new Map();
 
 	/**
 	 * Effects that were scheduled in this batch but not yet 'resolved' into the
 	 * root effects that need to be flushed. Resolving — the upwards traversal that
-	 * marks the path to each effect on the shared effect tree (see #resolve) — is
+	 * marks the path to each effect on the shared effect tree (see resolve) — is
 	 * deferred until the batch is processed, so that the markers are created and
 	 * consumed within a single traversal. Scheduling into other batches (which can
 	 * happen concurrently, e.g. while a batch is committed) can therefore never
 	 * observe (and be confused by) this batch's markers.
 	 * May contain duplicates — deduplication happens during resolving
 	 * @type {Effect[]}
+	 * @private
 	 */
-	#scheduled = [];
+	scheduled = [];
 
 	/**
 	 * Branches that still exist, but will be destroyed when this batch
-	 * is committed — we skip over these during `#process`
+	 * is committed — we skip over these during `process`
 	 * @type {Set<Effect>}
+	 * @private
 	 */
-	#skipped_branches = new Set();
+	skipped_branches = new Set();
 
 	/**
 	 * Branches that this batch selected (see `unskip_effect`). A branch that is offscreen until
 	 * it is committed (see `EFFECT_OFFSCREEN`) only exists in the views of the batches that selected it
 	 * @type {Set<Effect>}
+	 * @private
 	 */
-	#unskipped_branches = new Set();
+	unskipped_branches = new Set();
 
 	is_fork = false;
 
 	/**
-	 * The batch that this one was merged into, if any (see `#merge`). Its async work that is still in flight
+	 * The batch that this one was merged into, if any (see `merge`). Its async work that is still in flight
 	 * continues as part of that one
 	 * @type {Batch | null}
 	 */
@@ -349,9 +358,11 @@ export class Batch {
 	 */
 	merge_requests = new Set();
 
-	#committed = false;
+	/** @private */
+	committed = false;
 
-	#decrement_queued = false;
+	/** @private */
+	decrement_queued = false;
 
 	constructor() {
 		if (last_batch === null) {
@@ -364,12 +375,13 @@ export class Batch {
 		last_batch = this;
 	}
 
-	#is_deferred() {
+	/** @private */
+	is_deferred() {
 		if (!async_mode_flag) return false;
 
 		if (this.is_fork) return true;
 
-		for (const effect of this.#pending.keys()) {
+		for (const effect of this.pending.keys()) {
 			if (this.is_blocked_by(effect)) {
 				return true;
 			}
@@ -381,11 +393,12 @@ export class Batch {
 	/**
 	 * Whether `effect` is a branch that this batch skips, or that only exists offscreen for other batches
 	 * @param {Effect} effect
+	 * @private
 	 */
-	#skips(effect) {
+	skips(effect) {
 		return (
-			this.#skipped_branches.has(effect) ||
-			((effect.f & EFFECT_OFFSCREEN) !== 0 && !this.#unskipped_branches.has(effect))
+			this.skipped_branches.has(effect) ||
+			((effect.f & EFFECT_OFFSCREEN) !== 0 && !this.unskipped_branches.has(effect))
 		);
 	}
 
@@ -395,7 +408,7 @@ export class Batch {
 	 */
 	is_skipped(effect) {
 		for (var e = /** @type {Effect | null} */ (effect); e !== null; e = e.parent) {
-			if (this.#skips(e)) return true;
+			if (this.skips(e)) return true;
 		}
 
 		return false;
@@ -406,7 +419,7 @@ export class Batch {
 	 * It doesn't if the effect is inside a branch that this batch skips (the branch is going to be destroyed),
 	 * or inside a boundary that is pending (which shows its pending snippet in the meantime).
 	 * Unlike a skipped branch, the content of a pending boundary does exist in the view of the batch: its
-	 * effects are still re-validated (see `#revalidate`), they just don't keep the batch from committing
+	 * effects are still re-validated (see `revalidate`), they just don't keep the batch from committing
 	 * @param {Effect} effect
 	 * @param {Effect | null} [root]
 	 */
@@ -414,7 +427,7 @@ export class Batch {
 		if (!async_mode_flag) return false;
 
 		for (var e = /** @type {Effect | null} */ (effect); e !== null && e !== root; e = e.parent) {
-			if (this.#skips(e)) return false;
+			if (this.skips(e)) return false;
 
 			if (
 				(e.f & (BOUNDARY_EFFECT | DESTROYED)) === BOUNDARY_EFFECT &&
@@ -437,15 +450,15 @@ export class Batch {
 		if (!async_mode_flag) return true;
 
 		for (var e = /** @type {Effect | null} */ (root); e !== null; e = e.parent) {
-			if ((e.f & (INERT | DESTROYED)) !== 0 || this.#skips(e)) return false;
+			if ((e.f & (INERT | DESTROYED)) !== 0 || this.skips(e)) return false;
 		}
 
 		for (var b = first_batch; b !== null; b = b.next) {
 			// Uncommitted batches (forks, or batches blocked on work outside pending boundaries)
 			// don't hold up revealing a boundary whose committed work is ready
-			if (b !== this && !b.#committed) continue;
+			if (b !== this && !b.committed) continue;
 
-			for (const effect of b.#pending.keys()) {
+			for (const effect of b.pending.keys()) {
 				if (this.is_blocked_by(effect, root)) {
 					return false;
 				}
@@ -459,8 +472,8 @@ export class Batch {
 	 * @param {Effect} effect
 	 */
 	skip_effect(effect) {
-		this.#skipped_branches.add(effect);
-		this.#unskipped_branches.delete(effect);
+		this.skipped_branches.add(effect);
+		this.unskipped_branches.delete(effect);
 	}
 
 	/**
@@ -468,10 +481,10 @@ export class Batch {
 	 */
 	unskip_effect(effect) {
 		if (
-			this.#skipped_branches.delete(effect) ||
-			(!this.#unskipped_branches.has(effect) &&
+			this.skipped_branches.delete(effect) ||
+			(!this.unskipped_branches.has(effect) &&
 				((effect.f & EFFECT_OFFSCREEN) !== 0 ||
-					this.folded.some((batch) => batch.#skipped_branches.has(effect))))
+					this.folded.some((batch) => batch.skipped_branches.has(effect))))
 		) {
 			// This batch adopts a branch that it skipped (whose effects may have been reset, see `reset_branch`),
 			// that so far only existed offscreen (possibly for another batch, whose view of the world its
@@ -480,7 +493,7 @@ export class Batch {
 			this.revalidate_branch(effect);
 		}
 
-		this.#unskipped_branches.add(effect);
+		this.unskipped_branches.add(effect);
 	}
 
 	/**
@@ -491,7 +504,7 @@ export class Batch {
 	 * @param {Effect} effect
 	 */
 	unskip_new_effect(effect) {
-		this.#unskipped_branches.add(effect);
+		this.unskipped_branches.add(effect);
 	}
 
 	/**
@@ -502,7 +515,7 @@ export class Batch {
 			var flags = e.f;
 
 			// (branches nested inside that exist offscreen for other batches only are not adopted)
-			if ((flags & (DESTROYED | INERT)) === 0 && !this.#skips(e)) {
+			if ((flags & (DESTROYED | INERT)) === 0 && !this.skips(e)) {
 				if ((flags & (BRANCH_EFFECT | ROOT_EFFECT | EAGER_EFFECT)) === 0 && e.fn !== null) {
 					this.schedule(e, MAYBE_DIRTY);
 				}
@@ -520,12 +533,13 @@ export class Batch {
 	 * the markers left on the (shared) effect tree are created and consumed within
 	 * a single traversal — scheduling into other batches can never observe them
 	 * @returns {Effect[]}
+	 * @private
 	 */
-	#resolve() {
+	resolve() {
 		/** @type {Effect[]} */
 		var roots = [];
 
-		for (const effect of this.#scheduled) {
+		for (const effect of this.scheduled) {
 			// skip effects that are destroyed, or that already ran (e.g. because
 			// they were reached by the traversal that preceded a drain iteration,
 			// or because they were scheduled twice)
@@ -555,12 +569,13 @@ export class Batch {
 			}
 		}
 
-		this.#scheduled = [];
+		this.scheduled = [];
 
 		return roots;
 	}
 
-	#process() {
+	/** @private */
+	process() {
 		// Processing a batch frequently hands over to another batch (the next one, an earlier one it
 		// merged into, etc). Do that iteratively rather than recursively, so that the call stack doesn't
 		// grow with each hand-over — deep stacks make DEV stack capture (see `get_stack`) quadratic
@@ -568,29 +583,30 @@ export class Batch {
 		var batch = this;
 
 		while (batch !== null) {
-			batch = batch.#process_step();
+			batch = batch.process_step();
 		}
 	}
 
 	/**
 	 * Processes this batch and returns the batch that needs to be processed next, if any
 	 * @returns {Batch | null}
+	 * @private
 	 */
-	#process_step() {
+	process_step() {
 		current_batch = processing_batch = this;
 
-		if (this.#decremented.length > 0) {
-			for (const effect of this.#decremented) {
-				var count = this.#pending.get(effect) ?? 0;
+		if (this.decremented.length > 0) {
+			for (const effect of this.decremented) {
+				var count = this.pending.get(effect) ?? 0;
 
 				if (count <= 1) {
-					this.#pending.delete(effect);
+					this.pending.delete(effect);
 				} else {
-					this.#pending.set(effect, count - 1);
+					this.pending.set(effect, count - 1);
 				}
 			}
 
-			this.#decremented.length = 0;
+			this.decremented.length = 0;
 		}
 
 		// A different batch view may apply, even when processing continues within the same flush.
@@ -600,7 +616,7 @@ export class Batch {
 			// Since this batch last ran, reactions may have come to depend on its writes without it
 			// knowing (e.g. effects created by other batches), or have run in the view of other batches.
 			// Re-validate them in this batch's view — this only re-runs those that are out of date
-			this.#revalidate(this.current.keys());
+			this.revalidate(this.current.keys());
 		}
 
 		this.started = true;
@@ -609,9 +625,9 @@ export class Batch {
 		// Deferred effects are rescheduled even if the batch still has pending work, because traversing the
 		// tree could make an if block that contains the last blocking pending effect falsy, causing the batch
 		// to no longer be deferred. If it still is, they are deferred again
-		if (this.#unprocessed.size > 0) {
-			for (const [e, status] of this.#unprocessed) this.#add(e, status);
-			this.#unprocessed.clear();
+		if (this.unprocessed.size > 0) {
+			for (const [e, status] of this.unprocessed) this.add(e, status);
+			this.unprocessed.clear();
 		}
 
 		if (DEV) {
@@ -639,22 +655,22 @@ export class Batch {
 		// Effects can be scheduled during traversal (e.g. because a parent each/await/etc
 		// block updated an internal source, or because an effect invalidated itself)
 		// hence we loop until there are no more scheduled effects.
-		while (this.#scheduled.length > 0) {
+		while (this.scheduled.length > 0) {
 			if (flush_count++ > 1000) {
-				this.#unlink();
+				this.unlink();
 				infinite_loop_guard(); // TODO try to reset the tree here?
 			}
 
-			for (const root of this.#resolve()) {
+			for (const root of this.resolve()) {
 				try {
-					this.#traverse(root, effects, render_effects);
+					this.traverse(root, effects, render_effects);
 				} catch (e) {
-					const is_deferred = this.#is_deferred();
+					const is_deferred = this.is_deferred();
 
 					if (is_deferred) {
 						// Preserve scheduled effects before resetting the root clears their status.
-						this.#defer_effects(this.#scheduled);
-						this.#scheduled = [];
+						this.defer_effects(this.scheduled);
+						this.scheduled = [];
 					}
 
 					reset_branch(root, true);
@@ -668,12 +684,12 @@ export class Batch {
 				}
 			}
 
-			if (this.#scheduled.length > 0) {
+			if (this.scheduled.length > 0) {
 				// A later traversal may discover effects before ones we already collected.
 				// Recollect them together so they are flushed in tree order, rather than
 				// appending earlier effects after their later siblings.
-				for (const effect of render_effects) this.#scheduled.push(effect);
-				for (const effect of effects) this.#scheduled.push(effect);
+				for (const effect of render_effects) this.scheduled.push(effect);
+				for (const effect of effects) this.scheduled.push(effect);
 				render_effects.length = 0;
 				effects.length = 0;
 			}
@@ -700,8 +716,8 @@ export class Batch {
 			this.merge_requests.clear();
 
 			if (sorted.length > 0) {
-				this.#defer_effects(render_effects);
-				this.#defer_effects(effects);
+				this.defer_effects(render_effects);
+				this.defer_effects(effects);
 
 				/** @type {Batch} */
 				var target = this;
@@ -710,7 +726,7 @@ export class Batch {
 				while (i--) {
 					var earlier = sorted[i];
 					if (earlier === target) continue;
-					earlier.#merge(target);
+					earlier.merge(target);
 					target = earlier;
 				}
 
@@ -720,11 +736,11 @@ export class Batch {
 		}
 
 		// if the batch has outstanding pending work, stash effects and bail
-		if (this.#is_deferred()) {
-			this.#defer_effects(render_effects);
-			this.#defer_effects(effects);
+		if (this.is_deferred()) {
+			this.defer_effects(render_effects);
+			this.defer_effects(effects);
 
-			for (const e of this.#skipped_branches) {
+			for (const e of this.skipped_branches) {
 				reset_branch(e);
 			}
 
@@ -735,14 +751,14 @@ export class Batch {
 			return null;
 		}
 
-		const earlier_batch = this.#find_earlier_batch();
+		const earlier_batch = this.find_earlier_batch();
 
 		if (earlier_batch) {
 			// If this batch collected deferred effects during traversal, they still need
 			// to run after being merged into the earlier batch.
-			this.#defer_effects(render_effects);
-			this.#defer_effects(effects);
-			earlier_batch.#merge(this);
+			this.defer_effects(render_effects);
+			this.defer_effects(effects);
+			earlier_batch.merge(this);
 
 			return earlier_batch;
 		}
@@ -759,10 +775,10 @@ export class Batch {
 		}
 
 		// The results of this batch are about to become the real-world state
-		this.#release_records(true);
+		this.release_records(true);
 
 		// append/remove/resume branches
-		this.#run_callbacks(this.#commit_callbacks);
+		this.run_callbacks(this.commit_callbacks);
 
 		var was_flushing_effects = is_flushing_effects;
 		var previous_captured_writes = captured_writes;
@@ -782,17 +798,17 @@ export class Batch {
 			captured_writes = previous_captured_writes;
 		}
 
-		this.#deferred?.resolve();
+		this.deferred?.resolve();
 
 		var next_batch = /** @type {Batch | null} */ (/** @type {unknown} */ (current_batch));
 
-		if (this.#pending.size === 0 && (this.#scheduled.length === 0 || next_batch !== null)) {
-			this.#unlink();
+		if (this.pending.size === 0 && (this.scheduled.length === 0 || next_batch !== null)) {
+			this.unlink();
 		}
 
 		// Order matters here - we need to commit and THEN continue flushing new batches, not the other way around,
 		// else we could start flushing a new batch and then, if it has pending work, rebase it right afterwards, which is wrong.
-		// In sync mode flushSync can cause #commit to wrongfully think that there needs to be a rebase, so we only do it in async mode
+		// In sync mode flushSync can cause commit to wrongfully think that there needs to be a rebase, so we only do it in async mode
 		// TODO fix the underlying cause, otherwise this will likely regress when non-async mode is removed
 		if (async_mode_flag) {
 			this.commit_writes();
@@ -820,8 +836,9 @@ export class Batch {
 	 * They are marked MAYBE_DIRTY, which means that they are only re-run if the exact versions
 	 * of their dependencies differ from the ones they last saw (in this batch's view of the world)
 	 * @param {Iterable<Source>} sources
+	 * @private
 	 */
-	#revalidate(sources) {
+	revalidate(sources) {
 		if (!async_mode_flag) return;
 
 		// deriveds added during iteration are visited too, so this doubles as a worklist
@@ -865,8 +882,9 @@ export class Batch {
 	 * @param {Effect} root
 	 * @param {Effect[]} effects
 	 * @param {Effect[]} render_effects
+	 * @private
 	 */
-	#traverse(root, effects, render_effects) {
+	traverse(root, effects, render_effects) {
 		root.f ^= CLEAN;
 
 		var effect = root.first;
@@ -878,7 +896,7 @@ export class Batch {
 
 			// (eager effects run in the real world, see `flush_eager_effects`, not in the view of the batch)
 			var skip =
-				is_skippable_branch || (flags & (INERT | EAGER_EFFECT)) !== 0 || this.#skips(effect);
+				is_skippable_branch || (flags & (INERT | EAGER_EFFECT)) !== 0 || this.skips(effect);
 
 			if (!skip && effect.fn !== null) {
 				if (is_branch) {
@@ -912,16 +930,20 @@ export class Batch {
 		}
 	}
 
-	#find_earlier_batch() {
+	/** @private */
+	find_earlier_batch() {
 		for (var batch = this.prev; batch !== null; batch = batch.prev) {
-			if (!batch.is_fork && this.#intersects(batch)) return batch;
+			if (!batch.is_fork && this.intersects(batch)) return batch;
 		}
 
 		return null;
 	}
 
-	/** @param {Batch} batch */
-	#intersects(batch) {
+	/**
+	 * @param {Batch} batch
+	 * @private
+	 */
+	intersects(batch) {
 		for (const source of this.current.keys()) {
 			if (batch.current.has(source)) return true;
 		}
@@ -935,10 +957,11 @@ export class Batch {
 	 * Values it produced (async results, deriveds) remain valid; block effects select their
 	 * branches again for this batch, if needed (their selections are keyed by batch)
 	 * @param {Batch} batch
+	 * @private
 	 */
-	#merge(batch) {
+	merge(batch) {
 		if (DEV) {
-			invariant(batch.#scheduled.length === 0, 'Batch has scheduled effects');
+			invariant(batch.scheduled.length === 0, 'Batch has scheduled effects');
 		}
 
 		for (const target of batch.merge_requests) this.merge_requests.add(target);
@@ -980,28 +1003,28 @@ export class Batch {
 
 		// That pending work is this batch's from now on: it decrements this batch's counts (see `increment_pending`),
 		// so this batch stays linked until the work is done, and receives the effects that a boundary defers until then
-		if (batch.#pending.size > 0) {
-			for (const [effect, count] of batch.#pending) {
-				this.#pending.set(effect, (this.#pending.get(effect) ?? 0) + count);
+		if (batch.pending.size > 0) {
+			for (const [effect, count] of batch.pending) {
+				this.pending.set(effect, (this.pending.get(effect) ?? 0) + count);
 			}
 
-			batch.#pending.clear();
+			batch.pending.clear();
 		}
 
-		if (batch.#decremented.length > 0) {
-			for (const effect of batch.#decremented) {
-				this.#decremented.push(effect);
+		if (batch.decremented.length > 0) {
+			for (const effect of batch.decremented) {
+				this.decremented.push(effect);
 			}
 
-			batch.#decremented.length = 0;
+			batch.decremented.length = 0;
 		}
 
-		if (batch.#unprocessed.size > 0) {
-			for (const [effect, status] of batch.#unprocessed) {
-				this.#add_dirty_effect(effect, status);
+		if (batch.unprocessed.size > 0) {
+			for (const [effect, status] of batch.unprocessed) {
+				this.add_dirty_effect(effect, status);
 			}
 
-			batch.#unprocessed.clear();
+			batch.unprocessed.clear();
 		}
 
 		// What the merged batch did on its own (e.g. branches it selected) is obsolete once this batch is
@@ -1010,30 +1033,32 @@ export class Batch {
 		this.oncommit(discard);
 		this.ondiscard(discard);
 		batch.merged = this;
-		batch.#unlink();
+		batch.unlink();
 	}
 
 	/**
 	 * Note that `effect` needs to be (re-)validated, without downgrading a DIRTY effect to MAYBE_DIRTY
 	 * @param {Effect} effect
 	 * @param {number} status DIRTY or MAYBE_DIRTY
+	 * @private
 	 */
-	#add_dirty_effect(effect, status) {
-		if (status === DIRTY || this.#unprocessed.get(effect) !== DIRTY) {
-			this.#unprocessed.set(effect, status);
+	add_dirty_effect(effect, status) {
+		if (status === DIRTY || this.unprocessed.get(effect) !== DIRTY) {
+			this.unprocessed.set(effect, status);
 		}
 	}
 
 	/**
 	 * @param {Effect[]} effects
+	 * @private
 	 */
-	#defer_effects(effects) {
+	defer_effects(effects) {
 		for (var i = 0; i < effects.length; i += 1) {
 			var effect = effects[i];
 			var status = effect.f & (DIRTY | MAYBE_DIRTY);
 
 			if (status !== 0) {
-				this.#add_dirty_effect(effect, effect.dv === null ? MAYBE_DIRTY : status);
+				this.add_dirty_effect(effect, effect.dv === null ? MAYBE_DIRTY : status);
 
 				// mark as clean so they get scheduled if they depend on pending async state
 				set_signal_status(effect, CLEAN);
@@ -1116,7 +1141,7 @@ export class Batch {
 		view_cache?.delete(/** @type {Derived} */ (source));
 
 		// in order, this batch's change comes before that of the later batch, which replaces it (this happens when a
-		// result arrives in a batch that committed while it was pending, see `#move_to_front`)
+		// result arrives in a batch that committed while it was pending, see `move_to_front`)
 		if (!this.is_fork && later !== null) later.previous.set(source, entry);
 
 		if (!this.is_fork && !same && later === null) {
@@ -1146,7 +1171,7 @@ export class Batch {
 		var context = push_teardown_context(this.previous);
 
 		try {
-			this.#process();
+			this.process();
 
 			// (the size check avoids allocating an iterator in the common case)
 			if (rebases.size > 0) {
@@ -1154,8 +1179,8 @@ export class Batch {
 					rebases.delete(batch);
 
 					// the batch is processed again anyway if a flush is queued
-					if (batch.linked && !batch.#decrement_queued) {
-						batch.#process();
+					if (batch.linked && !batch.decrement_queued) {
+						batch.process();
 					}
 				}
 			}
@@ -1179,17 +1204,18 @@ export class Batch {
 	}
 
 	discard() {
-		this.#run_callbacks(this.#discard_callbacks);
+		this.run_callbacks(this.discard_callbacks);
 
 		for (const deferred of this.async_deriveds.values()) {
 			deferred.reject(OBSOLETE);
 		}
 
-		this.#unlink();
-		this.#deferred?.resolve();
+		this.unlink();
+		this.deferred?.resolve();
 	}
 
-	#commit() {
+	/** @private */
+	commit() {
 		if (!async_mode_flag) return;
 
 		// If there are other pending batches, they now need to be 'rebased' —
@@ -1238,7 +1264,7 @@ export class Batch {
 				batch.discard();
 			} else if (sources.length > 0) {
 				if (DEV) {
-					invariant(batch.#scheduled.length === 0, 'Batch has scheduled effects');
+					invariant(batch.scheduled.length === 0, 'Batch has scheduled effects');
 				}
 
 				// Everything that depends on the committed values needs to be re-validated in the
@@ -1246,7 +1272,7 @@ export class Batch {
 				// also re-validates what depends on its own writes, as the committed batch may have
 				// created reactions that read them), so that block effects select their branches
 				// and async work restarts in the new view right away
-				batch.#revalidate(sources);
+				batch.revalidate(sources);
 				rebases.add(batch);
 			}
 		}
@@ -1258,15 +1284,15 @@ export class Batch {
 	}
 
 	/**
-	 * Make this batch's writes the real world, part of every other batch's view (see `#commit`).
-	 * If it has pending work it stays linked, coming first from now on (see `#move_to_front`)
+	 * Make this batch's writes the real world, part of every other batch's view (see `commit`).
+	 * If it has pending work it stays linked, coming first from now on (see `move_to_front`)
 	 */
 	commit_writes() {
 		if (!async_mode_flag) return;
 
-		this.#committed = true;
-		this.#commit();
-		if (this.linked && this.prev !== null) this.#move_to_front();
+		this.committed = true;
+		this.commit();
+		if (this.linked && this.prev !== null) this.move_to_front();
 	}
 
 	/**
@@ -1275,8 +1301,8 @@ export class Batch {
 	increment(effect) {
 		if (!async_mode_flag) return;
 
-		var count = this.#pending.get(effect) ?? 0;
-		this.#pending.set(effect, count + 1);
+		var count = this.pending.get(effect) ?? 0;
+		this.pending.set(effect, count + 1);
 	}
 
 	/**
@@ -1285,13 +1311,13 @@ export class Batch {
 	decrement(effect) {
 		if (!async_mode_flag) return;
 
-		this.#decremented.push(effect);
+		this.decremented.push(effect);
 
-		if (this.#decrement_queued) return;
-		this.#decrement_queued = true;
+		if (this.decrement_queued) return;
+		this.decrement_queued = true;
 
 		queue_micro_task(() => {
-			this.#decrement_queued = false;
+			this.decrement_queued = false;
 
 			if (this.linked) {
 				this.flush();
@@ -1301,12 +1327,12 @@ export class Batch {
 
 	/** @param {(batch: Batch) => void} fn */
 	oncommit(fn) {
-		this.#commit_callbacks.set(fn, eager_block_writes?.size ? eager_block_writes : null);
+		this.commit_callbacks.set(fn, eager_block_writes?.size ? eager_block_writes : null);
 	}
 
 	/** @param {(batch: Batch) => void} fn */
 	ondiscard(fn) {
-		this.#discard_callbacks.set(fn, eager_block_writes?.size ? eager_block_writes : null);
+		this.discard_callbacks.set(fn, eager_block_writes?.size ? eager_block_writes : null);
 	}
 
 	/**
@@ -1317,8 +1343,9 @@ export class Batch {
 	 * reverts, the writes of the effects that ran before the one whose writes caused the run are restored.
 	 * Callbacks run untracked, because a batch can commit while an effect runs (e.g. one that calls `flushSync`)
 	 * @param {Map<(batch: Batch) => void, Map<Value, BatchValue> | null>} callbacks
+	 * @private
 	 */
-	#run_callbacks(callbacks) {
+	run_callbacks(callbacks) {
 		untrack(() => {
 			for (const [fn, writes] of callbacks) {
 				if (writes === null) {
@@ -1344,7 +1371,7 @@ export class Batch {
 	}
 
 	settled() {
-		return (this.#deferred ??= deferred()).promise;
+		return (this.deferred ??= deferred()).promise;
 	}
 
 	static ensure() {
@@ -1401,7 +1428,7 @@ export class Batch {
 			// effects of the earlier batch in case they are merged.
 			// As a result you can think of batch_values as having the latest values of all intersecting
 			// batches up until this batch.
-			if (batch.id < this.id && batch.#intersects(this)) {
+			if (batch.id < this.id && batch.intersects(this)) {
 				this.folded.push(batch);
 			} else {
 				for (const [source, previous] of batch.previous) {
@@ -1527,12 +1554,12 @@ export class Batch {
 			processing_batch === this ||
 			(!this.started && !this.is_fork && effect === active_reaction)
 		) {
-			this.#add(effect, status);
+			this.add(effect, status);
 			return;
 		}
 
 		// 2. Fast path for the common single-batch sync case: no other batches or active view,
-		//    so we can skip the `#unprocessed` Map round-trip.
+		//    so we can skip the `unprocessed` Map round-trip.
 		if (
 			!this.started &&
 			!this.is_fork &&
@@ -1540,7 +1567,7 @@ export class Batch {
 			this.next === null &&
 			view_batch === null
 		) {
-			this.#add(effect, status);
+			this.add(effect, status);
 			return;
 		}
 
@@ -1551,24 +1578,28 @@ export class Batch {
 		}
 
 		// 4. Any started (deferred) batch, fork, or concurrent-batch case: keep private until processed.
-		this.#add_dirty_effect(effect, status);
+		this.add_dirty_effect(effect, status);
 	}
 
 	/**
 	 * @param {Effect} effect
 	 * @param {number} status
+	 * @private
 	 */
-	#add(effect, status) {
+	add(effect, status) {
 		// don't set a DIRTY effect to MAYBE_DIRTY
 		if ((effect.f & DIRTY) === 0) {
 			set_signal_status(effect, status);
 		}
 
-		this.#scheduled.push(effect);
+		this.scheduled.push(effect);
 	}
 
-	/** @param {boolean} commit whether the effects' runs become global state */
-	#release_records(commit = false) {
+	/**
+	 * @param {boolean} commit whether the effects' runs become global state
+	 * @private
+	 */
+	release_records(commit = false) {
 		var records = this.records;
 		if (records === null) return;
 
@@ -1616,8 +1647,9 @@ export class Batch {
 	 * A batch that committed while work inside a pending boundary was in flight stays linked, so that the results
 	 * arrive in it. Its writes are the real world now, part of every other batch's view, so it comes first from now
 	 * on: This ensures logic about who sees what values in intersects/merge/etc work correctly.
+	 * @private
 	 */
-	#move_to_front() {
+	move_to_front() {
 		if (!async_mode_flag) return;
 
 		var prev = /** @type {Batch} */ (this.prev);
@@ -1633,8 +1665,9 @@ export class Batch {
 		this.id = first.id - 1;
 	}
 
-	#unlink() {
-		// #merge calls #unlink, discard later on does it again - prevent
+	/** @private */
+	unlink() {
+		// merge calls unlink, discard later on does it again - prevent
 		// running it multiple times to not corrupt the linked list
 		if (!this.linked) return;
 
@@ -1654,7 +1687,7 @@ export class Batch {
 		}
 
 		this.linked = false;
-		this.#release_records();
+		this.release_records();
 	}
 }
 
@@ -1766,7 +1799,7 @@ export let eager_block_effects = null;
  * While block effects re-run eagerly (see `flush_queued_effects`), the writes of the effects that ran before the one
  * whose writes caused the re-runs, which apply in their view (possibly none). `null` otherwise. The branches that
  * these runs select/unskip are only appended (and those they skip detached) when the batch with the writes commits
- * (see `should_defer_append`), and the teardowns that this causes see these writes, too (see `#run_callbacks`)
+ * (see `should_defer_append`), and the teardowns that this causes see these writes, too (see `run_callbacks`)
  * @type {Map<Value, BatchValue> | null}
  */
 export let eager_block_writes = null;
@@ -2141,7 +2174,7 @@ export function fork(fn) {
 
 			// Apply the changes to the real world. They keep the versions they had in the fork,
 			// so that everything the fork computed remains valid (processing the batch
-			// re-validates everything that depends on them, see `#process`)
+			// re-validates everything that depends on them, see `process`)
 			for (const [source, entry] of batch.current) {
 				const later = later_writer(batch, source);
 
