@@ -4,7 +4,7 @@
 /** @import { MaybePromise } from '#shared' */
 import { async_mode_flag } from '../flags/index.js';
 import { STALE_REACTION } from '../client/constants.js';
-import { pop, push, set_ssr_context, ssr_context } from './context.js';
+import { push_component, set_ssr_context, ssr_context } from './context.js';
 import * as e from './errors.js';
 import * as w from './warnings.js';
 import { BLOCK_CLOSE, BLOCK_OPEN, EMPTY_COMMENT } from './hydration.js';
@@ -287,20 +287,27 @@ export class Renderer {
 	 * Create a child renderer. The child renderer inherits the state from the parent,
 	 * but has its own content.
 	 * @param {(renderer: Renderer) => MaybePromise<void>} fn
+	 * @param {boolean} [component_body]
+	 * @param {Function} [component_fn]
 	 */
-	child(fn) {
+	child(fn, component_body = false, component_fn) {
 		const child = new Renderer(this.global, this);
 		this.#out.push(child);
 
 		const parent = ssr_context;
 
-		set_ssr_context({
-			...ssr_context,
-			p: parent,
-			c: null,
-			r: child,
-			i: ssr_context?.i ?? false
-		});
+		if (component_body) {
+			child.#is_component_body = true;
+			push_component(child, component_fn);
+		} else {
+			set_ssr_context({
+				...ssr_context,
+				p: parent,
+				c: null,
+				r: child,
+				i: ssr_context?.i ?? false
+			});
+		}
 
 		const result = fn(child);
 
@@ -409,13 +416,7 @@ export class Renderer {
 	 * @returns {void}
 	 */
 	component(fn, component_fn) {
-		push(component_fn);
-		// mark before running so `onDestroy` callbacks are still collected if `fn` throws
-		this.child((renderer) => {
-			renderer.#is_component_body = true;
-			return fn(renderer);
-		});
-		pop();
+		this.child(fn, true, component_fn);
 	}
 
 	/**
