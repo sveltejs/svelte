@@ -645,27 +645,32 @@ export class Batch {
 				infinite_loop_guard(); // TODO try to reset the tree here?
 			}
 
-			for (const root of this.#resolve()) {
-				try {
+			var roots = this.#resolve();
+
+			try {
+				for (const root of roots) {
 					this.#traverse(root, effects, render_effects);
-				} catch (e) {
-					const is_deferred = this.#is_deferred();
-
-					if (is_deferred) {
-						// Preserve scheduled effects before resetting the root clears their status.
-						this.#defer_effects(this.#scheduled);
-						this.#scheduled = [];
-					}
-
-					reset_branch(root, true);
-					// If there's no async work left, this branch is now dead and needs
-					// to be discarded to not become a zombie that is never cleaned up.
-					// See https://github.com/sveltejs/svelte/issues/18221#issuecomment-4497918414
-					// for a (non-minimal) reproduction that demonstrates a case where this is necessary
-					// to not get follow-up false-positives via "batch has scheduled roots" invariant errors.
-					if (!is_deferred) this.discard();
-					throw e;
 				}
+			} catch (e) {
+				const is_deferred = this.#is_deferred();
+
+				if (is_deferred) {
+					// Preserve scheduled effects before resetting the roots clears their status.
+					this.#defer_effects(this.#scheduled);
+					this.#scheduled = [];
+				}
+
+				// All resolved roots need repair: later roots still have traversal markers,
+				// and earlier roots may contain collected effects that will no longer run.
+				for (const root of roots) reset_branch(root, true);
+
+				// If there's no async work left, this branch is now dead and needs
+				// to be discarded to not become a zombie that is never cleaned up.
+				// See https://github.com/sveltejs/svelte/issues/18221#issuecomment-4497918414
+				// for a (non-minimal) reproduction that demonstrates a case where this is necessary
+				// to not get follow-up false-positives via "batch has scheduled roots" invariant errors.
+				if (!is_deferred) this.discard();
+				throw e;
 			}
 
 			if (this.#scheduled.length > 0) {
