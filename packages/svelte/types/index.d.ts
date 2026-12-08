@@ -3581,6 +3581,8 @@ declare module 'svelte/types/compiler/interfaces' {
  *
  * @param initial The initial value
  */
+declare function $state(initial: null | undefined): any;
+declare function $state(initial: never[]): any[];
 declare function $state<T>(initial: T): T;
 declare function $state<T>(): T | undefined;
 
@@ -3673,6 +3675,8 @@ declare namespace $state {
 	 * </nav>
 	 * ```
 	 */
+	export function eager(value: null | undefined): any;
+	export function eager(value: never[]): any[];
 	export function eager<T>(value: T): T;
 	/**
 	 * Declares state that is _not_ made deeply reactive — instead of mutating it,
@@ -3697,6 +3701,8 @@ declare namespace $state {
 	 *
 	 * @param initial The initial value
 	 */
+	export function raw(initial: null | undefined): any;
+	export function raw(initial: never[]): any[];
 	export function raw<T>(initial: T): T;
 	export function raw<T>(): T | undefined;
 	/**
