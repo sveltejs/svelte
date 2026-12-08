@@ -3559,7 +3559,9 @@ declare module 'svelte/types/compiler/interfaces' {
 	};
 
 	export {};
-}declare module '*.svelte' {
+}
+
+declare module '*.svelte' {
 	// use prettier-ignore for a while because of https://github.com/sveltejs/language-tools/commit/026111228b5814a9109cc4d779d37fb02955fb8b
 	// prettier-ignore
 	import { SvelteComponent } from 'svelte'
