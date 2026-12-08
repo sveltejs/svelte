@@ -119,22 +119,26 @@ declare module 'svelte' {
 	/**
 	 * Can be used to create strongly typed Svelte components.
 	 *
-	 * #### Example:
+	 * ### Example:
 	 *
-	 * You have component library on npm called `component-library`, from which
+	 * You have a component library on npm called `component-library`, from which
 	 * you export a component called `MyComponent`. For Svelte+TypeScript users,
 	 * you want to provide typings. Therefore you create a `index.d.ts`:
+	 *
 	 * ```ts
 	 * import type { Component } from 'svelte';
 	 * export declare const MyComponent: Component<{ foo: string }> {}
 	 * ```
+	 *
 	 * Typing this makes it possible for IDEs like VS Code with the Svelte extension
 	 * to provide intellisense and to use the component like this in a Svelte file
 	 * with TypeScript:
+	 *
 	 * ```svelte
 	 * <script lang="ts">
 	 * 	import { MyComponent } from "component-library";
 	 * </script>
+	 *
 	 * <MyComponent foo={'bar'} />
 	 * ```
 	 */
@@ -337,30 +341,42 @@ declare module 'svelte' {
 		? TElement | TTextNode | TComment
 		: never;
 
+	/**
+	 * Options for `mount()`.
+	 *
+	 * When mounting into the DOM, `target` is a `Document`, `Element`, or `ShadowRoot`.
+	 * Pass an optional `anchor` node inside `target` to mount immediately before it.
+	 */
+	type MountDOMOptions = {
+		/**
+		 * Target element where the component will be mounted.
+		 */
+		target: Document | Element | ShadowRoot;
+		/**
+		 * Optional node inside `target`. When specified, it is used to render the component immediately before it.
+		 */
+		anchor?: Node;
+		/** Custom renderer to use instead of the DOM. */
+		renderer?: undefined;
+	};
+
+	// Implementation note: `Renderer extends undefined` needs to be checked first, because without
+	// `strictNullChecks`, `undefined` is assignable to everything (and would therefore extend `MountRenderer`)
 	export type MountOptions<
 		Props extends Record<string, any> = Record<string, any>,
 		Renderer = undefined
-	> = (Renderer extends MountRenderer
-		? {
-				/** Custom renderer to use instead of the DOM. */
-				renderer: Renderer;
-				/** Target node where the component will be mounted. */
-				target: MountRendererTarget<Renderer>;
-				/** Optional node inside `target`. When specified, it is used to render the component immediately before it. */
-				anchor?: MountRendererAnchor<Renderer>;
-			}
-		: {
-				/**
-				 * Target element where the component will be mounted.
-				 */
-				target: Document | Element | ShadowRoot;
-				/**
-				 * Optional node inside `target`. When specified, it is used to render the component immediately before it.
-				 */
-				anchor?: Node;
-				/** Custom renderer to use instead of the DOM. */
-				renderer?: undefined;
-			}) & {
+	> = (Renderer extends undefined
+		? MountDOMOptions
+		: Renderer extends MountRenderer
+			? {
+					/** Custom renderer to use instead of the DOM. */
+					renderer: Renderer;
+					/** Target node where the component will be mounted. */
+					target: MountRendererTarget<Renderer>;
+					/** Optional node inside `target`. When specified, it is used to render the component immediately before it. */
+					anchor?: MountRendererAnchor<Renderer>;
+				}
+			: MountDOMOptions) & {
 		/**
 		 * Allows the specification of events.
 		 * @deprecated Use callback props instead.
@@ -1362,7 +1378,10 @@ declare module 'svelte/compiler' {
 			declaration: VariableDeclaration;
 		}
 
-		/** A `{@debug ...}` tag */
+		/**
+		 * A `{@debug ...}` tag
+		 * @deprecated Use `$inspect(...)` instead.
+		 */
 		export interface DebugTag extends BaseNode {
 			type: 'DebugTag';
 			identifiers: Identifier[];
@@ -2369,10 +2388,10 @@ declare module 'svelte/motion' {
 		 * 	const tween = Tween.of(() => number);
 		 * </script>
 		 * ```
-		 * 
+		 *
 		 */
 		static of<U>(fn: () => U, options?: TweenOptions<U>): Tween<U>;
-		
+
 		constructor(value: T, options?: TweenOptions<T>);
 		/**
 		 * Sets `tween.target` to `value` and returns a `Promise` that resolves if and when `tween.current` catches up to it.
@@ -2423,7 +2442,7 @@ declare module 'svelte/reactivity' {
 	 * ```
 	 */
 	export class SvelteDate extends Date {
-		
+
 		constructor(...params: any[]);
 		#private;
 	}
@@ -2459,12 +2478,12 @@ declare module 'svelte/reactivity' {
 	 * {#if monkeys.has('🙊')}<p>speak no evil</p>{/if}
 	 * ```
 	 *
-	 * 
+	 *
 	 */
 	export class SvelteSet<T> extends Set<T> {
-		
+
 		constructor(value?: Iterable<T> | null | undefined);
-		
+
 		add(value: T): this;
 		#private;
 	}
@@ -2510,16 +2529,16 @@ declare module 'svelte/reactivity' {
 	 * {/if}
 	 * ```
 	 *
-	 * 
+	 *
 	 */
 	export class SvelteMap<K, V> extends Map<K, V> {
-		
+
 		constructor(value?: Iterable<readonly [K, V]> | null | undefined);
-		
+
 		getOrInsert(key: K, value: V): V;
-		
+
 		getOrInsertComputed(key: K, callbackFn: (key: K) => V): V;
-		
+
 		set(key: K, value: V): this;
 		#private;
 	}
@@ -2582,7 +2601,7 @@ declare module 'svelte/reactivity' {
 	 * ```
 	 */
 	export class SvelteURLSearchParams extends URLSearchParams {
-		
+
 		[REPLACE](params: URLSearchParams): void;
 		#private;
 	}
@@ -2658,8 +2677,8 @@ declare module 'svelte/reactivity' {
 	 */
 	export function createSubscriber(start: (update: () => void) => (() => void) | void): () => void;
 	class ReactiveValue<T> {
-		
-		constructor(fn: () => T, onsubscribe: (update: () => void) => void);
+
+		constructor(fn: () => T, onsubscribe: (update: () => void) => (() => void) | void);
 		get current(): T;
 		#private;
 	}
@@ -2723,8 +2742,8 @@ declare module 'svelte/reactivity/window' {
 		get current(): number | undefined;
 	};
 	class ReactiveValue<T> {
-		
-		constructor(fn: () => T, onsubscribe: (update: () => void) => void);
+
+		constructor(fn: () => T, onsubscribe: (update: () => void) => (() => void) | void);
 		get current(): T;
 		#private;
 	}
@@ -3628,14 +3647,20 @@ declare namespace $state {
 			: T extends { toJSON(): infer R }
 				? R
 				: T extends readonly unknown[]
-					? { [K in keyof T]: Snapshot<T[K]> }
-					: T extends Array<infer U>
-						? Array<Snapshot<U>>
-						: T extends object
-							? T extends { [key: string]: any }
-								? { [K in keyof T]: Snapshot<T[K]> }
-								: never
-							: never;
+					? number extends T['length']
+						? T extends readonly [unknown, ...unknown[]] | readonly [...unknown[], unknown]
+							? { [K in keyof T]: Snapshot<T[K]> }
+							: T extends Array<infer U>
+								? Array<Snapshot<U>>
+								: T extends ReadonlyArray<infer U>
+									? ReadonlyArray<Snapshot<U>>
+									: never
+						: { [K in keyof T]: Snapshot<T[K]> }
+					: T extends object
+						? T extends { [key: string]: any }
+							? { [K in keyof T]: Snapshot<T[K]> }
+							: never
+						: never;
 
 	/**
 	 * Returns the latest `value`, even if the rest of the UI is suspending
