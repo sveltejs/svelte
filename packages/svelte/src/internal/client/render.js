@@ -50,9 +50,12 @@ export function set_text(text, value) {
 	// For objects, we apply string coercion (which might make things like $state array references in the template reactive) before diffing
 	var str = value == null ? '' : typeof value === 'object' ? `${value}` : value;
 	// prettier-ignore
-	if (str !== (/** @type {any} */ (text)[TEXT_CACHE] ??= get_node_value(text))) {
+	var previous = (/** @type {any} */ (text)[TEXT_CACHE] ??= get_node_value(text));
+	if (str !== previous) {
 		/** @type {any} */ (text)[TEXT_CACHE] = str;
-		set_node_value(text, `${str}`);
+		var next = `${str}`;
+		// Writing the same text during hydration can clear a user's selection.
+		if (!hydrating || next !== previous) set_node_value(text, next);
 	}
 }
 
