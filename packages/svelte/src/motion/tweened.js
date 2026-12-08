@@ -245,7 +245,7 @@ export class Tween {
 			interpolate = get_interpolator
 		} = { ...this.#defaults, ...options };
 
-		if (duration === 0) {
+		if (duration === 0 || this.#current.v == null) {
 			this.#task?.abort();
 			set(this.#current, value);
 			return Promise.resolve();
