@@ -168,7 +168,7 @@ export function attributes(attrs, css_hash, classes, styles, flags = 0) {
 				// value/checked takes precedence over defaultValue/defaultChecked
 				name = name === 'defaultvalue' ? 'value' : 'checked';
 				if (name in attrs) continue;
-				// We're checking prior entries aswell because "name in attrs" is not enough as the attributes may have different casing
+				// We're checking prior entries as well because "name in attrs" is not enough as the attributes may have different casing
 				for (let j = 0; j < names.length; j++) {
 					if (names[j].toLowerCase() === name) continue outer;
 				}
@@ -482,7 +482,8 @@ export {
 	invalid_default_snippet,
 	validate_dynamic_element_tag,
 	validate_void_dynamic_element,
-	prevent_snippet_stringification
+	prevent_snippet_stringification,
+	validate_snippet
 } from '../shared/validate.js';
 
 export { escape_html as escape };

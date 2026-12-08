@@ -310,6 +310,22 @@ export function svelte_boundary_reset_noop(values) {
 }
 
 /**
+ * `<svelte:element this={'%tag%'}>` will be created without the SVG namespace. Add an `xmlns="http://www.w3.org/2000/svg"` attribute to this element or an ancestor `<svelte:element>`
+ * @param {{ "tag": string }} values
+ */
+export function svelte_element_invalid_namespace(values) {
+	if (DEV) {
+		console.warn(
+			`%c[svelte] ${'svelte_element_invalid_namespace'}\n%c${`\`<svelte:element this={'${values.tag}'}>\` will be created without the SVG namespace. Add an \`xmlns="http://www.w3.org/2000/svg"\` attribute to this element or an ancestor \`<svelte:element>\``}\nhttps://svelte.dev/e/${'svelte_element_invalid_namespace'}`,
+			bold,
+			normal
+		);
+	} else {
+		console.warn(`https://svelte.dev/e/${'svelte_element_invalid_namespace'}`);
+	}
+}
+
+/**
  * The `slide` transition does not work correctly for elements with `display: %value%`
  * @param {{ "value": string }} values
  */

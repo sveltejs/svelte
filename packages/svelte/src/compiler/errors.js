@@ -242,6 +242,16 @@ export function import_svelte_internal_forbidden(node, values) {
 }
 
 /**
+ * `$inspect(...)` can only be used as a standalone statement or template expression
+ * @param {null | number | NodeLike} node
+ * @param {void} values
+ * @returns {never}
+ */
+export function inspect_invalid_placement(node, values) {
+	e(node, 'inspect_invalid_placement', `${`\`$inspect(...)\` can only be used as a standalone statement or template expression`}\nhttps://svelte.dev/e/${'inspect_invalid_placement'}`);
+}
+
+/**
  * `$inspect.trace(...)` cannot be used inside a generator function
  * @param {null | number | NodeLike} node
  * @param {void} values
@@ -1272,6 +1282,16 @@ export function illegal_element_attribute(node, values) {
 }
 
 /**
+ * %message% is not compatible with `customRenderer`
+ * @param {null | number | NodeLike} node
+ * @param {{ "message": string }} values
+ * @returns {never}
+ */
+export function incompatible_with_custom_renderer(node, values) {
+	e(node, 'incompatible_with_custom_renderer', `${`${values.message} is not compatible with \`customRenderer\``}\nhttps://svelte.dev/e/${'incompatible_with_custom_renderer'}`);
+}
+
+/**
  * %message%
  * @param {null | number | NodeLike} node
  * @param {{ "message": string }} values
@@ -1292,6 +1312,16 @@ export function let_directive_invalid_placement(node, values) {
 }
 
 /**
+ * Cannot use `let:` directives on a component that has a `children` snippet. Use snippet parameters instead (e.g. `{#snippet children({ %name% })}`)
+ * @param {null | number | NodeLike} node
+ * @param {{ "name": string }} values
+ * @returns {never}
+ */
+export function let_directive_snippet_conflict(node, values) {
+	e(node, 'let_directive_snippet_conflict', `${`Cannot use \`let:\` directives on a component that has a \`children\` snippet. Use snippet parameters instead (e.g. \`{#snippet children({ ${values.name} })}\`)`}\nhttps://svelte.dev/e/${'let_directive_snippet_conflict'}`);
+}
+
+/**
  * Mixing old (on:%name%) and new syntaxes for event handling is not allowed. Use only the on%name% syntax
  * @param {null | number | NodeLike} node
  * @param {{ "name": string }} values
@@ -1309,16 +1339,6 @@ export function mixed_event_handler_syntaxes(node, values) {
  */
 export function node_invalid_placement(node, values) {
 	e(node, 'node_invalid_placement', `${`${values.message}. The browser will 'repair' the HTML (by moving, removing, or inserting elements) which breaks Svelte's assumptions about the structure of your components.`}\nhttps://svelte.dev/e/${'node_invalid_placement'}`);
-}
-
-/**
- * Calling a snippet function using apply, bind or call is not allowed
- * @param {null | number | NodeLike} node
- * @param {void} values
- * @returns {never}
- */
-export function render_tag_invalid_call_expression(node, values) {
-	e(node, 'render_tag_invalid_call_expression', `${`Calling a snippet function using apply, bind or call is not allowed`}\nhttps://svelte.dev/e/${'render_tag_invalid_call_expression'}`);
 }
 
 /**
@@ -1642,6 +1662,16 @@ export function svelte_meta_invalid_tag(node, values) {
 }
 
 /**
+ * `customRenderer` cannot be set in `<svelte:options>` unless the `experimental.customRenderer` compiler option is enabled
+ * @param {null | number | NodeLike} node
+ * @param {void} values
+ * @returns {never}
+ */
+export function svelte_options_customrenderer_disabled(node, values) {
+	e(node, 'svelte_options_customrenderer_disabled', `${`\`customRenderer\` cannot be set in \`<svelte:options>\` unless the \`experimental.customRenderer\` compiler option is enabled`}\nhttps://svelte.dev/e/${'svelte_options_customrenderer_disabled'}`);
+}
+
+/**
  * "tag" option is deprecated — use "customElement" instead
  * @param {null | number | NodeLike} node
  * @param {void} values
@@ -1809,6 +1839,16 @@ export function transition_conflict(node, values) {
  */
 export function transition_duplicate(node, values) {
 	e(node, 'transition_duplicate', `${`Cannot use multiple \`${values.type}:\` directives on a single element`}\nhttps://svelte.dev/e/${'transition_duplicate'}`);
+}
+
+/**
+ * Invalid transition modifier `%modifier%`. Valid modifiers are `local` and `global`
+ * @param {null | number | NodeLike} node
+ * @param {{ "modifier": string }} values
+ * @returns {never}
+ */
+export function transition_invalid_modifier(node, values) {
+	e(node, 'transition_invalid_modifier', `${`Invalid transition modifier \`${values.modifier}\`. Valid modifiers are \`local\` and \`global\``}\nhttps://svelte.dev/e/${'transition_invalid_modifier'}`);
 }
 
 /**

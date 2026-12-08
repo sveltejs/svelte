@@ -64,7 +64,7 @@ ${values.stack}`}\nhttps://svelte.dev/e/${'hydratable_clobbering'}`);
 /**
  * Failed to serialize `hydratable` data for key `%key%`.
 
-`hydratable` can serialize anything [`uneval` from `devalue`](https://npmjs.com/package/uneval) can, plus Promises.
+`hydratable` can serialize anything [`uneval` from `devalue`](https://npmjs.com/package/devalue) can, plus Promises.
 
 Cause:
 %stack%
@@ -74,7 +74,7 @@ Cause:
 export function hydratable_serialization_failed(values) {
 	const error = new Error(`${'hydratable_serialization_failed'}\n${`Failed to serialize \`hydratable\` data for key \`${values.key}\`.
 
-\`hydratable\` can serialize anything [\`uneval\` from \`devalue\`](https://npmjs.com/package/uneval) can, plus Promises.
+\`hydratable\` can serialize anything [\`uneval\` from \`devalue\`](https://npmjs.com/package/devalue) can, plus Promises.
 
 Cause:
 ${values.stack}`}\nhttps://svelte.dev/e/${'hydratable_serialization_failed'}`);

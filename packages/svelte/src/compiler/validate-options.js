@@ -1,4 +1,4 @@
-/** @import { ModuleCompileOptions, ValidatedModuleCompileOptions, CompileOptions, ValidatedCompileOptions } from '#compiler' */
+/** @import { ModuleCompileOptions, ValidatedModuleCompileOptions, CompileOptions, ValidatedCompileOptions, CssHashGetter } from '#compiler' */
 import * as e from './errors.js';
 import * as w from './warnings.js';
 
@@ -44,7 +44,53 @@ const common_options = {
 	warningFilter: fun(() => true),
 
 	experimental: object({
-		async: boolean(false)
+		async: boolean(false),
+		// `customRenderer` can be:
+		//  - `undefined`: the feature is off, components compile to plain DOM
+		//  - `true`: the feature is on, every component defaults to DOM (opt in via `<svelte:options>`)
+		//  - a string: the feature is on, every component defaults to that module (opt out via `<svelte:options>`)
+		//  - a function: the feature is on, the module is resolved lazily per file (`null` means DOM)
+		// The normalized value is always a function returning `string | null | undefined` where
+		// `string` is the renderer module, `null` is "DOM but feature enabled" (push `null`) and
+		// `undefined` is "feature off" (no renderer pushed at all). A function can't return
+		// `undefined` for individual files: those components wouldn't push `null`, so they'd break
+		// when rendered inside a component that uses a custom renderer. We throw rather than
+		// silently treating `undefined` as `null`, so that a forgotten `return` doesn't go unnoticed.
+		customRenderer: validator(
+			/** @type {(options: { filename: string }) => string | null | undefined} */ (() => undefined),
+			(input, keypath) => {
+				if (input === true) {
+					return () => null;
+				}
+
+				if (typeof input === 'string') {
+					// the module is imported by every component, so a relative path would resolve
+					// relative to each component rather than to wherever the option is set (which
+					// the compiler can't know)
+					if (/^\.\.?([/\\]|$)/.test(input)) {
+						throw_error(
+							`${keypath} cannot be a relative path, because it would be resolved relative to each component. Use a package name, an alias or an absolute path instead (received "${input}")`
+						);
+					}
+
+					return () => input;
+				}
+
+				if (typeof input === 'function') {
+					return (/** @type {{ filename: string }} */ options) => {
+						const result = input(options);
+
+						if (result !== null && typeof result !== 'string') {
+							throw_error(`${keypath} function must return a string or null`);
+						}
+
+						return result;
+					};
+				}
+
+				throw_error(`${keypath} should be true, a string or a function, if specified`);
+			}
+		)
 	})
 };
 
@@ -74,9 +120,34 @@ const component_options = {
 		}
 	),
 
-	cssHash: fun(({ css, filename, hash }) => {
-		return `svelte-${hash(filename === '(unknown)' ? css : filename ?? css)}`;
-	}),
+	cssHash: validator(
+		/** @type {CssHashGetter} */ (
+			({ css, filename, hash }) => {
+				return `svelte-${hash(filename === '(unknown)' ? css : (filename ?? css))}`;
+			}
+		),
+		(input, keypath) => {
+			if (typeof input !== 'function') {
+				throw_error(`${keypath} should be a function, if specified`);
+			}
+
+			return (/** @type {Parameters<CssHashGetter>[0]} */ options) => {
+				const result = input(options);
+
+				// the result is used as-is in selectors and keyframe names, so it must not need escaping
+				if (
+					typeof result !== 'string' ||
+					!/^(?:--|-?[a-zA-Z_\u0080-\uffff])[\w\u0080-\uffff-]*$/.test(result)
+				) {
+					throw_error(
+						`${keypath} must return a valid CSS class name that does not need escaping (received ${JSON.stringify(result)})`
+					);
+				}
+
+				return result;
+			};
+		}
+	),
 
 	// TODO this is a sourcemap option, would be good to put under a sourcemap namespace
 	cssOutputFilename: string(undefined),

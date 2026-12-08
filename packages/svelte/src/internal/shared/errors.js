@@ -3,6 +3,25 @@
 import { DEV } from 'esm-env';
 
 /**
+ * You need to specify a custom condition to use a custom renderer in a non-browser environment such as Node. Add the `svelte-custom-renderer` resolve condition (eg. run Node with `--conditions=svelte-custom-renderer`).
+
+If you're using a bundler, add `svelte-custom-renderer` to its list of resolve conditions instead.
+ * @param {void} values
+ * @returns {never}
+ */
+export function custom_renderer_unavailable_on_server(values) {
+	if (DEV) {
+		const error = new Error(`${'custom_renderer_unavailable_on_server'}\n${`You need to specify a custom condition to use a custom renderer in a non-browser environment such as Node. Add the \`svelte-custom-renderer\` resolve condition (eg. run Node with \`--conditions=svelte-custom-renderer\`).
+
+If you're using a bundler, add \`svelte-custom-renderer\` to its list of resolve conditions instead.`}\nhttps://svelte.dev/e/${'custom_renderer_unavailable_on_server'}`);
+		error.name = 'Svelte error';
+		throw error;
+	} else {
+		throw new Error(`https://svelte.dev/e/${'custom_renderer_unavailable_on_server'}`);
+	}
+}
+
+/**
  * Cannot use `%name%(...)` unless the `experimental.async` compiler option is `true`
  * @param {{ "name": string }} values
  * @returns {never}
@@ -33,6 +52,21 @@ export function invalid_default_snippet(values) {
 }
 
 /**
+ * Could not `{@render}` a non-snippet value
+ * @param {void} values
+ * @returns {never}
+ */
+export function invalid_snippet(values) {
+	if (DEV) {
+		const error = new Error(`${'invalid_snippet'}\n${`Could not \`{@render}\` a non-snippet value`}\nhttps://svelte.dev/e/${'invalid_snippet'}`);
+		error.name = 'Svelte error';
+		throw error;
+	} else {
+		throw new Error(`https://svelte.dev/e/${'invalid_snippet'}`);
+	}
+}
+
+/**
  * A snippet function was passed invalid arguments. Snippets should only be instantiated via `{@render ...}`
  * @param {void} values
  * @returns {never}
@@ -44,6 +78,21 @@ export function invalid_snippet_arguments(values) {
 		throw error;
 	} else {
 		throw new Error(`https://svelte.dev/e/${'invalid_snippet_arguments'}`);
+	}
+}
+
+/**
+ * Could not `{@render}` snippet due to the expression being `null` or `undefined`. Consider using optional chaining `{@render snippet?.()}`
+ * @param {void} values
+ * @returns {never}
+ */
+export function invalid_snippet_nullish(values) {
+	if (DEV) {
+		const error = new Error(`${'invalid_snippet_nullish'}\n${`Could not \`{@render}\` snippet due to the expression being \`null\` or \`undefined\`. Consider using optional chaining \`{@render snippet?.()}\``}\nhttps://svelte.dev/e/${'invalid_snippet_nullish'}`);
+		error.name = 'Svelte error';
+		throw error;
+	} else {
+		throw new Error(`https://svelte.dev/e/${'invalid_snippet_nullish'}`);
 	}
 }
 

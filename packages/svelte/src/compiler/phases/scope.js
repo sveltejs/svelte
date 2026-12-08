@@ -14,13 +14,20 @@ import {
 } from '../utils/ast.js';
 import { is_reserved, is_rune } from '../../utils.js';
 import { determine_slot } from '../utils/slot.js';
-import { validate_identifier_name } from './2-analyze/visitors/shared/utils.js';
+import { regex_directive_name_separator } from './patterns.js';
 
+// Set uses SameValueZero equality and normalizes -0 to +0, so represent -0 symbolically
+const NEGATIVE_ZERO = Symbol('negative zero');
 const UNKNOWN = Symbol('unknown');
 /** Includes `BigInt` */
 const NUMBER = Symbol('number');
 const STRING = Symbol('string');
 const FUNCTION = Symbol('string');
+
+/** @param {any} value */
+function normalize(value) {
+	return Object.is(value, -0) ? NEGATIVE_ZERO : value;
+}
 
 /** @type {Record<string, [type: typeof NUMBER | typeof  STRING | typeof  UNKNOWN, fn?: Function]>} */
 const globals = {
@@ -99,8 +106,8 @@ export class Binding {
 	declaration_kind;
 
 	/**
-	 * What the value was initialized with.
-	 * For destructured props such as `let { foo = 'bar' } = $props()` this is `'bar'` and not `$props()`
+	 * What the value was initialized with (`null` for destructured declarations,
+	 * except destructured props such as `let { foo = 'bar' } = $props()` where this is `'bar'`).
 	 * @type {null | Expression | FunctionDeclaration | ClassDeclaration | ImportDeclaration | AST.EachBlock | AST.SnippetBlock}
 	 */
 	initial = null;
@@ -109,10 +116,12 @@ export class Binding {
 	references = [];
 
 	/**
-	 * (Re)assignments of this binding. Includes declarations such as `function x() {}`.
+	 * Expressions/declarations that contribute to this binding (including whole destructured
+	 * initializers/reassignments and function/class declarations), used for transitive
+	 * dependency tracing in `calculate_blockers`. Do not treat these as exact assigned values.
 	 * @type {Array<{ value: Expression; scope: Scope }>}
 	 */
-	assignments = [];
+	touches = [];
 
 	/**
 	 * For `legacy_reactive`: its reactive dependencies
@@ -167,7 +176,7 @@ export class Binding {
 		this.declaration_kind = declaration_kind;
 
 		if (initial) {
-			this.assignments.push({ value: /** @type {Expression} */ (initial), scope });
+			this.touches.push({ value: /** @type {Expression} */ (initial), scope });
 		}
 	}
 
@@ -267,7 +276,7 @@ class Evaluation {
 
 		switch (expression.type) {
 			case 'Literal': {
-				this.values.add(expression.value);
+				this.values.add(normalize(expression.value));
 				break;
 			}
 
@@ -321,7 +330,7 @@ class Evaluation {
 				const b = scope.evaluate(expression.right);
 
 				if (a.is_known && b.is_known) {
-					this.values.add(binary[expression.operator](a.value, b.value));
+					this.values.add(normalize(binary[expression.operator](a.value, b.value)));
 					break;
 				}
 
@@ -398,7 +407,7 @@ class Evaluation {
 
 				if (a.is_known) {
 					if (b.is_known) {
-						this.values.add(logical[expression.operator](a.value, b.value));
+						this.values.add(normalize(logical[expression.operator](a.value, b.value)));
 						break;
 					}
 
@@ -407,7 +416,7 @@ class Evaluation {
 						(expression.operator === '||' && a.value) ||
 						(expression.operator === '??' && a.value != null)
 					) {
-						this.values.add(a.value);
+						this.values.add(normalize(a.value));
 					} else {
 						for (const value of b.values) {
 							this.values.add(value);
@@ -431,7 +440,7 @@ class Evaluation {
 				const argument = scope.evaluate(expression.argument);
 
 				if (argument.is_known) {
-					this.values.add(unary[expression.operator](argument.value));
+					this.values.add(normalize(unary[expression.operator](argument.value)));
 					break;
 				}
 
@@ -514,7 +523,7 @@ class Evaluation {
 						const values = expression.arguments.map((arg) => scope.evaluate(arg));
 
 						if (fn && values.every((e) => e.is_known)) {
-							this.values.add(fn(...values.map((e) => e.value)));
+							this.values.add(normalize(fn(...values.map((e) => e.value))));
 						} else {
 							this.values.add(type);
 						}
@@ -569,7 +578,9 @@ class Evaluation {
 			}
 		}
 
-		for (const value of this.values) {
+		for (let value of this.values) {
+			if (value === NEGATIVE_ZERO) value = -0;
+
 			this.value = value; // saves having special logic for `size === 1`
 
 			if (value !== STRING && typeof value !== 'string') {
@@ -1020,7 +1031,7 @@ export function create_scopes(ast, root, allow_reactive_declarations, parent) {
 	 * @type {Visitor<AST.AnimateDirective | AST.TransitionDirective | AST.UseDirective, State, AST.SvelteNode>}
 	 */
 	const SvelteDirective = (node, { state, path, visit }) => {
-		state.scope.reference(b.id(node.name.split('.')[0]), path);
+		state.scope.reference(b.id(node.name.split(regex_directive_name_separator)[0]), path);
 
 		if (node.expression) {
 			visit(node.expression);
@@ -1193,6 +1204,12 @@ export function create_scopes(ast, root, allow_reactive_declarations, parent) {
 			next();
 		},
 
+		StaticBlock(node, { state, next }) {
+			const scope = state.scope.child();
+			scopes.set(node, scope);
+			next({ scope });
+		},
+
 		VariableDeclaration(node, { state, path, next }) {
 			const is_parent_const_tag = path.at(-1)?.type === 'ConstTag';
 			for (const declarator of node.declarations) {
@@ -1206,8 +1223,11 @@ export function create_scopes(ast, root, allow_reactive_declarations, parent) {
 						id,
 						is_parent_const_tag ? 'template' : 'normal',
 						node.kind,
-						declarator.init
+						declarator.id.type === 'Identifier' ? declarator.init : null
 					);
+					if (declarator.id.type !== 'Identifier' && declarator.init) {
+						binding.touches.push({ value: declarator.init, scope: state.scope });
+					}
 					binding.metadata = { is_template_declaration: true };
 					bindings.push(binding);
 				}
@@ -1233,6 +1253,7 @@ export function create_scopes(ast, root, allow_reactive_declarations, parent) {
 
 		EachBlock(node, { state, visit }) {
 			visit(node.expression);
+			if (node.fallback) visit(node.fallback);
 
 			// context and children are a new scope
 			const scope = state.scope.child();
@@ -1278,7 +1299,6 @@ export function create_scopes(ast, root, allow_reactive_declarations, parent) {
 			for (const child of node.body.nodes) {
 				visit(child, { scope });
 			}
-			if (node.fallback) visit(node.fallback, { scope });
 
 			node.metadata = {
 				expression: new ExpressionMetadata(),
@@ -1344,6 +1364,14 @@ export function create_scopes(ast, root, allow_reactive_declarations, parent) {
 			}
 
 			context.next({ scope: child_scope });
+
+			// the parameters and what the body declares end up in the same function
+			const body_scope = /** @type {Scope} */ (scopes.get(node.body));
+			for (const [name, binding] of body_scope.declarations) {
+				if (child_scope.declarations.has(name)) {
+					e.declaration_duplicate(binding.node, { name });
+				}
+			}
 		},
 
 		Fragment: (node, context) => {
@@ -1400,7 +1428,7 @@ export function create_scopes(ast, root, allow_reactive_declarations, parent) {
 			if (binding !== null && left !== binding.node) {
 				if (left === expression) {
 					binding.reassigned = true;
-					binding.assignments.push({ value, scope });
+					binding.touches.push({ value, scope });
 				} else {
 					binding.mutated = true;
 				}
@@ -1427,7 +1455,7 @@ export function set_scope(node, { next, state }) {
 
 /**
  * Returns the name of the rune if the given expression is a `CallExpression` using a rune.
- * @param {Node | null | undefined} node
+ * @param {AST.SvelteNode | null | undefined} node
  * @param {Scope} scope
  */
 export function get_rune(node, scope) {
@@ -1438,6 +1466,17 @@ export function get_rune(node, scope) {
 
 	if (!keypath || !is_rune(keypath)) return null;
 	return keypath;
+}
+
+/**
+ * Returns `true` if the given node is a template `{$inspect(...)}` or `{$inspect(...).with(...)}` tag.
+ * @param {AST.SvelteNode} node
+ * @param {Scope} scope
+ */
+export function is_inspect_tag(node, scope) {
+	if (node.type !== 'ExpressionTag') return false;
+	const rune = get_rune(node.expression, scope);
+	return rune === '$inspect' || rune === '$inspect().with';
 }
 
 /**
@@ -1468,4 +1507,82 @@ function get_global_keypath(node, scope) {
 	if (binding !== null) return null; // rune name, but references a variable or store
 
 	return n.name + joined;
+}
+
+/**
+ * @param {Expression} node
+ * @param {Scope | null} scope
+ */
+export function should_proxy(node, scope) {
+	if (
+		!node ||
+		node.type === 'Literal' ||
+		node.type === 'TemplateLiteral' ||
+		node.type === 'ArrowFunctionExpression' ||
+		node.type === 'FunctionExpression' ||
+		node.type === 'UnaryExpression' ||
+		node.type === 'BinaryExpression' ||
+		(node.type === 'Identifier' && node.name === 'undefined')
+	) {
+		return false;
+	}
+
+	if (node.type === 'Identifier' && scope !== null) {
+		const binding = scope.get(node.name);
+		// Let's see if the reference is something that can be proxied
+		if (
+			binding !== null &&
+			!binding.reassigned &&
+			binding.kind !== 'prop' &&
+			binding.kind !== 'bindable_prop' &&
+			binding.initial !== null &&
+			binding.initial.type !== 'FunctionDeclaration' &&
+			binding.initial.type !== 'ClassDeclaration' &&
+			binding.initial.type !== 'ImportDeclaration' &&
+			binding.initial.type !== 'EachBlock' &&
+			binding.initial.type !== 'SnippetBlock'
+		) {
+			return should_proxy(binding.initial, null);
+		}
+	}
+
+	return true;
+}
+
+/**
+ * Checks if the name is valid, which it is when it's not starting with (or is) a dollar sign or if it's a function parameter.
+ * The second argument is the depth of the scope, which is there for backwards compatibility reasons: In Svelte 4, you
+ * were allowed to define `$`-prefixed variables anywhere below the top level of components. Once legacy mode is gone, this
+ * argument can be removed / the call sites adjusted accordingly.
+ * @param {Binding | null} binding
+ * @param {number | undefined} [function_depth]
+ */
+export function validate_identifier_name(binding, function_depth) {
+	if (!binding) return;
+
+	const declaration_kind = binding.declaration_kind;
+
+	if (
+		declaration_kind !== 'synthetic' &&
+		declaration_kind !== 'param' &&
+		declaration_kind !== 'rest_param' &&
+		(!function_depth || function_depth <= 1)
+	) {
+		const node = binding.node;
+
+		if (node.name === '$') {
+			e.dollar_binding_invalid(node);
+		} else if (
+			node.name.startsWith('$') &&
+			// import type { $Type } from "" - these are normally already filtered out,
+			// but for the migration they aren't, and throwing here is preventing the migration to complete
+			// TODO -> once migration script is gone we can remove this check
+			!(
+				binding.initial?.type === 'ImportDeclaration' &&
+				/** @type {any} */ (binding.initial).importKind === 'type'
+			)
+		) {
+			e.dollar_prefix_invalid(node);
+		}
+	}
 }
