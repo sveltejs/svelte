@@ -403,7 +403,7 @@ export function is_dirty(reaction) {
 			for (var i = 0, length = dv.length; i < length; i++) {
 				var dependency = /** @type {Value[]} */ (deps)[i];
 
-				update_derived(dependency);
+				if ((dependency.f & DERIVED) !== 0) update_derived(dependency);
 
 				if (dependency.wv !== dv[i]) return true;
 			}
