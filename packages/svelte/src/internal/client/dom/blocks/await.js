@@ -19,6 +19,7 @@ import { BranchManager } from './branches.js';
 import { capture, merge_target, unset_context } from '../../reactivity/async.js';
 import { DEV } from 'esm-env';
 import { active_effect } from '../../runtime.js';
+import { invoke_error_boundary } from '../../error-handling.js';
 
 const PENDING = 0;
 const THEN = 1;
@@ -144,6 +145,7 @@ export function await_block(node, get_input, pending_fn, then_fn, catch_fn) {
 		if (is_promise(input)) {
 			var restore = capture();
 			var resolved = false;
+			var sync = true;
 
 			/**
 			 * @param {(set: (source: Source, value: any) => void) => void} fn
@@ -151,9 +153,31 @@ export function await_block(node, get_input, pending_fn, then_fn, catch_fn) {
 			const resolve = (fn) => {
 				if ((effect.f & DESTROYED) !== 0 || !is_latest(run, batch)) return;
 
+				if (sync && hydrating) {
+					// Wait until hydration is complete before switching from the server's pending branch.
+					queueMicrotask(() => resolve(fn));
+					return;
+				}
+
 				resolved = true;
 
 				var target = owner(batch);
+
+				// A synchronous thenable settles inside the running block, not in a continuation.
+				// Keep its context and batch intact for the rest of the branch being created.
+				if (sync) {
+					try {
+						fn(
+							target === null
+								? internal_set
+								: (source, v) => /** @type {Batch} */ (target).capture(source, v, source.equals(v))
+						);
+					} catch (error) {
+						invoke_error_boundary(error, effect);
+					}
+
+					return;
+				}
 
 				if (target !== null) {
 					var previous = current_batch;
@@ -161,6 +185,8 @@ export function await_block(node, get_input, pending_fn, then_fn, catch_fn) {
 
 					try {
 						fn((source, v) => /** @type {Batch} */ (target).capture(source, v, source.equals(v)));
+					} catch (error) {
+						invoke_error_boundary(error, effect);
 					} finally {
 						unset_context(false);
 						target.flush();
@@ -186,6 +212,8 @@ export function await_block(node, get_input, pending_fn, then_fn, catch_fn) {
 
 				try {
 					fn(internal_set);
+				} catch (error) {
+					invoke_error_boundary(error, effect);
 				} finally {
 					unset_context(false);
 
@@ -214,6 +242,8 @@ export function await_block(node, get_input, pending_fn, then_fn, catch_fn) {
 					});
 				}
 			);
+
+			sync = false;
 
 			if (hydrating) {
 				branches.ensure(PENDING, pending_fn);

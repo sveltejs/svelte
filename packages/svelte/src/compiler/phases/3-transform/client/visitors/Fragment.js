@@ -2,13 +2,14 @@
 /** @import { AST } from '#compiler' */
 /** @import { ComponentClientTransformState, ComponentContext } from '../types' */
 import * as b from '#compiler/builders';
-import { TEMPLATE_FRAGMENT, TEMPLATE_USE_IMPORT_NODE } from '../../../../../constants.js';
+import { TEMPLATE_FRAGMENT } from '../../../../../constants.js';
 import { clean_nodes, infer_namespace } from '../../utils.js';
 import {
 	build_hydration_locations_statement,
 	transform_template
 } from '../transform-template/index.js';
 import { Template } from '../transform-template/template.js';
+import { add_state_transformers } from './shared/declarations.js';
 import { process_children } from './shared/fragment.js';
 import { build_render_statement, Memoizer } from './shared/utils.js';
 
@@ -85,6 +86,12 @@ export function Fragment(node, context) {
 		async_consts: undefined
 	};
 
+	// a hoisted node such as `<svelte:head>` is visited before a declaration tag
+	// that follows it, and reads what the tag declares, so register its transformers first
+	if (hoisted.some((node) => node.type === 'DeclarationTag')) {
+		add_state_transformers({ ...context, state });
+	}
+
 	for (const node of hoisted) {
 		context.visit(node, state);
 	}
@@ -99,9 +106,7 @@ export function Fragment(node, context) {
 			node: id
 		});
 
-		let flags = state.template.needs_import_node ? TEMPLATE_USE_IMPORT_NODE : undefined;
-
-		const template_name = transform_template(state, 'root', flags);
+		const template_name = transform_template(state, 'root');
 
 		hydrate_locations = build_hydration_locations_statement(state, template_name, id);
 		state.init.unshift(b.var(id, b.call(template_name)));
@@ -142,13 +147,7 @@ export function Fragment(node, context) {
 
 			process_children(trimmed, expression, false, { ...context, state });
 
-			let flags = TEMPLATE_FRAGMENT;
-
-			if (state.template.needs_import_node) {
-				flags |= TEMPLATE_USE_IMPORT_NODE;
-			}
-
-			const template_name = transform_template(state, 'root', flags);
+			const template_name = transform_template(state, 'root', TEMPLATE_FRAGMENT);
 
 			hydrate_locations = build_hydration_locations_statement(state, template_name, id);
 			state.init.unshift(b.var(id, b.call(template_name)));
