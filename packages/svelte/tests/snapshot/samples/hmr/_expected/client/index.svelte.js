@@ -1,3 +1,4 @@
+import 'svelte/internal/init-operations';
 import 'svelte/internal/disclose-version';
 import 'svelte/internal/flags/legacy';
 import * as $ from 'svelte/internal/client';
@@ -14,6 +15,8 @@ if (import.meta.hot) {
 	Hmr = $.hmr(Hmr);
 
 	import.meta.hot.accept((module) => {
+		if (!module) return;
+
 		Hmr[$.HMR].update(module.default);
 	});
 }

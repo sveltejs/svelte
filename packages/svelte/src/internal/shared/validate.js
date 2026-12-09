@@ -35,6 +35,29 @@ export function validate_store(store, name) {
 }
 
 /**
+ * @template T
+ * @param {T} snippet
+ * @param {boolean} [optional]
+ * @returns {T}
+ */
+export function validate_snippet(snippet, optional = false) {
+	if (snippet == null) {
+		if (!optional) {
+			e.invalid_snippet_nullish();
+		}
+	} else if (
+		typeof snippet !== 'function' ||
+		snippet === Function.prototype.call ||
+		snippet === Function.prototype.apply ||
+		snippet === Function.prototype.bind
+	) {
+		e.invalid_snippet();
+	}
+
+	return snippet;
+}
+
+/**
  * @template {(...args: any[]) => unknown} T
  * @param {T} fn
  */
