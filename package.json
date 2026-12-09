@@ -27,22 +27,22 @@
     "bench:debug": "NODE_ENV=production node --allow-natives-syntax --inspect-brk ./benchmarking/run.js"
   },
   "devDependencies": {
-    "@changesets/changelog-github": "1.0.0-next.6",
-    "@changesets/cli": "^2.29.8",
+    "@changesets/changelog-github": "1.0.1",
+    "@changesets/cli": "^3.0.3",
     "@eslint/js": "^10.0.0",
     "@rsvelte/cli": "^0.5.2",
     "@sveltejs/eslint-config": "^9.0.0",
     "@types/node": "^20.11.5",
     "@types/picomatch": "^4.0.2",
-    "@vitest/coverage-v8": "^4.1.7",
+    "@vitest/coverage-v8": "^4.1.11",
     "eslint": "^10.0.0",
     "eslint-plugin-lube": "^0.5.1",
     "eslint-plugin-svelte": "^3.15.0",
     "jsdom": "25.0.1",
     "playwright": "^1.62.0",
     "svelte": "workspace:^",
-    "typescript": "^5.5.4",
-    "typescript-eslint": "^8.56.0",
+    "typescript": "^6.0.0",
+    "typescript-eslint": "^8.74.0",
     "v8-natives": "^1.2.5",
     "vitest": "^4.1.11"
   }

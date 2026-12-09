@@ -19,6 +19,7 @@ import { DeclarationTag } from './visitors/DeclarationTag.js';
 import { DebugTag } from './visitors/DebugTag.js';
 import { EachBlock } from './visitors/EachBlock.js';
 import { ExpressionStatement } from './visitors/ExpressionStatement.js';
+import { ExpressionTag } from './visitors/ExpressionTag.js';
 import { Fragment } from './visitors/Fragment.js';
 import { HtmlTag } from './visitors/HtmlTag.js';
 import { Identifier } from './visitors/Identifier.js';
@@ -68,6 +69,7 @@ const template_visitors = {
 	DeclarationTag,
 	DebugTag,
 	EachBlock,
+	ExpressionTag,
 	Fragment,
 	HtmlTag,
 	IfBlock,
@@ -77,13 +79,16 @@ const template_visitors = {
 	SlotElement,
 	SnippetBlock,
 	SpreadAttribute,
+	SvelteBody: () => {},
+	SvelteBoundary,
 	SvelteComponent,
+	SvelteDocument: () => {},
 	SvelteElement,
 	SvelteFragment,
 	SvelteHead,
 	SvelteSelf,
-	TitleElement,
-	SvelteBoundary
+	SvelteWindow: () => {},
+	TitleElement
 };
 
 /**

@@ -119,7 +119,7 @@ export function to_array(value, n) {
 	}
 
 	// if value is array-like but not iterable, copy at most `n` values
-	if (!(Symbol.iterator in value)) {
+	if (!(Symbol.iterator in Object(value))) {
 		const length = Math.min(n, /** @type {ArrayLike<T>} */ (value).length);
 		return Array.from({ length }, (_, i) => /** @type {ArrayLike<T>} */ (value)[i]);
 	}
@@ -129,7 +129,7 @@ export function to_array(value, n) {
 	/** @type {T[]} */
 	const array = [];
 
-	for (const element of value) {
+	for (const element of /** @type {Iterable<T>} */ (value)) {
 		array.push(element);
 		if (array.length === n) break;
 	}
@@ -147,7 +147,7 @@ export function exclude_from_object(obj, keys) {
 	var result = {};
 
 	for (var key in obj) {
-		if (!keys.includes(key)) {
+		if (!keys.includes(key) && has_own_property.call(obj, key)) {
 			result[key] = obj[key];
 		}
 	}

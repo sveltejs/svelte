@@ -1,5 +1,103 @@
 # svelte
 
+## 5.60.2
+
+### Patch Changes
+
+- fix: preserve enclosing DOM boundaries when hydrating async components ([#18960](https://github.com/sveltejs/svelte/pull/18960))
+
+- fix: release pending async initialization when its branch is destroyed ([#19353](https://github.com/sveltejs/svelte/pull/19353))
+
+- fix: add a migration task instead of declaring `children` twice when a component has both a `children` prop and a default slot ([#19563](https://github.com/sveltejs/svelte/pull/19563))
+
+- fix: validate snippets at runtime in development ([#19540](https://github.com/sveltejs/svelte/pull/19540))
+
+- fix: keep numeric progress and meter values in sync when their bounds change ([#19164](https://github.com/sveltejs/svelte/pull/19164))
+
+- fix: respect active batch and fork values in state proxy membership and length checks ([#19546](https://github.com/sveltejs/svelte/pull/19546))
+
+- fix: ensure `$inspect` array deferral is exception-safe and nesting-safe ([#19553](https://github.com/sveltejs/svelte/pull/19553))
+
+- fix: don't notify `SvelteMap` key trackers when an existing key's value is set ([#19543](https://github.com/sveltejs/svelte/pull/19543))
+
+- fix: don't produce broken output when migrating `let:` on a component without default slot content ([#19566](https://github.com/sveltejs/svelte/pull/19566))
+
+- chore: use importNode everywhere ([#19561](https://github.com/sveltejs/svelte/pull/19561))
+
+- fix: exclude inherited properties from object rest destructuring ([#19207](https://github.com/sveltejs/svelte/pull/19207))
+
+- fix: preserve rendering context when await blocks receive synchronous thenables ([#19556](https://github.com/sveltejs/svelte/pull/19556))
+
+- fix: preserve negative zero during static expression evaluation ([#19202](https://github.com/sveltejs/svelte/pull/19202))
+
+- fix: remove the closing quote of a quoted `this` when migrating `<svelte:component>` ([#19562](https://github.com/sveltejs/svelte/pull/19562))
+
+- fix: avoid exponential self-invalidation walks through shared derived dependencies ([#19033](https://github.com/sveltejs/svelte/pull/19033))
+
+- fix: hydrate async components with CSS custom properties correctly ([#19356](https://github.com/sveltejs/svelte/pull/19356))
+
+- fix: preserve all code points in named character references ([#19200](https://github.com/sveltejs/svelte/pull/19200))
+
+- fix: preserve reactive context when nested async helpers suspend in development ([#19181](https://github.com/sveltejs/svelte/pull/19181))
+
+- fix: use valid HTML comments for server-rendered customizable select anchors ([#18987](https://github.com/sveltejs/svelte/pull/18987))
+
+- fix: avoid creating each fallback effects without DOM nodes ([#19321](https://github.com/sveltejs/svelte/pull/19321))
+
+- fix: avoid connecting deriveds when their reads are not tracked ([#19228](https://github.com/sveltejs/svelte/pull/19228))
+
+## 5.60.1
+
+### Patch Changes
+
+- fix: prevent responsive image retention in Chromium ([#18835](https://github.com/sveltejs/svelte/pull/18835))
+
+- fix: compile a function call in the children of a bound `contenteditable` ([#19297](https://github.com/sveltejs/svelte/pull/19297))
+
+- fix: recognize case-insensitive CSS url functions ([#19195](https://github.com/sveltejs/svelte/pull/19195))
+
+- fix: allow array destructuring of primitive strings ([#19209](https://github.com/sveltejs/svelte/pull/19209))
+
+- fix: read a declaration tag in a `<svelte:head>` that comes before it ([#19420](https://github.com/sveltejs/svelte/pull/19420))
+
+- fix: create a `<svelte:element>` inside `<math>` in the MathML namespace, not the SVG one ([#19295](https://github.com/sveltejs/svelte/pull/19295))
+
+- fix: remove the value of `accessors` too when migrating `<svelte:options>` ([#19036](https://github.com/sveltejs/svelte/pull/19036))
+
+- fix: keep comments in `<script module>` from applying to the instance script ([#18940](https://github.com/sveltejs/svelte/pull/18940))
+
+- fix: decode all valid Unicode numeric character references up to U+10FFFF ([#18903](https://github.com/sveltejs/svelte/pull/18903))
+
+- fix: don't crash server rendering when a checkbox `bind:group` value is `null` or `undefined` ([#19258](https://github.com/sveltejs/svelte/pull/19258))
+
+- fix: preserve the current component and styles when an HMR module fails to load ([#19002](https://github.com/sveltejs/svelte/pull/19002))
+
+- fix: warn about redundant `<img>` alt text when `aria-hidden="false"` ([#19161](https://github.com/sveltejs/svelte/pull/19161))
+
+- fix: elide template inspections in production and deprecate `{@debug ...}` ([#19524](https://github.com/sveltejs/svelte/pull/19524))
+
+- fix: retain the latest target when a legacy spring is set immediately after a hard set ([#19194](https://github.com/sveltejs/svelte/pull/19194))
+
+- fix: accept a negative `a` in `:nth-child(an+b)` and an uppercase `n` ([#18772](https://github.com/sveltejs/svelte/pull/18772))
+
+- fix: reveal pending boundaries directly on commit without scheduling extra batches ([#19490](https://github.com/sveltejs/svelte/pull/19490))
+
+- fix: avoid walking client-only special elements or emitting block markers for dev-only tags during SSR ([#19538](https://github.com/sveltejs/svelte/pull/19538))
+
+- fix: respect `preserveMomentum` when a `Spring` is already moving ([#18955](https://github.com/sveltejs/svelte/pull/18955))
+
+- fix: proxy `$state` initialized from props with primitive fallbacks ([#19208](https://github.com/sveltejs/svelte/pull/19208))
+
+- fix: decode illegal numeric character references (NUL, surrogates, above U+10FFFF) as U+FFFD ([#19550](https://github.com/sveltejs/svelte/pull/19550))
+
+- fix: put a blank line after `<svelte:options>` when printing ([#19549](https://github.com/sveltejs/svelte/pull/19549))
+
+- fix: report invalid `transition:`, `in:` and `out:` modifiers at compile time ([#19551](https://github.com/sveltejs/svelte/pull/19551))
+
+- fix: ignore `<style>` and `<script>` tags inside the other kind of block when preprocessing ([#18912](https://github.com/sveltejs/svelte/pull/18912))
+
+- fix: prevent infinite type instantiation in `$state.snapshot` for recursive array types ([#18110](https://github.com/sveltejs/svelte/pull/18110))
+
 ## 5.60.0
 
 ### Minor Changes
