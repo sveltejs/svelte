@@ -1660,8 +1660,12 @@ function is_flush_blocked() {
 	// A derived read inside an ordinary effect is still a disallowed context.
 	var reaction = active_reaction ?? active_effect;
 
+	while (reaction !== null && (reaction.f & ROOT_EFFECT) !== 0) {
+		reaction = /** @type {Effect} */ (reaction).parent;
+	}
+
 	return (
-		(reaction !== null && (reaction.f & (EFFECT | ROOT_EFFECT)) === 0) ||
+		(reaction !== null && (reaction.f & EFFECT) === 0) ||
 		collected_effects !== null ||
 		current_runner !== null ||
 		current_batch?.is_fork ||
