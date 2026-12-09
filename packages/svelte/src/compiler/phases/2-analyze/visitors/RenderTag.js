@@ -44,14 +44,6 @@ export function RenderTag(node, context) {
 		}
 	}
 
-	if (
-		callee.type === 'MemberExpression' &&
-		callee.property.type === 'Identifier' &&
-		['bind', 'apply', 'call'].includes(callee.property.name)
-	) {
-		e.render_tag_invalid_call_expression(node);
-	}
-
 	mark_subtree_dynamic(context.path);
 
 	context.visit(callee, { ...context.state, expression: node.metadata.expression });
