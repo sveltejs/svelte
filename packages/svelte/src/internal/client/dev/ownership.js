@@ -26,8 +26,10 @@ export function create_ownership_validator(props) {
 		 * @param {number} column
 		 */
 		mutation: (prop, path, result, line, column) => {
-			const name = path[0];
-			if (is_bound_or_unset(props, name) || !parent) {
+			// `prop` is the name the parent knows the prop by, while `path[0]` is the
+			// local name the child uses for it — they differ when the child renames
+			// the prop while destructuring `$props()`, e.g. `let { user: person } = $props()`
+			if (is_bound_or_unset(props, prop) || !parent) {
 				return result;
 			}
 
@@ -35,7 +37,7 @@ export function create_ownership_validator(props) {
 			let value = props;
 
 			for (let i = 0; i < path.length - 1; i++) {
-				value = value[path[i]];
+				value = value[i === 0 ? prop : path[i]];
 				if (!value?.[STATE_SYMBOL]) {
 					return result;
 				}
@@ -43,7 +45,7 @@ export function create_ownership_validator(props) {
 
 			const location = sanitize_location(`${component[FILENAME]}:${line}:${column}`);
 
-			w.ownership_invalid_mutation(name, location, prop, parent[FILENAME]);
+			w.ownership_invalid_mutation(prop, location, prop, parent[FILENAME]);
 
 			return result;
 		},

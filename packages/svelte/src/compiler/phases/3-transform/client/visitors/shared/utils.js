@@ -436,7 +436,7 @@ export function validate_mutation(node, context, expression) {
 
 	return b.call(
 		'$$ownership_validator.mutation',
-		b.literal(binding.prop_alias),
+		b.literal(binding.prop_alias ?? name.name),
 		b.array(path),
 		expression,
 		loc && b.literal(loc.line),
