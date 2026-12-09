@@ -104,6 +104,79 @@ it.each([
 	]);
 });
 
+it('does not flush effects inside a nested root during initialization', () => {
+	const log: string[] = [];
+	root(() => {
+		branch(() => {
+			root(() => {
+				user_effect(() => {
+					log.push('init effect');
+				});
+				check_flush();
+				log.push('after init flushSync');
+			});
+		});
+	});
+	assert.deepEqual(log, ['after init flushSync']);
+	flushSync();
+	assert.deepEqual(log, ['after init flushSync', 'init effect']);
+});
+
+it('does not flush rendering inside a nested root in a pre effect', () => {
+	const count = state(0);
+	const doubled = state(0);
+	const log: string[] = [];
+	let output = '';
+	root(() => {
+		branch(() => {
+			user_pre_effect(() => {
+				if (get(count) > 0) {
+					effect_root(() => {
+						check_flush(true, () => set(doubled, get(count) * 2));
+					})();
+					log.push(`in pre effect: ${output}`);
+				}
+			});
+			render_effect(() => {
+				output = `${get(count)}/${get(doubled)}`;
+			});
+		});
+	});
+	flushSync();
+	assert.equal(output, '0/0');
+	flushSync(() => set(count, 1));
+	assert.deepEqual(log, ['in pre effect: 0/0']);
+	assert.equal(output, '1/2');
+});
+
+it('does not flush rendering inside a nested root in a derived read', () => {
+	const count = state(0);
+	let derived_count!: ReturnType<typeof derived<number>>;
+	let output = '';
+	root(() => {
+		branch(() => {
+			derived_count = derived(() => {
+				if (get(count) > 0) {
+					effect_root(() => {
+						check_flush();
+					})();
+				}
+				return get(count);
+			});
+			render_effect(() => {
+				output = String(get(count));
+			});
+		});
+	});
+	flushSync();
+	assert.equal(output, '0');
+	set(count, 1);
+	assert.equal(get(derived_count), 1);
+	assert.equal(output, '0');
+	flushSync();
+	assert.equal(output, '1');
+});
+
 it('does not drain tasks in a derived read inside an ordinary effect', () => {
 	let log: string[] = [];
 	root(() => {
