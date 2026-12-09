@@ -10,7 +10,7 @@ import {
 	EACH_ITEM_REACTIVE
 } from '../../../../../constants.js';
 import { dev } from '../../../../state.js';
-import { extract_paths, object } from '../../../../utils/ast.js';
+import { extract_paths } from '../../../../utils/ast.js';
 import * as b from '#compiler/builders';
 import { async_thunk } from '../utils.js';
 import { get_value } from './shared/declarations.js';
@@ -333,9 +333,12 @@ export function EachBlock(node, context) {
 	];
 
 	if (node.fallback) {
-		args.push(
-			b.arrow([b.id('$$anchor')], /** @type {BlockStatement} */ (context.visit(node.fallback)))
-		);
+		const fallback = /** @type {BlockStatement} */ (context.visit(node.fallback));
+
+		// An empty callback would create a fallback effect without any DOM nodes.
+		if (fallback.body.length > 0) {
+			args.push(b.arrow([b.id('$$anchor')], fallback));
+		}
 	}
 
 	const statements = [add_svelte_meta(b.call('$.each', ...args), node, 'each')];
