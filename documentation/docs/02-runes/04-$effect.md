@@ -37,6 +37,22 @@ When Svelte runs an effect function, it tracks which pieces of state (and derive
 
 Your effects run after the component has been mounted to the DOM, and in a [microtask](https://developer.mozilla.org/en-US/docs/Web/API/HTML_DOM_API/Microtask_guide) after state changes. Re-runs are batched (i.e. changing `color` and `size` in the same moment won't cause two separate runs), and happen after any DOM updates have been applied.
 
+When migrating a component from [stores](stores), you can use an effect to run a side effect that used to live inside a store's `subscribe` callback. Read the reactive value inside the effect so Svelte can track it.
+
+```svelte
+<script>
+	let count = $state(0);
+
+	$effect(() => {
+		console.log(count);
+	});
+</script>
+
+<button onclick={() => count++}>increment</button>
+```
+
+A store subscription delivers its initial value synchronously and notifies its subscriber on each update. An effect first runs after mounting and may observe several updates in a single run. Use a store subscription if you need those synchronous notifications, for example in code outside the component lifecycle.
+
 You can use `$effect` anywhere, not just at the top level of a component, as long as it is called while a parent effect is running.
 
 > [!NOTE] Svelte uses effects internally to represent logic and expressions in your template — this is how `<h1>hello {name}!</h1>` updates when `name` changes.
