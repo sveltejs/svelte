@@ -1749,6 +1749,7 @@ export function flushSync(fn) {
 	if (nested) {
 		if (flush_values === null) flush_order = current_batch?.order ?? uid;
 		batch_values = flush_values ??= batch_values ?? new Map();
+		view_cache ??= new Map();
 	}
 
 	try {
