@@ -752,6 +752,10 @@ function build_element_special_value_attribute(
 	const build_update = (value) => {
 		const assignment = b.assignment('=', b.member(node_id, '__value'), value);
 
+		if (element === 'input' && !evaluated.is_defined) {
+			return b.stmt(b.call('$.set_value', node_id, assignment));
+		}
+
 		const set_value_assignment = b.assignment(
 			'=',
 			b.member(node_id, 'value'),

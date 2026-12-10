@@ -101,23 +101,33 @@ export function remove_input_defaults(input) {
 export function set_value(element, value) {
 	var attributes = get_attributes(element);
 
-	if (
-		attributes.value ===
-			(attributes.value =
-				// treat null and undefined the same for the initial value
-				value ?? undefined) ||
-		// Only skip when `value` is a string (e.g. `<input>` / `<textarea>`): numeric
-		// getters like `progress.value` and `meter.value` return a clamped number (or `0`
-		// when unset), so `element.value === value` can match even when the underlying
-		// attribute is stale or missing.
-		(current_renderer == null &&
-			typeof value === 'string' &&
-			/** @type {any} */ (element).value === value)
+	// Treat null and undefined the same for the initial value.
+	if (attributes.value === (attributes.value = value ?? undefined)) return;
+
+	if (is_checkable_input(element)) {
+		// A checkbox or radio without a value submits "on". Assigning '' would submit an empty string.
+		if (value == null) {
+			remove_attribute(element, 'value');
+			return;
+		}
+	} else if (
+		// Numeric getters like `progress.value` and `meter.value` can match even when
+		// the underlying attribute is stale or missing.
+		current_renderer == null &&
+		typeof value === 'string' &&
+		/** @type {any} */ (element).value === value
 	) {
 		return;
 	}
 
 	set_element_value(element, value);
+}
+
+/** @param {Element} element */
+function is_checkable_input(element) {
+	if (node_name(element) !== INPUT_TAG) return false;
+	var type = /** @type {HTMLInputElement} */ (element).type;
+	return type === 'checkbox' || type === 'radio';
 }
 
 /**
@@ -486,10 +496,14 @@ function set_attributes(
 
 				if (value == null && !is_custom_element && !is_default) {
 					attributes[key] = null;
-					if ((name === 'value' || name === 'checked') && current_renderer == null) {
+					var use_default = prev === undefined;
+					var preserve_default =
+						name === 'checked' ||
+						(name === 'value' &&
+							(!is_checkable_input(element) || (use_default && next.defaultValue != null)));
+					if (current_renderer == null && preserve_default) {
 						// removing value/checked also removes defaultValue/defaultChecked — preserve
 						let input = /** @type {HTMLInputElement} */ (element);
-						const use_default = prev === undefined;
 						if (name === 'value') {
 							let previous = input.defaultValue;
 							remove_attribute(input, name);
