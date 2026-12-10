@@ -277,7 +277,34 @@ For `capture`, we add the modifier to the event name:
 <button onclickcapture={...}>...</button>
 ```
 
-Changing the [`passive`](https://developer.mozilla.org/en-US/docs/Web/API/EventTarget/addEventListener#using_passive_listeners) option of an event handler, meanwhile, is not something to be done lightly. If you have a use case for it — and you probably don't! — then you will need to use an action to apply the event handler yourself.
+For `self`, check whether the event started on the element that owns the handler. The following handler runs its action for a click on the button itself, while a click on the nested span leaves it alone.
+
+```svelte
+<button onclick={(event) => {
+	if (event.target === event.currentTarget) {
+		console.log('clicked the button');
+	}
+}}>
+	Click <span>this</span> button
+</button>
+```
+
+If you need to set the [`passive`](https://developer.mozilla.org/en-US/docs/Web/API/EventTarget/addEventListener#using_passive_listeners) option explicitly, use an [action](use) with [`on`](svelte-events#on). Return the cleanup function as the action's `destroy` method.
+
+```svelte
+<script>
+	import { on } from 'svelte/events';
+
+	/** @param {HTMLElement} node */
+	function listenForWheel(node) {
+		return {
+			destroy: on(node, 'wheel', (event) => console.log(event.deltaY), { passive: true })
+		};
+	}
+</script>
+
+<div use:listenForWheel>Scroll here</div>
+```
 
 ### Multiple event handlers
 
