@@ -1,6 +1,15 @@
 /** @import { Source } from '#client' */
 import { DEV } from 'esm-env';
-import { set, source, state, increment } from '../internal/client/reactivity/sources.js';
+import {
+	source,
+	state,
+	check_mutation,
+	unchecked_set,
+	unchecked_increment,
+	defer_eager_effects,
+	flush_deferred_eager_effects
+} from '../internal/client/reactivity/sources.js';
+import { eager_effects_used } from '../internal/client/reactivity/effects.js';
 import { label, tag } from '../internal/client/dev/tracing.js';
 import { get, update_version } from '../internal/client/runtime.js';
 
@@ -108,7 +117,7 @@ export class SvelteMap extends Map {
 				sources.set(key, s);
 			} else {
 				// We should always track the version in case
-				// the Set ever gets this value in the future.
+				// the Map ever gets this key in the future.
 				get(this.#version);
 				return false;
 			}
@@ -123,7 +132,7 @@ export class SvelteMap extends Map {
 	 * @param {any} [this_arg]
 	 */
 	forEach(callbackfn, this_arg) {
-		this.#read_all();
+		get(this.#version);
 		super.forEach(callbackfn, this_arg);
 	}
 
@@ -143,7 +152,7 @@ export class SvelteMap extends Map {
 				sources.set(key, s);
 			} else {
 				// We should always track the version in case
-				// the Set ever gets this value in the future.
+				// the Map ever gets this key in the future.
 				get(this.#version);
 				return undefined;
 			}
@@ -170,6 +179,7 @@ export class SvelteMap extends Map {
 	 */
 	getOrInsertComputed(key, callbackFn) {
 		if (!super.has(key)) {
+			check_mutation(this.#version);
 			this.set(key, callbackFn(key));
 		}
 		return /** @type {V} */ (this.get(key));
@@ -180,35 +190,25 @@ export class SvelteMap extends Map {
 	 * @param {V} value
 	 * */
 	set(key, value) {
-		var sources = this.#sources;
-		var s = sources.get(key);
+		var s = this.#sources.get(key);
 		var prev_res = super.get(key);
+		var existed = super.has(key);
+
+		check_mutation(this.#version);
+
 		var res = super.set(key, value);
-		var version = this.#version;
 
-		if (s === undefined) {
-			s = this.#source(0);
+		if (!existed || prev_res !== value) {
+			// Eager effects must observe all of the map's sources changing together.
+			if (eager_effects_used) defer_eager_effects();
 
-			if (DEV) {
-				tag(s, `SvelteMap get(${label(key)})`);
+			if (!existed) {
+				unchecked_set(this.#size, super.size);
+			} else if (s !== undefined) {
+				unchecked_increment(s);
 			}
-
-			sources.set(key, s);
-			set(this.#size, super.size);
-			increment(version);
-		} else if (prev_res !== value) {
-			increment(s);
-
-			// if not every reaction of s is a reaction of version we need to also include version
-			var v_reactions = version.reactions === null ? null : new Set(version.reactions);
-			var needs_version_increase =
-				v_reactions === null ||
-				!s.reactions?.every((r) =>
-					/** @type {NonNullable<typeof v_reactions>} */ (v_reactions).has(r)
-				);
-			if (needs_version_increase) {
-				increment(version);
-			}
+			unchecked_increment(this.#version);
+			if (eager_effects_used) flush_deferred_eager_effects();
 		}
 
 		return res;
@@ -218,70 +218,59 @@ export class SvelteMap extends Map {
 	delete(key) {
 		var sources = this.#sources;
 		var s = sources.get(key);
+
+		check_mutation(this.#version);
+
 		var res = super.delete(key);
 
-		if (s !== undefined) {
-			sources.delete(key);
-			set(s, -1);
-		}
-
 		if (res) {
-			set(this.#size, super.size);
-			increment(this.#version);
+			if (eager_effects_used) defer_eager_effects();
+
+			if (s !== undefined) {
+				sources.delete(key);
+				unchecked_set(s, -1);
+			}
+
+			unchecked_set(this.#size, super.size);
+			unchecked_increment(this.#version);
+			if (eager_effects_used) flush_deferred_eager_effects();
 		}
 
 		return res;
 	}
 
 	clear() {
+		check_mutation(this.#version);
+
 		if (super.size === 0) {
 			return;
 		}
 		// Clear first, so we get nice console.log outputs with $inspect
 		super.clear();
 		var sources = this.#sources;
-		set(this.#size, 0);
+		if (eager_effects_used) defer_eager_effects();
+
+		unchecked_set(this.#size, 0);
 		for (var s of sources.values()) {
-			set(s, -1);
+			unchecked_set(s, -1);
 		}
-		increment(this.#version);
 		sources.clear();
-	}
-
-	#read_all() {
-		get(this.#version);
-
-		var sources = this.#sources;
-		if (this.#size.v !== sources.size) {
-			for (var key of super.keys()) {
-				if (!sources.has(key)) {
-					var s = this.#source(0);
-					if (DEV) {
-						tag(s, `SvelteMap get(${label(key)})`);
-					}
-
-					sources.set(key, s);
-				}
-			}
-		}
-
-		for ([, s] of this.#sources) {
-			get(s);
-		}
+		unchecked_increment(this.#version);
+		if (eager_effects_used) flush_deferred_eager_effects();
 	}
 
 	keys() {
-		get(this.#version);
+		get(this.#size);
 		return super.keys();
 	}
 
 	values() {
-		this.#read_all();
+		get(this.#version);
 		return super.values();
 	}
 
 	entries() {
-		this.#read_all();
+		get(this.#version);
 		return super.entries();
 	}
 

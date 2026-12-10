@@ -20,7 +20,7 @@ export default test({
 		assert.htmlEqual(p.innerHTML, `0 + 0 = 0 | 0 0`);
 
 		// Check that the first batch can still resolve before the second even if one of its async values
-		// is already superseeded (but the subsequent batch as a whole is still pending).
+		// is already superseded (but the subsequent batch as a whole is still pending).
 		shift_1.click();
 		await tick();
 		assert.htmlEqual(p.innerHTML, `1 + 0 = 1 | 1 0`);
