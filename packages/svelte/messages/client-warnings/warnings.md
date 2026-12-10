@@ -132,7 +132,7 @@ A `$derived` value created inside an effect will stop updating when the effect i
 
 ## flush_sync_ignored
 
-> `flushSync` is a no-op while updates are being processed. Its callback will still run, but pending updates will not be flushed by this call
+> In Svelte 6, `flushSync` will be a no-op while updates are being processed. Its callback will still run, but pending updates will not be flushed by this call. Using the `experimental.async` flag opts into this behaviour today
 
 When async mode is enabled, `flushSync` cannot force updates while:
 - evaluating deriveds, forks, or teardowns
@@ -147,7 +147,7 @@ To fix this, move the `flushSync` call to an event handler or other imperative c
 
 ## hydratable_missing_but_expected
 
-> Expected to find a hydratable with key `%key%` during hydration, but did not.
+> Expected to find a hydratable with key `%key%` during hydration, but did not
 
 This can happen if you render a hydratable on the client that was not rendered on the server, and means that it was forced to fall back to running its function blockingly during hydration. This is bad for performance, as it blocks hydration until the asynchronous work completes.
 
