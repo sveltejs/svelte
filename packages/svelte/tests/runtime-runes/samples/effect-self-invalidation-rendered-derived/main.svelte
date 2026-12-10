@@ -8,4 +8,4 @@
 	});
 </script>
 
-<p>doubled: {doubled}</p>
+<p>{count} * 2 = {doubled}</p>
