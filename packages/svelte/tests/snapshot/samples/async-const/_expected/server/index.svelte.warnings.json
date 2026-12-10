@@ -1,7 +1,7 @@
 [
 	{
 		"code": "const_tag_deprecated",
-		"message": "`{@const ...}` is deprecated in runes mode. Use declaration tags with `$derived` instead\nhttps://svelte.dev/e/const_tag_deprecated",
+		"message": "`{@const ...}` is deprecated in runes mode. Use declaration tags with `$derived` instead. You can auto-migrate with `npx sv migrate const`\nhttps://svelte.dev/e/const_tag_deprecated",
 		"filename": "packages/svelte/tests/snapshot/samples/async-const/index.svelte",
 		"start": {
 			"line": 2,
@@ -21,7 +21,7 @@
 	},
 	{
 		"code": "const_tag_deprecated",
-		"message": "`{@const ...}` is deprecated in runes mode. Use declaration tags with `$derived` instead\nhttps://svelte.dev/e/const_tag_deprecated",
+		"message": "`{@const ...}` is deprecated in runes mode. Use declaration tags with `$derived` instead. You can auto-migrate with `npx sv migrate const`\nhttps://svelte.dev/e/const_tag_deprecated",
 		"filename": "packages/svelte/tests/snapshot/samples/async-const/index.svelte",
 		"start": {
 			"line": 3,
