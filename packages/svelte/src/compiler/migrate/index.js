@@ -1229,7 +1229,9 @@ const template = {
 		}
 		let this_pos = state.str.original.lastIndexOf('this', node.expression.start);
 		while (!state.str.original.charAt(this_pos - 1).trim()) this_pos--;
-		const end_pos = state.str.original.indexOf('}', node.expression.end) + 1;
+		let end_pos = state.str.original.indexOf('}', node.expression.end) + 1;
+		// remove the closing quote of a quoted value, like `this="{Component}"`
+		if (/['"]/.test(state.str.original[end_pos])) end_pos++;
 		state.str.remove(this_pos, end_pos);
 	},
 	SvelteFragment(node, { state, path, next }) {
@@ -1252,7 +1254,7 @@ const template = {
 		migrate_slot_usage(node, path, state);
 
 		if (state.analysis.custom_element) return;
-		let name = 'children';
+		let name;
 		let slot_name = 'default';
 		let slot_props = '{ ';
 		let aliased_slot_name;
@@ -1330,12 +1332,13 @@ const template = {
 		const existing_prop = state.props.find((prop) => prop.slot_name === slot_name);
 		if (existing_prop) {
 			name = existing_prop.local;
-		} else if (slot_name !== 'default') {
-			name = state.scope.generate(slot_name);
-			if (name !== slot_name) {
-				throw new MigrationError(
-					`This migration would change the name of a slot (${slot_name} to ${name}) making the component unusable`
-				);
+		} else {
+			// the default slot becomes the `children` prop
+			const prop_name = slot_name === 'default' ? 'children' : slot_name;
+			name = state.scope.generate(prop_name);
+			if (name !== prop_name) {
+				const subject = slot_name === 'default' ? '<slot>' : `<slot name="${slot_name}">`;
+				throw_slot_error(subject, prop_name, state);
 			}
 		}
 
@@ -1557,6 +1560,9 @@ function migrate_slot_usage(node, path, state) {
 				state.str.move(inner.start, inner.end, inner_end - 1);
 			}
 		}
+
+		// `let:` only applies to the default slot, so without default slot content there's nothing to wrap
+		if (!inner_start) return;
 
 		if (!inner_end) {
 			inner_end = node.fragment.nodes[node.fragment.nodes.length - 1].end;
@@ -1908,12 +1914,12 @@ function handle_identifier(node, state, path) {
 			const existing_prop = state.props.find((prop) => prop.slot_name === name);
 			if (existing_prop) {
 				name = existing_prop.local;
-			} else if (name !== 'default') {
-				let new_name = state.scope.generate(name);
-				if (new_name !== name) {
-					throw new MigrationError(
-						`This migration would change the name of a slot (${name} to ${new_name}) making the component unusable`
-					);
+			} else {
+				const prop_name = name === 'default' ? 'children' : name;
+				let new_name = state.scope.generate(prop_name);
+				if (new_name !== prop_name) {
+					const subject = state.str.original.slice(parent.start, parent.end);
+					throw_slot_error(subject, prop_name, state);
 				}
 			}
 
@@ -1994,6 +2000,29 @@ function handle_identifier(node, state, path) {
 			}
 		}
 	}
+}
+
+/**
+ * @param {string} subject
+ * @param {string} prop_name
+ * @param {State} state
+ * @returns {never}
+ */
+function throw_slot_error(subject, prop_name, state) {
+	if (!regex_is_valid_identifier.test(prop_name) || is_reserved(prop_name)) {
+		throw new MigrationError(`\`${subject}\` cannot be converted to a prop`);
+	}
+
+	const binding = state.scope.get(prop_name);
+	if (binding) {
+		const kind =
+			binding.kind === 'prop' || binding.kind === 'bindable_prop' || binding.kind === 'rest_prop'
+				? 'prop'
+				: 'declaration';
+		throw new MigrationError(`\`${subject}\` conflicts with the \`${prop_name}\` ${kind}`);
+	}
+
+	throw new MigrationError(`\`${subject}\` cannot be converted to a prop`);
 }
 
 /** @param {string} content */

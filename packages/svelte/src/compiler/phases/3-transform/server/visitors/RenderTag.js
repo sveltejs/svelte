@@ -2,6 +2,7 @@
 /** @import { AST } from '#compiler' */
 /** @import { ComponentContext } from '../types.js' */
 import { unwrap_optional } from '../../../../utils/ast.js';
+import { dev } from '../../../../state.js';
 import * as b from '#compiler/builders';
 import { empty_comment, PromiseOptimiser } from './shared/utils.js';
 
@@ -15,10 +16,18 @@ export function RenderTag(node, context) {
 	const callee = unwrap_optional(node.expression).callee;
 	const raw_args = unwrap_optional(node.expression).arguments;
 
-	const snippet_function = optimiser.transform(
+	let snippet_function = optimiser.transform(
 		/** @type {Expression} */ (context.visit(callee)),
 		node.metadata.expression
 	);
+
+	if (dev && node.metadata.dynamic) {
+		snippet_function = b.call(
+			'$.validate_snippet',
+			snippet_function,
+			node.expression.type === 'ChainExpression' && b.true
+		);
+	}
 
 	const snippet_args = raw_args.map((arg, i) => {
 		return optimiser.transform(

@@ -52,14 +52,6 @@ export function RegularElement(node, context) {
 	// we never treat elements as custom element in custom renderers, since we don't want to apply special handling to them (e.g. class merging)
 	const is_custom_element = is_custom_element_node(node) && !custom_renderer;
 
-	// cloneNode is faster, but it does not instantiate the underlying class of the
-	// custom element until the template is connected to the dom, which would
-	// cause problems when setting properties on the custom element.
-	// Therefore we need to use importNode instead, which doesn't have this caveat.
-	// Additionally, Webkit browsers need importNode for video elements for autoplay
-	// to work correctly.
-	context.state.template.needs_import_node ||= name === 'video' || is_custom_element;
-
 	context.state.template.contains_script_tag ||= name === 'script';
 
 	/** @type {Array<AST.Attribute | AST.SpreadAttribute>} */

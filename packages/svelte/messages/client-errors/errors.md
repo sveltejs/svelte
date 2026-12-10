@@ -173,10 +173,6 @@ Svelte relies on side-effect-only imports to initialize its DOM operations and e
 
 If you maintain the library, prefer leaving `svelte` external rather than bundling it. If you are using a library that bundles Svelte, ask its maintainers to correct its packaging configuration.
 
-## invalid_snippet
-
-> Could not `{@render}` snippet due to the expression being `null` or `undefined`. Consider using optional chaining `{@render snippet?.()}`
-
 ## invalid_snippet_in_custom_renderer
 
 > `createRawSnippet` cannot be used with a custom renderer
