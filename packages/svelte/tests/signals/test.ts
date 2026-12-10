@@ -1057,6 +1057,44 @@ describe('signals', () => {
 	});
 
 	for (const async of [false, true]) {
+		for (const assigned of [false, true]) {
+			for (const reader_first of [false, true]) {
+				test(`direct self-invalidation is independent of sibling deriveds (async: ${async}, assigned: ${assigned}, reader first: ${reader_first})`, () => {
+					if (async) enable_async_mode_flag();
+
+					const input = state(0);
+					const value = assigned ? derived(() => $.get(input)) : input;
+					const double = derived(() => $.get(value) * 2);
+					const log: number[] = [];
+					let rendered = -1;
+
+					const read = () =>
+						effect(() => {
+							rendered = $.get(double);
+						});
+					if (reader_first) read();
+
+					effect(() => {
+						const count = $.get(value);
+						log.push(count);
+						if (count < 2) set(value, count + 1);
+					});
+
+					if (!reader_first) read();
+
+					return () => {
+						try {
+							flushSync();
+							assert.deepEqual(log, [0, 1, 2]);
+							assert.equal(rendered, 4);
+						} finally {
+							disable_async_mode_flag();
+						}
+					};
+				});
+			}
+		}
+
 		test(`self-invalidation walks shared deriveds once (async: ${async})`, () => {
 			if (async) enable_async_mode_flag();
 
