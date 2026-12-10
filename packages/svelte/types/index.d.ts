@@ -525,6 +525,7 @@ declare module 'svelte' {
 	/**
 	 * Synchronously flush any pending updates.
 	 * Returns void if no callback is provided, otherwise returns the result of calling the callback.
+	 * During guarded runtime phases, the callback runs without draining pending work.
 	 * */
 	export function flushSync<T = void>(fn?: (() => T) | undefined): T;
 	/**
