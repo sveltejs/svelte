@@ -444,6 +444,9 @@ function schedule_possible_effect_self_invalidation(value, effect, seen) {
 		return;
 	}
 
+	// Visiting a sibling derived can allocate `seen`, but doesn't make a direct dependency indirect.
+	var status = seen === undefined ? DIRTY : MAYBE_DIRTY;
+
 	for (var i = 0; i < reactions.length; i++) {
 		var reaction = reactions[i];
 
@@ -457,7 +460,7 @@ function schedule_possible_effect_self_invalidation(value, effect, seen) {
 
 			schedule_possible_effect_self_invalidation(derived, effect, seen);
 		} else if (effect === reaction) {
-			Batch.ensure().schedule(effect, seen === undefined ? DIRTY : MAYBE_DIRTY);
+			Batch.ensure().schedule(effect, status);
 		}
 	}
 }

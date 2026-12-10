@@ -11,6 +11,7 @@ import {
 } from 'svelte';
 import { createRenderer } from 'svelte/renderer';
 import { render } from 'svelte/server';
+import type { HTMLAnchorAttributes, HTMLButtonAttributes } from 'svelte/elements';
 
 SvelteComponent.element === HTMLElement;
 
@@ -389,6 +390,9 @@ render(functionComponent, {
 		readonly: 1
 	}
 });
+
+// See https://github.com/sveltejs/language-tools/pull/3267
+type GiantUnion = Component<HTMLButtonAttributes | HTMLAnchorAttributes, {}, 'class'>;
 
 // --------------------------------------------------------------------------- *.svelte components
 

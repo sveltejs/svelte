@@ -99,6 +99,17 @@ export function event_handler_invalid(handler, suggestion) {
 }
 
 /**
+ * `flushSync` is a no-op while updates are being processed. Its callback will still run, but pending updates will not be flushed by this call
+ */
+export function flush_sync_ignored() {
+	if (DEV) {
+		console.warn(`%c[svelte] flush_sync_ignored\n%c\`flushSync\` is a no-op while updates are being processed. Its callback will still run, but pending updates will not be flushed by this call\nhttps://svelte.dev/e/flush_sync_ignored`, bold, normal);
+	} else {
+		console.warn(`https://svelte.dev/e/flush_sync_ignored`);
+	}
+}
+
+/**
  * Expected to find a hydratable with key `%key%` during hydration, but did not.
  * @param {string} key
  */
