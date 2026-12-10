@@ -457,8 +457,7 @@ function schedule_possible_effect_self_invalidation(value, effect, seen) {
 
 			schedule_possible_effect_self_invalidation(derived, effect, seen);
 		} else if (effect === reaction) {
-			var batch = /** @type {Batch} */ (current_batch);
-			batch.schedule(effect, seen === undefined ? DIRTY : MAYBE_DIRTY);
+			Batch.ensure().schedule(effect, seen === undefined ? DIRTY : MAYBE_DIRTY);
 		}
 	}
 }

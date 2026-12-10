@@ -357,7 +357,7 @@ it.each([false, true])(
 );
 
 it.each([false, true])(
-	'does not finish the outer batch during a nested effect flush (async: %s)',
+	'does not rerun an in-progress effect during a nested flush (async: %s)',
 	(async) => {
 		if (!async) disable_async_mode_flag();
 		const trigger = state(false);
@@ -397,7 +397,7 @@ it.each([false, true])(
 	}
 );
 
-it('leaves earlier deferred batches alone during a nested effect flush', () => {
+it('flushes earlier ready batches during a nested effect flush', () => {
 	const pending = state(false);
 	const trigger = state(false);
 	const nested = state(false);
@@ -421,14 +421,14 @@ it('leaves earlier deferred batches alone during a nested effect flush', () => {
 			if (get(trigger)) {
 				finish();
 				flushSync(() => set(nested, true));
-				assert.deepEqual(log, ['nested']);
+				assert.deepEqual(log, ['earlier commit', 'nested']);
 				log.push('after flush');
 			}
 		});
 	});
 	flushSync();
 	flushSync(() => set(trigger, true));
-	assert.deepEqual(log, ['nested', 'after flush', 'earlier commit']);
+	assert.deepEqual(log, ['earlier commit', 'nested', 'after flush']);
 });
 
 it('preserves the outer view of earlier pending writes during a nested flush', () => {
@@ -462,7 +462,7 @@ it('preserves the outer view of earlier pending writes during a nested flush', (
 	flushSync();
 });
 
-it('does not fold intersecting pending batches into deeply nested flushes', () => {
+it('merges intersecting pending batches during deeply nested flushes', () => {
 	const pending = state(false);
 	const count = state(0);
 	const hidden = state(0);
@@ -507,9 +507,10 @@ it('does not fold intersecting pending batches into deeply nested flushes', () =
 	flushSync();
 	log.length = 0;
 	flushSync(() => set(trigger, true));
-	assert.deepEqual(log, [[2, 0]]);
+	assert.deepEqual(log, []);
 	finish();
 	flushSync();
+	assert.deepEqual(log, [[2, 1]]);
 });
 
 it('preserves descendant writes when a nested traversal throws before committing', () => {
@@ -614,7 +615,7 @@ it.each([false, true])(
 	}
 );
 
-it('resumes deferred flush notifications when the outer effect throws', async () => {
+it('commits earlier ready work before the outer effect throws', async () => {
 	const pending = state(false);
 	const trigger = state(false);
 	const log: string[] = [];
@@ -636,7 +637,7 @@ it('resumes deferred flush notifications when the outer effect throws', async ()
 				fail = false;
 				finish();
 				flushSync();
-				assert.deepEqual(log, []);
+				assert.deepEqual(log, ['earlier commit']);
 				throw new Error('outer effect');
 			}
 		});
