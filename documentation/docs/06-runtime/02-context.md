@@ -165,6 +165,48 @@ Svelte will warn you if you get it wrong.
 
 Similarly, to pass primitive values through context, use functions as described in [Passing state into functions]($state#Passing-state-into-functions).
 
+This also works when the value comes from a [bindable prop]($bindable). Set a function in context during initialization, then call it when reading the current value. Calling the function during rendering lets the child react when the prop changes.
+
+<!-- codeblock:start {"title":"Context with a bindable prop"} -->
+```svelte
+<!--- file: App.svelte --->
+<script>
+	import Counter from './Counter.svelte';
+
+	let count = $state(0);
+</script>
+
+<Counter bind:count />
+<p>Parent count: {count}</p>
+```
+
+```svelte
+<!--- file: Counter.svelte --->
+<script>
+	import { setContext } from 'svelte';
+	import Count from './Count.svelte';
+
+	let { count = $bindable(0) } = $props();
+	setContext('get-count', () => count);
+</script>
+
+<button onclick={() => count++}>increment</button>
+<Count />
+```
+
+```svelte
+<!--- file: Count.svelte --->
+<script>
+	import { getContext } from 'svelte';
+
+	/** @type {() => number} */
+	const getCount = getContext('get-count');
+</script>
+
+<p>Context count: {getCount()}</p>
+```
+<!-- codeblock:end -->
+
 ## Mounting components with context
 
 To mount a component with specific context, create a wrapper component that sets the context before rendering the component. This is useful for [component tests](testing#Unit-and-component-tests-with-Vitest-Component-testing), or any other scenario that needs to provide context through `mount`. As of version 5.49, you can do this sort of thing:
