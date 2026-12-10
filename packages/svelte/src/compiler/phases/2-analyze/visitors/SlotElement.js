@@ -36,7 +36,14 @@ export function SlotElement(node, context) {
 		}
 	}
 
-	context.state.analysis.slot_names.set(name, node);
+	const { analysis } = context.state;
+	const ce = analysis.custom_element;
+	if (analysis.css.ast && ce && (typeof ce !== 'object' || ce.shadow !== 'none')) {
+		node.metadata.path = [...context.path];
+		analysis.native_slots.push(node);
+	}
+
+	analysis.slot_names.set(name, node);
 
 	context.next();
 }

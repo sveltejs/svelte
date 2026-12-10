@@ -74,6 +74,7 @@ export interface ComponentAnalysis extends Analysis {
 	template: Template;
 	/** Used for CSS pruning and scoping */
 	elements: Array<AST.RegularElement | AST.SvelteElement>;
+	native_slots: AST.SlotElement[];
 	runes: boolean;
 	maybe_runes: boolean;
 	tracing: boolean;
