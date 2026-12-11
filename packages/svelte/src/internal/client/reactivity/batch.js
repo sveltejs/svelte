@@ -221,6 +221,11 @@ let traversal_version = 0;
  * Stacks of active `#traverse` passes (`active_version_stack` is strictly increasing),
  * so a nested `ROOT_EFFECT` detached mid-traversal — including during a re-entrant
  * `flushSync` — is enqueued onto every enclosing pass that still has pending work in it.
+ *
+ * TODO once non-async mode is removed and `flushSync` is a no-op during traversal,
+ * re-entrant `#traverse` can't happen: replace both stacks and the loop in
+ * `enqueue_detached_root` with a single `active_roots` variable and
+ * `if (active_roots !== null && effect.wv === traversal_version) active_roots.push(effect)`.
  * @type {Effect[][]}
  */
 const active_roots_stack = [];
@@ -928,6 +933,8 @@ export class Batch {
 	#traverse(root, effects, render_effects, version) {
 		// Decrement to `version - 1` rather than `0` so an inner re-entrant traversal
 		// (`v2 > v1`) consumes its own root stamp without erasing an enclosing pass's `v1`.
+		// TODO once non-async mode is removed and `flushSync` is a no-op during traversal,
+		// this (and the nested `ROOT_EFFECT` assignment below) can be simplified to `0`.
 		root.wv = version - 1;
 
 		var effect = root.first;
@@ -937,6 +944,8 @@ export class Batch {
 			var is_branch = (flags & (BRANCH_EFFECT | ROOT_EFFECT)) !== 0;
 			// Use `<` rather than `!==` so a nested re-entrant traversal stamping a shared
 			// ancestor branch with `v2 > v1` does not hide pending `v1` descendants from the outer pass.
+			// TODO once non-async mode is removed and `flushSync` is a no-op during traversal,
+			// this can be simplified to `effect.wv !== version`.
 			var is_skippable_branch = is_branch && effect.wv < version;
 
 			// (eager effects run in the real world, see `flush_eager_effects`, not in the view of the batch)

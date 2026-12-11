@@ -3183,6 +3183,7 @@ describe('signals', () => {
 		}
 	});
 
+	// TODO remove these two tests once non-async mode is removed and `flushSync` is a no-op during traversal
 	it('re-entrant flushSync during traversal does not strand sibling updates under a shared branch', () => {
 		push({}, true);
 
