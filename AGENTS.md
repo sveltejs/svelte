@@ -50,4 +50,4 @@ When authoring pull request comments, don't include things like a 'Test plan' se
 
 ## Brevity
 
-Similarly, when don't litter chats with 'Verified:' checklists of which tests and checks you ran. You are trusted to complete the appropriate verification steps without reporting them.
+Similarly, don't litter chats with 'Verified:' checklists of which tests and checks you ran. You are trusted to complete the appropriate verification steps without reporting them.
