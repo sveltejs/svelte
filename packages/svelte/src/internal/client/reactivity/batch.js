@@ -52,7 +52,7 @@ import {
 	eager_effects_deferred,
 	flush_eager_effects,
 	source,
-	update
+	increment
 } from './sources.js';
 import { eager_effect, eager_effects_used, teardown, unlink_effect } from './effects.js';
 import { UNINITIALIZED } from '../../../constants.js';
@@ -1982,7 +1982,7 @@ function eager_flush() {
 		const eager = eager_versions;
 		eager_versions = [];
 		for (const version of eager) {
-			update(version);
+			increment(version);
 		}
 	});
 }
