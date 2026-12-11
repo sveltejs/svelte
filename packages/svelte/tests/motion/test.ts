@@ -110,6 +110,18 @@ describe('motion', () => {
 			raf.tick(1);
 			assert.equal(boolean.current, true);
 		});
+
+		it('sets immediately when initialized with a `null`-ish value and a non-zero duration', () => {
+			for (const initial of [undefined, null]) {
+				raf.reset();
+				const size = new Tween(initial as unknown as number);
+
+				size.set(10);
+
+				raf.tick(1);
+				assert.equal(size.current, 10);
+			}
+		});
 	});
 
 	it('updates correctly when initialized with a `null`-ish value', () => {
