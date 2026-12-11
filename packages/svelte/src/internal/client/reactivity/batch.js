@@ -485,6 +485,13 @@ export class Batch {
 	}
 
 	/**
+	 * Sync mode only (remove once non-async mode is removed)
+	 */
+	get has_skipped_branches() {
+		return this.#skipped_branches.size > 0;
+	}
+
+	/**
 	 * Like `unskip_effect`, for a branch that was just created offscreen while this batch is processed.
 	 * Its effects ran in this batch's view of the world when they were created, so there's nothing to re-validate
 	 * TODO can we skip revalidation in `unskip_effect` in more cases, by detecting whether things changed
