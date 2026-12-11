@@ -2171,6 +2171,10 @@ export function fork(fn) {
 
 	return {
 		commit: async () => {
+			if (active_effect !== null || is_flush_blocked()) {
+				e.fork_timing();
+			}
+
 			if (committed) {
 				await settled;
 				return;
