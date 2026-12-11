@@ -127,10 +127,13 @@ const visitors = {
 	ClassBody(node, context) {
 		const body = [];
 		for (const _child of node.body) {
+			// index signatures, abstract fields and method overload signatures are type-only
+			if (_child.type === 'TSIndexSignature') continue;
+			if (_child.type === 'PropertyDefinition' && (_child.declare || _child.abstract)) continue;
+			if (_child.type === 'MethodDefinition' && _child.value.type === 'TSDeclareMethod') continue;
+
 			const child = context.visit(_child);
-			if (child.type !== 'PropertyDefinition' || !child.declare) {
-				body.push(child);
-			}
+			body.push(child);
 		}
 		return {
 			...node,
