@@ -269,15 +269,7 @@ Since event handlers are just functions, you can create your own wrappers as nec
 <button onclick={once(preventDefault(handler))}>...</button>
 ```
 
-There are three modifiers — `capture`, `passive` and `nonpassive` — that can't be expressed as wrapper functions, since they need to be applied when the event handler is bound rather than when it runs.
-
-For `capture`, we add the modifier to the event name:
-
-```svelte
-<button onclickcapture={...}>...</button>
-```
-
-For `self`, check whether the event started on the element that owns the handler. The following handler runs its action for a click on the button itself, while a click on the nested span leaves it alone.
+For `self`, compare `event.target` with `event.currentTarget`. This handler logs clicks on the button itself:
 
 ```svelte
 <button onclick={(event) => {
@@ -289,7 +281,15 @@ For `self`, check whether the event started on the element that owns the handler
 </button>
 ```
 
-If you need to set the [`passive`](https://developer.mozilla.org/en-US/docs/Web/API/EventTarget/addEventListener#using_passive_listeners) option explicitly, use an [action](use) with [`on`](svelte-events#on). Return the cleanup function as the action's `destroy` method.
+There are three modifiers — `capture`, `passive` and `nonpassive` — that can't be expressed as wrapper functions, since they need to be applied when the event handler is bound rather than when it runs.
+
+For `capture`, we add the modifier to the event name:
+
+```svelte
+<button onclickcapture={...}>...</button>
+```
+
+If you need to set the [`passive`](https://developer.mozilla.org/en-US/docs/Web/API/EventTarget/addEventListener#using_passive_listeners) option explicitly, use an [attachment](@attach) with [`on`](svelte-events#on). Return the cleanup function from `on` so Svelte removes the listener when the attachment is destroyed.
 
 ```svelte
 <script>
@@ -297,13 +297,11 @@ If you need to set the [`passive`](https://developer.mozilla.org/en-US/docs/Web/
 
 	/** @param {HTMLElement} node */
 	function listenForWheel(node) {
-		return {
-			destroy: on(node, 'wheel', (event) => console.log(event.deltaY), { passive: true })
-		};
+		return on(node, 'wheel', (event) => console.log(event.deltaY), { passive: true });
 	}
 </script>
 
-<div use:listenForWheel>Scroll here</div>
+<div {@attach listenForWheel}>Scroll here</div>
 ```
 
 ### Multiple event handlers
