@@ -367,7 +367,10 @@ export function prop(props, key, flags, fallback) {
 					// If the parent is not in runes mode, we need to notify on mutation, too, that the prop
 					// has changed because the parent will not be able to detect the change otherwise.
 					if (!runes || !mutation || legacy_parent || is_store_sub) {
-						/** @type {Function} */ (setter)(mutation ? getter() : value);
+						// if notifying the parent because of a mutation, read the current value
+						// untracked so the reaction that performed the mutation doesn't
+						// subscribe to the property it just wrote to
+						/** @type {Function} */ (setter)(mutation ? untrack(getter) : value);
 					}
 
 					return value;

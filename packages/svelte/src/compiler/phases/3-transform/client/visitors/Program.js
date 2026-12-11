@@ -1,4 +1,4 @@
-/** @import { Expression, ImportDeclaration, MemberExpression, Node, Program } from 'estree' */
+/** @import { Expression, ImportDeclaration, MemberExpression, Node, Pattern, Program } from 'estree' */
 /** @import { ComponentContext } from '../types' */
 import { build_getter, is_prop_source } from '../utils.js';
 import * as b from '#compiler/builders';
@@ -108,8 +108,44 @@ export function Program(node, context) {
 					assign: (node, value) => b.call(node, value),
 					mutate: (node, value) => {
 						if (binding.kind === 'bindable_prop') {
-							// only necessary for interop with legacy parent bindings
-							return b.call(node, value, b.true);
+							// Only necessary for interop with legacy parent bindings. Read the
+							// object untracked so that notifying the parent doesn't cause the
+							// current reaction to re-run (and potentially loop forever).
+							const untracked = b.call('$.untrack', node);
+
+							/**
+							 * @param {Expression} expression
+							 * @returns {Expression}
+							 */
+							const replace = (expression) => {
+								if (expression.type === 'MemberExpression') {
+									return {
+										...expression,
+										object: replace(/** @type {Expression} */ (expression.object))
+									};
+								}
+
+								if (
+									expression.type === 'CallExpression' &&
+									expression.callee.type === 'Identifier' &&
+									expression.callee.name === node.name &&
+									expression.arguments.length === 0
+								) {
+									return untracked;
+								}
+
+								return expression;
+							};
+
+							const mutation =
+								value.type === 'AssignmentExpression'
+									? {
+											...value,
+											left: /** @type {Pattern} */ (replace(/** @type {Expression} */ (value.left)))
+										}
+									: { ...value, argument: replace(value.argument) };
+
+							return b.call(node, mutation, b.true);
 						}
 
 						return value;
