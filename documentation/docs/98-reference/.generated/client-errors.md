@@ -171,7 +171,7 @@ Cannot commit a fork that was already discarded
 ### fork_timing
 
 ```
-Cannot create a fork inside an effect or when state changes are pending
+Cannot create or commit a fork inside an effect or when state changes are pending
 ```
 
 ### get_abort_signal_after_await

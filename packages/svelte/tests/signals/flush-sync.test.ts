@@ -359,3 +359,75 @@ it('restores the active effect after a branch throws', () => {
 		check_flush({ blocked: false });
 	});
 });
+
+it('rejects fork().commit() inside effects, deriveds, block traversal, teardowns, and forks', async () => {
+	const value = state(0);
+	const trigger = state(0);
+	const f = fork(() => set(value, 1));
+	const attempts: Array<{ context: string; result: Promise<unknown> }> = [];
+	const record = (context: string) => {
+		attempts.push({
+			context,
+			result: f.commit().then(
+				() => null,
+				(e) => e
+			)
+		});
+	};
+
+	try {
+		const d = derived(() => {
+			if (get(trigger) === 1) {
+				record('derived');
+			}
+			return get(trigger);
+		});
+
+		const destroy = root(() => {
+			user_pre_effect(() => {
+				if (get(trigger) === 1) record('pre_effect');
+			});
+
+			render_effect(() => {
+				get(d);
+				if (get(trigger) === 1) record('render_effect');
+			});
+
+			block(() => {
+				if (get(trigger) === 1) record('block');
+			});
+
+			user_effect(() => {
+				if (get(trigger) === 1) record('user_effect');
+				return () => {
+					if (get(trigger) === 1) record('teardown');
+				};
+			});
+		});
+
+		flushSync();
+		flushSync(() => set(trigger, 1));
+		destroy();
+
+		const other = fork(() => {
+			record('fork');
+		});
+		other.discard();
+
+		assert.deepEqual(
+			attempts.map((a) => a.context),
+			['block', 'pre_effect', 'derived', 'render_effect', 'user_effect', 'teardown', 'fork']
+		);
+
+		for (const attempt of attempts) {
+			assert.match(String(await attempt.result), /fork_timing/, attempt.context);
+		}
+
+		// The rejected attempts must not have committed the fork; committing outside still works
+		assert.equal(get(value), 0);
+		await f.commit();
+		assert.equal(get(value), 1);
+	} finally {
+		f.discard();
+	}
+});

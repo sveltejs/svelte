@@ -298,12 +298,12 @@ export function fork_discarded() {
 }
 
 /**
- * Cannot create a fork inside an effect or when state changes are pending
+ * Cannot create or commit a fork inside an effect or when state changes are pending
  * @returns {never}
  */
 export function fork_timing() {
 	if (DEV) {
-		const error = new Error(`fork_timing\nCannot create a fork inside an effect or when state changes are pending\nhttps://svelte.dev/e/fork_timing`);
+		const error = new Error(`fork_timing\nCannot create or commit a fork inside an effect or when state changes are pending\nhttps://svelte.dev/e/fork_timing`);
 
 		error.name = 'Svelte error';
 
