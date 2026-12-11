@@ -8,6 +8,7 @@ import { is_ignored, custom_renderer } from '../../../../../state.js';
 import { is_event_attribute } from '../../../../../utils/ast.js';
 import * as b from '#compiler/builders';
 import { build_class_directives_object, build_style_directives_object } from '../RegularElement.js';
+import { is_empty_dom_attribute } from '../../../utils.js';
 import { build_expression, build_template_chunk, Memoizer } from './utils.js';
 
 /**
@@ -37,9 +38,11 @@ export function build_attribute_effect(
 
 	for (const attribute of attributes) {
 		if (attribute.type === 'Attribute') {
-			const { value } = build_attribute_value(attribute.value, context, (value, metadata) =>
-				memoizer.add(value, metadata)
-			);
+			const value = is_empty_dom_attribute(element, attribute)
+				? b.literal('')
+				: build_attribute_value(attribute.value, context, (value, metadata) =>
+						memoizer.add(value, metadata)
+					).value;
 
 			if (
 				is_event_attribute(attribute) &&

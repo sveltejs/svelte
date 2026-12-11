@@ -12,7 +12,29 @@ import { extract_identifiers } from '../../utils/ast.js';
 import check_graph_for_cycles from '../../utils/check_graph_for_cycles.js';
 import is_reference from 'is-reference';
 import { is_inspect_tag, set_scope } from '../scope.js';
-import { dev } from '../../state.js';
+import { custom_renderer, dev } from '../../state.js';
+import { is_custom_element_node } from '../nodes.js';
+import { is_dom_property, normalize_attribute } from '../../../utils.js';
+
+/**
+ * A bare DOM attribute has an empty string value. Properties and custom elements
+ * can receive a JavaScript boolean instead.
+ * @param {AST.RegularElement | AST.SvelteElement} element
+ * @param {AST.Attribute} attribute
+ */
+export function is_empty_dom_attribute(element, attribute) {
+	if (
+		attribute.value !== true ||
+		custom_renderer ||
+		element.type !== 'RegularElement' ||
+		is_custom_element_node(element)
+	) {
+		return false;
+	}
+
+	const name = normalize_attribute(attribute.name);
+	return !is_dom_property(name) && name !== 'class' && name !== 'style' && !name.startsWith('on');
+}
 
 /**
  * Match Svelte 4 behaviour by sorting ConstTag nodes in topological order
