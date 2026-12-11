@@ -43,6 +43,7 @@ import {
 	abort_record
 } from '../runtime.js';
 import * as e from '../errors.js';
+import * as w from '../warnings.js';
 import { flush_tasks, queue_micro_task } from '../dom/task.js';
 import { DEV } from 'esm-env';
 import { invoke_error_boundary } from '../error-handling.js';
@@ -59,7 +60,7 @@ import { set_signal_status, update_derived_status } from './status.js';
 import { invariant } from '../../shared/dev.js';
 import { OBSOLETE } from './deriveds.js';
 import { is_runes } from '../context.js';
-import { merge_target } from './async.js';
+import { current_runner, merge_target } from './async.js';
 
 /** @type {Batch | null} */
 export let first_batch = null;
@@ -265,16 +266,16 @@ export class Batch {
 	 * and append new ones by calling the functions added inside (if/each/key/etc) blocks.
 	 * Each callback maps to the writes that apply in the teardowns it causes, if it was added
 	 * while block effects re-ran eagerly (see `eager_block_writes`)
-	 * @type {Map<(batch: Batch) => void, Map<Value, BatchValue> | null>}
+	 * @type {Map<(batch: Batch) => void, Map<Value, BatchValue> | null> | null}
 	 */
-	#commit_callbacks = new Map();
+	#commit_callbacks = null;
 
 	/**
 	 * If a fork is discarded, we need to destroy any effects that are no longer needed
 	 * (see `#commit_callbacks`)
-	 * @type {Map<(batch: Batch) => void, Map<Value, BatchValue> | null>}
+	 * @type {Map<(batch: Batch) => void, Map<Value, BatchValue> | null> | null}
 	 */
-	#discard_callbacks = new Map();
+	#discard_callbacks = null;
 
 	/**
 	 * Async effects that are currently in flight
@@ -649,13 +650,21 @@ export class Batch {
 				try {
 					this.#traverse(root, effects, render_effects);
 				} catch (e) {
+					const is_deferred = this.#is_deferred();
+
+					if (is_deferred) {
+						// Preserve scheduled effects before resetting the root clears their status.
+						this.#defer_effects(this.#scheduled);
+						this.#scheduled = [];
+					}
+
 					reset_branch(root, true);
 					// If there's no async work left, this branch is now dead and needs
 					// to be discarded to not become a zombie that is never cleaned up.
 					// See https://github.com/sveltejs/svelte/issues/18221#issuecomment-4497918414
 					// for a (non-minimal) reproduction that demonstrates a case where this is necessary
 					// to not get follow-up false-positives via "batch has scheduled roots" invariant errors.
-					if (!this.#is_deferred()) this.discard();
+					if (!is_deferred) this.discard();
 					throw e;
 				}
 			}
@@ -929,6 +938,10 @@ export class Batch {
 	 * @param {Batch} batch
 	 */
 	#merge(batch) {
+		if (DEV) {
+			invariant(batch.#scheduled.length === 0, 'Batch has scheduled effects');
+		}
+
 		for (const target of batch.merge_requests) this.merge_requests.add(target);
 		batch.merge_requests.clear();
 
@@ -1225,9 +1238,7 @@ export class Batch {
 				// this batch is now obsolete and can be discarded
 				batch.discard();
 			} else if (sources.length > 0) {
-				// The microtask queue can contain the batch already scheduled to run right
-				// after this one is finished, so throwing the invariant would be wrong here.
-				if (DEV && !batch.#decrement_queued) {
+				if (DEV) {
 					invariant(batch.#scheduled.length === 0, 'Batch has scheduled effects');
 				}
 
@@ -1291,12 +1302,18 @@ export class Batch {
 
 	/** @param {(batch: Batch) => void} fn */
 	oncommit(fn) {
-		this.#commit_callbacks.set(fn, eager_block_writes?.size ? eager_block_writes : null);
+		(this.#commit_callbacks ??= new Map()).set(
+			fn,
+			eager_block_writes?.size ? eager_block_writes : null
+		);
 	}
 
 	/** @param {(batch: Batch) => void} fn */
 	ondiscard(fn) {
-		this.#discard_callbacks.set(fn, eager_block_writes?.size ? eager_block_writes : null);
+		(this.#discard_callbacks ??= new Map()).set(
+			fn,
+			eager_block_writes?.size ? eager_block_writes : null
+		);
 	}
 
 	/**
@@ -1306,9 +1323,11 @@ export class Batch {
 	 * run's view, like they would have during the run: of the values that the current teardown context
 	 * reverts, the writes of the effects that ran before the one whose writes caused the run are restored.
 	 * Callbacks run untracked, because a batch can commit while an effect runs (e.g. one that calls `flushSync`)
-	 * @param {Map<(batch: Batch) => void, Map<Value, BatchValue> | null>} callbacks
+	 * @param {Map<(batch: Batch) => void, Map<Value, BatchValue> | null> | null} callbacks
 	 */
 	#run_callbacks(callbacks) {
+		if (callbacks === null || callbacks.size === 0) return;
+
 		untrack(() => {
 			for (const [fn, writes] of callbacks) {
 				if (writes === null) {
@@ -1503,39 +1522,45 @@ export class Batch {
 	}
 
 	/**
-	 * Schedule `effect` to be (re-)validated when this batch is processed. Its status only applies right
-	 * away if this is the batch that the current flush processes (next), or if a reaction is running (which
-	 * may have read what changed). Otherwise, whether an effect is dirty depends on this batch's view of the
-	 * world, so other batches (which may be processed first) mustn't see it: it is kept with this batch until
-	 * it is processed, and then checked against the exact versions of its dependencies (i.e. MAYBE_DIRTY)
+	 * Schedule `effect` to be (re-)validated when this batch is processed.
 	 * @param {Effect} effect
 	 * @param {number} status DIRTY or MAYBE_DIRTY
 	 */
 	schedule(effect, status) {
 		last_scheduled_effect = effect;
 
-		// While another batch is committed, effects that this batch's writes affect (other than the one
-		// that is running, i.e. writing) wait for it to be processed, rather than running as part of that commit.
-		// They may still run as part of it (for that batch's reasons) and see the write, so versions decide — unless
-		// the effect is running, in which case it would record the version it didn't see (see `update_dependencies`)
-		if (view_batch !== null && view_batch !== this && effect !== active_reaction) {
-			this.#add_dirty_effect(
-				effect,
-				(effect.f & REACTION_IS_UPDATING) !== 0 ? status : MAYBE_DIRTY
-			);
+		// 1. Actively processing this batch, or a running reaction invalidating itself
+		//    in the next (unstarted) batch — apply status immediately so `update_dependencies`
+		//    and `$inspect.trace` observe `DIRTY`.
+		if (
+			processing_batch === this ||
+			(!this.started && !this.is_fork && effect === active_reaction)
+		) {
+			this.#add(effect, status);
 			return;
 		}
 
-		if (processing_batch !== this && active_reaction === null) {
-			if (this.prev !== null || this.next !== null || this.is_fork) {
-				this.#add_dirty_effect(effect, MAYBE_DIRTY);
-				return;
-			}
+		// 2. Fast path for the common single-batch sync case: no other batches or active view,
+		//    so we can skip the `#unprocessed` Map round-trip.
+		if (
+			!this.started &&
+			!this.is_fork &&
+			this.prev === null &&
+			this.next === null &&
+			view_batch === null
+		) {
+			this.#add(effect, status);
+			return;
+		}
 
+		// 3. Outside active traversal, dependency versions decide unless the effect is
+		//    currently mid-run (otherwise `update_dependencies` would record the new version).
+		if ((effect.f & REACTION_IS_UPDATING) === 0) {
 			status = MAYBE_DIRTY;
 		}
 
-		this.#add(effect, status);
+		// 4. Any started (deferred) batch, fork, or concurrent-batch case: keep private until processed.
+		this.#add_dirty_effect(effect, status);
 	}
 
 	/**
@@ -1658,14 +1683,48 @@ export function set_before_effects(fn) {
 	before_effects = fn;
 }
 
+/** Whether a synchronous drain would interrupt unfinished runtime work. */
+function is_flush_blocked() {
+	// A derived read inside an ordinary effect is still a disallowed context.
+	var reaction = active_reaction ?? active_effect;
+
+	while (reaction !== null && (reaction.f & ROOT_EFFECT) !== 0) {
+		reaction = /** @type {Effect} */ (reaction).parent;
+	}
+
+	return (
+		(reaction !== null && (reaction.f & EFFECT) === 0) ||
+		collected_effects !== null ||
+		current_runner !== null ||
+		current_batch?.is_fork ||
+		is_destroying_effect
+	);
+}
+
 /**
  * Synchronously flush any pending updates.
  * Returns void if no callback is provided, otherwise returns the result of calling the callback.
+ * During guarded runtime phases, the callback runs without draining pending work.
  * @template [T=void]
  * @param {(() => T) | undefined} [fn]
  * @returns {T}
  */
 export function flushSync(fn) {
+	// async mode only to prevent breaking change in sync mode
+	if ((DEV || async_mode_flag) && is_flush_blocked()) {
+		if (DEV) w.flush_sync_ignored();
+		if (async_mode_flag) return /** @type {T} */ (fn?.());
+	}
+
+	return flush_sync(fn);
+}
+
+/**
+ * @template [T=void]
+ * @param {(() => T) | undefined} [fn]
+ * @returns {T}
+ */
+function flush_sync(fn) {
 	var was_flushing_sync = is_flushing_sync;
 	// e.g. flushSync during effect flushing phase - we gotta restore the view_batch afterwards in that case
 	var previous_view_batch = view_batch !== current_batch ? view_batch : null;
@@ -1675,7 +1734,7 @@ export function flushSync(fn) {
 		var result;
 
 		if (fn) {
-			flushSync(); // flush anything pending through the while loop below
+			flush_sync(); // flush anything pending through the while loop below
 
 			result = fn();
 		}
@@ -1941,17 +2000,26 @@ function eager_flush() {
 var version_map = new Map();
 
 /**
+ * Whether we are currently evaluating a `$state.eager(...)` expression
+ */
+export var is_eager = false;
+
+/**
  * Implementation of `$state.eager(fn())`
  * @template T
  * @param {() => T} fn
  * @returns {T}
  */
 export function eager(fn) {
-	var initial = true;
-	var value = /** @type {T} */ (undefined);
-
 	if (active_reaction === null) {
-		return fn();
+		var was_eager = is_eager;
+
+		try {
+			is_eager = true;
+			return in_real_world(fn);
+		} finally {
+			is_eager = was_eager;
+		}
 	}
 
 	let parent = active_reaction;
@@ -1971,7 +2039,10 @@ export function eager(fn) {
 
 	// evaluate in the real world — including recording the versions of the dependencies,
 	// so that the eager effect is dirty-checked correctly later (see `flush_eager_effects`)
-	in_real_world(() => {
+	return in_real_world(() => {
+		var initial = true;
+		var value = /** @type {T} */ (undefined);
+
 		eager_effect(() => {
 			if (initial) {
 				// the first time this runs, we create an eager effect
@@ -1989,16 +2060,16 @@ export function eager(fn) {
 
 			eager_versions.push(version);
 		});
+
+		initial = false;
+		return value;
 	});
-
-	initial = false;
-
-	return value;
 }
 
 /**
  * Run `fn` with the real world (i.e. the latest values) as the active view, regardless of which batch is active
- * @param {() => void} fn
+ * @template T
+ * @param {() => T} fn
  */
 export function in_real_world(fn) {
 	var previous_batch_values = batch_values;
@@ -2009,7 +2080,7 @@ export function in_real_world(fn) {
 	batch_values = view_cache = view_batch = null;
 
 	try {
-		fn();
+		return fn();
 	} finally {
 		batch_values = previous_batch_values;
 		view_cache = previous_view_cache;
@@ -2062,7 +2133,7 @@ export function fork(fn) {
 		e.experimental_async_required('fork');
 	}
 
-	if (active_effect !== null || current_batch?.is_fork) {
+	if (active_effect !== null || is_flush_blocked()) {
 		e.fork_timing();
 	}
 
