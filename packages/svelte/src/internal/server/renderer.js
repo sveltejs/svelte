@@ -529,6 +529,7 @@ export class Renderer {
 	 * @param {() => void} fn
 	 */
 	on_destroy(fn) {
+		this.global.may_have_cleanup = true;
 		(this.#on_destroy ??= []).push(fn);
 	}
 
@@ -554,6 +555,9 @@ export class Renderer {
 				"invariant: A renderer cannot switch modes. If you're seeing this, there's a compiler bug. File an issue!"
 			);
 		}
+
+		// Adopted children can register callbacks against a different render state.
+		if (this.global !== other.global) this.global.may_have_cleanup = true;
 
 		this.local = other.local;
 		this.#out = other.#out.map((item, i) => {
@@ -618,6 +622,8 @@ export class Renderer {
 	 * @param {boolean} suppress_errors so callback errors on a failed render do not mask the render error
 	 */
 	#run_on_destroy(suppress_errors) {
+		if (!this.global.may_have_cleanup) return;
+
 		let first_error;
 		let has_error = false;
 
@@ -944,6 +950,8 @@ export class Renderer {
 }
 
 export class SSRState {
+	may_have_cleanup = false;
+
 	/** @readonly @type {Csp & { script_hashes: Sha256Source[] }} */
 	csp;
 
