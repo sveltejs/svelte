@@ -47,3 +47,7 @@ Most commonly, new tests will go in the `runtime-runes` suite. Observe the conve
 ## Pull requests
 
 When authoring pull request comments, don't include things like a 'Test plan' section or a list of completed checks such as `pnpm lint`. That's what CI is for. Repeating it is noisy and unnecessary.
+
+## Brevity
+
+Similarly, don't litter chats with 'Verified:' checklists of which tests and checks you ran. You are trusted to complete the appropriate verification steps without reporting them.
