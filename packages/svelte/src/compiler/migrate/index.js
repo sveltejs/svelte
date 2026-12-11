@@ -1228,11 +1228,10 @@ const template = {
 			state.str.overwrite(node.end - node.name.length - 1, node.end - 1, expression);
 		}
 		let this_pos = state.str.original.lastIndexOf('this', node.expression.start);
-		while (!state.str.original.charAt(this_pos - 1).trim()) this_pos--;
 		let end_pos = state.str.original.indexOf('}', node.expression.end) + 1;
 		// remove the closing quote of a quoted value, like `this="{Component}"`
 		if (/['"]/.test(state.str.original[end_pos])) end_pos++;
-		state.str.remove(this_pos, end_pos);
+		remove_attribute(state, node, this_pos, end_pos);
 	},
 	SvelteFragment(node, { state, path, next }) {
 		migrate_slot_usage(node, path, state);
@@ -1439,6 +1438,32 @@ const template = {
 };
 
 /**
+ * @param {State} state
+ * @param {AST.ElementLike} node
+ * @param {number} start
+ * @param {number} end
+ */
+function remove_attribute(state, node, start, end) {
+	const original_start = start;
+	const source = state.str.original;
+	const suffix = state.str.slice(end, node.fragment.nodes[0]?.start ?? node.end);
+
+	// Check the current suffix, since another transform may already have removed attributes.
+	// Keep a separator if the next token doesn't provide one of its own.
+	if (/[\s>]/.test(suffix[0]) || suffix.startsWith('/>')) {
+		while (start > 0 && /\s/.test(source[start - 1])) start--;
+
+		// A newline after a line comment is significant, even inside a tag.
+		const comment = state.analysis.comments.find(
+			(comment) => comment.type === 'Line' && comment.end >= start && comment.end < original_start
+		);
+		if (comment) start = comment.end + 1;
+	}
+
+	state.str.remove(start, end);
+}
+
+/**
  * @param {AST.RegularElement | AST.SvelteElement | AST.SvelteComponent | AST.Component | AST.SlotElement | AST.SvelteFragment} node
  * @param {AST.SvelteNode[]} path
  * @param {State} state
@@ -1517,11 +1542,7 @@ function migrate_slot_usage(node, path, state) {
 			end = attributes_to_remove[i].end;
 		}
 
-		if (/[\s>]/.test(state.str.original[end]) || state.str.original.startsWith('/>', end)) {
-			while (start > 0 && /\s/.test(state.str.original[start - 1])) start--;
-		}
-
-		state.str.remove(start, end);
+		remove_attribute(state, node, start, end);
 	}
 
 	if (node.type === 'SvelteFragment' && node.fragment.nodes.length > 0) {
