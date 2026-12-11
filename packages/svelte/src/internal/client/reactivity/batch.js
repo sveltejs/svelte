@@ -513,10 +513,6 @@ export class Batch {
 		this.#unskipped_branches.add(effect);
 	}
 
-	get has_skipped_branches() {
-		return this.#skipped_branches.size > 0;
-	}
-
 	/**
 	 * Sync mode only (remove once non-async mode is removed)
 	 */
