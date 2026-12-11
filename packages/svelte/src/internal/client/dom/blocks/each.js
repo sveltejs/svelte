@@ -51,7 +51,7 @@ import * as e from '../../errors.js';
 import { tag } from '../../dev/tracing.js';
 
 import { push_renderer, current_renderer, pop_renderer } from '../../custom-renderer/state.js';
-import { custom_renderers_flag } from '../../../flags/index.js';
+import { async_mode_flag, custom_renderers_flag } from '../../../flags/index.js';
 
 // When making substantive changes to this file, validate them with the each block stress test:
 // https://svelte.dev/playground/1972b2cf46564476ad8c8c6405b23b7b
@@ -506,6 +506,21 @@ export function each(node, flags, get_collection, get_key, render_fn, fallback_f
 				batch.ondiscard(discard);
 			} else {
 				commit(batch);
+
+				// Sync mode only (remove once non-async mode is removed): an earlier eager block run
+				// during `flush_queued_effects` ran with `defer = true` and may have skipped these branches
+				if (!async_mode_flag && batch !== null && batch.has_skipped_branches) {
+					for (const key of keys) {
+						var selected = items.get(key);
+						if (selected !== undefined) {
+							batch.unskip_effect(selected.e);
+						}
+					}
+
+					if (length === 0 && fallback !== null) {
+						batch.unskip_effect(fallback);
+					}
+				}
 			}
 		}
 

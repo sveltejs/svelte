@@ -23,7 +23,7 @@ import {
 } from '../operations.js';
 import { DEV } from 'esm-env';
 import { push_renderer, current_renderer, pop_renderer } from '../../custom-renderer/state.js';
-import { custom_renderers_flag } from '../../../flags/index.js';
+import { async_mode_flag, custom_renderers_flag } from '../../../flags/index.js';
 
 /**
  * @typedef {{ effect: Effect, fragment: DocumentFragment }} Branch
@@ -253,6 +253,15 @@ export class BranchManager {
 			}
 
 			this.#commit(batch);
+
+			// Sync mode only (remove once non-async mode is removed): an earlier eager block run
+			// during `flush_queued_effects` ran with `defer = true` and may have skipped this branch
+			if (!async_mode_flag && batch !== null && batch.has_skipped_branches) {
+				var selected = this.#onscreen.get(key);
+				if (selected !== undefined) {
+					batch.unskip_effect(selected);
+				}
+			}
 		}
 	}
 }
