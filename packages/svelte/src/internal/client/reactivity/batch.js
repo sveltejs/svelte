@@ -697,10 +697,8 @@ export class Batch {
 			active_roots_stack.push(roots);
 			active_version_stack.push(version);
 
-			let i = 0;
-
 			try {
-				for (; i < roots.length; i++) {
+				for (let i = 0; i < roots.length; i++) {
 					var root = roots[i];
 
 					if ((root.f & DESTROYED) !== 0) continue;
@@ -711,13 +709,24 @@ export class Batch {
 				const is_deferred = this.#is_deferred();
 
 				if (is_deferred) {
-					// Preserve scheduled effects before resetting the root clears their status.
+					// Preserve collected and scheduled effects before resetting the roots clears their status.
+					this.#defer_effects(render_effects);
+					this.#defer_effects(effects);
 					this.#defer_effects(this.#scheduled);
-					this.#scheduled = [];
-				}
+					this.#defer_effects(updates);
+				} else {
+					for (const effect of this.#scheduled) {
+						set_signal_status(effect, CLEAN);
+					}
 
-				for (let j = i; j < roots.length; j++) {
-					reset_branch(roots[j], 0);
+					for (const effect of updates) {
+						set_signal_status(effect, CLEAN);
+					}
+				}
+				this.#scheduled = [];
+
+				for (const root of roots) {
+					reset_branch(root, 0);
 				}
 				// If there's no async work left, this branch is now dead and needs
 				// to be discarded to not become a zombie that is never cleaned up.
