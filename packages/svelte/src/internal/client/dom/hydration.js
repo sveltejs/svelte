@@ -87,14 +87,15 @@ export function next(count = 1) {
  */
 export function skip_nodes(remove = true) {
 	var depth = 0;
+	/** @type {TemplateNode | null} */
 	var node = hydrate_node;
 
-	while (true) {
+	while (node !== null) {
 		if (node_type(node) === COMMENT_NODE) {
 			var data = get_node_value(node) ?? '';
 
 			if (data === HYDRATION_END) {
-				if (depth === 0) return node;
+				if (depth === 0) break;
 				depth -= 1;
 			} else if (
 				data === HYDRATION_START ||
@@ -108,10 +109,25 @@ export function skip_nodes(remove = true) {
 			}
 		}
 
-		var next = /** @type {TemplateNode} */ (get_next_sibling(node));
-		if (remove) remove_node(node);
-		node = next;
+		node = /** @type {TemplateNode | null} */ (get_next_sibling(node));
 	}
+
+	if (node === null) {
+		w.hydration_mismatch();
+		throw HYDRATION_ERROR;
+	}
+
+	// Confirm the block's end before removing nodes that may belong to something else.
+	if (remove) {
+		var current = hydrate_node;
+		while (current !== node) {
+			var next = /** @type {TemplateNode} */ (get_next_sibling(current));
+			remove_node(current);
+			current = next;
+		}
+	}
+
+	return node;
 }
 
 /**
