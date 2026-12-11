@@ -31,6 +31,13 @@ export class Parser {
 	 */
 	loose;
 
+	/**
+	 * Whether the component is rendered by a custom renderer. Those elements have no
+	 * meaning to Svelte, so HTML rules (implicit closing tags, void elements) don't apply
+	 * @type {boolean}
+	 */
+	custom_renderer = false;
+
 	/** */
 	index = 0;
 
@@ -80,13 +87,15 @@ export class Parser {
 	 * @param {string} template
 	 * @param {boolean} loose
 	 * @param {boolean} [ts] Force TypeScript parsing when checking for a missing `lang="ts"`
+	 * @param {boolean} [custom_renderer] Whether the default custom renderer applies to this component
 	 */
-	constructor(template, loose, ts = false) {
+	constructor(template, loose, ts = false, custom_renderer = false) {
 		if (typeof template !== 'string') {
 			throw new TypeError('Template must be a string');
 		}
 
 		this.loose = loose;
+		this.custom_renderer = custom_renderer;
 		this.template = template.trimEnd();
 		this.lf_only = has_lf_line_breaks_only(this.template);
 
@@ -378,12 +387,13 @@ export class Parser {
 /**
  * @param {string} template
  * @param {boolean} [loose]
+ * @param {boolean} [custom_renderer] Whether the default custom renderer applies to this component
  * @returns {AST.Root}
  */
-export function parse(template, loose = false) {
+export function parse(template, loose = false, custom_renderer = false) {
 	state.set_source(template);
 
-	const parser = new Parser(template, loose);
+	const parser = new Parser(template, loose, false, custom_renderer);
 	return parser.root;
 }
 

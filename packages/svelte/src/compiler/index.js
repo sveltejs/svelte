@@ -27,7 +27,14 @@ export function compile(source, options) {
 
 	const validated = validate_component_options(options, '');
 
-	let parsed = _parse(source);
+	// the parser needs to know whether HTML rules apply before it reads the template, so resolve
+	// the default renderer up front. `<svelte:options customRenderer>` overrides this as soon as
+	// the parser reaches it
+	const default_custom_renderer = validated.experimental.customRenderer({
+		filename: validated.filename
+	});
+
+	let parsed = _parse(source, false, typeof default_custom_renderer === 'string');
 
 	const {
 		customElement: customElementOptions,
@@ -40,7 +47,7 @@ export function compile(source, options) {
 	// (see `validate-options.js`). A string opts in to a specific renderer module, `null`
 	// opts out to plain DOM (while keeping the feature enabled) and an absent option inherits whatever
 	// the global option resolves to.
-	let custom_renderer_option = validated.experimental.customRenderer;
+	let custom_renderer_option = () => default_custom_renderer;
 
 	if (custom_renderer !== undefined) {
 		// the feature is a global compiler option — a component can only override the renderer it uses

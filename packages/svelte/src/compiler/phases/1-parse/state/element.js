@@ -4,6 +4,7 @@
 /** @import { Parser } from '../index.js' */
 import { is_void, REGEX_VALID_TAG_NAME } from '../../../../utils.js';
 import read_expression from '../read/expression.js';
+import { read_custom_renderer } from '../read/options.js';
 import { read_script } from '../read/script.js';
 import read_style from '../read/style.js';
 import { decode_character_references } from '../utils/html.js';
@@ -87,7 +88,7 @@ export default function element(parser) {
 		parser.allow_whitespace();
 		parser.eat('>', true);
 
-		if (is_void(name)) {
+		if (is_void(name) && !parser.custom_renderer) {
 			e.void_element_invalid_content(start);
 		}
 
@@ -211,7 +212,11 @@ export default function element(parser) {
 
 	parser.allow_whitespace();
 
-	if (parent.type === 'RegularElement' && closing_tag_omitted(parent.name, tag.name)) {
+	if (
+		parent.type === 'RegularElement' &&
+		!parser.custom_renderer &&
+		closing_tag_omitted(parent.name, tag.name)
+	) {
 		const end = parent.fragment.nodes[0]?.start ?? start;
 		w.element_implicitly_closed({ start: parent.start, end }, `<${tag.name}>`, `</${parent.name}>`);
 		parent.end = start;
@@ -367,9 +372,23 @@ export default function element(parser) {
 		return;
 	}
 
+	if (element.type === 'SvelteOptions') {
+		for (const attribute of element.attributes) {
+			if (attribute.type === 'Attribute' && attribute.name === 'customRenderer') {
+				const custom_renderer = read_custom_renderer(attribute);
+
+				// invalid values are reported by `read_options` once the component has been parsed
+				if (custom_renderer !== undefined) {
+					parser.custom_renderer = custom_renderer !== null;
+				}
+			}
+		}
+	}
+
 	parser.append(element);
 
-	const self_closing = parser.eat('/') || is_void(tag.name);
+	// a custom renderer defines its own elements, so `<input>` isn't necessarily void
+	const self_closing = parser.eat('/') || (!parser.custom_renderer && is_void(tag.name));
 	const closed = parser.eat('>', true, false);
 
 	// Loose parsing mode
