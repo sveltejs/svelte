@@ -11,7 +11,7 @@
 <button onclick={() => value = ''}>clear</button>
 
 <svelte:boundary>
-	{@const src = await read(value)}
+	{const src = $derived(await read(value))}
 	{#if $effect.pending() > 0}<span>loading</span>{/if}
 	<output>{src}</output>
 	{#snippet pending()}<p>pending</p>{/snippet}
