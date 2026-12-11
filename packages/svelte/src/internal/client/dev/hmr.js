@@ -17,6 +17,16 @@ export function hmr(fn) {
 	 * @param {any} props
 	 */
 	function wrapper(initial_anchor, props) {
+		if (new.target) {
+			// When `compatibility.componentApi === 4`, `new Component(options)` delegates to
+			// `createClassComponent({ component: Component, ...options })`, which mounts `wrapper`
+			// without `new`, so HMR updates are already handled by the mounted instance.
+			// Otherwise, `new fn(...)` lets `check_target(new.target)` throw the expected error.
+			// @ts-expect-error
+			return new fn(initial_anchor, props);
+		}
+
+		/** @type {any} */
 		let component = {};
 		let instance = {};
 
@@ -47,9 +57,7 @@ export function hmr(fn) {
 				if (ran) set_should_intro(false);
 
 				// preserve getters/setters
-				var result =
-					// @ts-expect-error
-					new.target ? new component(anchor, props) : component(anchor, props);
+				var result = component(anchor, props);
 				// a component is not guaranteed to return something and we can't invoke getOwnPropertyDescriptors on undefined
 				if (result) {
 					Object.defineProperties(instance, Object.getOwnPropertyDescriptors(result));
