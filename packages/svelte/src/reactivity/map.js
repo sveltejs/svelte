@@ -11,7 +11,9 @@ import {
 } from '../internal/client/reactivity/sources.js';
 import { eager_effects_used } from '../internal/client/reactivity/effects.js';
 import { label, tag } from '../internal/client/dev/tracing.js';
-import { get, update_version } from '../internal/client/runtime.js';
+import { active_reaction, get, untracking, update_version } from '../internal/client/runtime.js';
+import { create_pruner } from './collections.js';
+import { batch_values } from '../internal/client/reactivity/batch.js';
 
 /**
  * A reactive version of the built-in [`Map`](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Map) object.
@@ -62,6 +64,7 @@ import { get, update_version } from '../internal/client/runtime.js';
 export class SvelteMap extends Map {
 	/** @type {Map<K, Source<number>>} */
 	#sources = new Map();
+	#prune = create_pruner(this.#sources, -1);
 	#version = state(0);
 	#size = state(0);
 	#update_version = update_version || -1;
@@ -102,29 +105,32 @@ export class SvelteMap extends Map {
 	}
 
 	/** @param {K} key */
-	has(key) {
+	#read(key) {
 		var sources = this.#sources;
 		var s = sources.get(key);
 
 		if (s === undefined) {
-			if (super.has(key)) {
-				s = this.#source(0);
+			// Untracked reads don't need a source, particularly for missing keys.
+			if (active_reaction === null || untracking) return;
 
-				if (DEV) {
-					tag(s, `SvelteMap get(${label(key)})`);
-				}
+			var has = super.has(key);
+			s = this.#source(has ? 0 : -1);
 
-				sources.set(key, s);
-			} else {
-				// We should always track the version in case
-				// the Map ever gets this key in the future.
-				get(this.#version);
-				return false;
+			if (DEV) {
+				tag(s, `SvelteMap get(${label(key)})`);
 			}
+
+			sources.set(key, s);
+			if (!has) this.#prune();
 		}
 
 		get(s);
-		return true;
+	}
+
+	/** @param {K} key */
+	has(key) {
+		this.#read(key);
+		return super.has(key);
 	}
 
 	/**
@@ -138,27 +144,7 @@ export class SvelteMap extends Map {
 
 	/** @param {K} key */
 	get(key) {
-		var sources = this.#sources;
-		var s = sources.get(key);
-
-		if (s === undefined) {
-			if (super.has(key)) {
-				s = this.#source(0);
-
-				if (DEV) {
-					tag(s, `SvelteMap get(${label(key)})`);
-				}
-
-				sources.set(key, s);
-			} else {
-				// We should always track the version in case
-				// the Map ever gets this key in the future.
-				get(this.#version);
-				return undefined;
-			}
-		}
-
-		get(s);
+		this.#read(key);
 		return super.get(key);
 	}
 
@@ -204,7 +190,8 @@ export class SvelteMap extends Map {
 
 			if (!existed) {
 				unchecked_set(this.#size, super.size);
-			} else if (s !== undefined) {
+			}
+			if (s !== undefined) {
 				unchecked_increment(s);
 			}
 			unchecked_increment(this.#version);
@@ -228,7 +215,9 @@ export class SvelteMap extends Map {
 
 			if (s !== undefined) {
 				sources.delete(key);
-				unchecked_set(s, -1);
+				// The detached source is only an invalidation token. Increment it rather
+				// than restoring -1, which may be its real-world value inside a fork.
+				unchecked_increment(s);
 			}
 
 			unchecked_set(this.#size, super.size);
@@ -251,10 +240,12 @@ export class SvelteMap extends Map {
 		if (eager_effects_used) defer_eager_effects();
 
 		unchecked_set(this.#size, 0);
-		for (var s of sources.values()) {
-			unchecked_set(s, -1);
+		for (var [key, s] of sources) {
+			if ((batch_values?.get(s) ?? s).v !== -1) {
+				sources.delete(key);
+				unchecked_increment(s);
+			}
 		}
-		sources.clear();
 		unchecked_increment(this.#version);
 		if (eager_effects_used) flush_deferred_eager_effects();
 	}

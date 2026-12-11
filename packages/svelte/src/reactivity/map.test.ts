@@ -59,7 +59,6 @@ test('map.values()', () => {
 		false,
 		[1, 2, 4, 5],
 		0,
-		false,
 		[],
 		1,
 		true,
@@ -316,21 +315,7 @@ test('map.has() and map.get() with undefined values', () => {
 		});
 	});
 
-	assert.deepEqual(log, [
-		'has',
-		true,
-		'get',
-		undefined,
-		'has',
-		false,
-		'get',
-		undefined,
-		// set('bar') bumps version, causing has('foo')/get('foo') effects to re-run
-		'has',
-		false,
-		'get',
-		undefined
-	]);
+	assert.deepEqual(log, ['has', true, 'get', undefined, 'has', false, 'get', undefined]);
 
 	assert.equal(map.has('bar'), true);
 	assert.equal(map.get('bar'), undefined);
@@ -385,7 +370,7 @@ test('not invoking reactivity when value is not in the map after changes', () =>
 		});
 	});
 
-	assert.deepEqual(log, [1, undefined, undefined, undefined, 1, undefined]);
+	assert.deepEqual(log, [1, undefined, undefined, 1]);
 
 	cleanup();
 });
@@ -773,4 +758,35 @@ test('eager_effect iterating entries fires once per SvelteMap mutation', () => {
 	]);
 
 	cleanup();
+});
+
+test('missing keys are tracked independently', () => {
+	for (const map of [
+		new SvelteMap<number, string | undefined>(),
+		new SvelteMap<number, string | undefined>([[1, undefined]])
+	]) {
+		const has_log: boolean[] = [];
+		const get_log: Array<string | undefined> = [];
+		const cleanup = effect_root(() => {
+			render_effect(() => {
+				has_log.push(map.has(1));
+			});
+			render_effect(() => {
+				get_log.push(map.get(1));
+			});
+		});
+
+		try {
+			const existed = map.has(1);
+			flushSync(() => map.set(2, 'test'));
+			assert.deepEqual(has_log, [existed]);
+			assert.deepEqual(get_log, [undefined]);
+
+			flushSync(() => map.set(1, 'test'));
+			assert.deepEqual(has_log, [existed, true]);
+			assert.deepEqual(get_log, [undefined, 'test']);
+		} finally {
+			cleanup();
+		}
+	}
 });

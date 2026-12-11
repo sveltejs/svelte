@@ -5,10 +5,15 @@ import {
 	state,
 	check_mutation,
 	unchecked_set,
-	unchecked_increment
+	unchecked_increment,
+	defer_eager_effects,
+	flush_deferred_eager_effects
 } from '../internal/client/reactivity/sources.js';
 import { label, tag } from '../internal/client/dev/tracing.js';
-import { get, update_version } from '../internal/client/runtime.js';
+import { active_reaction, get, untracking, update_version } from '../internal/client/runtime.js';
+import { eager_effects_used } from '../internal/client/reactivity/effects.js';
+import { create_pruner } from './collections.js';
+import { batch_values } from '../internal/client/reactivity/batch.js';
 
 var read_methods = ['forEach', 'isDisjointFrom', 'isSubsetOf', 'isSupersetOf'];
 var set_like_methods = ['difference', 'intersection', 'symmetricDifference', 'union'];
@@ -53,6 +58,7 @@ var inited = false;
 export class SvelteSet extends Set {
 	/** @type {Map<T, Source<boolean>>} */
 	#sources = new Map();
+	#prune = create_pruner(this.#sources, false);
 	#version = state(0);
 	#size = state(0);
 	#update_version = update_version || -1;
@@ -128,20 +134,16 @@ export class SvelteSet extends Set {
 		var s = sources.get(value);
 
 		if (s === undefined) {
-			if (!has) {
-				// If the value doesn't exist, track the version in case it's added later
-				// but don't create sources willy-nilly to track all possible values
-				get(this.#version);
-				return false;
-			}
+			if (active_reaction === null || untracking) return has;
 
-			s = this.#source(true);
+			s = this.#source(has);
 
 			if (DEV) {
 				tag(s, `SvelteSet has(${label(value)})`);
 			}
 
 			sources.set(value, s);
+			if (!has) this.#prune();
 		}
 
 		get(s);
@@ -154,8 +156,13 @@ export class SvelteSet extends Set {
 
 		if (!super.has(value)) {
 			super.add(value);
+			if (eager_effects_used) defer_eager_effects();
+
+			var s = this.#sources.get(value);
+			if (s !== undefined) unchecked_set(s, true);
 			unchecked_set(this.#size, super.size);
 			unchecked_increment(this.#version);
+			if (eager_effects_used) flush_deferred_eager_effects();
 		}
 
 		return this;
@@ -170,14 +177,19 @@ export class SvelteSet extends Set {
 
 		var deleted = super.delete(value);
 
-		if (s !== undefined) {
-			sources.delete(value);
-			unchecked_set(s, false);
-		}
-
 		if (deleted) {
+			if (eager_effects_used) defer_eager_effects();
+
+			if (s !== undefined) {
+				sources.delete(value);
+				// The detached source is only an invalidation token. Toggle it rather
+				// than restoring false, which may be its real-world value inside a fork.
+				unchecked_set(s, !s.v);
+			}
+
 			unchecked_set(this.#size, super.size);
 			unchecked_increment(this.#version);
+			if (eager_effects_used) flush_deferred_eager_effects();
 		}
 
 		return deleted;
@@ -192,14 +204,17 @@ export class SvelteSet extends Set {
 		// Clear first, so we get nice console.log outputs with $inspect
 		super.clear();
 		var sources = this.#sources;
+		if (eager_effects_used) defer_eager_effects();
 
-		for (var s of sources.values()) {
-			unchecked_set(s, false);
+		for (var [value, s] of sources) {
+			if ((batch_values?.get(s) ?? s).v) {
+				sources.delete(value);
+				unchecked_set(s, !s.v);
+			}
 		}
-
-		sources.clear();
 		unchecked_set(this.#size, 0);
 		unchecked_increment(this.#version);
+		if (eager_effects_used) flush_deferred_eager_effects();
 	}
 
 	keys() {
