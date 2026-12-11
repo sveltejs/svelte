@@ -99,6 +99,17 @@ export function event_handler_invalid(handler, suggestion) {
 }
 
 /**
+ * `flushSync` is a no-op while updates are being processed. Its callback will still run, but pending updates will not be flushed by this call
+ */
+export function flush_sync_ignored() {
+	if (DEV) {
+		console.warn(`%c[svelte] flush_sync_ignored\n%c\`flushSync\` is a no-op while updates are being processed. Its callback will still run, but pending updates will not be flushed by this call\nhttps://svelte.dev/e/flush_sync_ignored`, bold, normal);
+	} else {
+		console.warn(`https://svelte.dev/e/flush_sync_ignored`);
+	}
+}
+
+/**
  * Expected to find a hydratable with key `%key%` during hydration, but did not.
  * @param {string} key
  */
@@ -255,6 +266,18 @@ export function svelte_boundary_reset_noop() {
 		console.warn(`%c[svelte] svelte_boundary_reset_noop\n%cA \`<svelte:boundary>\` \`reset\` function only resets the boundary the first time it is called\nhttps://svelte.dev/e/svelte_boundary_reset_noop`, bold, normal);
 	} else {
 		console.warn(`https://svelte.dev/e/svelte_boundary_reset_noop`);
+	}
+}
+
+/**
+ * `<svelte:element this={'%tag%'}>` will be created without the SVG namespace. Add an `xmlns="http://www.w3.org/2000/svg"` attribute to this element or an ancestor `<svelte:element>`
+ * @param {string} tag
+ */
+export function svelte_element_invalid_namespace(tag) {
+	if (DEV) {
+		console.warn(`%c[svelte] svelte_element_invalid_namespace\n%c\`<svelte:element this={'${tag}'}>\` will be created without the SVG namespace. Add an \`xmlns="http://www.w3.org/2000/svg"\` attribute to this element or an ancestor \`<svelte:element>\`\nhttps://svelte.dev/e/svelte_element_invalid_namespace`, bold, normal);
+	} else {
+		console.warn(`https://svelte.dev/e/svelte_element_invalid_namespace`);
 	}
 }
 

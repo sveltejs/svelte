@@ -148,6 +148,23 @@ A `$derived` value created inside an effect will stop updating when the effect i
 %handler% should be a function. Did you mean to %suggestion%?
 ```
 
+### flush_sync_ignored
+
+```
+`flushSync` is a no-op while updates are being processed. Its callback will still run, but pending updates will not be flushed by this call
+```
+
+When async mode is enabled, `flushSync` cannot force updates while:
+- evaluating deriveds, forks, or teardowns
+- constructing components or branches
+- running render effects (this includes template updates, `$effect.pre`, and the legacy `update` method of an action)
+
+Flushing in these contexts can interrupt unfinished runtime work, and is therefore ignored (though if you pass a callback to `flushSync` it's still called).
+
+Ordinary `$effect` callbacks and standalone `$effect.root` scopes are exempt from this restriction.
+
+To fix this, move the `flushSync` call to an event handler or other imperative code.
+
 ### hydratable_missing_but_expected
 
 ```
@@ -364,6 +381,14 @@ This `reset` function should only be called once. After that, it has no effect â
 	{/snippet}
 </svelte:boundary>
 ```
+
+### svelte_element_invalid_namespace
+
+```
+`<svelte:element this={'%tag%'}>` will be created without the SVG namespace. Add an `xmlns="http://www.w3.org/2000/svg"` attribute to this element or an ancestor `<svelte:element>`
+```
+
+See [`<svelte:element>`](/docs/svelte/svelte-element) for more information about namespaces.
 
 ### transition_slide_display
 

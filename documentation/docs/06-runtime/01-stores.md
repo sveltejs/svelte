@@ -62,6 +62,37 @@ export const userState = $state({
 
 Stores are still a good solution when you have complex asynchronous data streams or it's important to have more manual control over updating values or listening to changes. If you're familiar with RxJs and want to reuse that knowledge, the `$` also comes in handy for you.
 
+## Granularity of stores
+
+Stores notify subscribers about their entire value. Unlike a deeply reactive [`$state` proxy]($state#Deep-state), a plain object held in a store does not track individual property reads. An [`$effect`]($effect) that reads `$user.name` therefore also re-runs when the store is updated because another property, such as `age`, changed.
+
+If an effect should only react to a particular value, select that value with [`$derived`]($derived):
+
+<!-- codeblock:start {"title":"$effect.tracking()"} -->
+```svelte
+<!--- file: App.svelte --->
+<script>
+	import { writable } from 'svelte/store';
+
+	const user = writable({ name: 'Ada', age: 36 });
+	let name = $derived($user.name);
+
+	$effect(() => {
+		// Re-runs when either name or age changes
+		console.log('Store updated:', $user.name);
+	});
+
+	$effect(() => {
+		// Re-runs only when name changes
+		console.log('Name changed:', name);
+	});
+</script>
+
+<button onclick={() => ($user.age += 1)}>Increase age</button>
+<button onclick={() => ($user.name += '!')}>Change name</button>
+```
+<!-- codeblock:end -->
+
 ## svelte/store
 
 The `svelte/store` module contains a minimal store implementation which fulfil the store contract. It provides methods for creating stores that you can update from the outside, stores you can only update from the inside, and for combining and deriving stores.
@@ -89,7 +120,7 @@ count.set(1); // logs '1'
 count.update((n) => n + 1); // logs '2'
 ```
 
-If a function is passed as the second argument, it will be called when the number of subscribers goes from zero to one (but not from one to two, etc). That function will be passed a `set` function which changes the value of the store, and an `update` function which works like the `update` method on the store, taking a callback to calculate the store's new value from its old value. It must return a `stop` function that is called when the subscriber count goes from one to zero.
+The optional second argument is a `start` function. It runs when the first subscriber subscribes, so you can use it to start a timer or attach a shared listener only while the store is in use. It receives the store's `set` and `update` functions. If it returns a cleanup function, that function runs when the last subscriber unsubscribes. A later subscriber starts the cycle again.
 
 ```js
 /// file: store.js
@@ -100,7 +131,7 @@ const count = writable(0, () => {
 	return () => console.log('no more subscribers');
 });
 
-count.set(1); // does nothing
+count.set(1); // updates the value without notifying any subscribers
 
 const unsubscribe = count.subscribe((value) => {
 	console.log(value);
