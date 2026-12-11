@@ -1483,6 +1483,9 @@ export function get(signal) {
 			view_batch === null &&
 			reactivity_loss_tracker &&
 			!reactivity_loss_tracker.warned &&
+			// Another reaction can run before the tracker is cleared (e.g. an eager effect).
+			// Reads tracked by that reaction aren't lost dependencies of the async expression.
+			(active_reaction === null || (active_reaction.f & REACTION_IS_UPDATING) === 0) &&
 			(reactivity_loss_tracker.effect.f & REACTION_IS_UPDATING) === 0 &&
 			!reactivity_loss_tracker.effect_deps.has(signal)
 		) {
