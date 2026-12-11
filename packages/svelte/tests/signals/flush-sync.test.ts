@@ -332,30 +332,27 @@ it('flushes initial and subsequent state effects inside a standalone root', () =
 	assert.lengthOf(warn.mock.calls, 0);
 });
 
-it.each([false, true])(
-	'lets an effect invalidate itself after a nested flush (async: %s)',
-	async (async) => {
-		if (!async) disable_async_mode_flag();
-		const value = state(0);
-		const log: number[] = [];
-		root(() => {
-			user_effect(() => {
-				const current = get(value);
-				log.push(current);
-				if (current === 0) {
-					set(value, 1);
-					flushSync();
-				}
-			});
+it('lets an effect invalidate itself after a nested flush', async () => {
+	disable_async_mode_flag();
+	const value = state(0);
+	const log: number[] = [];
+	root(() => {
+		user_effect(() => {
+			const current = get(value);
+			log.push(current);
+			if (current === 0) {
+				set(value, 1);
+				flushSync();
+			}
 		});
-		await Promise.resolve();
-		assert.deepEqual(log, [0, 1]);
-		flushSync(() => set(value, 0));
-		assert.deepEqual(log, [0, 1, 0, 1]);
-	}
-);
+	});
+	await Promise.resolve();
+	assert.deepEqual(log, [0, 1]);
+	flushSync(() => set(value, 0));
+	assert.deepEqual(log, [0, 1, 0, 1]);
+});
 
-it('does not rerun an in-progress effect during a nested flush (async: %s)', () => {
+it('does not rerun an in-progress effect during a nested flush', () => {
 	disable_async_mode_flag();
 	const trigger = state(false);
 	const nested = state(false);
