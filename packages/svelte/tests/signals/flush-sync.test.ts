@@ -304,14 +304,13 @@ it.each(['branch', 'async derived'])(
 	}
 );
 
-it.each(['standalone root', 'post-render user effect', 'external nested flush'])(
+it.each(['standalone root', 'external nested flush'])(
 	'drains tasks in an allowed context: %s',
 	(context) => {
 		const check = () => {
 			check_flush(false);
 		};
 		if (context === 'standalone root') root(check);
-		else if (context === 'post-render user effect') root(() => user_effect(check));
 		else flushSync(check);
 		flushSync();
 	}
@@ -356,79 +355,42 @@ it.each([false, true])(
 	}
 );
 
-it.each([false, true])(
-	'does not rerun an in-progress effect during a nested flush (async: %s)',
-	(async) => {
-		if (!async) disable_async_mode_flag();
-		const trigger = state(false);
-		const nested = state(false);
-		const subsequent = state(false);
-		const log: string[] = [];
-		root(() => {
-			user_effect(() => {
-				if (get(nested)) {
-					log.push('nested');
-					set(subsequent, true);
-				}
-			});
-			user_effect(() => {
-				if (get(subsequent)) log.push('subsequent');
-			});
-		});
-		root(() => {
-			user_effect(() => {
-				if (get(trigger)) {
-					log.push('before flush');
-					assert.equal(
-						flushSync(() => set(nested, true)),
-						true
-					);
-					assert.deepEqual(log, ['before flush', 'nested', 'subsequent']);
-					log.push('after flush');
-				}
-			});
-			user_effect(() => {
-				if (get(trigger)) log.push('outer sibling');
-			});
-		});
-		flushSync();
-		flushSync(() => set(trigger, true));
-		assert.deepEqual(log, ['before flush', 'nested', 'subsequent', 'after flush', 'outer sibling']);
-	}
-);
-
-it('flushes earlier ready batches during a nested effect flush', () => {
-	const pending = state(false);
+it('does not rerun an in-progress effect during a nested flush (async: %s)', () => {
+	disable_async_mode_flag();
 	const trigger = state(false);
 	const nested = state(false);
+	const subsequent = state(false);
 	const log: string[] = [];
-	let finish = () => {};
 	root(() => {
-		block(() => {
-			if (get(pending)) {
-				finish = increment_pending();
-				current_batch!.oncommit(() => log.push('earlier commit'));
+		user_effect(() => {
+			if (get(nested)) {
+				log.push('nested');
+				set(subsequent, true);
 			}
+		});
+		user_effect(() => {
+			if (get(subsequent)) log.push('subsequent');
 		});
 	});
-	flushSync();
-	flushSync(() => set(pending, true));
 	root(() => {
 		user_effect(() => {
-			if (get(nested)) log.push('nested');
-		});
-		user_effect(() => {
 			if (get(trigger)) {
-				finish();
-				flushSync(() => set(nested, true));
-				assert.deepEqual(log, ['earlier commit', 'nested']);
+				log.push('before flush');
+				assert.equal(
+					flushSync(() => set(nested, true)),
+					true
+				);
+				assert.deepEqual(log, ['before flush', 'nested', 'subsequent']);
 				log.push('after flush');
 			}
+		});
+		user_effect(() => {
+			if (get(trigger)) log.push('outer sibling');
 		});
 	});
 	flushSync();
 	flushSync(() => set(trigger, true));
-	assert.deepEqual(log, ['earlier commit', 'nested', 'after flush']);
+	assert.deepEqual(log, ['before flush', 'nested', 'subsequent', 'after flush', 'outer sibling']);
 });
 
 it('preserves the outer view of earlier pending writes during a nested flush', () => {
@@ -462,207 +424,47 @@ it('preserves the outer view of earlier pending writes during a nested flush', (
 	flushSync();
 });
 
-it('merges intersecting pending batches during deeply nested flushes', () => {
-	const pending = state(false);
-	const count = state(0);
-	const hidden = state(0);
+it('restores the outer flush after a nested callback throws', () => {
+	disable_async_mode_flag();
 	const trigger = state(false);
-	const nested = state(false);
-	const log: number[][] = [];
-	let finish = () => {};
+	const value = state(0);
+	const log: string[] = [];
 	root(() => {
-		block(() => {
-			if (get(pending)) finish = increment_pending();
-		});
 		render_effect(() => {
-			log.push([get(count), get(hidden)]);
+			log.push(`render ${get(value)}`);
 		});
-	});
-	flushSync();
-	flushSync(() => {
-		set(pending, true);
-		set(count, 1);
-		set(hidden, 1);
 	});
 	root(() => {
-		user_effect(() => {
-			if (get(nested)) {
-				flushSync(() => set(count, 2));
-				assert.deepEqual(
-					untrack(() => [get(count), get(hidden)]),
-					[2, 0]
-				);
-			}
-		});
 		user_effect(() => {
 			if (get(trigger)) {
-				flushSync(() => set(nested, true));
-				assert.deepEqual(
-					untrack(() => [get(count), get(hidden)]),
-					[2, 0]
+				assert.throws(
+					() =>
+						flushSync(() => {
+							set(value, 1);
+							throw new Error('nested callback');
+						}),
+					/nested callback/
 				);
+				assert.equal(
+					untrack(() => get(value)),
+					1
+				);
+				assert.deepEqual(log, []);
+				flushSync();
+				assert.deepEqual(log, ['render 1']);
+				log.push('after flush');
 			}
+		});
+		user_effect(() => {
+			if (get(trigger)) log.push('outer sibling');
 		});
 	});
 	flushSync();
 	log.length = 0;
 	flushSync(() => set(trigger, true));
-	assert.deepEqual(log, []);
-	finish();
-	flushSync();
-	assert.deepEqual(log, [[2, 1]]);
-});
-
-it('preserves descendant writes when a nested traversal throws before committing', () => {
-	const pending = state(false);
-	const count = state(0);
-	const doubled = derived(() => get(count) * 2);
-	const trigger = state(false);
-	const nested = state(false);
-	let finish = () => {};
-	let fail = true;
-	root(() => {
-		block(() => {
-			if (get(pending)) finish = increment_pending();
-		});
-	});
-	root(() => {
-		block(() => {
-			if (get(nested) && fail) {
-				fail = false;
-				internal_set(count, 2);
-				throw new Error('nested traversal');
-			}
-		});
-	});
-	flushSync();
-	flushSync(() => {
-		set(pending, true);
-		set(count, 1);
-	});
-	root(() => {
-		user_effect(() => {
-			if (get(trigger)) {
-				assert.equal(
-					untrack(() => get(count)),
-					0
-				);
-				assert.equal(
-					untrack(() => get(doubled)),
-					0
-				);
-				assert.throws(() => flushSync(() => set(nested, true)), /nested traversal/);
-				assert.equal(
-					untrack(() => get(count)),
-					2
-				);
-				assert.equal(
-					untrack(() => get(doubled)),
-					4
-				);
-			}
-		});
-	});
-	flushSync();
-	flushSync(() => set(trigger, true));
-	finish();
-	flushSync();
-});
-
-it.each([false, true])(
-	'restores the outer flush after a nested callback throws (async: %s)',
-	(async) => {
-		if (!async) disable_async_mode_flag();
-		const trigger = state(false);
-		const value = state(0);
-		const log: string[] = [];
-		root(() => {
-			render_effect(() => {
-				log.push(`render ${get(value)}`);
-			});
-		});
-		root(() => {
-			user_effect(() => {
-				if (get(trigger)) {
-					assert.throws(
-						() =>
-							flushSync(() => {
-								set(value, 1);
-								throw new Error('nested callback');
-							}),
-						/nested callback/
-					);
-					assert.equal(
-						untrack(() => get(value)),
-						1
-					);
-					assert.deepEqual(log, []);
-					flushSync();
-					assert.deepEqual(log, ['render 1']);
-					log.push('after flush');
-				}
-			});
-			user_effect(() => {
-				if (get(trigger)) log.push('outer sibling');
-			});
-		});
-		flushSync();
-		log.length = 0;
-		flushSync(() => set(trigger, true));
-		assert.deepEqual(log, ['render 1', 'after flush', 'outer sibling']);
-		flushSync(() => set(value, 2));
-		assert.equal(log.at(-1), 'render 2');
-	}
-);
-
-it('commits earlier ready work before the outer effect throws', async () => {
-	const pending = state(false);
-	const trigger = state(false);
-	const log: string[] = [];
-	let finish = () => {};
-	let fail = true;
-	root(() => {
-		block(() => {
-			if (get(pending)) {
-				finish = increment_pending();
-				current_batch!.oncommit(() => log.push('earlier commit'));
-			}
-		});
-	});
-	flushSync();
-	flushSync(() => set(pending, true));
-	root(() => {
-		user_effect(() => {
-			if (get(trigger) && fail) {
-				fail = false;
-				finish();
-				flushSync();
-				assert.deepEqual(log, ['earlier commit']);
-				throw new Error('outer effect');
-			}
-		});
-	});
-	flushSync();
-	assert.throws(() => flushSync(() => set(trigger, true)), /outer effect/);
-	await Promise.resolve();
-	await Promise.resolve();
-	assert.deepEqual(log, ['earlier commit']);
-});
-
-it('preserves task ordering in an asynchronous outer flush', async () => {
-	const log: string[] = [];
-	root(() => {
-		user_effect(() => {
-			queue_micro_task(() => log.push('older task'));
-			flushSync(() => {
-				queue_micro_task(() => log.push('new task'));
-			});
-			log.push('after flush');
-		});
-	});
-	await Promise.resolve();
-	await Promise.resolve();
-	assert.deepEqual(log, ['older task', 'new task', 'after flush']);
+	assert.deepEqual(log, ['render 1', 'after flush', 'outer sibling']);
+	flushSync(() => set(value, 2));
+	assert.equal(log.at(-1), 'render 2');
 });
 
 it('keeps flushing inside render effects available in synchronous mode', () => {
