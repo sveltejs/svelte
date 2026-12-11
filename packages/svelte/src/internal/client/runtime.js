@@ -460,6 +460,9 @@ function schedule_possible_effect_self_invalidation(value, effect, seen) {
 
 			schedule_possible_effect_self_invalidation(derived, effect, seen);
 		} else if (effect === reaction) {
+			// TODO 6.0 replace `Batch.ensure()` with `current_batch` — it
+			// only exists because in Svelte 5 a `flushSync` could null
+			// out the current batch, so we have to create a new one
 			Batch.ensure().schedule(effect, status);
 		}
 	}
