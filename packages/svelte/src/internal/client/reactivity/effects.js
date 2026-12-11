@@ -505,12 +505,6 @@ export function destroy_effect_children(signal, remove_dom = false) {
 
 		if ((effect.f & ROOT_EFFECT) !== 0) {
 			detach_root_effect(effect);
-
-			// the markers this batch put on the path into the root have no traversal left to
-			// consume them now that it is out of the tree, so it has to be traversed on its own
-			if (collected_effects !== null && current_batch !== null && (effect.f & CLEAN) === 0) {
-				current_batch.detach(effect);
-			}
 		} else {
 			destroy_effect(effect, remove_dom);
 		}
@@ -548,6 +542,12 @@ export function destroy_block_effect_children(signal) {
  */
 function detach_root_effect(effect) {
 	effect.parent = effect.prev = effect.next = null;
+
+	// the markers this batch put on the path into the root have no traversal left to
+	// consume them now that it is out of the tree, so it has to be traversed on its own
+	if (collected_effects !== null && current_batch !== null && (effect.f & CLEAN) === 0) {
+		current_batch.detach(effect);
+	}
 }
 
 /**
