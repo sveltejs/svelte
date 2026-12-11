@@ -24,6 +24,7 @@ import {
 import { DEV } from 'esm-env';
 import { push_renderer, current_renderer, pop_renderer } from '../../custom-renderer/state.js';
 import { custom_renderers_flag } from '../../../flags/index.js';
+import { active_effect } from '../../runtime.js';
 
 /**
  * @typedef {{ effect: Effect, fragment: DocumentFragment }} Branch
@@ -38,6 +39,9 @@ export class BranchManager {
 
 	/** @type {Map<Batch, Key>} */
 	#batches = new Map();
+
+	/** @type {Effect | null} */
+	#effect = null;
 
 	/**
 	 * Map of keys to effects that are currently rendered in the DOM.
@@ -98,6 +102,16 @@ export class BranchManager {
 	#commit = (batch) => {
 		// if this batch was made obsolete, bail
 		if (!this.#batches.has(batch)) return;
+
+		var effect = /** @type {Effect} */ (this.#effect);
+
+		// A later eager run may have deselected an ancestor after this commit was queued.
+		if (batch.is_skipped(effect)) {
+			// Re-prepare discarded branches if the ancestor is revived without changing the key.
+			effect.dv = null;
+			this.#discard(batch);
+			return;
+		}
 
 		var previous_renderer = custom_renderers_flag ? push_renderer(this.#renderer) : null;
 
@@ -201,6 +215,7 @@ export class BranchManager {
 	 * @param {null | ((target: TemplateNode) => void)} fn
 	 */
 	ensure(key, fn) {
+		this.#effect = /** @type {Effect} */ (active_effect);
 		var batch = /** @type {Batch} */ (current_batch);
 		var defer = should_defer_append();
 
