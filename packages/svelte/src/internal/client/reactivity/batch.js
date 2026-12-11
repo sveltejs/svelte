@@ -646,7 +646,11 @@ export class Batch {
 				infinite_loop_guard(); // TODO try to reset the tree here?
 			}
 
-			for (const root of this.#resolve()) {
+			const roots = this.#resolve();
+
+			for (let i = 0; i < roots.length; i += 1) {
+				const root = roots[i];
+
 				try {
 					this.#traverse(root, effects, render_effects);
 				} catch (e) {
@@ -659,6 +663,15 @@ export class Batch {
 					}
 
 					reset_branch(root, true);
+
+					// The remaining roots were already resolved (their `CLEAN` markers
+					// cleared) but never traversed. Reset them too, so that their effects
+					// can be scheduled again by later changes — otherwise `#resolve`
+					// treats them as already collected and they never run again.
+					for (let j = i + 1; j < roots.length; j += 1) {
+						reset_branch(roots[j], true);
+					}
+
 					// If there's no async work left, this branch is now dead and needs
 					// to be discarded to not become a zombie that is never cleaned up.
 					// See https://github.com/sveltejs/svelte/issues/18221#issuecomment-4497918414
