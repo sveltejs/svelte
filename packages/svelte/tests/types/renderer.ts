@@ -121,3 +121,27 @@ const missing_container: RendererConnection<MyElement, MyFragment> = {
 };
 
 annotated.embed = () => ({ container: { kind: 'fragment' } });
+
+annotated.injectStyles = (styles, node) => {
+	const hash: string = styles.hash;
+	const code: string = styles.code;
+	const typed_node: MyNodes[NodeType] = node;
+	// @ts-expect-error `node` is a union of all node types, not just `MyElement`
+	const element: MyElement = node;
+	return () => {};
+};
+
+createRenderer({
+	createFragment: () => ({ kind: 'fragment' as const }),
+	createElement: (name) => ({ kind: 'element' as const, name }),
+	createText: (value) => ({ kind: 'text' as const, value }),
+	createComment: () => ({ kind: 'comment' as const }),
+	...rest,
+	setText() {},
+	getAttribute: () => null,
+	injectStyles(styles, node) {
+		const hash: string = styles.hash;
+		const code: string = styles.code;
+		const kind: 'fragment' | 'element' | 'text' | 'comment' = node.kind;
+	}
+});

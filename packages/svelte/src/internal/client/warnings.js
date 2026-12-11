@@ -236,6 +236,17 @@ export function ownership_invalid_mutation(name, location, prop, parent) {
 }
 
 /**
+ * A component with `<style>` was rendered using a custom renderer that does not implement `injectStyles`. The styles will be ignored
+ */
+export function renderer_missing_inject_styles() {
+	if (DEV) {
+		console.warn(`%c[svelte] renderer_missing_inject_styles\n%cA component with \`<style>\` was rendered using a custom renderer that does not implement \`injectStyles\`. The styles will be ignored\nhttps://svelte.dev/e/renderer_missing_inject_styles`, bold, normal);
+	} else {
+		console.warn(`https://svelte.dev/e/renderer_missing_inject_styles`);
+	}
+}
+
+/**
  * The `value` property of a `<select multiple>` element should be an array, but it received a non-array value. The selection will be kept as is.
  */
 export function select_multiple_invalid_value() {

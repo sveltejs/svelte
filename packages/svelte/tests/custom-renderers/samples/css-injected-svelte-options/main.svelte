@@ -1,4 +1,4 @@
-<svelte:options css="injected" customRenderer="./some-renderer.js" />
+<svelte:options css="injected" customRenderer="../../../../renderer.ts" />
 
 <p>hello</p>
 

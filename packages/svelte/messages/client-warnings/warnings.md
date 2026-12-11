@@ -282,6 +282,12 @@ Consider the following code:
 
 To fix it, either create callback props to communicate changes, or mark `person` as [`$bindable`]($bindable).
 
+## renderer_missing_inject_styles
+
+> A component with `<style>` was rendered using a custom renderer that does not implement `injectStyles`. The styles will be ignored
+
+Implement `injectStyles` on your custom renderer to receive component styles.
+
 ## select_multiple_invalid_value
 
 > The `value` property of a `<select multiple>` element should be an array, but it received a non-array value. The selection will be kept as is.

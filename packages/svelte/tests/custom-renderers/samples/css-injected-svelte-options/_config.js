@@ -1,5 +1,7 @@
 import { test } from '../../test';
 
 export default test({
-	compile_error: "`css: 'injected'` is not compatible with `customRenderer`"
+	test({ assert, target, serialize }) {
+		assert.match(serialize(target), /^<p class="svelte-[a-z0-9]+">hello<\/p>$/);
+	}
 });

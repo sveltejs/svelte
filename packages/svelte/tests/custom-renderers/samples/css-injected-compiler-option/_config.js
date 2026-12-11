@@ -1,8 +1,7 @@
 import { test } from '../../test';
 
 export default test({
-	// an inherited `css: 'injected'` (e.g. set by vite-plugin-svelte) doesn't apply to
-	// custom renderer components: the styles aren't injected, but scoping still works
+	// with `css: 'injected'`, a custom renderer without `injectStyles` drops the styles silently in prod, while scoping still works
 	compileOptions: {
 		css: 'injected'
 	},

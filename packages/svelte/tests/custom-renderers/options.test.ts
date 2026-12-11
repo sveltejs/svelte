@@ -171,31 +171,42 @@ describe('customRenderer function resolver returning null', () => {
 	});
 });
 
-describe("customRenderer with css: 'injected'", () => {
+describe('customRenderer with styles', () => {
 	const source = '<p>hello</p><style>p { color: red; }</style>';
 
-	it('ignores an inherited `css: injected` for custom renderer components', () => {
-		const result = compile(source, { ...enabled, css: 'injected' });
+	it('always injects styles via `append_styles` for custom renderer components regardless of `css` option', () => {
+		for (const css of ['external', 'injected'] as const) {
+			const result = compile(source, { ...enabled, css });
 
-		assert.notInclude(result.js.code, 'append_styles');
-		assert.include(result.css?.code, 'color: red');
+			assert.include(result.js.code, 'append_styles');
+			assert.isNull(result.css);
+		}
 	});
 
-	it('still injects styles for DOM components when custom renderers are enabled', () => {
-		const result = compile(source, {
-			generate: 'client',
-			css: 'injected',
-			experimental: { customRenderer: true }
-		});
+	it('accepts an explicit `<svelte:options css="injected" />` in a custom renderer component', () => {
+		const result = compile(`<svelte:options css="injected" />${source}`, enabled);
 
 		assert.include(result.js.code, 'append_styles');
 		assert.isNull(result.css);
 	});
 
-	it('rejects an explicit `<svelte:options css="injected" />` in a custom renderer component', () => {
-		assert.throws(
-			() => compile(`<svelte:options css="injected" />${source}`, enabled),
-			/incompatible_with_custom_renderer/
-		);
+	it('still respects `css` option for DOM components when custom renderers are enabled', () => {
+		const injected = compile(source, {
+			generate: 'client',
+			css: 'injected',
+			experimental: { customRenderer: true }
+		});
+
+		assert.include(injected.js.code, 'append_styles');
+		assert.isNull(injected.css);
+
+		const external = compile(source, {
+			generate: 'client',
+			css: 'external',
+			experimental: { customRenderer: true }
+		});
+
+		assert.notInclude(external.js.code, 'append_styles');
+		assert.include(external.css?.code, 'color: red');
 	});
 });

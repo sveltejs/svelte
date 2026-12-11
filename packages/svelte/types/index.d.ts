@@ -2859,6 +2859,14 @@ declare module 'svelte/renderer' {
 			parent: N['element'] | N['fragment'] | null;
 			anchor: N['element'] | N['text'] | N['comment'];
 		}): RendererConnection<N['element'] | N['text'] | N['comment'], unknown>;
+
+		/**
+		 * Called when a component with styles is rendered with this renderer. `code` is the
+		 * component's compiled CSS, whose selectors use the class in `hash` for scoping.
+		 * `node` is one of the component's nodes, for renderers that keep styles per root.
+		 * May return a function that removes the styles again (used for hot module replacement).
+		 */
+		injectStyles?(styles: { hash: string; code: string }, node: N[NodeType]): void | (() => void);
 	};
 
 	/**

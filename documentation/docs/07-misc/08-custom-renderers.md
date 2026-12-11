@@ -248,13 +248,12 @@ Some features only make sense with the DOM, and cause a compile error in custom 
 - the legacy [`on:`](legacy-on) directive
 - [`{@html ...}`](@html)
 - [`<svelte:head>`](svelte-head), [`<svelte:window>`](svelte-window), [`<svelte:document>`](svelte-document) and [`<svelte:body>`](svelte-body)
-- `<svelte:options css="injected" />`
 
 ### Styles
 
-Svelte still scopes a custom renderer component's `<style>`, adding a class like `svelte-xyz123` to the elements it applies to, but it doesn't inject the styles into the page — whether your renderer can make use of CSS is up to the renderer.
+Svelte scopes a custom renderer component's `<style>`, adding a class like `svelte-xyz123` to the elements it applies to, and passes the compiled CSS to the active renderer's optional `injectStyles` method (see [Writing a renderer](#Writing-a-renderer)) rather than returning it in `result.css` or injecting it into the page. This applies regardless of the `css` compiler option, and `<svelte:options css="injected" />` is accepted.
 
-If `css: 'injected'` is set in your compiler options (as it is in development with some setups), it's ignored for custom renderer components. Setting `<svelte:options css="injected" />` in a custom renderer component is an error.
+If a renderer doesn't implement `injectStyles`, component styles are ignored (and Svelte logs a one-time warning in development).
 
 ### Server-side rendering
 
@@ -390,6 +389,14 @@ Svelte works with four kinds of node: fragments, elements, text nodes and commen
 
 - `addEventListener(element, type, handler, options)` is called for event attributes like `onclick`, with `options` describing whether the listener is a capturing (`onclickcapture`) or passive listener. Call `handler` whenever the event happens — you can pass it whatever arguments make sense for your renderer, and they'll be passed on to the event handler in the component
 - `removeEventListener(element, type, handler, options)` removes a listener. Like the DOM, Svelte doesn't call it when an element is removed: an element and its listeners are expected to be discarded together
+
+### Styles
+
+- `injectStyles(styles, node)` is optional, and receives a component's scoped CSS when a styled component mounts:
+  - `styles` is an object with `hash` (the scoping class, e.g. `svelte-xyz123`) and `code` (the scoped CSS string)
+  - `node` is an attached node owned by the renderer, allowing renderers with per-root style tables to walk up the tree via `getParent`
+  - Svelte calls `injectStyles` once per component instance, so renderers should deduplicate by `hash` (for example with a `Set`)
+  - It may return a cleanup function `() => void` that removes the injected styles; Svelte calls this during hot module replacement in development before injecting updated styles
 
 ### Crossings
 
