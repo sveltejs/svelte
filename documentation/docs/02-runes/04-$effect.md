@@ -205,8 +205,14 @@ In rare cases, you may need to run code _before_ the DOM updates. For this we ca
 
 	let div = $state();
 	let messages = $state([]);
+	let autoscroll = false;
 
 	// ...
+	function add_message(message) {
+		// capture the scroll position before changing `messages`
+		autoscroll = !!div && div.offsetHeight + div.scrollTop > div.scrollHeight - 20;
+		messages = [...messages, message];
+	}
 
 	$effect.pre(() => {
 		if (!div) return; // not yet mounted
@@ -214,8 +220,8 @@ In rare cases, you may need to run code _before_ the DOM updates. For this we ca
 		// reference `messages` array length so that this code re-runs whenever it changes
 		messages.length;
 
-		// autoscroll when new messages are added
-		if (div.offsetHeight + div.scrollTop > div.scrollHeight - 20) {
+		if (autoscroll) {
+			autoscroll = false;
 			tick().then(() => {
 				div.scrollTo(0, div.scrollHeight);
 			});
@@ -229,6 +235,8 @@ In rare cases, you may need to run code _before_ the DOM updates. For this we ca
 	{/each}
 </div>
 ```
+
+Capture whether the user is at the bottom before updating `messages`. This matters when using [async rendering](await-expressions), because updates to an `{#each}` block in the same component can run before `$effect.pre`.
 
 `$effect.pre` runs before DOM updates that are scheduled after it, not before every DOM mutation in the flush - DOM of parent components may already be updated. When using [await expressions](await-expressions), block updates like `{#if ...}` and `{#each ...}` in the same component also run before `$effect.pre`.
 
