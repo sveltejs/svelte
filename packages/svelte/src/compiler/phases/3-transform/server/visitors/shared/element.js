@@ -10,6 +10,7 @@ import * as b from '#compiler/builders';
 import {
 	ELEMENT_IS_INPUT,
 	ELEMENT_IS_NAMESPACED,
+	ELEMENT_IS_TEXTAREA,
 	ELEMENT_PRESERVE_ATTRIBUTE_CASE
 } from '../../../../../../constants.js';
 import { build_attribute_value } from './utils.js';
@@ -33,6 +34,7 @@ const WHITESPACE_INSENSITIVE_ATTRIBUTES = ['class', 'style'];
  * @param {AST.RegularElement | AST.SvelteElement} node
  * @param {import('zimmerframe').Context<AST.SvelteNode, ComponentServerTransformState>} context
  * @param {(expression: Expression, metadata: ExpressionMetadata) => Expression} transform
+ * @returns {{ content: Expression | null, content_from_spread: boolean }}
  */
 export function build_element_attributes(node, context, transform) {
 	/** @type {Array<AST.Attribute | AST.SpreadAttribute | TransformedAttribute>} */
@@ -47,13 +49,23 @@ export function build_element_attributes(node, context, transform) {
 	/** @type {Expression | null} */
 	let content = null;
 
+	// a spread decides a textarea's content at runtime, so its own value joins the object
+	const has_textarea_spread =
+		node.type === 'RegularElement' &&
+		node.name === 'textarea' &&
+		node.attributes.some((attribute) => attribute.type === 'SpreadAttribute');
+
 	let has_spread = false;
+	/** a textarea's content from a spread may be empty or missing at runtime */
+	let content_from_spread = false;
 	let events_to_capture = new Set();
 
 	for (const attribute of node.attributes) {
 		if (attribute.type === 'Attribute') {
 			if (attribute.name === 'value') {
-				if (node.name === 'textarea') {
+				if (has_textarea_spread) {
+					attributes.push(attribute);
+				} else if (node.name === 'textarea') {
 					if (
 						attribute.value !== true &&
 						Array.isArray(attribute.value) &&
@@ -83,7 +95,7 @@ export function build_element_attributes(node, context, transform) {
 				}
 			} else if (
 				node.type === 'RegularElement' &&
-				node.name === 'input' &&
+				(node.name === 'input' || (has_textarea_spread && attribute.name === 'defaultValue')) &&
 				(attribute.name === 'defaultValue' || attribute.name === 'defaultChecked')
 			) {
 				attributes.push(attribute);
@@ -204,7 +216,7 @@ export function build_element_attributes(node, context, transform) {
 	}
 
 	if (has_spread) {
-		build_element_spread_attributes(
+		const spread_content = build_element_spread_attributes(
 			node,
 			attributes,
 			style_directives,
@@ -212,6 +224,12 @@ export function build_element_attributes(node, context, transform) {
 			context,
 			transform
 		);
+
+		// bindings apply after attributes, so an explicit value or `bind:value` wins
+		if (content === null && spread_content !== undefined) {
+			content = spread_content;
+			content_from_spread = true;
+		}
 	} else {
 		const css_hash = node.metadata.scoped ? context.state.analysis.css.hash : null;
 
@@ -291,7 +309,7 @@ export function build_element_attributes(node, context, transform) {
 		}
 	}
 
-	return content;
+	return { content, content_from_spread };
 }
 
 /**
@@ -378,9 +396,19 @@ function build_element_spread_attributes(
 		transform
 	);
 
-	let call = b.call('$.attributes', ...args);
+	if (element.type === 'RegularElement' && element.name === 'textarea') {
+		// the spread decides the textarea's content, so evaluate it once and use it for both
+		const object = b.id(context.state.scope.generate('$$attributes'));
 
-	context.state.template.push(call);
+		context.state.template.push(
+			b.const(object, /** @type {ObjectExpression} */ (args[0])),
+			b.call('$.attributes', object, ...args.slice(1))
+		);
+
+		return b.call('$.textarea_value', object);
+	}
+
+	context.state.template.push(b.call('$.attributes', ...args));
 }
 
 /**
@@ -480,6 +508,8 @@ export function prepare_element_spread(
 		flags |= ELEMENT_PRESERVE_ATTRIBUTE_CASE;
 	} else if (element.type === 'RegularElement' && element.name === 'input') {
 		flags |= ELEMENT_IS_INPUT;
+	} else if (element.type === 'RegularElement' && element.name === 'textarea') {
+		flags |= ELEMENT_IS_TEXTAREA;
 	}
 
 	const object = build_spread_object(element, attributes, context, transform);

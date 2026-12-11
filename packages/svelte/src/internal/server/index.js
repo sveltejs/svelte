@@ -9,7 +9,8 @@ import {
 	UNINITIALIZED,
 	ELEMENT_PRESERVE_ATTRIBUTE_CASE,
 	ELEMENT_IS_NAMESPACED,
-	ELEMENT_IS_INPUT
+	ELEMENT_IS_INPUT,
+	ELEMENT_IS_TEXTAREA
 } from '../../constants.js';
 import { escape_html } from '../../escaping.js';
 import { DEV } from 'esm-env';
@@ -146,6 +147,7 @@ export function attributes(attrs, css_hash, classes, styles, flags = 0) {
 	const is_html = (flags & ELEMENT_IS_NAMESPACED) === 0;
 	const lowercase = (flags & ELEMENT_PRESERVE_ATTRIBUTE_CASE) === 0;
 	const is_input = (flags & ELEMENT_IS_INPUT) !== 0;
+	const is_textarea = (flags & ELEMENT_IS_TEXTAREA) !== 0;
 	const names = Object.keys(attrs);
 
 	outer: for (let i = 0; i < names.length; i++) {
@@ -157,6 +159,9 @@ export function attributes(attrs, css_hash, classes, styles, flags = 0) {
 
 		var value = attrs[name];
 		var lower = name.toLowerCase();
+
+		// a textarea's value and defaultValue are its content, not attributes
+		if (is_textarea && (lower === 'value' || lower === 'defaultvalue')) continue;
 
 		if (lowercase) name = lower;
 
@@ -179,6 +184,39 @@ export function attributes(attrs, css_hash, classes, styles, flags = 0) {
 	}
 
 	return attr_str;
+}
+
+/**
+ * The content a `<textarea>` is rendered with when its value comes from a spread,
+ * where `value` and `defaultValue` are only known at runtime.
+ * @param {Record<string, any>} attrs
+ * @returns {string | null} `null` when the spread has no value, so children are rendered
+ */
+export function textarea_value(attrs) {
+	/** @type {unknown} */
+	let value;
+	/** @type {unknown} */
+	let fallback;
+
+	for (const key of Object.keys(attrs)) {
+		const lower = key.toLowerCase();
+
+		if (lower === 'value') {
+			value = attrs[key];
+		} else if (lower === 'defaultvalue') {
+			fallback = attrs[key];
+		}
+	}
+
+	// a nullish `value` leaves `defaultValue` in charge, like removing it does on the client
+	if (value == null) value = fallback;
+	if (value == null) return null;
+
+	const string = String(value);
+
+	// a newline immediately after the start tag is dropped when the html is parsed,
+	// and cr/crlf are normalized to lf before that check happens
+	return string[0] === '\n' || string[0] === '\r' ? '\n' + string : string;
 }
 
 /**

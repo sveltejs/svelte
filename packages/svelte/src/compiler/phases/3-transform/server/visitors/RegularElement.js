@@ -58,14 +58,20 @@ export function RegularElement(node, context) {
 	const is_special = is_select_special || is_option_special;
 
 	let body = /** @type {Expression | null} */ (null);
+	let content_from_spread = false;
+
 	if (!is_special) {
 		// only open the tag in the non-special path
 		state.template.push(b.literal(`<${name}`));
-		body = build_element_attributes(
+
+		const built = build_element_attributes(
 			node,
 			{ ...context, state: attribute_state },
 			optimiser.transform
 		);
+
+		body = built.content;
+		content_from_spread = built.content_from_spread;
 		state.template.push(b.literal(node_is_void ? '/>' : '>')); // add `/>` for XHTML compliance
 	}
 
@@ -193,11 +199,12 @@ export function RegularElement(node, context) {
 			state.template.push(b.const(id, body));
 		}
 
-		// Use the body expression as the body if it's truthy, otherwise use the inner template
+		// a textarea spread decides at runtime whether it has a value at all, and an
+		// empty value still means the element's children are not rendered
 		state.template.push(
 			b.if(
-				id,
-				b.block(build_template([id])),
+				content_from_spread ? b.binary('!==', id, b.null) : id,
+				b.block(build_template([content_from_spread ? b.call('$.escape', id) : id])),
 				b.block([...inner_state.init, ...build_template(inner_state.template)])
 			)
 		);
