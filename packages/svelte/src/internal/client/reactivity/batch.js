@@ -37,7 +37,6 @@ import {
 	is_outdated,
 	promote_record,
 	prune_edges,
-	untrack,
 	update_effect,
 	write_version,
 	abort_record
@@ -59,6 +58,7 @@ import { UNINITIALIZED } from '../../../constants.js';
 import { set_signal_status, update_derived_status } from './status.js';
 import { invariant } from '../../shared/dev.js';
 import { OBSOLETE } from './deriveds.js';
+import { without_reactive_context } from '../dom/elements/bindings/shared.js';
 import { is_runes } from '../context.js';
 import { current_runner, merge_target } from './async.js';
 
@@ -765,6 +765,14 @@ export class Batch {
 		// append/remove/resume branches
 		this.#run_callbacks(this.#commit_callbacks);
 
+		// Unlink before running effects so nested `flushSync` calls don't rebase or merge into this batch.
+		// Commit writes after effects finish so an earlier batch flushed during a nested `flushSync`
+		// doesn't rebase on this batch's writes and re-run its in-progress effects.
+		// TODO 6.0 flushSync in effect is a noop in Svelte 6
+		if (this.#pending.size === 0 && this.#scheduled.length === 0) {
+			this.#unlink();
+		}
+
 		var was_flushing_effects = is_flushing_effects;
 		var previous_captured_writes = captured_writes;
 
@@ -781,23 +789,15 @@ export class Batch {
 		} finally {
 			is_flushing_effects = was_flushing_effects;
 			captured_writes = previous_captured_writes;
+
+			if (async_mode_flag) {
+				this.commit_writes();
+			}
 		}
 
 		this.#deferred?.resolve();
 
 		var next_batch = /** @type {Batch | null} */ (/** @type {unknown} */ (current_batch));
-
-		if (this.#pending.size === 0 && (this.#scheduled.length === 0 || next_batch !== null)) {
-			this.#unlink();
-		}
-
-		// Order matters here - we need to commit and THEN continue flushing new batches, not the other way around,
-		// else we could start flushing a new batch and then, if it has pending work, rebase it right afterwards, which is wrong.
-		// In sync mode flushSync can cause #commit to wrongfully think that there needs to be a rebase, so we only do it in async mode
-		// TODO fix the underlying cause, otherwise this will likely regress when non-async mode is removed
-		if (async_mode_flag) {
-			this.commit_writes();
-		}
 
 		if (next_batch !== null) {
 			// The next batch holds the writes made while this one committed, which cause the teardowns that run
@@ -1322,13 +1322,13 @@ export class Batch {
 	 * deselected (see `flush_queued_effects`). The teardowns it causes see the writes that applied in the
 	 * run's view, like they would have during the run: of the values that the current teardown context
 	 * reverts, the writes of the effects that ran before the one whose writes caused the run are restored.
-	 * Callbacks run untracked, because a batch can commit while an effect runs (e.g. one that calls `flushSync`)
+	 * Callbacks run without a reactive context, because a batch can commit while an effect runs (e.g. one that calls `flushSync`)
 	 * @param {Map<(batch: Batch) => void, Map<Value, BatchValue> | null> | null} callbacks
 	 */
 	#run_callbacks(callbacks) {
 		if (callbacks === null || callbacks.size === 0) return;
 
-		untrack(() => {
+		without_reactive_context(() => {
 			for (const [fn, writes] of callbacks) {
 				if (writes === null) {
 					fn(this);
@@ -1717,8 +1717,11 @@ export function flushSync(fn) {
 	}
 
 	var was_flushing_sync = is_flushing_sync;
-	// e.g. flushSync during effect flushing phase - we gotta restore the view_batch afterwards in that case
+	// e.g. flushSync during effect flushing phase - we gotta restore the outer view afterwards in that case
 	var previous_view_batch = view_batch !== current_batch ? view_batch : null;
+	var previous_processing_batch = processing_batch;
+	var previous_batch_values = batch_values;
+	var version = write_version;
 	is_flushing_sync = true;
 
 	try {
@@ -1742,6 +1745,28 @@ export function flushSync(fn) {
 	} finally {
 		is_flushing_sync = was_flushing_sync;
 		view_batch = previous_view_batch;
+
+		// TODO 6.0 flushSync in effect is a noop in Svelte 6,
+		// we can likely delete this block
+		if (previous_view_batch !== null) {
+			processing_batch = previous_processing_batch;
+
+			if (previous_batch_values !== null) {
+				batch_values = null;
+
+				for (let batch = first_batch; batch !== null; batch = batch.next) {
+					if (batch === previous_view_batch || batch === current_batch || batch.is_fork) continue;
+
+					for (const [source, previous] of batch.previous) {
+						if (source.wv <= version && previous_batch_values.get(source) === previous) {
+							(batch_values ??= new Map()).set(source, previous);
+						}
+					}
+				}
+
+				view_cache = batch_values !== null ? new Map() : null;
+			}
+		}
 	}
 }
 

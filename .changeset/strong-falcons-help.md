@@ -2,4 +2,4 @@
 "svelte": patch
 ---
 
-chore: ignore `flushSync` in async mode at invalid positions
+fix: preserve batch state during nested effect flushes
