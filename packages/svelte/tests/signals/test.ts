@@ -3058,4 +3058,380 @@ describe('signals', () => {
 			disable_async_mode_flag();
 		}
 	});
+
+	it('keeps running nested $effect.root (with sibling roots and nested branches) detached mid-traversal', () => {
+		push({}, true);
+
+		const a = source(0);
+		const b = source(0);
+		const c = source(0);
+		let made = 0;
+		const log: string[] = [];
+		const cleanups: Array<() => void> = [];
+
+		const destroy = effect_root(() => {
+			user_pre_effect(() => {
+				if ($.get(a) >= made) {
+					made++;
+					const first = made === 1;
+
+					cleanups.push(
+						effect_root(() => {
+							branch(() => {
+								user_pre_effect(() => {
+									if (first) {
+										log.push(`r1:${$.get(b)}`);
+									}
+								});
+							});
+						})
+					);
+
+					cleanups.push(
+						effect_root(() => {
+							user_pre_effect(() => {
+								if (first) {
+									log.push(`r2:${$.get(c)}`);
+								}
+							});
+						})
+					);
+				}
+			});
+		});
+
+		pop();
+
+		try {
+			flushSync();
+			assert.deepEqual(log, ['r1:0', 'r2:0']);
+
+			// Detach both sibling roots in the same flush their inner effects invalidate
+			flushSync(() => {
+				set(a, 1);
+				set(b, 1);
+				set(c, 1);
+			});
+			assert.deepEqual(log, ['r1:0', 'r2:0', 'r1:1', 'r2:1']);
+
+			// Subsequent updates to each detached root keep working independently
+			flushSync(() => set(b, 2));
+			flushSync(() => set(c, 2));
+			assert.deepEqual(log, ['r1:0', 'r2:0', 'r1:1', 'r2:1', 'r1:2', 'r2:2']);
+		} finally {
+			destroy();
+			for (const fn of cleanups) fn();
+			flushSync();
+		}
+	});
+
+	it('error in one root does not leak traversal markers onto sibling roots', () => {
+		push({}, true);
+
+		const trigger = source(0);
+		const other = source(0);
+		const log: number[] = [];
+
+		const destroy1 = effect_root(() => {
+			render_effect(() => {
+				if ($.get(trigger) === 1) {
+					throw new Error('boom');
+				}
+			});
+		});
+
+		const destroy2 = effect_root(() => {
+			branch(() => {
+				render_effect(() => {
+					log.push($.get(trigger) + $.get(other));
+				});
+			});
+		});
+
+		pop();
+
+		try {
+			flushSync();
+			assert.deepEqual(log, [0]);
+
+			assert.throws(() => {
+				flushSync(() => {
+					set(trigger, 1);
+				});
+			}, /boom/);
+
+			// Root 2 must still be traversable on subsequent updates
+			flushSync(() => {
+				set(trigger, 2);
+				set(other, 10);
+			});
+			assert.deepEqual(log, [0, 12]);
+		} finally {
+			destroy1();
+			destroy2();
+			flushSync();
+		}
+	});
+
+	it('error in a later root does not strand DIRTY user effects collected from an earlier root', () => {
+		push({}, true);
+
+		const x = source(0);
+		const trigger = source(0);
+		const log: number[] = [];
+
+		const destroy1 = effect_root(() => {
+			user_effect(() => {
+				log.push($.get(x));
+			});
+		});
+
+		const destroy2 = effect_root(() => {
+			render_effect(() => {
+				if ($.get(trigger) === 1) {
+					throw new Error('boom');
+				}
+			});
+		});
+
+		pop();
+
+		try {
+			flushSync();
+			assert.deepEqual(log, [0]);
+
+			assert.throws(() => {
+				flushSync(() => {
+					set(x, 1);
+					set(trigger, 1);
+				});
+			}, /boom/);
+
+			// Root 1's user effect must not be stuck DIRTY after root 2 threw
+			flushSync(() => {
+				set(x, 2);
+			});
+			assert.deepEqual(log, [0, 2]);
+		} finally {
+			destroy1();
+			destroy2();
+			flushSync();
+		}
+	});
+
+	it('error in a later root does not strand DIRTY render effects collected from an earlier root in async mode', () => {
+		enable_async_mode_flag();
+		push({}, true);
+
+		const x = source(0);
+		const trigger = source(0);
+		const log: number[] = [];
+
+		const destroy1 = effect_root(() => {
+			render_effect(() => {
+				log.push($.get(x));
+			});
+		});
+
+		const destroy2 = effect_root(() => {
+			block(() => {
+				if ($.get(trigger) === 1) {
+					throw new Error('boom');
+				}
+			});
+		});
+
+		pop();
+
+		try {
+			flushSync();
+			assert.deepEqual(log, [0]);
+
+			assert.throws(() => {
+				flushSync(() => {
+					set(x, 1);
+					set(trigger, 1);
+				});
+			}, /boom/);
+
+			// Root 1's render effect must not be stuck DIRTY after root 2 threw
+			flushSync(() => {
+				set(x, 2);
+			});
+			assert.deepEqual(log, [0, 2]);
+		} finally {
+			destroy1();
+			destroy2();
+			flushSync();
+			disable_async_mode_flag();
+		}
+	});
+
+	it('error after scheduling an effect in another root does not strand that effect as DIRTY', () => {
+		push({}, true);
+
+		const trigger = source(0);
+		const via_set = source(0);
+		const via_internal = source(0);
+		const log: string[] = [];
+
+		const destroy1 = effect_root(() => {
+			render_effect(() => {
+				if ($.get(trigger) === 1) {
+					set(via_set, 1);
+					internal_set(via_internal, 1);
+					throw new Error('boom');
+				}
+			});
+		});
+
+		const destroy2 = effect_root(() => {
+			render_effect(() => {
+				log.push(`s:${$.get(via_set)}`);
+			});
+			render_effect(() => {
+				log.push(`i:${$.get(via_internal)}`);
+			});
+		});
+
+		pop();
+
+		try {
+			flushSync();
+			assert.deepEqual(log, ['s:0', 'i:0']);
+
+			assert.throws(() => {
+				flushSync(() => {
+					set(trigger, 1);
+				});
+			}, /boom/);
+
+			// Root 2's effects were marked DIRTY during root 1's traversal before the throw
+			flushSync(() => {
+				set(via_set, 2);
+				set(via_internal, 2);
+			});
+			assert.deepEqual(log, ['s:0', 'i:0', 's:2', 'i:2']);
+		} finally {
+			destroy1();
+			destroy2();
+			flushSync();
+		}
+	});
+
+	// TODO remove these two tests once non-async mode is removed and `flushSync` is a no-op during traversal
+	it('re-entrant flushSync during traversal does not strand sibling updates under a shared branch', () => {
+		push({}, true);
+
+		const a = source(0);
+		const b = source(0);
+		const c = source(0);
+		const log: string[] = [];
+
+		const destroy = effect_root(() => {
+			branch(() => {
+				render_effect(() => {
+					const val = $.get(a);
+					log.push(`a:${val}`);
+					if (val === 1) {
+						flushSync(() => {
+							set(c, 1);
+						});
+					}
+				});
+			});
+
+			branch(() => {
+				branch(() => {
+					render_effect(() => {
+						log.push(`b:${$.get(b)}`);
+					});
+				});
+
+				branch(() => {
+					render_effect(() => {
+						log.push(`c:${$.get(c)}`);
+					});
+				});
+			});
+		});
+
+		pop();
+
+		try {
+			flushSync();
+			assert.deepEqual(log, ['a:0', 'b:0', 'c:0']);
+
+			flushSync(() => {
+				set(a, 1);
+				set(b, 1);
+			});
+			assert.deepEqual(log, ['a:0', 'b:0', 'c:0', 'a:1', 'c:1', 'b:1']);
+
+			// Subsequent writes to `b` must continue scheduling normally
+			flushSync(() => {
+				set(b, 2);
+			});
+			assert.deepEqual(log, ['a:0', 'b:0', 'c:0', 'a:1', 'c:1', 'b:1', 'b:2']);
+		} finally {
+			destroy();
+			flushSync();
+		}
+	});
+
+	it('re-entrant flushSync detaching a root marked for the outer traversal still runs its pending work', () => {
+		push({}, true);
+
+		const trigger = source(0);
+		const parent = source(0);
+		const child = source(0);
+		let created = false;
+		const log: number[] = [];
+		let destroy_inner: (() => void) | undefined;
+
+		const destroy = effect_root(() => {
+			user_pre_effect(() => {
+				if ($.get(trigger) === 1) {
+					flushSync(() => {
+						set(parent, 1);
+					});
+				}
+			});
+
+			user_pre_effect(() => {
+				$.get(parent);
+
+				if (!created) {
+					created = true;
+					destroy_inner = effect_root(() => {
+						user_pre_effect(() => {
+							log.push($.get(child));
+						});
+					});
+				}
+			});
+		});
+
+		pop();
+
+		try {
+			flushSync();
+			assert.deepEqual(log, [0]);
+
+			flushSync(() => {
+				set(trigger, 1);
+				set(child, 1);
+			});
+			assert.deepEqual(log, [0, 1]);
+
+			flushSync(() => {
+				set(child, 2);
+			});
+			assert.deepEqual(log, [0, 1, 2]);
+		} finally {
+			destroy();
+			destroy_inner?.();
+			flushSync();
+		}
+	});
 });

@@ -1354,8 +1354,11 @@ export function update_effect(effect) {
 		effect.teardown = typeof teardown === 'function' ? teardown : null;
 
 		// Whether an effect is dirty is determined by the exact versions of its dependencies (see
-		// `update_dependencies`) — this only marks when it last ran, which `$inspect.trace` uses
-		effect.wv = write_version;
+		// `update_dependencies`) — this only marks when it last ran, which `$inspect.trace` uses.
+		// Branch and root effects reuse `wv` as a traversal stamp (see `Batch.#resolve`).
+		if ((flags & (BRANCH_EFFECT | ROOT_EFFECT)) === 0) {
+			effect.wv = write_version;
+		}
 
 		// In DEV, increment versions of any sources that were written to during the effect,
 		// so that they are correctly marked as dirty when the effect re-runs

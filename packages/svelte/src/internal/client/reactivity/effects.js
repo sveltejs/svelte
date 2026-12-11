@@ -45,7 +45,13 @@ import { DEV } from 'esm-env';
 import { define_property } from '../../shared/utils.js';
 import { get_next_sibling, remove_node, append_child } from '../dom/operations.js';
 import { component_context, dev_current_component_function, dev_stack } from '../context.js';
-import { Batch, collected_effects, set_teardown_context, teardown_context } from './batch.js';
+import {
+	Batch,
+	collected_effects,
+	enqueue_detached_root,
+	set_teardown_context,
+	teardown_context
+} from './batch.js';
 import { flatten } from './async.js';
 import { set_signal_status } from './status.js';
 import { push_renderer, current_renderer, pop_renderer } from '../custom-renderer/state.js';
@@ -531,11 +537,13 @@ export function destroy_block_effect_children(signal) {
 
 /**
  * Turns a child root effect into an independent root when the effect it was
- * created in is destroyed or re-run.
+ * created in is destroyed or re-run. If the root was already marked for the
+ * active traversal pass, enqueue it so this pass still traverses it.
  * @param {Effect} effect
  */
 function detach_root_effect(effect) {
 	effect.parent = effect.prev = effect.next = null;
+	enqueue_detached_root(effect);
 }
 
 /**
