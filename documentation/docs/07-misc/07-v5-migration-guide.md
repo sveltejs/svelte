@@ -269,6 +269,18 @@ Since event handlers are just functions, you can create your own wrappers as nec
 <button onclick={once(preventDefault(handler))}>...</button>
 ```
 
+For `self`, compare `event.target` with `event.currentTarget`. This handler logs clicks on the button itself:
+
+```svelte
+<button onclick={(event) => {
+	if (event.target === event.currentTarget) {
+		console.log('clicked the button');
+	}
+}}>
+	Click <span>this</span> button
+</button>
+```
+
 There are three modifiers — `capture`, `passive` and `nonpassive` — that can't be expressed as wrapper functions, since they need to be applied when the event handler is bound rather than when it runs.
 
 For `capture`, we add the modifier to the event name:
@@ -277,7 +289,20 @@ For `capture`, we add the modifier to the event name:
 <button onclickcapture={...}>...</button>
 ```
 
-Changing the [`passive`](https://developer.mozilla.org/en-US/docs/Web/API/EventTarget/addEventListener#using_passive_listeners) option of an event handler, meanwhile, is not something to be done lightly. If you have a use case for it — and you probably don't! — then you will need to use an action to apply the event handler yourself.
+If you need to set the [`passive`](https://developer.mozilla.org/en-US/docs/Web/API/EventTarget/addEventListener#using_passive_listeners) option explicitly, use an [attachment](@attach) with [`on`](svelte-events#on). Return the cleanup function from `on` so Svelte removes the listener when the attachment is destroyed.
+
+```svelte
+<script>
+	import { on } from 'svelte/events';
+
+	/** @param {HTMLElement} node */
+	function listenForWheel(node) {
+		return on(node, 'wheel', (event) => console.log(event.deltaY), { passive: true });
+	}
+</script>
+
+<div {@attach listenForWheel}>Scroll here</div>
+```
 
 ### Multiple event handlers
 
