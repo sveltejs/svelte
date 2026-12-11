@@ -1516,7 +1516,7 @@ function migrate_slot_usage(node, path, state) {
 			end = attributes_to_remove[i].end;
 		}
 
-		if (/[\s/>]/.test(state.str.original[end])) {
+		if (/[\s>]/.test(state.str.original[end]) || state.str.original.startsWith('/>', end)) {
 			while (start > 0 && /\s/.test(state.str.original[start - 1])) start--;
 		}
 
