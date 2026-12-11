@@ -697,7 +697,7 @@ export class Scope {
 			if (binding && binding.declaration_kind !== 'var' && declaration_kind !== 'var') {
 				// This also errors on function types, but that's arguably a good thing
 				// declaring function twice is also caught by acorn in the parse phase
-				e.declaration_duplicate(node, node.name);
+				e.declaration_duplicate(node, { name: node.name });
 			}
 		}
 
@@ -1369,7 +1369,7 @@ export function create_scopes(ast, root, allow_reactive_declarations, parent) {
 			const body_scope = /** @type {Scope} */ (scopes.get(node.body));
 			for (const [name, binding] of body_scope.declarations) {
 				if (child_scope.declarations.has(name)) {
-					e.declaration_duplicate(binding.node, name);
+					e.declaration_duplicate(binding.node, { name });
 				}
 			}
 		},

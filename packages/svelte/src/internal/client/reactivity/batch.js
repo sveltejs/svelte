@@ -2121,7 +2121,7 @@ function reset_branch(effect, force = false) {
  */
 export function fork(fn) {
 	if (!async_mode_flag) {
-		e.experimental_async_required('fork');
+		e.experimental_async_required({ name: 'fork' });
 	}
 
 	if (active_effect !== null || is_flush_blocked()) {

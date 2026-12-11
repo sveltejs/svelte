@@ -297,7 +297,10 @@ export function async_expression(fn, label, location, onready) {
 
 				setTimeout(() => {
 					if (recent_async_deriveds.has(signal) && (effect.f & DESTROYED) === 0) {
-						w.await_waterfall(/** @type {string} */ (signal.label), location);
+						w.await_waterfall({
+							name: /** @type {string} */ (signal.label),
+							location
+						});
 						recent_async_deriveds.delete(signal);
 					}
 				});

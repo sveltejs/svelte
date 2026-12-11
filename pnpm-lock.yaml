@@ -129,6 +129,9 @@ importers:
       '@rollup/plugin-virtual':
         specifier: ^3.0.2
         version: 3.0.2(rollup@4.62.2)
+      '@sveltejs/message-box':
+        specifier: ^1.1.2
+        version: 1.1.3
       '@types/aria-query':
         specifier: ^5.0.4
         version: 5.0.4
@@ -968,6 +971,9 @@ packages:
       eslint-plugin-svelte: '>= 3'
       typescript: '>= 5'
       typescript-eslint: '>= 8'
+
+  '@sveltejs/message-box@1.1.3':
+    resolution: {integrity: sha512-rKlmAJ+VRqt88/jCXHsyMOs4GZxCIszB4pjzFoE0Q2SudNMDuw2MGAx5TLeytiyf3svQHoVQ039pubHdhVLvoA==}
 
   '@sveltejs/vite-plugin-svelte-inspector@5.0.1':
     resolution: {integrity: sha512-ubWshlMk4bc8mkwWbg6vNvCeT7lGQojE3ijDh3QTR6Zr/R+GXxsGbyH4PExEPpiFmqPhYiVSVmHBjUcVc1JIrA==}
@@ -2911,6 +2917,8 @@ snapshots:
       globals: 17.3.0
       typescript: 6.0.3
       typescript-eslint: 8.74.0(eslint@10.0.0)(typescript@6.0.3)
+
+  '@sveltejs/message-box@1.1.3': {}
 
   '@sveltejs/vite-plugin-svelte-inspector@5.0.1(@sveltejs/vite-plugin-svelte@6.2.0(svelte@packages+svelte)(vite@7.3.5(@types/node@24.5.2)(lightningcss@1.23.0)(sass@1.70.0)(terser@5.27.0)(yaml@2.9.1)))(svelte@packages+svelte)(vite@7.3.5(@types/node@24.5.2)(lightningcss@1.23.0)(sass@1.70.0)(terser@5.27.0)(yaml@2.9.1))':
     dependencies:
