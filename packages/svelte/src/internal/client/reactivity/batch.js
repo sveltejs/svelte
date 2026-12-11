@@ -43,6 +43,7 @@ import {
 	abort_record
 } from '../runtime.js';
 import * as e from '../errors.js';
+import * as w from '../warnings.js';
 import { flush_tasks, queue_micro_task } from '../dom/task.js';
 import { DEV } from 'esm-env';
 import { invoke_error_boundary } from '../error-handling.js';
@@ -59,7 +60,7 @@ import { set_signal_status, update_derived_status } from './status.js';
 import { invariant } from '../../shared/dev.js';
 import { OBSOLETE } from './deriveds.js';
 import { is_runes } from '../context.js';
-import { merge_target } from './async.js';
+import { current_runner, merge_target } from './async.js';
 
 /** @type {Batch | null} */
 export let first_batch = null;
@@ -265,16 +266,16 @@ export class Batch {
 	 * and append new ones by calling the functions added inside (if/each/key/etc) blocks.
 	 * Each callback maps to the writes that apply in the teardowns it causes, if it was added
 	 * while block effects re-ran eagerly (see `eager_block_writes`)
-	 * @type {Map<(batch: Batch) => void, Map<Value, BatchValue> | null>}
+	 * @type {Map<(batch: Batch) => void, Map<Value, BatchValue> | null> | null}
 	 */
-	#commit_callbacks = new Map();
+	#commit_callbacks = null;
 
 	/**
 	 * If a fork is discarded, we need to destroy any effects that are no longer needed
 	 * (see `#commit_callbacks`)
-	 * @type {Map<(batch: Batch) => void, Map<Value, BatchValue> | null>}
+	 * @type {Map<(batch: Batch) => void, Map<Value, BatchValue> | null> | null}
 	 */
-	#discard_callbacks = new Map();
+	#discard_callbacks = null;
 
 	/**
 	 * Async effects that are currently in flight
@@ -1301,12 +1302,18 @@ export class Batch {
 
 	/** @param {(batch: Batch) => void} fn */
 	oncommit(fn) {
-		this.#commit_callbacks.set(fn, eager_block_writes?.size ? eager_block_writes : null);
+		(this.#commit_callbacks ??= new Map()).set(
+			fn,
+			eager_block_writes?.size ? eager_block_writes : null
+		);
 	}
 
 	/** @param {(batch: Batch) => void} fn */
 	ondiscard(fn) {
-		this.#discard_callbacks.set(fn, eager_block_writes?.size ? eager_block_writes : null);
+		(this.#discard_callbacks ??= new Map()).set(
+			fn,
+			eager_block_writes?.size ? eager_block_writes : null
+		);
 	}
 
 	/**
@@ -1316,9 +1323,11 @@ export class Batch {
 	 * run's view, like they would have during the run: of the values that the current teardown context
 	 * reverts, the writes of the effects that ran before the one whose writes caused the run are restored.
 	 * Callbacks run untracked, because a batch can commit while an effect runs (e.g. one that calls `flushSync`)
-	 * @param {Map<(batch: Batch) => void, Map<Value, BatchValue> | null>} callbacks
+	 * @param {Map<(batch: Batch) => void, Map<Value, BatchValue> | null> | null} callbacks
 	 */
 	#run_callbacks(callbacks) {
+		if (callbacks === null || callbacks.size === 0) return;
+
 		untrack(() => {
 			for (const [fn, writes] of callbacks) {
 				if (writes === null) {
@@ -1674,14 +1683,39 @@ export function set_before_effects(fn) {
 	before_effects = fn;
 }
 
+/** Whether a synchronous drain would interrupt unfinished runtime work. */
+function is_flush_blocked() {
+	// A derived read inside an ordinary effect is still a disallowed context.
+	var reaction = active_reaction ?? active_effect;
+
+	while (reaction !== null && (reaction.f & ROOT_EFFECT) !== 0) {
+		reaction = /** @type {Effect} */ (reaction).parent;
+	}
+
+	return (
+		(reaction !== null && (reaction.f & EFFECT) === 0) ||
+		collected_effects !== null ||
+		current_runner !== null ||
+		current_batch?.is_fork ||
+		is_destroying_effect
+	);
+}
+
 /**
  * Synchronously flush any pending updates.
  * Returns void if no callback is provided, otherwise returns the result of calling the callback.
+ * During guarded runtime phases, the callback runs without draining pending work.
  * @template [T=void]
  * @param {(() => T) | undefined} [fn]
  * @returns {T}
  */
 export function flushSync(fn) {
+	// async mode only to prevent breaking change in sync mode
+	if (async_mode_flag && is_flush_blocked()) {
+		if (DEV) w.flush_sync_ignored();
+		return /** @type {T} */ (fn?.());
+	}
+
 	var was_flushing_sync = is_flushing_sync;
 	// e.g. flushSync during effect flushing phase - we gotta restore the view_batch afterwards in that case
 	var previous_view_batch = view_batch !== current_batch ? view_batch : null;
@@ -2090,7 +2124,7 @@ export function fork(fn) {
 		e.experimental_async_required('fork');
 	}
 
-	if (active_effect !== null || current_batch?.is_fork) {
+	if (active_effect !== null || is_flush_blocked()) {
 		e.fork_timing();
 	}
 
