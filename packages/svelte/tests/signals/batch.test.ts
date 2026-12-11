@@ -7,15 +7,16 @@ import {
 } from '../../src/internal/flags';
 import { Batch, flushSync } from '../../src/internal/client/reactivity/batch';
 import { increment_pending } from '../../src/internal/client/reactivity/async';
-import { block, effect, effect_root } from '../../src/internal/client/reactivity/effects';
+import { block, branch, effect, effect_root } from '../../src/internal/client/reactivity/effects';
 import { internal_set, state, set } from '../../src/internal/client/reactivity/sources';
 import { get } from '../../src/internal/client/runtime';
 
 enable_legacy_mode_flag();
 
-it.each([false, true])(
-	'keeps scheduled effects private after a deferred traversal error (separate root: %s)',
-	(separate_root) => {
+it.each(['same', 'unresolved', 'before', 'after'] as const)(
+	'keeps scheduled effects private after a deferred traversal error (observer root: %s)',
+	(observer_root) => {
+		const separate_root = observer_root !== 'same';
 		enable_async_mode_flag();
 		push({}, true);
 
@@ -55,7 +56,11 @@ it.each([false, true])(
 			flushSync();
 			assert.deepEqual(log, [0]);
 
+			// Also cover newly scheduled work in roots that #resolve already marked,
+			// whether or not they were traversed before the error.
+			if (observer_root === 'before') internal_set(other, 1);
 			internal_set(trigger, true);
+			if (observer_root === 'after') internal_set(other, 1);
 			batch = Batch.ensure();
 			assert.throws(() => flushSync(), /expected failure/);
 			assert.equal(batch.linked, true);
@@ -63,7 +68,7 @@ it.each([false, true])(
 
 			if (separate_root) {
 				// Traversing the other root must not run the deferred batch's scheduled effect.
-				flushSync(() => internal_set(other, 1));
+				flushSync(() => internal_set(other, 2));
 				assert.deepEqual(log, [0]);
 			}
 
@@ -137,3 +142,55 @@ it.each([
 		}
 	}
 );
+
+for (const async of [false, true]) {
+	it.each([0, 1, 2])(
+		`reschedules all resolved roots after root %s throws (async: ${async})`,
+		(throwing_root) => {
+			if (async) enable_async_mode_flag();
+			push({}, true);
+
+			const value = state(0);
+			const logs: number[][] = [[], [], []];
+			const destroy = logs.map((log, i) =>
+				effect_root(() => {
+					branch(() => {
+						if (i === throwing_root) {
+							block(() => {
+								if (get(value) === 1) throw new Error('expected failure');
+							});
+						}
+						effect(() => log.push(get(value)));
+					});
+				})
+			);
+			pop();
+
+			try {
+				flushSync();
+				assert.deepEqual(logs, [[0], [0], [0]]);
+
+				assert.throws(() => flushSync(() => set(value, 1)), /expected failure/);
+				// An unhandled error aborts the flush, including effects already collected
+				// from roots before the one that threw. Later writes must still reach them.
+				assert.deepEqual(logs, [[0], [0], [0]]);
+
+				flushSync(() => set(value, 2));
+				assert.deepEqual(logs, [
+					[0, 2],
+					[0, 2],
+					[0, 2]
+				]);
+				flushSync(() => set(value, 3));
+				assert.deepEqual(logs, [
+					[0, 2, 3],
+					[0, 2, 3],
+					[0, 2, 3]
+				]);
+			} finally {
+				for (const fn of destroy) fn();
+				disable_async_mode_flag();
+			}
+		}
+	);
+}
