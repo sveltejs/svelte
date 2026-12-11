@@ -58,7 +58,7 @@ import { eager_effect, eager_effects_used, teardown, unlink_effect } from './eff
 import { UNINITIALIZED } from '../../../constants.js';
 import { set_signal_status, update_derived_status } from './status.js';
 import { invariant } from '../../shared/dev.js';
-import { OBSOLETE } from './deriveds.js';
+import { committed_runs, OBSOLETE } from './deriveds.js';
 import { is_runes } from '../context.js';
 import { current_runner, merge_target } from './async.js';
 
@@ -1593,9 +1593,17 @@ export class Batch {
 		for (const [reaction, record] of records) {
 			// A derived's record is a run in this batch's view: it is only the real-world value if its
 			// dependencies still hold what it read, which is checked where a record is promoted on read
-			// (see `update_derived`) and cannot be checked here. So it is dropped rather than promoted,
-			// and its edges are left for its next global run to prune (see `prune_edges`). A destroyed
+			// (see `update_derived`) and cannot be checked here. So it is kept for that read rather than
+			// promoted (see `committed_runs`), and its edges are left for its next global run to prune
+			// (see `prune_edges`). Not a run with an abort signal, which is aborted below. A destroyed
 			// reaction has nothing left to update either
+			if (commit && (reaction.f & (DERIVED | DESTROYED)) === DERIVED && !record.ac) {
+				committed_runs.set(
+					/** @type {Derived} */ (reaction),
+					/** @type {DerivedRecord} */ (record)
+				);
+			}
+
 			if ((reaction.f & (DERIVED | DESTROYED)) === 0) {
 				// Keep a newer committed async run instead of promoting an outdated record.
 				// Otherwise, the effect would rerun and restart its async work in every batch.

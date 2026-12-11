@@ -34,7 +34,8 @@ import {
 	recent_async_deriveds,
 	unfreeze_derived_effects,
 	update_derived,
-	get_view
+	get_view,
+	committed_runs
 } from './reactivity/deriveds.js';
 import { async_mode_flag, tracing_mode_flag, custom_renderers_flag } from '../flags/index.js';
 import { tracing_expressions } from './dev/tracing.js';
@@ -1039,10 +1040,11 @@ function update_record(reaction, flags, length, value, error) {
 		if ((flags & DERIVED) !== 0) {
 			set_derived_value(/** @type {Derived} */ (reaction), value, error);
 
-			// A record of the derived in the active batch is outdated now. (Effects never have one at this point:
-			// their runs only become global outside of processing, on their first run, or once the batch commits,
-			// whose records are promoted by then)
+			// A record of the derived in the active batch is outdated now, and so is a run kept from a committed
+			// batch. (Effects never have one at this point: their runs only become global outside of processing,
+			// on their first run, or once the batch commits, whose records are promoted by then)
 			view_batch?.records?.delete(reaction);
+			committed_runs.delete(/** @type {Derived} */ (reaction));
 		}
 	}
 }
