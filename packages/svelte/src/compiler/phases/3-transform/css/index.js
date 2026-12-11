@@ -442,9 +442,10 @@ function remove_global_pseudo_class(selector, combinator, state) {
 		// update(...), not remove(...) because there could be a closing unused comment at the end
 		state.code.update(start, selector.start + ':global'.length, '');
 	} else {
+		// Preserve any closing unused comment at the end of the selector
 		state.code
 			.remove(selector.start, selector.start + ':global('.length)
-			.remove(selector.end - 1, selector.end);
+			.update(selector.end - 1, selector.end, '');
 	}
 }
 

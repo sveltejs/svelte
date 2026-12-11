@@ -1,0 +1,12 @@
+.a.svelte-xyz .x:where(.svelte-xyz) .g /* (unused) .b .x .g*/ {
+	color: red;
+}
+.a.svelte-xyz .x:where(.svelte-xyz).g /* (unused) .b .x.g*/ {
+	color: green;
+}
+.a.svelte-xyz :is(.x:where(.svelte-xyz) /* (unused) .b.g*/) {
+	color: purple;
+}
+.next.svelte-xyz {
+	color: blue;
+}
