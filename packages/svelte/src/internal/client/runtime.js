@@ -13,6 +13,7 @@ import {
 	CLEAN,
 	DERIVED,
 	DESTROYED,
+	INERT,
 	BRANCH_EFFECT,
 	STATE_SYMBOL,
 	BLOCK_EFFECT,
@@ -354,6 +355,16 @@ export function run_of(reaction) {
 }
 
 /**
+ * Whether a reaction or (for a derived) its owning parent effect is destroyed or inert.
+ * @param {Reaction} reaction
+ * @returns {boolean}
+ */
+function is_inert_reaction(reaction) {
+	var target = (reaction.f & DERIVED) !== 0 ? /** @type {Derived} */ (reaction).parent : reaction;
+	return target !== null && (target.f & (DESTROYED | INERT)) !== 0;
+}
+
+/**
  * Determines whether a derived or effect is dirty.
  * If it is MAYBE_DIRTY (or an assigned derived) and isn't, will set the status to CLEAN.
  * Deriveds are only checked like this in the real world — within the view of a batch,
@@ -368,10 +379,14 @@ export function is_dirty(reaction) {
 		return false;
 	}
 
+	var was_inert = is_inert_reaction(reaction);
+
 	if ((flags & ASSIGNED) !== 0) {
 		// A value assigned to a derived holds until one of its dependencies is written after it, which its flags
 		// can't tell: writes that don't change the real world (e.g. those of a fork) mark the derived, too
-		if (changed_since(reaction.deps, reaction.wv)) return true;
+		if (changed_since(reaction.deps, reaction.wv)) {
+			return was_inert || !is_inert_reaction(reaction);
+		}
 	} else if ((flags & DIRTY) !== 0) {
 		return true;
 	} else {
@@ -405,6 +420,11 @@ export function is_dirty(reaction) {
 
 				update_derived(dependency);
 
+				// An error boundary may have caught a throw from `dependency` and destroyed this subtree
+				if (!was_inert && is_inert_reaction(reaction)) {
+					return false;
+				}
+
 				if (dependency.wv !== dv[i]) return true;
 			}
 
@@ -420,7 +440,7 @@ export function is_dirty(reaction) {
 				derived_checks?.set(/** @type {Derived} */ (reaction), null);
 			}
 		} else if (!is_current(deps, dv)) {
-			return true;
+			return was_inert || !is_inert_reaction(reaction);
 		}
 	}
 
