@@ -1693,7 +1693,7 @@ function is_flush_blocked() {
 	}
 
 	return (
-		(reaction !== null && (reaction.f & EFFECT) === 0) ||
+		reaction !== null ||
 		collected_effects !== null ||
 		current_runner !== null ||
 		current_batch?.is_fork ||

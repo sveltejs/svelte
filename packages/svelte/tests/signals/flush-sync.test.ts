@@ -1,8 +1,15 @@
 import { afterEach, beforeEach, assert, it, vi } from 'vitest';
 import { disable_async_mode_flag, enable_async_mode_flag } from '../../src/internal/flags';
 import { queue_micro_task } from '../../src/internal/client/dom/task';
-import { run, save, unsave, unset_context, wait } from '../../src/internal/client/reactivity/async';
-import { clear, flushSync, fork } from '../../src/internal/client/reactivity/batch';
+import {
+	increment_pending,
+	run,
+	save,
+	unsave,
+	unset_context,
+	wait
+} from '../../src/internal/client/reactivity/async';
+import { clear, current_batch, flushSync, fork } from '../../src/internal/client/reactivity/batch';
 import { async_expression, derived } from '../../src/internal/client/reactivity/deriveds';
 import {
 	block,
@@ -13,8 +20,8 @@ import {
 	user_effect,
 	user_pre_effect
 } from '../../src/internal/client/reactivity/effects';
-import { set, state } from '../../src/internal/client/reactivity/sources';
-import { get } from '../../src/internal/client/runtime';
+import { internal_set, set, state } from '../../src/internal/client/reactivity/sources';
+import { get, untrack } from '../../src/internal/client/runtime';
 
 const destroyers: Array<() => void> = [];
 const warn = vi.fn();
@@ -309,14 +316,13 @@ it.each(['branch', 'async derived'])(
 	}
 );
 
-it.each(['standalone root', 'post-render user effect', 'external nested flush'])(
+it.each(['standalone root', 'external nested flush'])(
 	'drains tasks in an allowed context: %s',
 	(context) => {
 		const check = () => {
 			check_flush({ blocked: false });
 		};
 		if (context === 'standalone root') root(check);
-		else if (context === 'post-render user effect') root(() => user_effect(check));
 		else flushSync(check);
 		flushSync();
 	}
@@ -336,6 +342,138 @@ it('flushes initial and subsequent state effects inside a standalone root', () =
 		assert.deepEqual(rendered, [0, 1]);
 	});
 	assert.lengthOf(warn.mock.calls, 0);
+});
+
+it('lets an effect invalidate itself after a nested flush', async () => {
+	disable_async_mode_flag();
+	const value = state(0);
+	const log: number[] = [];
+	root(() => {
+		user_effect(() => {
+			const current = get(value);
+			log.push(current);
+			if (current === 0) {
+				set(value, 1);
+				flushSync();
+			}
+		});
+	});
+	await Promise.resolve();
+	assert.deepEqual(log, [0, 1]);
+	flushSync(() => set(value, 0));
+	assert.deepEqual(log, [0, 1, 0, 1]);
+});
+
+it('does not rerun an in-progress effect during a nested flush', () => {
+	disable_async_mode_flag();
+	const trigger = state(false);
+	const nested = state(false);
+	const subsequent = state(false);
+	const log: string[] = [];
+	root(() => {
+		user_effect(() => {
+			if (get(nested)) {
+				log.push('nested');
+				set(subsequent, true);
+			}
+		});
+		user_effect(() => {
+			if (get(subsequent)) log.push('subsequent');
+		});
+	});
+	root(() => {
+		user_effect(() => {
+			if (get(trigger)) {
+				log.push('before flush');
+				assert.equal(
+					flushSync(() => set(nested, true)),
+					true
+				);
+				assert.deepEqual(log, ['before flush', 'nested', 'subsequent']);
+				log.push('after flush');
+			}
+		});
+		user_effect(() => {
+			if (get(trigger)) log.push('outer sibling');
+		});
+	});
+	flushSync();
+	flushSync(() => set(trigger, true));
+	assert.deepEqual(log, ['before flush', 'nested', 'subsequent', 'after flush', 'outer sibling']);
+});
+
+it('preserves the outer view of earlier pending writes during a nested flush', () => {
+	const pending = state(false);
+	const trigger = state(false);
+	const nested = state(false);
+	const log: boolean[] = [];
+	let finish = () => {};
+	root(() => {
+		block(() => {
+			if (get(pending)) finish = increment_pending();
+		});
+	});
+	flushSync();
+	flushSync(() => set(pending, true));
+	root(() => {
+		user_effect(() => {
+			if (get(nested)) log.push(get(pending));
+		});
+		user_effect(() => {
+			if (get(trigger) && !get(pending)) {
+				flushSync(() => set(nested, true));
+				assert.equal(get(pending), false);
+			}
+		});
+	});
+	flushSync();
+	flushSync(() => set(trigger, true));
+	assert.deepEqual(log, [false]);
+	finish();
+	flushSync();
+});
+
+it('restores the outer flush after a nested callback throws', () => {
+	disable_async_mode_flag();
+	const trigger = state(false);
+	const value = state(0);
+	const log: string[] = [];
+	root(() => {
+		render_effect(() => {
+			log.push(`render ${get(value)}`);
+		});
+	});
+	root(() => {
+		user_effect(() => {
+			if (get(trigger)) {
+				assert.throws(
+					() =>
+						flushSync(() => {
+							set(value, 1);
+							throw new Error('nested callback');
+						}),
+					/nested callback/
+				);
+				assert.equal(
+					untrack(() => get(value)),
+					1
+				);
+				assert.deepEqual(log, []);
+				flushSync();
+				assert.deepEqual(log, ['render 1']);
+				log.push('after flush');
+			}
+		});
+		user_effect(() => {
+			if (get(trigger)) log.push('outer sibling');
+		});
+	});
+	flushSync();
+	log.length = 0;
+	flushSync(() => set(trigger, true));
+	assert.deepEqual(log, ['render 1', 'after flush', 'outer sibling']);
+	flushSync(() => set(value, 2));
+	assert.equal(log.at(-1), 'render 2');
 });
 
 it('keeps flushing inside render effects available in synchronous mode, with a warning', () => {
