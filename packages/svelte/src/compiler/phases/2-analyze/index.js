@@ -526,6 +526,7 @@ export function analyze_component(root, source, options) {
 		template,
 		comments: root.comments,
 		elements: [],
+		native_slots: [],
 		runes,
 		// if we are not in runes mode but we have no reserved references ($$props, $$restProps)
 		// and no `export let` we might be in a wannabe runes component that is using runes in an external
@@ -908,6 +909,12 @@ export function analyze_component(root, source, options) {
 
 		// mark nodes as scoped/unused/empty etc
 		prune(analysis.css.ast, analysis.elements);
+		// The default export can also be mounted as an ordinary component. Keep those
+		// matches before considering the native slots created inside a shadow root.
+		if (analysis.native_slots.length > 0) {
+			for (const slot of analysis.native_slots) slot.metadata.native = true;
+			prune(analysis.css.ast, analysis.native_slots);
+		}
 
 		const { comment } = analysis.css.ast.content;
 		const should_ignore_unused =
