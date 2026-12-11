@@ -49,16 +49,28 @@ function root(fn: () => void) {
 	return destroy;
 }
 
-/** Both forms must leave tasks queued, but the callback must still run exactly once. */
-function check_flush(blocked = true, fn = () => {}) {
+/**
+ * Verify both `flushSync()` and `flushSync(fn)`: when `blocked`, tasks remain queued;
+ * when `warned`, each call emits a `flush_sync_ignored` warning. The callback always runs once.
+ */
+function check_flush({
+	blocked = true,
+	warned = blocked,
+	fn = () => {}
+}: {
+	blocked?: boolean;
+	warned?: boolean;
+	fn?: () => void;
+} = {}) {
 	const log: string[] = [];
 	const warning_count = warn.mock.calls.length;
 	queue_micro_task(() => log.push('task'));
 	flushSync();
 	assert.deepEqual(log, blocked ? [] : ['task']);
+	assert.lengthOf(warn.mock.calls, warning_count + (warned ? 1 : 0));
 	assert.equal(
 		flushSync(() => {
-			assert.lengthOf(warn.mock.calls, warning_count + (blocked ? 2 : 0));
+			assert.lengthOf(warn.mock.calls, warning_count + (warned ? 2 : 0));
 			log.push('callback');
 			fn();
 			return 42;
@@ -66,7 +78,7 @@ function check_flush(blocked = true, fn = () => {}) {
 		42
 	);
 	assert.deepEqual(log, blocked ? ['callback'] : ['task', 'callback']);
-	assert.lengthOf(warn.mock.calls, warning_count + (blocked ? 2 : 0));
+	assert.lengthOf(warn.mock.calls, warning_count + (warned ? 2 : 0));
 	for (const [message] of warn.mock.calls.slice(warning_count)) {
 		assert.include(message, '[svelte] flush_sync_ignored');
 		assert.include(message, 'Its callback will still run');
@@ -139,7 +151,7 @@ it('does not flush rendering inside a nested root in a pre effect', () => {
 			user_pre_effect(() => {
 				if (get(count) > 0) {
 					effect_root(() => {
-						check_flush(true, () => set(doubled, get(count) * 2));
+						check_flush({ fn: () => set(doubled, get(count) * 2) });
 					})();
 					log.push(`in pre effect: ${output}`);
 				}
@@ -237,7 +249,7 @@ it('keeps flushSync writes isolated in a fork until commit', async () => {
 	flushSync();
 	for (const commit of [false, true]) {
 		const f = fork(() => {
-			check_flush(true, () => set(value, 1));
+			check_flush({ fn: () => set(value, 1) });
 			set(value, 2);
 			assert.equal(get(value), 2);
 			assert.deepEqual(rendered, [0]);
@@ -273,7 +285,7 @@ it.each(['branch', 'standalone root'])(
 		});
 		await wait(blockers);
 		assert.equal(checks, 2);
-		check_flush(false);
+		check_flush({ blocked: false });
 	}
 );
 
@@ -300,7 +312,7 @@ it.each(['branch', 'async derived'])(
 			}
 		});
 		assert.equal(await continuation, 1);
-		check_flush(false);
+		check_flush({ blocked: false });
 	}
 );
 
@@ -308,7 +320,7 @@ it.each(['standalone root', 'external nested flush'])(
 	'drains tasks in an allowed context: %s',
 	(context) => {
 		const check = () => {
-			check_flush(false);
+			check_flush({ blocked: false });
 		};
 		if (context === 'standalone root') root(check);
 		else flushSync(check);
@@ -464,11 +476,11 @@ it('restores the outer flush after a nested callback throws', () => {
 	assert.equal(log.at(-1), 'render 2');
 });
 
-it('keeps flushing inside render effects available in synchronous mode', () => {
+it('keeps flushing inside render effects available in synchronous mode, with a warning', () => {
 	disable_async_mode_flag();
 	root(() => {
 		render_effect(() => {
-			check_flush(false);
+			check_flush({ blocked: false, warned: true });
 		});
 	});
 });
@@ -482,6 +494,6 @@ it('restores the active effect after a branch throws', () => {
 				}),
 			/branch failed/
 		);
-		check_flush(false);
+		check_flush({ blocked: false });
 	});
 });

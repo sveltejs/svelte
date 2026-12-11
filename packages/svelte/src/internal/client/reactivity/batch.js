@@ -1711,11 +1711,20 @@ function is_flush_blocked() {
  */
 export function flushSync(fn) {
 	// async mode only to prevent breaking change in sync mode
-	if (async_mode_flag && is_flush_blocked()) {
+	if ((DEV || async_mode_flag) && is_flush_blocked()) {
 		if (DEV) w.flush_sync_ignored();
-		return /** @type {T} */ (fn?.());
+		if (async_mode_flag) return /** @type {T} */ (fn?.());
 	}
 
+	return flush_sync(fn);
+}
+
+/**
+ * @template [T=void]
+ * @param {(() => T) | undefined} [fn]
+ * @returns {T}
+ */
+function flush_sync(fn) {
 	var was_flushing_sync = is_flushing_sync;
 	// e.g. flushSync during effect flushing phase - we gotta restore the view_batch afterwards in that case
 	var previous_view_batch = view_batch !== current_batch ? view_batch : null;
@@ -1725,7 +1734,7 @@ export function flushSync(fn) {
 		var result;
 
 		if (fn) {
-			flushSync(); // flush anything pending through the while loop below
+			flush_sync(); // flush anything pending through the while loop below
 
 			result = fn();
 		}
