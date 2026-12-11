@@ -659,15 +659,6 @@ function get_setters(element) {
 	if (setters) return setters;
 	setters = new Set();
 
-	// an unregistered custom element can gain setters when it upgrades
-	if (
-		!customElements ||
-		!(is || cache_key.includes('-')) ||
-		customElements.get(is || cache_key.toLowerCase())
-	) {
-		setters_cache.set(cache_key, setters);
-	}
-
 	var descriptors;
 	var proto = element; // In the case of custom elements there might be setters on the instance
 	var element_proto = Element.prototype;
@@ -675,6 +666,11 @@ function get_setters(element) {
 	// Stop at Element, from there on there's only unnecessary (and dangerous, like innerHTML) setters we're not interested in
 	// Do not use constructor.name here as that's unreliable in some browser environments
 	while (element_proto !== proto) {
+		// The prototype chain ended without reaching `Element.prototype`. This happens when the element comes
+		// from another realm (e.g. an iframe's document) or when `window.Element` was replaced. We can't tell
+		// which setters are safe to use, so use none, and don't cache that, since the cache is per tag name
+		if (proto === null) return empty_setters;
+
 		descriptors = get_descriptors(proto);
 
 		for (var key in descriptors) {
@@ -690,6 +686,15 @@ function get_setters(element) {
 		}
 
 		proto = get_prototype_of(proto);
+	}
+
+	// an unregistered custom element can gain setters when it upgrades
+	if (
+		!customElements ||
+		!(is || cache_key.includes('-')) ||
+		customElements.get(is || cache_key.toLowerCase())
+	) {
+		setters_cache.set(cache_key, setters);
 	}
 
 	return setters;
