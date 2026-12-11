@@ -768,6 +768,7 @@ export class Batch {
 		// Unlink before running effects so nested `flushSync` calls don't rebase or merge into this batch.
 		// Commit writes after effects finish so an earlier batch flushed during a nested `flushSync`
 		// doesn't rebase on this batch's writes and re-run its in-progress effects.
+		// TODO 6.0 flushSync in effect is a noop in Svelte 6
 		if (this.#pending.size === 0 && this.#scheduled.length === 0) {
 			this.#unlink();
 		}
@@ -1745,6 +1746,8 @@ export function flushSync(fn) {
 		is_flushing_sync = was_flushing_sync;
 		view_batch = previous_view_batch;
 
+		// TODO 6.0 flushSync in effect is a noop in Svelte 6,
+		// we can likely delete this block
 		if (previous_view_batch !== null) {
 			processing_batch = previous_processing_batch;
 
