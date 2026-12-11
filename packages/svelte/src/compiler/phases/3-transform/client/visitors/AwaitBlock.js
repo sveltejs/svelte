@@ -3,9 +3,10 @@
 /** @import { ComponentClientTransformState, ComponentContext } from '../types' */
 import { extract_identifiers } from '../../../../utils/ast.js';
 import * as b from '#compiler/builders';
-import { async_thunk, create_derived } from '../utils.js';
+import { create_derived } from '../utils.js';
 import { get_value } from './shared/declarations.js';
 import { build_expression, add_svelte_meta } from './shared/utils.js';
+import { async_arrow } from '../../shared/transform-async.js';
 
 /**
  * @param {AST.AwaitBlock} node
@@ -16,9 +17,7 @@ export function AwaitBlock(node, context) {
 
 	// Visit {#await <expression>} first to ensure that scopes are in the correct order
 	const input = build_expression(context, node.expression, node.metadata.expression);
-	const expression = node.metadata.expression.has_await
-		? async_thunk(input, node.metadata.expression)
-		: b.thunk(input);
+	const expression = node.metadata.expression.has_await ? async_arrow(input) : b.thunk(input);
 
 	let then_block;
 	let catch_block;
@@ -110,14 +109,12 @@ function create_derived_block_argument(node, context) {
 		b.return(b.object(identifiers.map((identifier) => b.prop('init', identifier, identifier))))
 	]);
 
-	const declarations = [b.var(value, create_derived(context.state, block))];
+	const declarations = [b.var(value, create_derived(block))];
 
 	for (const id of identifiers) {
 		context.state.transform[id.name] = { read: get_value };
 
-		declarations.push(
-			b.var(id, create_derived(context.state, b.member(b.call('$.get', value), id)))
-		);
+		declarations.push(b.var(id, create_derived(b.member(b.call('$.get', value), id))));
 	}
 
 	return { id, declarations };

@@ -6,12 +6,14 @@
  * @param {ComponentContext} context
  */
 export const visit_function = (node, context) => {
-	let state = { ...context.state, in_constructor: false, in_derived: false };
+	const parent = /** @type {Node} */ (context.path.at(-1));
 
-	if (node.type === 'FunctionExpression') {
-		const parent = /** @type {Node} */ (context.path.at(-1));
-		state.in_constructor = parent.type === 'MethodDefinition' && parent.kind === 'constructor';
-	}
-
-	context.next(state);
+	context.next({
+		...context.state,
+		in_constructor:
+			node.type === 'FunctionExpression' &&
+			parent.type === 'MethodDefinition' &&
+			parent.kind === 'constructor',
+		in_async: !!node.async
+	});
 };

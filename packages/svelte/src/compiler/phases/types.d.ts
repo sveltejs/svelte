@@ -1,6 +1,5 @@
 import type { AST, Binding, StateField } from '#compiler';
 import type {
-	AwaitExpression,
 	CallExpression,
 	ClassBody,
 	ClassDeclaration,
@@ -63,9 +62,7 @@ export interface Analysis {
 	accessors: boolean;
 
 	/** A set of deriveds that contain `await` expressions */
-	async_deriveds: Map<CallExpression, ExpressionMetadata>;
-	/** Awaits needing context preservation */
-	pickled_awaits: Set<AwaitExpression>;
+	async_deriveds: Set<CallExpression>;
 }
 
 export interface ComponentAnalysis extends Analysis {
