@@ -164,6 +164,12 @@ let last_scheduled_effect = null;
  */
 var rebases = new Set();
 
+// A nested effect flush must leave batches created before this point alone.
+var flush_boundary = 0;
+
+/** The caller's view, shared by nested batches. @type {Map<Value, BatchValue> | null} */
+var flush_values = null;
+
 /**
  * Boundaries currently showing their `pending` snippet
  * @type {Set<Boundary>}
@@ -211,7 +217,9 @@ let uid = 1;
 let last_processed = null;
 
 export class Batch {
-	id = uid++;
+	// Unlike `id`, this never changes when a committed batch moves to the front.
+	order = uid++;
+	id = this.order;
 
 	/** True as soon as `#process` was called */
 	started = false;
@@ -696,7 +704,10 @@ export class Batch {
 
 		if (this.merge_requests.size > 0) {
 			const sorted = Array.from(this.merge_requests, merge_target)
-				.filter((batch) => batch !== this && batch.linked && !batch.is_fork)
+				.filter(
+					(batch) =>
+						batch !== this && batch.linked && !batch.is_fork && batch.order >= flush_boundary
+				)
 				.sort((a, b) => a.id - b.id);
 			this.merge_requests.clear();
 
@@ -915,7 +926,7 @@ export class Batch {
 
 	#find_earlier_batch() {
 		for (var batch = this.prev; batch !== null; batch = batch.prev) {
-			if (!batch.is_fork && this.#intersects(batch)) return batch;
+			if (!batch.is_fork && batch.order >= flush_boundary && this.#intersects(batch)) return batch;
 		}
 
 		return null;
@@ -1143,6 +1154,17 @@ export class Batch {
 	}
 
 	flush() {
+		if (this.order < flush_boundary) {
+			rebases.add(this);
+
+			// Normally the interrupted flush drains this. Don't lose the notification
+			// if that flush throws before reaching its rebase loop.
+			queueMicrotask(() => {
+				if (rebases.delete(this) && this.linked) this.flush();
+			});
+			return;
+		}
+
 		// flushes can be nested, e.g. if an effect calls `flushSync`
 		var context = push_teardown_context(this.previous);
 
@@ -1152,6 +1174,7 @@ export class Batch {
 			// (the size check avoids allocating an iterator in the common case)
 			if (rebases.size > 0) {
 				for (const batch of rebases) {
+					if (batch.order < flush_boundary) continue;
 					rebases.delete(batch);
 
 					// the batch is processed again anyway if a flush is queued
@@ -1234,7 +1257,7 @@ export class Batch {
 				}
 			}
 
-			if (obsolete && is_earlier) {
+			if (obsolete && is_earlier && batch.order >= flush_boundary) {
 				// this batch is now obsolete and can be discarded
 				batch.discard();
 			} else if (sources.length > 0) {
@@ -1389,6 +1412,13 @@ export class Batch {
 		}
 
 		this.folded = [];
+
+		if (flush_values !== null && this.order >= flush_boundary) {
+			batch_values = flush_values;
+			view_cache = new Map();
+			for (const [source, entry] of this.current) batch_values.set(source, entry);
+			return;
+		}
 
 		if (!this.is_fork && this.prev === null && this.next === null) {
 			// this batch's view is the real world
@@ -1717,9 +1747,19 @@ export function flushSync(fn) {
 	}
 
 	var was_flushing_sync = is_flushing_sync;
-	// e.g. flushSync during effect flushing phase - we gotta restore the view_batch afterwards in that case
 	var previous_view_batch = view_batch !== current_batch ? view_batch : null;
+	var previous_processing_batch = processing_batch;
+	var previous_boundary = flush_boundary;
+	var previous_flush_values = flush_values;
+	var previous_values = batch_values;
+	var previous_cache = view_cache;
+	var nested = is_flushing_effects && previous_view_batch !== null;
 	is_flushing_sync = true;
+
+	if (nested) {
+		flush_boundary = Batch.ensure().order;
+		batch_values = flush_values ??= batch_values ?? new Map();
+	}
 
 	try {
 		var result;
@@ -1740,6 +1780,18 @@ export function flushSync(fn) {
 			current_batch.flush();
 		}
 	} finally {
+		if (nested) {
+			flush_boundary = previous_boundary;
+			flush_values = previous_flush_values;
+			batch_values = previous_values;
+			view_cache = previous_cache;
+			view_cache?.clear();
+			processing_batch = previous_processing_batch;
+
+			// The interrupted effect may still need to schedule itself after returning.
+			Batch.ensure();
+		}
+
 		is_flushing_sync = was_flushing_sync;
 		view_batch = previous_view_batch;
 	}
