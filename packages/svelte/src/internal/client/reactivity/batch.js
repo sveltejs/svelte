@@ -164,6 +164,11 @@ let last_scheduled_effect = null;
  */
 var rebases = new Set();
 
+// Nested batches share the caller's view; unrelated older batches retain their own.
+var flush_order = 0;
+/** @type {Map<Value, BatchValue> | null} */
+var flush_values = null;
+
 /**
  * Boundaries currently showing their `pending` snippet
  * @type {Set<Boundary>}
@@ -211,7 +216,9 @@ let uid = 1;
 let last_processed = null;
 
 export class Batch {
-	id = uid++;
+	// Unlike `id`, creation order doesn't change when a batch moves to the front.
+	order = uid++;
+	id = this.order;
 
 	/** True as soon as `#process` was called */
 	started = false;
@@ -349,6 +356,8 @@ export class Batch {
 	 * @type {Set<Batch>}
 	 */
 	merge_requests = new Set();
+
+	#flushing_effects = false;
 
 	#committed = false;
 
@@ -597,7 +606,8 @@ export class Batch {
 		// A different batch view may apply, even when processing continues within the same flush.
 		teardown_context?.derived_cache.clear();
 
-		if (async_mode_flag && this.started && last_processed !== this.id) {
+		// An in-progress effect hasn't recorded its new dependencies yet.
+		if (async_mode_flag && !this.#flushing_effects && this.started && last_processed !== this.id) {
 			// Since this batch last ran, reactions may have come to depend on its writes without it
 			// knowing (e.g. effects created by other batches), or have run in the view of other batches.
 			// Re-validate them in this batch's view — this only re-runs those that are out of date
@@ -765,6 +775,8 @@ export class Batch {
 		// append/remove/resume branches
 		this.#run_callbacks(this.#commit_callbacks);
 
+		var previous_flushing = this.#flushing_effects;
+		this.#flushing_effects = true;
 		var was_flushing_effects = is_flushing_effects;
 		var previous_captured_writes = captured_writes;
 
@@ -781,6 +793,7 @@ export class Batch {
 		} finally {
 			is_flushing_effects = was_flushing_effects;
 			captured_writes = previous_captured_writes;
+			this.#flushing_effects = previous_flushing;
 		}
 
 		this.#deferred?.resolve();
@@ -1254,6 +1267,9 @@ export class Batch {
 
 		// The writes are part of the real world now. A batch that is still linked (because of pending work)
 		// only has writes again once that work resolves, which it then commits
+		for (const [source, entry] of this.current) {
+			if (later_writer(this, source) === null) flush_values?.set(source, entry);
+		}
 		this.current.clear();
 		this.previous.clear();
 	}
@@ -1389,6 +1405,13 @@ export class Batch {
 		}
 
 		this.folded = [];
+
+		if (flush_values !== null && (this.order >= flush_order || this.#flushing_effects)) {
+			batch_values = flush_values;
+			view_cache = new Map();
+			for (const [source, entry] of this.current) batch_values.set(source, entry);
+			return;
+		}
 
 		if (!this.is_fork && this.prev === null && this.next === null) {
 			// this batch's view is the real world
@@ -1716,10 +1739,18 @@ export function flushSync(fn) {
 		return /** @type {T} */ (fn?.());
 	}
 
+	var previous_values = batch_values;
+	var previous_flush_values = flush_values;
 	var was_flushing_sync = is_flushing_sync;
 	// e.g. flushSync during effect flushing phase - we gotta restore the view_batch afterwards in that case
 	var previous_view_batch = view_batch !== current_batch ? view_batch : null;
 	is_flushing_sync = true;
+	var nested = is_flushing_effects && previous_view_batch !== null;
+	if (nested) {
+		if (flush_values === null) flush_order = current_batch?.order ?? uid;
+		batch_values = flush_values ??= batch_values ?? new Map();
+		view_cache ??= new Map();
+	}
 
 	try {
 		var result;
@@ -1740,6 +1771,11 @@ export function flushSync(fn) {
 			current_batch.flush();
 		}
 	} finally {
+		if (nested) {
+			batch_values = previous_values;
+			view_cache = previous_values === null ? null : new Map();
+			flush_values = previous_flush_values;
+		}
 		is_flushing_sync = was_flushing_sync;
 		view_batch = previous_view_batch;
 	}
