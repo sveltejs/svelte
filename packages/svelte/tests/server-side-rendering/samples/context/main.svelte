@@ -9,3 +9,4 @@
 <div>{getContext('key')}</div>
 <div>{(await Promise.resolve(true)) && getContext('key')}</div>
 <Child />
+<div>{getContext('key')}</div>
