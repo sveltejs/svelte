@@ -225,7 +225,7 @@ export function build_component(node, component_name, loc, context) {
 						b.stmt(
 							b.call(
 								'$$ownership_validator.binding',
-								b.literal(binding.node.name),
+								b.literal(binding.prop_alias ?? binding.node.name),
 								b.id(is_component_dynamic ? intermediate_name : component_name),
 								b.thunk(expression)
 							)
