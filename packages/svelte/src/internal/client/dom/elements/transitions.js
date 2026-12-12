@@ -1,6 +1,6 @@
 /** @import { AnimateFn, Animation, AnimationConfig, EachItem, Effect, EffectNodes, TransitionFn, TransitionManager } from '#client' */
 import { noop, is_function } from '../../../shared/utils.js';
-import { effect } from '../../reactivity/effects.js';
+import { effect, with_teardown_view } from '../../reactivity/effects.js';
 import { active_effect, untrack } from '../../runtime.js';
 import { loop } from '../../loop.js';
 import { should_intro } from '../../render.js';
@@ -296,7 +296,9 @@ export function transition(flags, element, get_fn, get_params) {
 
 			outro = animate(
 				element,
-				get_options(),
+				// the outro happens because of a state change that removes the element, but its
+				// parameters belong to the element as it was — read them like a teardown would
+				with_teardown_view(get_options),
 				intro,
 				0,
 				() => {
