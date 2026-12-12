@@ -776,8 +776,11 @@ declare module 'svelte/attachments' {
 	 *
 	 * It can be attached to an element with an `{@attach ...}` tag, or by spreading an object containing
 	 * a property created with [`createAttachmentKey`](https://svelte.dev/docs/svelte/svelte-attachments#createAttachmentKey).
+	 *
+	 * `T` is the type of the element. In components that use a [custom renderer](https://svelte.dev/docs/svelte/custom-renderers),
+	 * it can be any of the renderer's element nodes.
 	 */
-	export interface Attachment<T extends EventTarget = Element> {
+	export interface Attachment<T = Element> {
 		(element: T): void | (() => void);
 	}
 	/**
@@ -2762,6 +2765,16 @@ declare module 'svelte/renderer' {
 	 * ```
 	 */
 	export type Renderer<N extends RendererNodes = RendererNodes> = {
+		/**
+		 * The record of node types, including the tag typings passed as `tags`.
+		 * This property only exists in the types: it is never set at runtime, so don't read or set it.
+		 * Use `RendererTagsOf` to get the tag typings.
+		 *
+		 * The key is a string (rather than a symbol) so that tooling can read it structurally,
+		 * without importing anything from `svelte/renderer`.
+		 */
+		readonly '~nodes'?: N;
+
 		/** Creates a fragment, a container for multiple nodes. Inserting a fragment should insert all of its children. */
 		createFragment(): N['fragment'];
 
@@ -2778,7 +2791,7 @@ declare module 'svelte/renderer' {
 		createComment(data: string): N['comment'];
 
 		/** Return the type of the node: `'fragment'`, `'element'`, `'text'` or `'comment'`. */
-		getNodeType(node: N[NodeType]): NodeType;
+		getNodeType(node: AnyNode<N>): NodeType;
 
 		/** Return the text of a text node, or the data of a comment. */
 		getText(node: N['text'] | N['comment']): string | null;
@@ -2799,13 +2812,13 @@ declare module 'svelte/renderer' {
 		setText(node: N['text'], text: string): void;
 
 		/** Return the first child of the element or fragment, or null if it has no children. */
-		getFirstChild(element: N['element'] | N['fragment']): N[NodeType] | null;
+		getFirstChild(element: N['element'] | N['fragment']): AnyNode<N> | null;
 
 		/** Return the last child of the element or fragment, or null if it has no children. */
-		getLastChild(element: N['element'] | N['fragment']): N[NodeType] | null;
+		getLastChild(element: N['element'] | N['fragment']): AnyNode<N> | null;
 
 		/** Return the next sibling of the node, or null if it has no next sibling. */
-		getNextSibling(node: N['element'] | N['text'] | N['comment']): N[NodeType] | null;
+		getNextSibling(node: N['element'] | N['text'] | N['comment']): AnyNode<N> | null;
 
 		/**
 		 * Insert the node into the parent before the anchor, or at the end if the anchor is `null`.
@@ -2813,7 +2826,7 @@ declare module 'svelte/renderer' {
 		 */
 		insert(
 			parent: N['element'] | N['fragment'],
-			node: N[NodeType],
+			node: AnyNode<N>,
 			anchor: N['element'] | N['text'] | N['comment'] | null
 		): void;
 
@@ -2821,7 +2834,7 @@ declare module 'svelte/renderer' {
 		remove(node: N['element'] | N['text'] | N['comment']): void;
 
 		/** Return the parent of the node, or null if it has no parent. */
-		getParent(node: N['element'] | N['text'] | N['comment']): N[NodeType] | null;
+		getParent(node: N['element'] | N['text'] | N['comment']): AnyNode<N> | null;
 
 		/** Add an event listener of the given type and handler to the target node. */
 		addEventListener(target: N['element'], type: string, handler: any, options?: any): void;
@@ -2881,9 +2894,87 @@ declare module 'svelte/renderer' {
 		element: object;
 		text: object;
 		comment: object;
+		/**
+		 * Optional typings for the tags (elements) of the renderer, used to type check the components that use it.
+		 * Each key is a tag name, and each value describes the tag (see `RendererTag`).
+		 *
+		 * This only affects the types, and can be read back with `RendererTagsOf`.
+		 */
+		// `unknown` rather than `object`, so that a record with `tags?: undefined` (as in the parameter of
+		// `createRenderer` without tag typings) satisfies it with `exactOptionalPropertyTypes`
+		tags?: unknown;
 	};
 
-	export type NodeType = keyof RendererNodes;
+	export type NodeType = 'fragment' | 'element' | 'text' | 'comment';
+
+	/**
+	 * Describes a tag of a custom renderer, as an entry of the `tags` record passed to `createRenderer`:
+	 *
+	 * ```ts
+	 * export interface ThreeTags {
+	 * 	mesh: { attributes: { position?: [number, number, number] }; node: Mesh };
+	 * 	// `node` defaults to the renderer's `element` type
+	 * 	group: { attributes: {} };
+	 * }
+	 * ```
+	 */
+	export type RendererTag = {
+		/** The attributes the tag accepts. Attachments are always accepted, and don't need to be listed */
+		attributes?: object;
+		/** The node that `bind:this` and attachments receive. Defaults to the renderer's `element` type */
+		node?: object;
+	};
+
+	/**
+	 * The tag typings of a renderer, as passed in the `tags` key of its node types,
+	 * or `undefined` if it doesn't have any:
+	 *
+	 * ```ts
+	 * import renderer from 'three-renderer';
+	 *
+	 * type Tags = RendererTagsOf<typeof renderer>; // ThreeTags
+	 * ```
+	 */
+	export type RendererTagsOf<R> = R extends { readonly '~nodes'?: infer N }
+		? // `Renderer<any>`
+			0 extends 1 & N
+			? undefined
+			: N extends { tags?: infer T }
+				? // `unknown` when the record has no `tags` key, `undefined` (or `never`) when it's `tags?: undefined`
+					unknown extends T
+					? undefined
+					: [Exclude<T, undefined>] extends [never]
+						? undefined
+						: Exclude<T, undefined>
+				: undefined
+		: undefined;
+
+	// The record of node types of a renderer returned by `createRenderer`: `tags` is required when there are
+	// tag typings (so the result can be assigned to `Renderer<{ ...; tags: X }>`), and absent otherwise
+	// (so the result is the same as a renderer created without tag typings). `TTags` is `unknown` or
+	// `undefined` when there are none, and may include `undefined` when inferred from an optional `tags`
+	type CreatedRendererNodes<
+		TFragment extends object,
+		TElement extends object,
+		TText extends object,
+		TComment extends object,
+		TTags
+	> = unknown extends TTags
+		? { fragment: TFragment; element: TElement; text: TText; comment: TComment }
+		: [Exclude<TTags, undefined>] extends [never]
+			? { fragment: TFragment; element: TElement; text: TText; comment: TComment }
+			: {
+					fragment: TFragment;
+					element: TElement;
+					text: TText;
+					comment: TComment;
+					tags: Exclude<TTags, undefined>;
+				};
+
+	// Any of the renderer's nodes. This is deliberately not `N[NodeType]`: indexing with a union makes
+	// TypeScript treat `Renderer` as invariant in `N`, so `Renderer<N & { tags: ... }>` wouldn't be
+	// assignable to `Renderer<N>`
+	type AnyNode<N extends RendererNodes> = N['fragment'] | N['element'] | N['text'] | N['comment'];
 	/**
 	 * Creates a custom renderer.
 	 *
@@ -2897,20 +2988,31 @@ declare module 'svelte/renderer' {
 	 * });
 	 * ```
 	 *
+	 * The record can also include the typings of the renderer's tags (elements), which tooling uses to
+	 * type check the components that use the renderer. They only affect the types:
+	 *
+	 * ```ts
+	 * interface MyTags {
+	 * 	box: { attributes: { size?: number }; node: MyBox };
+	 * }
+	 *
+	 * const renderer = createRenderer<{ fragment: MyFragment; element: MyElement; text: MyText; comment: MyComment; tags: MyTags }>({
+	 * 	// ...
+	 * });
+	 * ```
+	 *
 	 * Only the first type parameter is meant to be passed; the others exist so that the node types can be
 	 * inferred from the methods (TypeScript can't infer the record itself from them).
 	 * */
-	export function createRenderer<N extends RendererNodes = RendererNodes, TFragment extends object = N["fragment"], TElement extends object = N["element"], TText extends object = N["text"], TComment extends object = N["comment"]>(renderer: Renderer<{
+	export function createRenderer<N extends RendererNodes = RendererNodes, TFragment extends object = N["fragment"], TElement extends object = N["element"], TText extends object = N["text"], TComment extends object = N["comment"], TTags = N extends {
+		tags?: infer T extends object;
+	} ? T : undefined>(renderer: Renderer<{
 		fragment: TFragment;
 		element: TElement;
 		text: TText;
 		comment: TComment;
-	}>): Renderer<{
-		fragment: TFragment;
-		element: TElement;
-		text: TText;
-		comment: TComment;
-	}>;
+		tags?: TTags;
+	}>): Renderer<CreatedRendererNodes<TFragment, TElement, TText, TComment, TTags>>;
 
 	export {};
 }
