@@ -393,19 +393,78 @@ export function proxy(value) {
 				return source === undefined || observed_value(source) !== UNINITIALIZED;
 			});
 
+			var ordered = true;
+
 			for (var [key, source] of sources) {
 				if (observed_value(source) !== UNINITIALIZED && !(key in target)) {
+					// keys that only exist on the proxy are appended after the keys of the target, which
+					// is where a plain object has them unless they are array indices or follow a symbol
+					if (
+						typeof key === 'string' &&
+						(is_array_index(key) || typeof own_keys[own_keys.length - 1] === 'symbol')
+					) {
+						ordered = false;
+					}
+
 					own_keys.push(key);
 				}
 			}
 
-			return own_keys;
+			return ordered ? own_keys : order_keys(own_keys);
 		},
 
 		setPrototypeOf() {
 			e.state_prototype_fixed();
 		}
 	});
+}
+
+/**
+ * Orders keys the way a plain object orders its own keys: array indices in
+ * ascending order, then other strings, then symbols
+ * @param {Array<string | symbol>} keys
+ */
+function order_keys(keys) {
+	/** @type {string[]} */
+	var indices = [];
+	/** @type {string[]} */
+	var strings = [];
+	/** @type {symbol[]} */
+	var symbols = [];
+
+	var sorted = true;
+	var previous = -1;
+
+	for (var key of keys) {
+		if (typeof key === 'symbol') {
+			symbols.push(key);
+		} else if (is_array_index(key)) {
+			var index = +key;
+			if (index < previous) sorted = false;
+			previous = index;
+
+			indices.push(key);
+		} else {
+			strings.push(key);
+		}
+	}
+
+	if (!sorted) {
+		indices.sort((a, b) => +a - +b);
+	}
+
+	return [...indices, ...strings, ...symbols];
+}
+
+/**
+ * @param {string} key
+ */
+function is_array_index(key) {
+	var code = key.charCodeAt(0);
+	if (!(code >= 48 && code <= 57)) return false;
+
+	var index = +key >>> 0;
+	return index !== 0xffffffff && String(index) === key;
 }
 
 /**
