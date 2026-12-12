@@ -110,6 +110,7 @@ export const codes = [
 	'bind_invalid_each_rest',
 	'block_empty',
 	'component_name_lowercase',
+	'const_tag_deprecated',
 	'element_implicitly_closed',
 	'element_invalid_self_closing_tag',
 	'event_directive_deprecated',
@@ -756,6 +757,14 @@ export function block_empty(node) {
  */
 export function component_name_lowercase(node, name) {
 	w(node, 'component_name_lowercase', `\`<${name}>\` will be treated as an HTML element unless it begins with a capital letter\nhttps://svelte.dev/e/component_name_lowercase`);
+}
+
+/**
+ * `{@const ...}` is deprecated in runes mode. Use declaration tags with `$derived` instead. You can auto-migrate with `npx sv migrate const`
+ * @param {null | NodeLike} node
+ */
+export function const_tag_deprecated(node) {
+	w(node, 'const_tag_deprecated', `\`{@const ...}\` is deprecated in runes mode. Use declaration tags with \`$derived\` instead. You can auto-migrate with \`npx sv migrate const\`\nhttps://svelte.dev/e/const_tag_deprecated`);
 }
 
 /**

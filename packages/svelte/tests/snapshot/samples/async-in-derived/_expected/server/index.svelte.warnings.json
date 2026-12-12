@@ -1,0 +1,102 @@
+[
+	{
+		"code": "const_tag_deprecated",
+		"message": "`{@const ...}` is deprecated in runes mode. Use declaration tags with `$derived` instead. You can auto-migrate with `npx sv migrate const`\nhttps://svelte.dev/e/const_tag_deprecated",
+		"filename": "packages/svelte/tests/snapshot/samples/async-in-derived/index.svelte",
+		"start": {
+			"line": 13,
+			"column": 1,
+			"character": 216
+		},
+		"end": {
+			"line": 13,
+			"column": 24,
+			"character": 239
+		},
+		"position": [
+			216,
+			239
+		],
+		"frame": "11: \n12: {#if true}\n13:   {@const yes1 = await 1}\n                             ^\n14:   {@const yes2 = foo(await 1)}\n15:   {@const no1 = (async () => {"
+	},
+	{
+		"code": "const_tag_deprecated",
+		"message": "`{@const ...}` is deprecated in runes mode. Use declaration tags with `$derived` instead. You can auto-migrate with `npx sv migrate const`\nhttps://svelte.dev/e/const_tag_deprecated",
+		"filename": "packages/svelte/tests/snapshot/samples/async-in-derived/index.svelte",
+		"start": {
+			"line": 14,
+			"column": 1,
+			"character": 241
+		},
+		"end": {
+			"line": 14,
+			"column": 29,
+			"character": 269
+		},
+		"position": [
+			241,
+			269
+		],
+		"frame": "12: {#if true}\n13:   {@const yes1 = await 1}\n14:   {@const yes2 = foo(await 1)}\n                                  ^\n15:   {@const no1 = (async () => {\n16:     return await 1;"
+	},
+	{
+		"code": "const_tag_deprecated",
+		"message": "`{@const ...}` is deprecated in runes mode. Use declaration tags with `$derived` instead. You can auto-migrate with `npx sv migrate const`\nhttps://svelte.dev/e/const_tag_deprecated",
+		"filename": "packages/svelte/tests/snapshot/samples/async-in-derived/index.svelte",
+		"start": {
+			"line": 15,
+			"column": 1,
+			"character": 271
+		},
+		"end": {
+			"line": 17,
+			"column": 6,
+			"character": 324
+		},
+		"position": [
+			271,
+			324
+		],
+		"frame": "13:   {@const yes1 = await 1}\n14:   {@const yes2 = foo(await 1)}\n15:   {@const no1 = (async () => {\n           ^\n16:     return await 1;\n17:   })()}"
+	},
+	{
+		"code": "const_tag_deprecated",
+		"message": "`{@const ...}` is deprecated in runes mode. Use declaration tags with `$derived` instead. You can auto-migrate with `npx sv migrate const`\nhttps://svelte.dev/e/const_tag_deprecated",
+		"filename": "packages/svelte/tests/snapshot/samples/async-in-derived/index.svelte",
+		"start": {
+			"line": 18,
+			"column": 1,
+			"character": 326
+		},
+		"end": {
+			"line": 20,
+			"column": 6,
+			"character": 379
+		},
+		"position": [
+			326,
+			379
+		],
+		"frame": "16:     return await 1;\n17:   })()}\n18:   {@const no2 = (async () => {\n           ^\n19:     return await 1;\n20:   })()}"
+	},
+	{
+		"code": "const_tag_deprecated",
+		"message": "`{@const ...}` is deprecated in runes mode. Use declaration tags with `$derived` instead. You can auto-migrate with `npx sv migrate const`\nhttps://svelte.dev/e/const_tag_deprecated",
+		"filename": "packages/svelte/tests/snapshot/samples/async-in-derived/index.svelte",
+		"start": {
+			"line": 24,
+			"column": 1,
+			"character": 399
+		},
+		"end": {
+			"line": 24,
+			"column": 17,
+			"character": 415
+		},
+		"position": [
+			399,
+			415
+		],
+		"frame": "22: \n23: {#if true}\n24:   {@const x = no2}\n                      ^\n25: {/if}\n26: "
+	}
+]
