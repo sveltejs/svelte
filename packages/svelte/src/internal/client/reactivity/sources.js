@@ -297,6 +297,10 @@ export function flush_eager_effects() {
 	in_real_world(run_eager_effects);
 }
 
+// Derived errors found during this check must wait for the regular render, which may
+// destroy the eager effect instead of reading the invalid value.
+export let is_checking_eager_effect = false;
+
 function run_eager_effects() {
 	for (const effect of eager_effects) {
 		// Mark clean inspect-effects as maybe dirty and then check their dirtiness
@@ -306,14 +310,18 @@ function run_eager_effects() {
 		}
 
 		let dirty;
+		var was_checking_eager_effect = is_checking_eager_effect;
 
 		try {
+			is_checking_eager_effect = true;
 			dirty = is_dirty(effect);
 		} catch {
 			// Dirty-checking can evaluate derived dependencies and throw in cases where
 			// parent effects are about to destroy this eager effect. Run the effect so
 			// its own error handling can deal with transient failures.
 			dirty = true;
+		} finally {
+			is_checking_eager_effect = was_checking_eager_effect;
 		}
 
 		if (dirty) {

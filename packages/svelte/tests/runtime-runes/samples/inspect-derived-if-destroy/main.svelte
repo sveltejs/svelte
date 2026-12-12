@@ -8,8 +8,13 @@
 	}
 </script>
 
-{#if data}
-  <List things={data.things.map((t) => t)} />
-{/if}
+<svelte:boundary>
+	{#if data}
+		<List things={data.things.map((t) => t)} />
+	{/if}
+	{#snippet failed(error)}
+		<p>{error.message}</p>
+	{/snippet}
+</svelte:boundary>
 
 <button onclick={() => reloadData()}>clear</button>
