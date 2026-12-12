@@ -11,6 +11,16 @@ npm install
 npm run dev
 ```
 
+To use the CLI non-interactively (for example because you're a coding agent), pass the required options, such as:
+
+```sh
+npx sv create myapp --template minimal --types ts --no-add-ons --install pnpm
+```
+
+Prefer scaffolding with `sv` over writing project configuration manually. It ensures that your dependencies, TypeScript configuration and build tooling are compatible with the current version of SvelteKit.
+
+To discover valid options, run `npx sv create --help`.
+
 Don't worry if you don't know Svelte yet! You can ignore all the nice features SvelteKit brings on top for now and dive into it later.
 
 ## Alternatives to SvelteKit
