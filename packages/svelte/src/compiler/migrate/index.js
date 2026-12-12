@@ -1092,9 +1092,8 @@ const template = {
 		}
 
 		migrate_slot_usage(node, path, state);
-		handle_events(node, state);
-
 		next();
+		handle_events(node, state);
 	},
 	SvelteSelf(node, { state, next }) {
 		const source = state.str.original.substring(node.start, node.end);
@@ -1155,8 +1154,8 @@ const template = {
 			}
 		}
 
-		handle_events(node, state);
 		next();
+		handle_events(node, state);
 	},
 	Component(node, { state, path, next }) {
 		next();
@@ -1238,16 +1237,16 @@ const template = {
 		next();
 	},
 	SvelteWindow(node, { state, next }) {
-		handle_events(node, state);
 		next();
+		handle_events(node, state);
 	},
 	SvelteBody(node, { state, next }) {
-		handle_events(node, state);
 		next();
+		handle_events(node, state);
 	},
 	SvelteDocument(node, { state, next }) {
-		handle_events(node, state);
 		next();
+		handle_events(node, state);
 	},
 	SlotElement(node, { state, path, next, visit }) {
 		migrate_slot_usage(node, path, state);
@@ -1809,10 +1808,13 @@ function handle_events(element, state) {
 			let body;
 
 			if (node.expression) {
-				body = state.str.original.substring(
-					/** @type {number} */ (node.expression.start),
-					/** @type {number} */ (node.expression.end)
-				);
+				// use the edited source, so that e.g. `$$props` inside the handler is migrated too
+				body = state.str
+					.snip(
+						/** @type {number} */ (node.expression.start),
+						/** @type {number} */ (node.expression.end)
+					)
+					.toString();
 			} else {
 				body = `${state.names.bubble}('${node.name}')`;
 				state.legacy_imports.add('createBubbler');
@@ -1923,7 +1925,7 @@ function handle_identifier(node, state, path) {
 		} else {
 			const binding = state.scope.get(node.name);
 			if (binding?.kind === 'bindable_prop' && binding.node !== node) {
-				state.str.prependLeft(/** @type {number} */ (node.start), `${state.names.props}.`);
+				state.str.prependRight(/** @type {number} */ (node.start), `${state.names.props}.`);
 			}
 		}
 	} else if (node.name === '$$restProps' && state.analysis.uses_rest_props) {
