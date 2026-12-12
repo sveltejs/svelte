@@ -155,6 +155,8 @@ export class BranchManager {
 
 						append_child(fragment, create_anchor()); // TODO can we avoid this?
 
+						// (a batch that adopts it re-validates it in its own view, see `unskip_effect`)
+						effect.f |= EFFECT_OFFSCREEN;
 						this.#offscreen.set(k, { effect, fragment });
 					} else {
 						destroy_effect(effect);
@@ -228,7 +230,10 @@ export class BranchManager {
 
 		this.#batches.set(batch, key);
 
-		if (defer) {
+		// (a fork's selection holds until it's committed or discarded even on the block's first run, inside a branch
+		// that only exists for the fork so far: another batch that adopts that branch may select a different one,
+		// and the fork's is then kept for it, see `#commit`, rather than destroyed and created again)
+		if (defer || batch?.is_fork) {
 			for (const [k, effect] of this.#onscreen) {
 				if (k === key) {
 					batch.unskip_effect(effect);
