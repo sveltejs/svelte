@@ -863,6 +863,12 @@ Svelte 5 is more strict about the HTML structure and will throw a compiler error
 
 ## Other breaking changes
 
+### Legacy component bindings during teardown
+
+In legacy mode, when a parent uses `bind:` to read a child's `export const`, the binding can be cleared before the parent's `onDestroy` callback runs. In [this example](/playground/e7886cdc76d14523bec2b84ea5ace46f?version=5.60.2), the callback reads `null` in Svelte 5 and the exported value in Svelte 4.
+
+If cleanup needs the value, save it while the child is mounted. For a child that mounts with its parent, capture the value in [`onMount`](/docs/svelte/lifecycle-hooks#onMount) and return the cleanup function from `onMount`.
+
 ### Stricter `@const` assignment validation
 
 Assignments to destructured parts of a `@const` declaration are no longer allowed. It was an oversight that this was ever allowed.
