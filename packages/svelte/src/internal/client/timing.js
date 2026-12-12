@@ -26,3 +26,12 @@ export const raf = {
 	now: () => now(),
 	tasks: new Set()
 };
+
+const default_tick = raf.tick;
+
+/**
+ * False during server rendering, where the default tick never runs scheduled tasks
+ */
+export function can_tick() {
+	return BROWSER || custom_renderers_flag || raf.tick !== default_tick;
+}
