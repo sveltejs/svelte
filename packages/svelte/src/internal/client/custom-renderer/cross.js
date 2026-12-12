@@ -12,7 +12,7 @@ import {
 } from '../dom/operations.js';
 import { listen_to_delegated_events } from '../dom/elements/events.js';
 import * as e from '../errors.js';
-import { current_renderer, push_renderer, pop_renderer } from './state.js';
+import { current_renderer, push_renderer, pop_renderer, event_target_renderers } from './state.js';
 import { add_crossing, remove_crossing } from './containers.js';
 
 /**
@@ -62,6 +62,8 @@ export function cross(renderer, anchor, render) {
 
 	// the host side of the crossing: a single node, inserted using the host renderer
 	var host_node = /** @type {TemplateNode} */ (connection.node ?? create_anchor());
+	// Crossing hooks can supply external elements that never passed through create_element.
+	event_target_renderers.set(host_node, host);
 	insert_before(anchor, host_node);
 	assign_nodes(host_node, host_node);
 
@@ -89,6 +91,7 @@ export function cross(renderer, anchor, render) {
 		var first = create_anchor();
 		var last = create_anchor();
 		var container = /** @type {Node} */ (connection.container);
+		event_target_renderers.set(container, renderer);
 		append_child(container, first);
 		append_child(container, last);
 		start = first;

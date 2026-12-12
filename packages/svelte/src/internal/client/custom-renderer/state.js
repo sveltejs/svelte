@@ -8,6 +8,29 @@ import { hydrating, set_hydrating } from '../dom/hydration.js';
 export let current_renderer = null;
 
 /**
+ * Event listeners can be added and removed outside rendering (e.g. after an `await`),
+ * so they must use the target element's renderer rather than the current one.
+ * `null` identifies native event targets, even when another renderer is current.
+ * @type {WeakMap<object, Renderer<any> | null>}
+ */
+export var event_target_renderers = new WeakMap();
+
+/**
+ * For external targets not already known through rendering, preserve the renderer
+ * of the first listener. Later listeners and cleanup can then run in any context.
+ * @param {object} target
+ * @returns {Renderer<any> | null}
+ */
+export function get_event_renderer(target) {
+	var renderer = event_target_renderers.get(target);
+	if (renderer === undefined) {
+		renderer = current_renderer;
+		event_target_renderers.set(target, renderer);
+	}
+	return renderer;
+}
+
+/**
  * @param {Renderer<any> | null} value
  */
 export function set_renderer(value) {
