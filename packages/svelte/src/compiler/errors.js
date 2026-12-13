@@ -705,6 +705,15 @@ export function css_nesting_selector_invalid_placement(node) {
 }
 
 /**
+ * CSS selector expansion exceeds the compilation limit
+ * @param {null | number | NodeLike} node
+ * @returns {never}
+ */
+export function css_selector_expansion_limit(node) {
+	e(node, 'css_selector_expansion_limit', `CSS selector expansion exceeds the compilation limit\nhttps://svelte.dev/e/css_selector_expansion_limit`);
+}
+
+/**
  * Invalid selector
  * @param {null | number | NodeLike} node
  * @returns {never}
