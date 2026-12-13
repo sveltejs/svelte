@@ -115,6 +115,7 @@ export namespace _CSS {
 			/** `:root`, `:host`, `::view-transition`, or selectors after a `:global` */
 			is_global_like: boolean;
 			scoped: boolean;
+			component?: Map<string, string>;
 		};
 	}
 

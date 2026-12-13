@@ -7,6 +7,7 @@
 import { walk } from 'zimmerframe';
 import { parse } from '../1-parse/acorn.js';
 import * as e from '../../errors.js';
+import { is_tag_valid_with_parent } from '../../../html-tree-validation.js';
 import * as w from '../../warnings.js';
 import {
 	extract_identifiers,
@@ -525,6 +526,7 @@ export function analyze_component(root, source, options) {
 		instance,
 		template,
 		comments: root.comments,
+		components: [],
 		elements: [],
 		runes,
 		// if we are not in runes mode but we have no reserved references ($$props, $$restProps)
@@ -907,7 +909,22 @@ export function analyze_component(root, source, options) {
 		analyze_css(analysis.css.ast, analysis);
 
 		// mark nodes as scoped/unused/empty etc
-		prune(analysis.css.ast, analysis.elements);
+		prune(analysis.css.ast, analysis.elements, analysis.components);
+
+		for (const component of analysis.components) {
+			if (!component.metadata.css_props) continue;
+			const parent = component.metadata.path.findLast(
+				(node) =>
+					node.type === 'RegularElement' ||
+					node.type === 'SvelteElement' ||
+					node.type === 'Component' ||
+					node.type === 'SnippetBlock'
+			);
+			if (parent?.type === 'RegularElement') {
+				const message = is_tag_valid_with_parent('svelte-css-wrapper', parent.name);
+				if (message) w.node_invalid_placement_ssr(component, message);
+			}
+		}
 
 		const { comment } = analysis.css.ast.content;
 		const should_ignore_unused =

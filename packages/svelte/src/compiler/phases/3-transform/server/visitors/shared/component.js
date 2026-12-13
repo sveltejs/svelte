@@ -9,6 +9,7 @@ import {
 	block_open,
 	block_close
 } from './utils.js';
+import { build_css_attributes } from '../../../utils.js';
 import * as b from '#compiler/builders';
 import { is_element_node } from '../../../../nodes.js';
 import { dev } from '../../../../../state.js';
@@ -294,6 +295,11 @@ export function build_inline_component(node, expression, context) {
 		push_prop(b.prop('init', b.id('$$slots'), b.object(serialized_slots)));
 	}
 
+	const props =
+		node.type === 'Component' && node.metadata.css_props?.size
+			? b.id(context.state.scope.generate('component_props'))
+			: null;
+	const attributes = build_css_attributes(node, context.state.analysis.css.hash, props ?? b.null);
 	const props_expression =
 		props_and_spreads.length === 0 ||
 		(props_and_spreads.length === 1 && Array.isArray(props_and_spreads[0]))
@@ -307,7 +313,7 @@ export function build_inline_component(node, expression, context) {
 		node.type === 'SvelteComponent' || (node.type === 'Component' && node.metadata.dynamic);
 
 	/** @type {Statement} */
-	let statement = b.stmt(b.call(expression, b.id('$$renderer'), props_expression));
+	let statement = b.stmt(b.call(expression, b.id('$$renderer'), props ?? props_expression));
 
 	if (dynamic) {
 		statement = b.if(
@@ -324,11 +330,11 @@ export function build_inline_component(node, expression, context) {
 		);
 	}
 
-	if (snippet_declarations.length > 0) {
+	if (!attributes && snippet_declarations.length > 0) {
 		statement = b.block([...snippet_declarations, statement]);
 	}
 
-	if (custom_css_props.length > 0) {
+	if (custom_css_props.length > 0 || attributes) {
 		statement = b.stmt(
 			b.call(
 				'$.css_props',
@@ -336,9 +342,15 @@ export function build_inline_component(node, expression, context) {
 				b.literal(context.state.namespace === 'svg' ? false : true),
 				b.object(custom_css_props),
 				b.thunk(b.block([statement])),
-				dynamic && b.true
+				attributes ? b.literal(dynamic) : dynamic && b.true,
+				attributes
 			)
 		);
+	}
+
+	if (attributes) {
+		if (props) snippet_declarations.push(b.const(props, props_expression));
+		statement = b.block([...snippet_declarations, statement]);
 	}
 
 	if (node.type !== 'SvelteSelf') {
@@ -352,6 +364,7 @@ export function build_inline_component(node, expression, context) {
 		!dynamic &&
 		!optimiser.is_async() &&
 		!context.state.is_standalone &&
+		!attributes &&
 		custom_css_props.length === 0
 	) {
 		context.state.template.push(empty_comment);

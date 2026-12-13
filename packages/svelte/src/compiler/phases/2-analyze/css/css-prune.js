@@ -127,19 +127,76 @@ function is_inside_svelte_head(node) {
  *
  * @param {Compiler.AST.CSS.StyleSheet} stylesheet
  * @param {Iterable<Compiler.AST.RegularElement | Compiler.AST.SvelteElement>} elements
+ * @param {Compiler.AST.Component[]} components
  */
-export function prune(stylesheet, elements) {
+export function prune(stylesheet, elements, components) {
+	/** @type {Map<string, Compiler.AST.Component[]>} */
+	const by_name = new Map();
+	for (const component of components) {
+		if (is_inside_svelte_head(component)) continue;
+		let group = by_name.get(component.name);
+		if (!group) by_name.set(component.name, (group = []));
+		group.push(component);
+	}
+
+	// Use inert, case-sensitive aliases rather than creating duplicate ids or
+	// turning arbitrary component props into active HTML attributes.
+	/** @type {Map<string, string>} */
+	const aliases = new Map();
 	walk(/** @type {Compiler.AST.CSS.Node} */ (stylesheet), null, {
 		Rule(node, context) {
-			if (node.metadata.is_global_block) {
-				context.visit(node.prelude);
+			context.visit(node.prelude);
+			if (node.metadata.is_global_block) return;
+			if (node.prelude.children.some((c) => c.children.some((s) => s.metadata.component))) {
+				mark_used(node.block);
 			} else {
-				context.next();
+				context.visit(node.block);
 			}
 		},
 		ComplexSelector(node) {
 			const selectors = get_relative_selectors(node);
 			const rule = /** @type {Compiler.AST.CSS.Rule} */ (node.metadata.rule);
+
+			// A component is the last node we can match locally. Everything inside
+			// its wrapper belongs to the child's (unknown) DOM.
+			for (let i = 0; i < selectors.length; i++) {
+				const relative = selectors[i];
+				const type = relative.selectors[0];
+				if (
+					type.type !== 'TypeSelector' ||
+					type.namespace !== undefined ||
+					relative.metadata.is_global
+				)
+					continue;
+				const candidates = by_name.get(type.name);
+				if (!candidates) continue;
+
+				const props = new Map();
+				for (const selector of relative.selectors) {
+					const name =
+						selector.type === 'ClassSelector'
+							? 'class'
+							: selector.type === 'IdSelector'
+								? 'id'
+								: selector.type === 'AttributeSelector'
+									? selector.name
+									: null;
+					if (name === null) continue;
+					if (!aliases.has(name)) aliases.set(name, `data-svelte-${aliases.size}`);
+					props.set(name, aliases.get(name));
+				}
+
+				for (const component of candidates) {
+					if (!relative.selectors.every((s) => matches_component_prop(s, component))) continue;
+					if (!apply_combinator(relative, selectors, 0, i, rule, component, BACKWARD)) continue;
+
+					const attributes = (component.metadata.css_props ??= new Map());
+					for (const [name, alias] of props) attributes.set(name, alias);
+					relative.metadata.component = props;
+				}
+				if (relative.metadata.component) mark_used(node);
+				return;
+			}
 
 			// Global and ICSS export rules do not depend on an element in this component
 			if (every_is_global(selectors, 0, selectors.length, rule)) {
@@ -162,6 +219,39 @@ export function prune(stylesheet, elements) {
 			// when we encounter them below
 		}
 	});
+}
+
+/** @param {Compiler.AST.CSS.Node} node */
+function mark_used(node) {
+	walk(node, null, {
+		ComplexSelector(selector, context) {
+			selector.metadata.used = true;
+			context.next();
+		}
+	});
+}
+
+/**
+ * @param {Compiler.AST.CSS.SimpleSelector} selector
+ * @param {Compiler.AST.Component} component
+ */
+function matches_component_prop(selector, component) {
+	switch (selector.type) {
+		case 'ClassSelector':
+			return attribute_matches(component, 'class', selector.name, '~=', false);
+		case 'IdSelector':
+			return attribute_matches(component, 'id', selector.name, '=', false);
+		case 'AttributeSelector':
+			return attribute_matches(
+				component,
+				selector.name,
+				selector.value && unquote(selector.value),
+				selector.matcher,
+				selector.flags?.includes('i') ?? false
+			);
+		default:
+			return true;
+	}
 }
 
 /**
@@ -707,7 +797,7 @@ function test_attribute(operator, expected_value, case_insensitive, value) {
 }
 
 /**
- * @param {Compiler.AST.RegularElement | Compiler.AST.SvelteElement} node
+ * @param {Compiler.AST.RegularElement | Compiler.AST.SvelteElement | Compiler.AST.Component} node
  * @param {string} name
  * @param {string | null} expected_value
  * @param {string | null} operator
@@ -730,9 +820,19 @@ function attribute_matches(node, name, expected_value, operator, case_insensitiv
 		}
 
 		if (attribute.type !== 'Attribute') continue;
-		if (attribute.name.toLowerCase() !== name_lower) continue;
+		if (
+			node.type === 'Component'
+				? attribute.name !== name
+				: attribute.name.toLowerCase() !== name_lower
+		)
+			continue;
 
-		if (attribute.value === true) return operator === null;
+		if (attribute.value === true)
+			return (
+				operator === null ||
+				(node.type === 'Component' &&
+					test_attribute(operator, expected_value, case_insensitive, 'true'))
+			);
 		if (expected_value === null) return true;
 
 		if (is_text_attribute(attribute)) {

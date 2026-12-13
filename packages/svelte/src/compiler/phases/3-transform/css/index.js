@@ -72,6 +72,25 @@ export function render_stylesheet(source, analysis, options) {
 	return css;
 }
 
+/** @param {AST.CSS.RelativeSelector} relative */
+function first_pseudo(relative) {
+	return relative.selectors.find(
+		(s) => s.type === 'PseudoClassSelector' || s.type === 'PseudoElementSelector'
+	);
+}
+
+/** @param {AST.CSS.Rule} rule */
+function needs_nested_declarations(rule) {
+	return (
+		rule.prelude.children.some((c) => c.children.at(-1)?.metadata.component) &&
+		rule.prelude.children.every((c) => {
+			const last = c.children.at(-1);
+			return !c.metadata.used || (last?.metadata.component && !first_pseudo(last));
+		}) &&
+		rule.block.children.some((child) => child.type !== 'Declaration')
+	);
+}
+
 /** @type {Visitors<AST.CSS.Node, State>} */
 const visitors = {
 	_: (node, context) => {
@@ -95,6 +114,22 @@ const visitors = {
 			return; // don't transform anything within
 		}
 
+		next();
+	},
+	Block(node, { state, path, next }) {
+		const rule = path.findLast((n) => n.type === 'Rule');
+		if (rule && needs_nested_declarations(rule)) {
+			// Leave nested selectors relative to the wrapper, not its children.
+			for (let i = 0; i < node.children.length; i++) {
+				const child = node.children[i];
+				if (child.type !== 'Declaration') continue;
+				if (node.children[i - 1]?.type !== 'Declaration')
+					state.code.prependRight(child.start, '&>*{');
+				if (node.children[i + 1]?.type !== 'Declaration') {
+					state.code.appendLeft(child.end + (state.code.original[child.end] === ';' ? 1 : 0), '}');
+				}
+			}
+		}
 		next();
 	},
 	Declaration(node, { state }) {
@@ -319,6 +354,55 @@ const visitors = {
 		const before_bumped = context.state.specificity.bumped;
 
 		for (const relative_selector of node.children) {
+			const props = relative_selector.metadata.component;
+			if (props) {
+				const { code, hash } = context.state;
+				const pseudo = first_pseudo(relative_selector);
+				for (const selector of relative_selector.selectors) {
+					let replacement;
+					if (selector.type === 'TypeSelector') {
+						replacement = `:is(svelte-css-wrapper,g)[data-svelte-component="${hash}:${selector.name}"]`;
+					} else if (selector.type === 'ClassSelector' || selector.type === 'IdSelector') {
+						const is_class = selector.type === 'ClassSelector';
+						replacement = `[${props.get(is_class ? 'class' : 'id')}${is_class ? '~=' : '='}"${selector.name}"]`;
+					} else if (selector.type === 'AttributeSelector') {
+						replacement = code.original
+							.slice(selector.start, selector.end)
+							.replace(selector.name, /** @type {string} */ (props.get(selector.name)));
+					} else {
+						continue;
+					}
+
+					// Props match the wrapper even when written after a pseudo-class,
+					// e.g. Thing:disabled.big and Thing.big:disabled are equivalent.
+					if (pseudo && selector.start > pseudo.start) {
+						code.remove(selector.start, selector.end);
+						code.appendLeft(pseudo.start, replacement);
+					} else {
+						code.update(selector.start, selector.end, replacement);
+					}
+				}
+				if (pseudo) {
+					code.prependRight(pseudo.start, '>*');
+				} else if (
+					relative_selector === node.children.at(-1) &&
+					node.metadata.rule &&
+					!needs_nested_declarations(node.metadata.rule)
+				) {
+					code.appendLeft(relative_selector.end, '>*');
+				}
+				continue;
+			}
+			// Thing { &:disabled { ... } } has the same target as Thing:disabled.
+			const parent = node.metadata.rule?.metadata.parent_rule;
+			if (
+				parent &&
+				relative_selector.selectors[0]?.type === 'NestingSelector' &&
+				needs_nested_declarations(parent)
+			) {
+				const pseudo = first_pseudo(relative_selector);
+				if (pseudo) context.state.code.prependRight(pseudo.start, '>*');
+			}
 			if (relative_selector.metadata.is_global) {
 				const global = /** @type {AST.CSS.PseudoClassSelector} */ (relative_selector.selectors[0]);
 				remove_global_pseudo_class(global, relative_selector.combinator, context.state);

@@ -1,0 +1,13 @@
+	.foo.svelte-xyz {
+		:is(svelte-css-wrapper,g)[data-svelte-component="svelte-xyz:Thing"][data-svelte-0~="big"][data-svelte-1="a"]>* { color: red; }
+	}
+
+	.bar.svelte-xyz > :is(svelte-css-wrapper,g)[data-svelte-component="svelte-xyz:Thing"][data-svelte-2="true"] {
+		&>*{color: blue;}
+		strong { font-weight: bold; }
+		&>*:disabled { opacity: 0.5; }
+	}
+
+	:is(svelte-css-wrapper,g)[data-svelte-component="svelte-xyz:Thing"][data-svelte-0~="big"]>*:disabled::before { content: "disabled"; }
+	:is(svelte-css-wrapper,g)[data-svelte-component="svelte-xyz:Thing"]>*:not(:disabled) strong { color: purple; }
+	:is(svelte-css-wrapper,g)[data-svelte-component="svelte-xyz:Thing"] strong { color: green; }

@@ -22,5 +22,6 @@ export function Component(node, context) {
 		node.metadata.expression.references.add(binding);
 	}
 
+	context.state.analysis.components.push(node);
 	visit_component(node, context);
 }

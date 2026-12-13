@@ -3,6 +3,7 @@
 /** @import { ComponentContext } from '../../types.js' */
 import { custom_renderer, dev, is_ignored } from '../../../../../state.js';
 import { get_attribute_chunks, object } from '../../../../../utils/ast.js';
+import { build_css_attributes } from '../../../utils.js';
 import * as b from '#compiler/builders';
 import { add_svelte_meta, build_bind_this, Memoizer, validate_binding } from '../shared/utils.js';
 import { build_attribute_value } from '../shared/element.js';
@@ -436,6 +437,11 @@ export function build_component(node, component_name, loc, context) {
 		push_prop(b.init('$$legacy', b.true));
 	}
 
+	const props =
+		node.type === 'Component' && node.metadata.css_props?.size
+			? b.id(context.state.scope.generate('component_props'))
+			: null;
+	const attributes = build_css_attributes(node, context.state.analysis.css.hash, props ?? b.null);
 	const props_expression =
 		props_and_spreads.length === 0 ||
 		(props_and_spreads.length === 1 && Array.isArray(props_and_spreads[0]))
@@ -457,7 +463,7 @@ export function build_component(node, component_name, loc, context) {
 		// line up the `Foo` in `Foo(...)` and `<Foo>` for usable stack traces
 		callee.loc = loc;
 
-		return b.call(callee, node_id, props_expression);
+		return b.call(callee, node_id, props ?? props_expression);
 	};
 
 	if (bind_this !== null) {
@@ -502,7 +508,7 @@ export function build_component(node, component_name, loc, context) {
 	const async_values = memoizer.async_values();
 	const blockers = memoizer.blockers();
 
-	if (custom_css_props.length > 0) {
+	if (custom_css_props.length > 0 || attributes) {
 		const is_async = async_values || blockers;
 		const state = is_async ? { ...context.state, template: new Template() } : context.state;
 		const wrapper = is_async ? b.id(context.state.scope.generate('css_wrapper')) : anchor;
@@ -528,8 +534,16 @@ export function build_component(node, component_name, loc, context) {
 			statements.push(b.var(wrapper, b.call(template)));
 		}
 
+		if (props) statements.push(b.const(props, props_expression));
 		statements.push(
-			b.stmt(b.call('$.css_props', wrapper, b.thunk(b.object(custom_css_props)))),
+			b.stmt(
+				b.call(
+					'$.css_props',
+					wrapper,
+					custom_css_props.length ? b.thunk(b.object(custom_css_props)) : b.null,
+					attributes && b.thunk(attributes)
+				)
+			),
 			b.stmt(
 				fn(custom_renderer ? b.call('$.get_last_child', wrapper) : b.member(wrapper, 'lastChild'))
 			),

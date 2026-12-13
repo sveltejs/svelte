@@ -340,6 +340,7 @@ export namespace AST {
 		type: 'Component';
 		/** @internal */
 		metadata: {
+			css_props?: Map<string, string>;
 			expression: ExpressionMetadata;
 			scopes: Record<string, Scope>;
 			dynamic: boolean;

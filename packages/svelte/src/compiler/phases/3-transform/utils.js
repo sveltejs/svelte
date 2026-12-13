@@ -12,7 +12,25 @@ import { extract_identifiers } from '../../utils/ast.js';
 import check_graph_for_cycles from '../../utils/check_graph_for_cycles.js';
 import is_reference from 'is-reference';
 import { is_inspect_tag, set_scope } from '../scope.js';
+import * as b from '#compiler/builders';
 import { dev } from '../../state.js';
+
+/**
+ * Read from the same props object passed to the component, so spreads,
+ * bindings and memoised expressions have the same semantics.
+ * @param {AST.Component | AST.SvelteComponent | AST.SvelteSelf} node
+ * @param {string} hash
+ * @param {Expression} props
+ */
+export function build_css_attributes(node, hash, props) {
+	if (node.type !== 'Component' || !node.metadata.css_props) return;
+	const attributes = [b.init('data-svelte-component', b.literal(`${hash}:${node.name}`))];
+	for (const [name, alias] of node.metadata.css_props) {
+		const value = b.member(props, b.literal(name), true);
+		attributes.push(b.init(alias, name === 'class' ? b.call('$.clsx', value) : value));
+	}
+	return b.object(attributes);
+}
 
 /**
  * Match Svelte 4 behaviour by sorting ConstTag nodes in topological order
@@ -313,6 +331,7 @@ export function clean_nodes(
 				(first.type === 'Component' &&
 					!state.options.hmr &&
 					!first.metadata.dynamic &&
+					!first.metadata.css_props &&
 					!first.attributes.some(
 						(attribute) => attribute.type === 'Attribute' && attribute.name.startsWith('--')
 					))),

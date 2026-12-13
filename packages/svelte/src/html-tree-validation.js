@@ -182,7 +182,9 @@ export function is_tag_valid_with_ancestor(child_tag, ancestors, child_loc, ance
  * @returns {string | null}
  */
 export function is_tag_valid_with_parent(child_tag, parent_tag, child_loc, parent_loc) {
-	if (child_tag.includes('-') || parent_tag?.includes('-')) return null; // custom elements can be anything
+	// Unlike user-defined custom elements, the CSS wrapper is always emitted as-is.
+	if ((child_tag.includes('-') && child_tag !== 'svelte-css-wrapper') || parent_tag?.includes('-'))
+		return null;
 
 	if (parent_tag === 'template') return null; // no errors or warning should be thrown in immediate children of template tags
 
