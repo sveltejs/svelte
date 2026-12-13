@@ -2,6 +2,7 @@
 /** @import { AST, ValidatedCompileOptions } from '#compiler' */
 /** @import { ComponentAnalysis } from '../../types.js' */
 import MagicString from 'magic-string';
+import * as e from '../../../errors.js';
 import { walk } from 'zimmerframe';
 import {
 	first_root_pseudo,
@@ -22,6 +23,7 @@ import { dev, scoped_component_styles } from '../../../state.js';
  *   roots?: string;
  *   subject?: AST.CSS.RelativeSelector;
  *   scopes: { start: number; end: number; prelude: string }[];
+ *   selector_budget: { remaining: number };
  *   selector: string;
  *   keyframes: string[];
  *   specificity: {
@@ -38,11 +40,15 @@ import { dev, scoped_component_styles } from '../../../state.js';
  */
 export function render_stylesheet(source, analysis, options) {
 	const code = new MagicString(source);
+	const ast = /** @type {AST.CSS.StyleSheet} */ (analysis.css.ast);
 
 	/** @type {State} */
 	const state = {
 		code,
 		scopes: [],
+		// Share the budget across nested visitor states. Selector rewrites must not
+		// amplify a small stylesheet into unbounded compiler work or output.
+		selector_budget: { remaining: Math.max(1_000_000, (ast.content.end - ast.content.start) * 10) },
 		hash: analysis.css.hash,
 		minify: analysis.inject_styles && !options.dev,
 		selector: `.${analysis.css.hash}`,
@@ -51,8 +57,6 @@ export function render_stylesheet(source, analysis, options) {
 			bumped: false
 		}
 	};
-
-	const ast = /** @type {AST.CSS.StyleSheet} */ (analysis.css.ast);
 
 	walk(/** @type {AST.CSS.Node} */ (ast), state, visitors);
 
@@ -173,6 +177,21 @@ function scope_targets(selectors) {
 }
 
 /**
+ * Charge both reading transformed selectors and inserting copies of them. In
+ * particular, nested lists can otherwise double an already-expanded parent
+ * at every level. Check before inserting the copy, not after rendering CSS.
+ * @param {State} state
+ * @param {AST.CSS.Rule} rule
+ * @param {number} length
+ */
+function use_selector_budget(state, rule, length) {
+	state.selector_budget.remaining -= length;
+	if (state.selector_budget.remaining < 0) {
+		e.css_selector_expansion_limit(rule.prelude);
+	}
+}
+
+/**
  * Inside @scope (&), & has zero specificity. For a single component
  * selector we can use :scope (and the type selector in typed_root).
  * Otherwise retain the specificity of the whole parent selector.
@@ -191,9 +210,16 @@ function scope_subject(rule, state) {
 		) {
 			return ':scope';
 		}
-		return state.code.slice(first.selectors[0].start, selectors[0].end);
+		const subject = state.code.slice(first.selectors[0].start, selectors[0].end);
+		use_selector_budget(state, rule, subject.length);
+		return subject;
 	}
-	return `:is(${selectors.map((s) => state.code.slice(s.children[0].selectors[0].start, s.end)).join(',')})`;
+	const subjects = selectors.map((s) => {
+		const subject = state.code.slice(s.children[0].selectors[0].start, s.end);
+		use_selector_budget(state, rule, subject.length);
+		return subject;
+	});
+	return `:is(${subjects.join(',')})`;
 }
 
 /**
@@ -261,6 +287,7 @@ const visitors = {
 				let end = node.children[i].end;
 				if (state.code.original[end] === ';') end++;
 				const subject = scope_subject(rule, state);
+				use_selector_budget(state, rule, subject.length);
 				state.code.prependRight(
 					child.start,
 					subject === ':scope' ? `:scope ${typed_root}{` : `${subject}& ${root}{`
@@ -446,8 +473,10 @@ const visitors = {
 						const nesting = relative.selectors[0];
 						if (implicit_child && relative.combinator?.name === '>') {
 							const roots = simple_parent ? ` ${unbounded_typed_root}` : `& ${unbounded_root}`;
+							use_selector_budget(state, node, subject.length);
 							state.code.prependRight(selector.start, subject + roots);
 						} else if (nesting.type === 'NestingSelector') {
+							use_selector_budget(state, node, subject.length);
 							state.code.update(nesting.start, nesting.end, subject);
 						}
 					}

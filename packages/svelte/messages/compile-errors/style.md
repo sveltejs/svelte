@@ -82,6 +82,12 @@ x y {
 
 > Nesting selectors can only be used inside a rule or as the first selector inside a lone `:global(...)`
 
+## css_selector_expansion_limit
+
+> CSS selector expansion exceeds the compilation limit
+
+Rewriting nested component selectors would copy too much selector text. Simplify deeply nested selector lists, or split them into separate rules. The compiler allows up to one million characters of selector copying per stylesheet, or ten times the stylesheet's source length, whichever is larger.
+
 ## css_selector_invalid
 
 > Invalid selector
