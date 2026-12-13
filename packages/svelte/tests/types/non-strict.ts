@@ -56,3 +56,9 @@ mount(component, {
 	target: null as any as HTMLElement,
 	props: { prop: 'foo' }
 });
+
+// --------------------------------------------------------------------------- $state.snapshot
+
+const snapshot_uncloneables: { p: Promise<string>; fn: (x: number) => void } = $state.snapshot(
+	$state({ p: Promise.resolve('ok'), fn: (_x: number) => {} })
+);

@@ -62,3 +62,27 @@ const readonly_variadic_ok: SnapshotReadonlyVariadic = ['a', 1];
 readonly_variadic_ok.push(2);
 // @ts-expect-error readonly variadic tuple element type should be preserved
 const readonly_variadic_wrong: SnapshotReadonlyVariadic = [1, 2];
+
+// Uncloneable runtime values (#13837): promises, functions, weak collections, symbols, and EventTarget are returned as-is
+interface StateWithUncloneables {
+	p: Promise<string>;
+	fn: (x: number) => string;
+	ctor: new () => Error;
+	wm: WeakMap<object, number>;
+	ws: WeakSet<object>;
+	sym: symbol;
+	target: EventTarget;
+	items: Array<{ nested: Promise<number>; count: number }>;
+}
+
+const uncloneables_state = $state<StateWithUncloneables>({} as StateWithUncloneables);
+const uncloneables_snap: StateWithUncloneables = $state.snapshot(uncloneables_state);
+const _p: Promise<string> = uncloneables_snap.p;
+const _fn_res: string = uncloneables_snap.fn(1);
+const _err: Error = new uncloneables_snap.ctor();
+const _nested_p: Promise<number> = uncloneables_snap.items[0].nested;
+
+interface CustomToJSONEventTarget extends EventTarget {
+	toJSON(): { ok: true };
+}
+const custom_target_snap: { ok: true } = $state.snapshot({} as CustomToJSONEventTarget);

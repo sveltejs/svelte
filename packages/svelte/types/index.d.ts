@@ -3589,7 +3589,7 @@ declare function $state<T>(initial: T): T;
 declare function $state<T>(): T | undefined;
 
 declare namespace $state {
-	type Primitive = string | number | bigint | boolean | null | undefined;
+	type Primitive = string | number | bigint | boolean | symbol | null | undefined;
 
 	type TypedArray =
 		| Int8Array
@@ -3635,6 +3635,15 @@ declare namespace $state {
 		| RTCCertificate
 		| VideoFrame;
 
+	/** Values that `structuredClone` cannot clone and `$state.snapshot` returns as-is */
+	type Uncloneable =
+		| ((this: any, ...args: any[]) => any)
+		| (abstract new (...args: any[]) => any)
+		| Promise<any>
+		| WeakMap<any, any>
+		| WeakSet<any>
+		| EventTarget;
+
 	/** Turn `SvelteDate`, `SvelteMap` and `SvelteSet` into their non-reactive counterparts. (`URL` is uncloneable.) */
 	type NonReactive<T> = T extends Date
 		? Date
@@ -3650,7 +3659,9 @@ declare namespace $state {
 			? NonReactive<T>
 			: T extends { toJSON(): infer R }
 				? R
-				: T extends readonly unknown[]
+				: T extends Uncloneable
+					? T
+					: T extends readonly unknown[]
 					? number extends T['length']
 						? T extends readonly [unknown, ...unknown[]] | readonly [...unknown[], unknown]
 							? { [K in keyof T]: Snapshot<T[K]> }
