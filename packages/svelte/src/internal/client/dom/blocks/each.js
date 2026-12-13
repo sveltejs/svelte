@@ -174,6 +174,7 @@ function destroy_effects(state, to_destroy, remove_dom = true) {
 
 			const fragment = create_fragment();
 			move_effect(e, fragment);
+			resume_effect(e);
 
 			// `reconcile` expects offscreen items to come after all onscreen items
 			if (e !== state.effect.last) {
@@ -349,8 +350,7 @@ export function each(node, flags, get_collection, get_key, render_fn, fallback_f
 	 * Destroys the offscreen items that no pending batch selects anymore. Offscreen items only exist
 	 * for the batches that select them: they were created in their view, or kept for them when a
 	 * commit removed them (see `destroy_effects`). A batch stops selecting an item when it's discarded,
-	 * or when its block runs again without it. `reconcile` doesn't destroy such an item if it was kept,
-	 * as kept items are paused, and it leaves paused items alone (taking them to be outroing)
+	 * or when its block runs again without it. `reconcile` leaves offscreen items alone.
 	 */
 	function destroy_unselected() {
 		/** @type {Set<Effect> | undefined} */
@@ -361,7 +361,7 @@ export function each(node, flags, get_collection, get_key, render_fn, fallback_f
 		while (effect !== null) {
 			var prev = effect.prev;
 
-			// (an offscreen fallback isn't paused, so the next commit shows it or destroys it, see above)
+			// The commit handles the fallback separately.
 			if ((effect.f & BRANCH_EFFECT) !== 0 && effect !== fallback) {
 				if ((effect.f & EFFECT_OFFSCREEN) === 0) break;
 
@@ -762,7 +762,7 @@ function reconcile(state, array, anchor, flags, get_key) {
 
 		while (current !== null) {
 			// If the each block isn't inert, then inert effects are currently outroing and will be removed once the transition is finished
-			if ((current.f & INERT) === 0 && current !== state.fallback) {
+			if ((current.f & (INERT | EFFECT_OFFSCREEN)) === 0 && current !== state.fallback) {
 				to_destroy.push(current);
 			}
 

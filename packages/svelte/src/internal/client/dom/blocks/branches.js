@@ -115,8 +115,6 @@ export class BranchManager {
 				var offscreen = this.#offscreen.get(key);
 
 				if (offscreen) {
-					// effect could have been outro'ed before through a prior batch — resume if necessary
-					resume_effect(offscreen.effect);
 					this.#onscreen.set(key, offscreen.effect);
 					this.#offscreen.delete(key);
 
@@ -152,6 +150,8 @@ export class BranchManager {
 						// keep the effect offscreen, as another batch will need it
 						var fragment = create_fragment();
 						move_effect(effect, fragment);
+						effect.f |= EFFECT_OFFSCREEN;
+						resume_effect(effect);
 
 						append_child(fragment, create_anchor()); // TODO can we avoid this?
 
@@ -228,7 +228,8 @@ export class BranchManager {
 
 		this.#batches.set(batch, key);
 
-		if (defer) {
+		// Even on the first run, keep the fork's selection until it commits or is discarded.
+		if (defer || batch?.is_fork) {
 			for (const [k, effect] of this.#onscreen) {
 				if (k === key) {
 					batch.unskip_effect(effect);
