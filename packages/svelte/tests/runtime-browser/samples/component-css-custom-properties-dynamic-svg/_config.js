@@ -9,13 +9,13 @@ export default test({
 	},
 	html: `
 		<svg xmlns="http://www.w3.org/2000/svg">
-			<g data-svelte-wrapper="" style="--rect-color: green; --circle-color: red;">
+			<g style="--rect-color: green; --circle-color: red;">
 				<g id="svg-1">
 					<circle cx="50" cy="50" r="10" class="svelte-1qzlp1k"></circle>
 					<rect width="100" height="100" class="svelte-1qzlp1k"></rect>
 				</g>
 			</g>
-			<g data-svelte-wrapper="" style="--rect-color: black; --circle-color: blue;">
+			<g style="--rect-color: black; --circle-color: blue;">
 				<g id="svg-2">
 					<circle cx="50" cy="50" r="10" class="svelte-1qzlp1k"></circle>
 					<rect width="100" height="100" class="svelte-1qzlp1k"></rect>
@@ -31,13 +31,13 @@ export default test({
 			target.innerHTML,
 			`
 			<svg xmlns="http://www.w3.org/2000/svg">
-				<g data-svelte-wrapper="" style="--rect-color: yellow; --circle-color: red;">
+				<g style="--rect-color: yellow; --circle-color: red;">
 					<g id="svg-1">
 						<circle cx="50" cy="50" r="10" class="svelte-1qzlp1k"></circle>
 						<rect width="100" height="100" class="svelte-1qzlp1k"></rect>
 					</g>
 				</g>
-				<g data-svelte-wrapper="" style="--rect-color: black; --circle-color: cyan;">
+				<g style="--rect-color: black; --circle-color: cyan;">
 					<g id="svg-2">
 						<circle cx="50" cy="50" r="10" class="svelte-1qzlp1k"></circle>
 						<rect width="100" height="100" class="svelte-1qzlp1k"></rect>

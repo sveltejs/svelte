@@ -12,7 +12,7 @@ import {
 	remove_css_prefix
 } from '../../css.js';
 import { merge_with_preprocessor_map } from '../../../utils/mapped_code.js';
-import { dev } from '../../../state.js';
+import { dev, scoped_component_styles } from '../../../state.js';
 
 /**
  * @typedef {{
@@ -405,6 +405,11 @@ const visitors = {
 				visit(node.block);
 				return;
 			}
+		}
+
+		if (!scoped_component_styles) {
+			next();
+			return;
 		}
 
 		// `Button { > strong {} }` has an implicit `&` before the combinator.

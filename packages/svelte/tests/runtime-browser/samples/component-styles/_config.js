@@ -1,6 +1,7 @@
 import { test } from '../../assert';
 
 export default test({
+	compileOptions: { experimental: { scopedComponentStyles: true } },
 	test({ assert, target, window }) {
 		const [disabled, enabled, other] = target.querySelectorAll('button');
 		assert.equal(window.getComputedStyle(disabled).opacity, '0.5');

@@ -45,6 +45,7 @@ const common_options = {
 
 	experimental: object({
 		async: boolean(false),
+		scopedComponentStyles: boolean(false),
 		// `customRenderer` can be:
 		//  - `undefined`: the feature is off, components compile to plain DOM
 		//  - `true`: the feature is on, every component defaults to DOM (opt in via `<svelte:options>`)

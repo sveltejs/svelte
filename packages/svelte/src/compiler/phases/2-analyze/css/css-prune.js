@@ -1,5 +1,6 @@
 /** @import * as Compiler from '#compiler' */
 import * as e from '../../../errors.js';
+import { scoped_component_styles } from '../../../state.js';
 import { first_root_pseudo, is_logical_pseudo, is_sibling } from '../../css.js';
 import { walk } from 'zimmerframe';
 import {
@@ -598,7 +599,7 @@ function apply_combinator(relative_selector, relative_selectors, from, to, rule,
 				) {
 					if (to - from === 1 && relative_selectors[from].metadata.is_global)
 						sibling_matched = true;
-					if (possible_sibling.type !== 'Component') continue;
+					if (possible_sibling.type !== 'Component' || !scoped_component_styles) continue;
 				}
 				if (apply_selector(relative_selectors, rule, possible_sibling, direction, from, to)) {
 					sibling_matched = true;
@@ -1191,7 +1192,7 @@ function get_descendant_elements(node, adjacent_only, seen = new Set()) {
 					if (!adjacent_only) {
 						context.next();
 					}
-				} else if (node.type === 'Component') {
+				} else if (scoped_component_styles && node.type === 'Component') {
 					descendants.push(node);
 					context.next();
 				} else if (node.type === 'RenderTag') {
@@ -1486,7 +1487,10 @@ function loop_child(children, direction, adjacent_only, seen) {
 			if (adjacent_only) {
 				break;
 			}
-		} else if (child.type === 'SvelteElement' || child.type === 'Component') {
+		} else if (
+			child.type === 'SvelteElement' ||
+			(scoped_component_styles && child.type === 'Component')
+		) {
 			result.set(child, NODE_PROBABLY_EXISTS);
 		} else if (child.type === 'RenderTag') {
 			for (const snippet of child.metadata.snippets) {

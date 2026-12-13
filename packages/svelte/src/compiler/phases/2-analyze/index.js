@@ -514,6 +514,7 @@ export function analyze_component(root, source, options) {
 		dev: options.dev,
 		rootDir: options.rootDir,
 		runes,
+		scoped_component_styles: options.experimental.scopedComponentStyles,
 		custom_renderer: custom_renderer
 	});
 
@@ -921,7 +922,13 @@ export function analyze_component(root, source, options) {
 					node.type === 'SnippetBlock'
 			);
 			if (parent?.type === 'RegularElement') {
-				const message = is_tag_valid_with_parent('svelte-css-wrapper', parent.name);
+				const message = is_tag_valid_with_parent(
+					'svelte-css-wrapper',
+					parent.name,
+					undefined,
+					undefined,
+					true
+				);
 				if (message) w.node_invalid_placement_ssr(component, message);
 			}
 		}

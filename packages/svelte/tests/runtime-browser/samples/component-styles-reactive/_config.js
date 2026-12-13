@@ -2,7 +2,7 @@ import { flushSync } from 'svelte';
 import { test } from '../../assert';
 
 export default test({
-	compileOptions: { cssHash: () => 'svelte-xyz' },
+	compileOptions: { cssHash: () => 'svelte-xyz', experimental: { scopedComponentStyles: true } },
 	test({ assert, target, window }) {
 		const [output] = target.querySelectorAll('output');
 		const wrappers = output.querySelectorAll('svelte-css-wrapper');

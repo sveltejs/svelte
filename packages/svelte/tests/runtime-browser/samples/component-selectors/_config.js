@@ -1,6 +1,7 @@
 import { test } from '../../assert';
 
 export default test({
+	compileOptions: { experimental: { scopedComponentStyles: true } },
 	test({ assert, target, window }) {
 		const [first, second, member] = [...target.querySelectorAll('button')].map((el) =>
 			window.getComputedStyle(el)

@@ -108,7 +108,7 @@ export function css_props(renderer, is_html, props, component, dynamic = false, 
 			`<svelte-css-wrapper${attrs} style="display: contents${styles || !attributes ? `; ${styles}` : ''}">`
 		);
 	} else {
-		renderer.push(`<g data-svelte-wrapper=""${attrs}${styles || !attributes ? ` style="${styles}"` : ''}>`);
+		renderer.push(`<g${attrs}${styles || !attributes ? ` style="${styles}"` : ''}>`);
 	}
 
 	component();

@@ -335,15 +335,23 @@ export function build_inline_component(node, expression, context) {
 	}
 
 	if (custom_css_props.length > 0 || attributes) {
+		const svg = context.state.namespace === 'svg';
+		const wrapper_attributes =
+			svg && context.state.options.experimental.scopedComponentStyles
+				? b.object([
+						b.init('data-svelte-wrapper', b.literal('')),
+						...(attributes?.properties ?? [])
+					])
+				: attributes;
 		statement = b.stmt(
 			b.call(
 				'$.css_props',
 				b.id('$$renderer'),
-				b.literal(context.state.namespace === 'svg' ? false : true),
+				b.literal(!svg),
 				b.object(custom_css_props),
 				b.thunk(b.block([statement])),
-				attributes ? b.literal(dynamic) : dynamic && b.true,
-				attributes
+				wrapper_attributes ? b.literal(dynamic) : dynamic && b.true,
+				wrapper_attributes
 			)
 		);
 	}

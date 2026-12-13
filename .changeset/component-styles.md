@@ -2,4 +2,4 @@
 'svelte': minor
 ---
 
-feat: style child components with scoped component selectors
+feat: opt in to styling child components with `experimental.scopedComponentStyles`

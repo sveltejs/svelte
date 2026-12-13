@@ -18,6 +18,21 @@ This works by adding a class to affected elements, which is based on a hash of t
 
 ## Styling child components
 
+This feature is experimental and disabled by default. To opt in, set `experimental.scopedComponentStyles` in your compiler options, usually in `svelte.config.js`:
+
+```js
+/// file: svelte.config.js
+export default {
+	compilerOptions: {
+		experimental: {
+			scopedComponentStyles: true
+		}
+	}
+};
+```
+
+With this option enabled, a selector that matches a component name in your template refers to that component. For example, if you use `<Button />`, `Button` targets the component and `button` targets native `<button>` elements. Without the option, both selectors target native buttons.
+
 You can use the name of a child component in a selector. For example, if `Button` renders a `<button>`, you can style that element without `:global` and without `Button` having to forward a `class` prop:
 
 ```svelte

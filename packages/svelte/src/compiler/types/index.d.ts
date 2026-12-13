@@ -241,6 +241,12 @@ export interface ModuleCompileOptions {
 		 */
 		async?: boolean;
 		/**
+		 * Allow scoped CSS selectors to target child components by name.
+		 * Requires CSS `@scope` support in the browser.
+		 * @default false
+		 */
+		scopedComponentStyles?: boolean;
+		/**
 		 * Enables custom renderers to be specified with `<svelte:options customRenderer="path/to/renderer/module" />`. Can be:
 		 *
 		 * - `true`, allowing components to individually opt in
