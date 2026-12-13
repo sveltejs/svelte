@@ -351,9 +351,21 @@ function register_component(relative, instance) {
 function matches_component_prop(selector, component) {
 	switch (selector.type) {
 		case 'ClassSelector':
-			return attribute_matches(component, 'class', selector.name, '~=', false);
+			return attribute_matches(
+				component,
+				'class',
+				selector.name.replace(regex_backslash_and_following_character, '$1'),
+				'~=',
+				false
+			);
 		case 'IdSelector':
-			return attribute_matches(component, 'id', selector.name, '=', false);
+			return attribute_matches(
+				component,
+				'id',
+				selector.name.replace(regex_backslash_and_following_character, '$1'),
+				'=',
+				false
+			);
 		case 'AttributeSelector':
 			return attribute_matches(
 				component,
