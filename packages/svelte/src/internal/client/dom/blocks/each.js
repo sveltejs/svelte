@@ -288,7 +288,7 @@ export function each(node, flags, get_collection, get_key, render_fn, fallback_f
 	/** @type {Map<Batch, Set<any>>} */
 	var pending = new Map();
 
-	var first_run = true;
+	var runs = 0;
 
 	/**
 	 * @param {Batch} batch
@@ -302,6 +302,9 @@ export function each(node, flags, get_collection, get_key, render_fn, fallback_f
 
 		try {
 			state.pending.delete(batch);
+
+			// Until the block re-runs, its initial items are already in place.
+			if (runs === 1) return;
 
 			// The effect doesn't necessarily re-run in a batch right before that batch commits
 			// (its view of the collection may not have changed), so we read the collection
@@ -378,6 +381,7 @@ export function each(node, flags, get_collection, get_key, render_fn, fallback_f
 	}
 
 	var effect = block(() => {
+		var first_run = ++runs === 1;
 		var array = /** @type {V[]} */ (get(each_array));
 		var length = array.length;
 
@@ -540,8 +544,6 @@ export function each(node, flags, get_collection, get_key, render_fn, fallback_f
 
 	/** @type {EachState} */
 	var state = { effect, flags, items, pending, outrogroups: null, fallback };
-
-	first_run = false;
 
 	if (hydrating) {
 		anchor = hydrate_node;
