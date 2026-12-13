@@ -6,24 +6,10 @@ export default function Async_if_hoisting($$renderer) {
 		try {
 			if ((await $.save(Promise.resolve(true)))()) {
 				$$renderer.push('<!--[0-->');
-
-				$$renderer.push(async () => {
-					try {
-						return $.escape((await $.save(Promise.resolve('yes yes yes')))());
-					} finally {
-						$.unsave();
-					}
-				});
+				$$renderer.push(async () => $.escape(await Promise.resolve('yes yes yes')));
 			} else {
 				$$renderer.push('<!--[-1-->');
-
-				$$renderer.push(async () => {
-					try {
-						return $.escape((await $.save(Promise.reject('no no no')))());
-					} finally {
-						$.unsave();
-					}
-				});
+				$$renderer.push(async () => $.escape(await Promise.reject('no no no')));
 			}
 		} finally {
 			$.unsave();
