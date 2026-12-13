@@ -127,6 +127,7 @@ export let current_sources = null;
 /** @param {Value} value */
 export function push_reaction_value(value) {
 	if (
+		!untracking &&
 		active_reaction !== null &&
 		((!async_mode_flag && (active_reaction.f & REACTION_IS_UPDATING) !== 0) ||
 			(active_reaction.f & DERIVED) !== 0)
