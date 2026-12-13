@@ -1,1 +1,1 @@
-<button>button</button>
+<button><strong>button</strong></button>

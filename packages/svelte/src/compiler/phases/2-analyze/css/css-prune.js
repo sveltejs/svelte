@@ -289,14 +289,12 @@ export function prune(stylesheet, elements, components) {
 					for (const instance of component ? (by_name.get(component.name) ?? []) : components) {
 						if (apply_selector(selectors, rule, instance, BACKWARD)) node.metadata.used = true;
 					}
-					if (component) {
-						if (node.metadata.used) {
-							for (const relative of node.children) {
-								if (relative.start > last.start) mark_used(relative);
-							}
+					if (node.metadata.used) {
+						for (const relative of node.children) {
+							if (relative.start > last.start) mark_used(relative);
 						}
-						return;
 					}
+					if (component) return;
 				}
 
 				// Global and ICSS export rules do not depend on an element in this component
@@ -370,6 +368,22 @@ function matches_component_prop(selector, component) {
 }
 
 /**
+ * @param {Compiler.AST.CSS.RelativeSelector} relative
+ * @returns {boolean}
+ */
+function contains_component(relative) {
+	return (
+		!!relative.metadata.component ||
+		relative.selectors.some(
+			(s) =>
+				s.type === 'PseudoClassSelector' &&
+				(s.name === 'is' || s.name === 'where') &&
+				s.args?.children.some((c) => contains_component(c.children[c.children.length - 1]))
+		)
+	);
+}
+
+/**
  * Retrieves the relative selectors (minus the trailing globals) from a complex selector.
  * Also searches them for any existing `&` selectors and adds one if none are found.
  * This ensures we traverse up to the parent rule when the inner selectors match and we're
@@ -381,7 +395,7 @@ function get_relative_selectors(node) {
 	// Siblings remain in our template. Only a child/descendant combinator
 	// crosses the boundary into DOM we cannot inspect.
 	for (let i = 1; i < selectors.length; i++) {
-		if (selectors[i - 1].metadata.component && !is_sibling(selectors[i])) {
+		if (contains_component(selectors[i - 1]) && !is_sibling(selectors[i])) {
 			selectors.length = i;
 			break;
 		}

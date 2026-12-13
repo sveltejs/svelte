@@ -27,5 +27,9 @@ export default test({
 		assert.equal(window.getComputedStyle(section).paddingBottom, '22px');
 		assert.equal(member.marginBottom, '40px');
 		assert.equal(member.opacity, '1');
+		for (const strong of [...target.querySelectorAll('strong')].slice(0, 2)) {
+			assert.equal(window.getComputedStyle(strong).paddingBottom, '21px');
+			assert.equal(window.getComputedStyle(strong).marginLeft, '23px');
+		}
 	}
 });
