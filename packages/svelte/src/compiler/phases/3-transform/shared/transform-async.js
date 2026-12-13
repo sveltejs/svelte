@@ -144,20 +144,21 @@ export function async_arrow(body, params = []) {
 			context.visit(node.body);
 		},
 
-		MethodDefinition(node, context) {
-			if (node.computed) {
-				context.visit(node.key);
-				if (!is_primitive(node.key)) tag_pending();
+		ClassBody(node, context) {
+			// All computed keys are evaluated before any static initializers or blocks.
+			for (const member of node.body) {
+				if (member.type !== 'StaticBlock' && member.computed) {
+					context.visit(member.key);
+					if (!is_primitive(member.key)) tag_pending();
+				}
 			}
-		},
 
-		PropertyDefinition(node, context) {
-			if (node.computed) {
-				context.visit(node.key);
-				if (!is_primitive(node.key)) tag_pending();
-			}
-			if (node.static && node.value) {
-				context.visit(node.value);
+			for (const member of node.body) {
+				if (member.type === 'StaticBlock') {
+					context.visit(member);
+				} else if (member.type === 'PropertyDefinition' && member.static && member.value) {
+					context.visit(member.value);
+				}
 			}
 		},
 

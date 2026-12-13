@@ -40,6 +40,12 @@
 			[await key_promise as unknown as string]() {}
 		}
 	);
+	const StaticClass = $derived(
+		class {
+			static time = date.getTime();
+			[await 0]() {}
+		}
+	);
 </script>
 
 <button onclick={() => date.setTime(100)}>change</button>
@@ -53,4 +59,5 @@
 	{compound}
 	{Object.getPrototypeOf(Sub.prototype) === proto100}
 	{Object.getOwnPropertyNames(MethodClass.prototype).find((k) => k !== 'constructor')}
+	{StaticClass.time}
 </output>
