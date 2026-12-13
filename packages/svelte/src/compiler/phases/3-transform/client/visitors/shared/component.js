@@ -514,8 +514,8 @@ export function build_component(node, component_name, loc, context) {
 		const wrapper = is_async ? b.id(context.state.scope.generate('css_wrapper')) : anchor;
 
 		if (context.state.metadata.namespace === 'svg') {
-			// this boils down to <g><!></g>
 			state.template.push_element('g', node.start, false);
+			state.template.set_prop('data-svelte-wrapper', '');
 		} else {
 			// this boils down to <svelte-css-wrapper style='display: contents'><!></svelte-css-wrapper>
 			state.template.push_element('svelte-css-wrapper', node.start, false);

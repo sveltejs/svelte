@@ -47,10 +47,10 @@ The above code essentially desugars to this:
 </svelte-css-wrapper>
 ```
 
-For an SVG element, it would use `<g>` instead:
+For an SVG element, it uses a `<g>` marked so that [component styles](scoped-styles#Styling-child-components) can distinguish it from a `<g>` in your markup:
 
 ```svelte
-<g style="--track-color: black; --thumb-color: rgb({r} {g} {b})">
+<g data-svelte-wrapper="" style="--track-color: black; --thumb-color: rgb({r} {g} {b})">
 	<Slider
 		bind:value
 		min={0}

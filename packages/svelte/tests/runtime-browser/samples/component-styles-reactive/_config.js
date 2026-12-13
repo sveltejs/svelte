@@ -1,9 +1,9 @@
 import { flushSync } from 'svelte';
-import { test } from '../../test';
+import { test } from '../../assert';
 
 export default test({
 	compileOptions: { cssHash: () => 'svelte-xyz' },
-	test({ assert, target }) {
+	test({ assert, target, window }) {
 		const [output] = target.querySelectorAll('output');
 		const wrappers = output.querySelectorAll('svelte-css-wrapper');
 		assert.equal(wrappers.length, 1);
@@ -18,9 +18,15 @@ export default test({
 		assert.equal(g.getAttribute('data-svelte-component'), 'svelte-xyz:Shape');
 		assert.htmlEqual(g.innerHTML, '<circle r="5"></circle>');
 
+		const [span] = wrapper.querySelectorAll('span');
+		const [circle] = g.querySelectorAll('circle');
+		assert.equal(window.getComputedStyle(circle).fill, 'rgb(0, 128, 0)');
+		assert.equal(window.getComputedStyle(span).color, 'rgb(255, 0, 0)');
+
 		const [button] = target.querySelectorAll('button');
 		button.click();
 		flushSync();
+		assert.equal(window.getComputedStyle(span).color, window.getComputedStyle(output).color);
 		assert.equal(wrapper.getAttribute('data-svelte-0'), 'small');
 		assert.equal(wrapper.hasAttribute('data-svelte-1'), false);
 		assert.htmlEqual(wrapper.innerHTML, '<span>small</span><strong>false</strong>');

@@ -18,7 +18,7 @@ This works by adding a class to affected elements, which is based on a hash of t
 
 ## Styling child components
 
-Use a component's name to style its top-level elements. You can match props with class, ID and attribute selectors, or use a descendant selector to style elements inside the component:
+You can use the name of a child component in a selector. For example, if `Button` renders a `<button>`, you can style that element without `:global` and without `Button` having to forward a `class` prop:
 
 ```svelte
 <script>
@@ -26,23 +26,66 @@ Use a component's name to style its top-level elements. You can match props with
 </script>
 
 <Button class="large" />
+<Button disabled />
 
 <style>
-	Button.large {
-		font-size: 2em;
-	}
+	Button {
+		border-radius: 0.5rem;
 
-	Button strong {
-		color: red;
+		&.large {
+			font-size: 1.5rem;
+		}
+
+		&:disabled {
+			opacity: 0.5;
+		}
 	}
 </style>
 ```
 
-`Button.large` matches the `class` prop passed to `Button`, even if `Button` doesn't forward it to an element. `Button strong` matches any `<strong>` inside that instance of `Button`.
+> [!NOTE] Component styles use the CSS [`@scope`](https://developer.mozilla.org/en-US/docs/Web/CSS/Reference/At-rules/@scope) at-rule. Browsers that don't support `@scope` ignore rules generated with it. Svelte doesn't generate a fallback.
 
-Pseudo-classes and pseudo-elements apply to the component's top-level elements. For example, `Button:disabled` matches disabled elements rendered at the top level, whereas `Button[disabled="true"]` matches the prop passed to `Button`. `Button::before` targets the `::before` pseudo-element of each top-level element.
+### Which elements are styled?
 
-Like passing [custom properties](custom-properties) to a component, this adds a `<svelte-css-wrapper style="display: contents">` element (or a `<g>` in SVG). If you do both, they share a wrapper. Keep this in mind when using child combinators (`>`) or placing components inside elements like `<table>` that only allow certain children.
+`Button` selects **all the top-level elements** rendered by each `<Button>` in this component. If `Button` renders two buttons, both are styled. If it renders only text, there's no element to style.
+
+If `Button` renders another component, Svelte looks through any wrappers it generated for component styles or [custom properties](custom-properties). It stops at the first real element on each branch. For example, if `Button` renders `<BaseButton />` and `BaseButton` renders `<button><strong>Save</strong></button>`, `Button` styles the `<button>`, not the `<strong>`. If `BaseButton` adds a `<div>` around the button, the `<div>` becomes the top-level element instead.
+
+Use a descendant selector to reach inside the component:
+
+```css
+Button strong {
+	color: red;
+}
+```
+
+This matches any `<strong>` inside a `<Button>`, including ones rendered by its children. Unlike `Button` itself, it depends on the component's internal markup. As with any CSS rule, inherited properties can also affect descendants.
+
+### Matching props and element state
+
+Class, ID and attribute selectors on a component match **props passed to it**, not attributes on the elements it renders. The prop doesn't have to be forwarded to an element. Only props referenced by selectors are mirrored on the wrapper, using `data-*` attributes. Their values are visible in the DOM and in server-rendered HTML.
+
+| Selector | Matches |
+| --- | --- |
+| `Button.large` | A `class` prop containing `large` |
+| `Button#save` | An `id` prop equal to `save` |
+| `Button[variant="primary"]` | A `variant` prop equal to `primary` |
+| `Button[disabled]` | A non-nullish `disabled` prop, including `false` |
+| `Button[disabled="true"]` | A `disabled` prop whose string value is `true` |
+| `Button:disabled` | Disabled top-level elements, regardless of the props passed to `Button` |
+| `Button::before` | The `::before` pseudo-element of each top-level element |
+
+You can combine prop tests with `:is(...)`, `:where(...)` and `:not(...)`. For example, `Button:not(.large)` checks the `class` prop, while `Button:not(:disabled)` checks the rendered elements. To check both, use `Button.large:not(:disabled)`.
+
+Component names are case-sensitive and local to the template. If you import `Button` as `SaveButton`, use `SaveButton` in your CSS. For a component like `<Dialog.Trigger>`, escape the dot (`Dialog\.Trigger`). Without the escape, `Dialog.Trigger` matches a `<Dialog>` with a `Trigger` class.
+
+### Wrappers and the cascade
+
+Svelte wraps matching component instances in a `<svelte-css-wrapper style="display: contents">` element, or a `<g>` in SVG. If you also pass custom properties, the two features share a single wrapper. An ordinary `<g>` in your markup is still a real element.
+
+The wrapper is part of the DOM even though it doesn't create a layout box. You can use `Button + Button` to select adjacent component instances, but selectors like `.toolbar > button` won't match a button behind a wrapper. Structural pseudo-classes such as `Button:first-child` test the rendered element's position **inside its parent**, not the position of the component among its siblings. Avoid introducing wrappers where HTML requires specific children, such as directly inside a `<table>`, since browsers may move them and break hydration.
+
+Component styles participate in the normal CSS cascade. A component's own styles can win if they have higher specificity. When specificity is tied, CSS [scoping proximity](https://developer.mozilla.org/en-US/docs/Web/CSS/Reference/At-rules/@scope#how_scope_conflicts_are_resolved) can affect which rule wins.
 
 ## Specificity
 

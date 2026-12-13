@@ -1,4 +1,5 @@
 /** @import * as Compiler from '#compiler' */
+import { is_component_prop, is_sibling } from '../../css.js';
 import { walk } from 'zimmerframe';
 import {
 	get_parent_rules,
@@ -143,82 +144,144 @@ export function prune(stylesheet, elements, components) {
 	// turning arbitrary component props into active HTML attributes.
 	/** @type {Map<string, string>} */
 	const aliases = new Map();
-	walk(/** @type {Compiler.AST.CSS.Node} */ (stylesheet), null, {
-		Rule(node, context) {
-			context.visit(node.prelude);
-			if (node.metadata.is_global_block) return;
-			if (node.prelude.children.some((c) => c.children.some((s) => s.metadata.component))) {
-				mark_used(node.block);
-			} else {
-				context.visit(node.block);
-			}
-		},
-		ComplexSelector(node) {
-			const selectors = get_relative_selectors(node);
-			const rule = /** @type {Compiler.AST.CSS.Rule} */ (node.metadata.rule);
 
-			// A component is the last node we can match locally. Everything inside
-			// its wrapper belongs to the child's (unknown) DOM.
-			for (let i = 0; i < selectors.length; i++) {
-				const relative = selectors[i];
+	/**
+	 * @param {Compiler.AST.CSS.RelativeSelector} relative
+	 * @param {string} name
+	 */
+	function prepare_component(relative, name) {
+		/** @type {Map<string, string>} */
+		const props = new Map();
+		/** @param {Compiler.AST.CSS.SimpleSelector} selector */
+		function collect(selector) {
+			if (!is_component_prop(selector)) return;
+			if (selector.type === 'PseudoClassSelector') {
+				for (const c of selector.args?.children ?? []) c.children[0].selectors.forEach(collect);
+			} else if (
+				selector.type === 'ClassSelector' ||
+				selector.type === 'IdSelector' ||
+				selector.type === 'AttributeSelector'
+			) {
+				const key =
+					selector.type === 'ClassSelector'
+						? 'class'
+						: selector.type === 'IdSelector'
+							? 'id'
+							: selector.name;
+				let alias = aliases.get(key);
+				if (!alias) aliases.set(key, (alias = `data-svelte-${aliases.size}`));
+				props.set(key, alias);
+			}
+		}
+		relative.selectors.forEach(collect);
+		relative.metadata.component = { name, props, instances: new Set() };
+	}
+
+	// Resolve component names before matching, including selectors inside
+	// :has(), :is() and :where() which are matched recursively below.
+	if (by_name.size) {
+		walk(/** @type {Compiler.AST.CSS.Node} */ (stylesheet), null, {
+			Rule(node, context) {
+				if (!node.metadata.is_global_block) context.next();
+			},
+			RelativeSelector(relative, context) {
+				if (relative.metadata.is_global || relative.metadata.is_global_like) return;
 				const type = relative.selectors[0];
-				if (
-					type.type !== 'TypeSelector' ||
-					type.namespace !== undefined ||
-					relative.metadata.is_global
-				)
-					continue;
-				const candidates = by_name.get(type.name);
-				if (!candidates) continue;
-
-				const props = new Map();
-				for (const selector of relative.selectors) {
-					const name =
-						selector.type === 'ClassSelector'
-							? 'class'
-							: selector.type === 'IdSelector'
-								? 'id'
-								: selector.type === 'AttributeSelector'
-									? selector.name
-									: null;
-					if (name === null) continue;
-					if (!aliases.has(name)) aliases.set(name, `data-svelte-${aliases.size}`);
-					props.set(name, aliases.get(name));
+				if (type.type === 'TypeSelector' && type.namespace === undefined) {
+					const name = type.name.replaceAll('\\.', '.');
+					if (by_name.has(name)) {
+						prepare_component(relative, name);
+						return;
+					}
 				}
+				context.next();
+			},
+			PseudoClassSelector(node, context) {
+				if (node.name === 'is' || node.name === 'where' || node.name === 'has') context.next();
+			}
+		});
+	}
 
-				for (const component of candidates) {
-					if (!relative.selectors.every((s) => matches_component_prop(s, component))) continue;
-					if (!apply_combinator(relative, selectors, 0, i, rule, component, BACKWARD)) continue;
-
-					const attributes = (component.metadata.css_props ??= new Map());
-					for (const [name, alias] of props) attributes.set(name, alias);
-					relative.metadata.component = props;
+	// Once a rule selects a component, its descendants are unknown. Only
+	// explicit nesting selectors can refer back to the matched instances.
+	walk(
+		/** @type {Compiler.AST.CSS.Node} */ (stylesheet),
+		{ inside_component: false },
+		{
+			Rule(node, context) {
+				context.visit(node.prelude);
+				if (node.metadata.is_global_block) return;
+				const inside_component = node.prelude.children.some((c) => {
+					if (!c.metadata.used) return false;
+					if (context.state.inside_component && !is_sibling(c.children[1])) return true;
+					return c.children.some(
+						(s, i) => s.metadata.component?.instances.size && !is_sibling(c.children[i + 1])
+					);
+				});
+				context.visit(node.block, { inside_component });
+			},
+			ComplexSelector(node, context) {
+				if (context.state.inside_component) {
+					const relative = node.children[0];
+					const parent = node.metadata.rule?.metadata.parent_rule;
+					if (relative.selectors[0].type === 'NestingSelector' && parent) {
+						for (const outer of parent.prelude.children) {
+							const component = outer.children.at(-1)?.metadata.component;
+							if (!component?.instances.size) continue;
+							if (!relative.metadata.component) prepare_component(relative, component.name);
+							for (const instance of component.instances) register_component(relative, instance);
+						}
+					}
+					if (!relative.metadata.component || !is_sibling(node.children[1])) {
+						mark_used(node);
+						return;
+					}
 				}
-				if (relative.metadata.component) mark_used(node);
-				return;
-			}
-
-			// Global and ICSS export rules do not depend on an element in this component
-			if (every_is_global(selectors, 0, selectors.length, rule)) {
-				node.metadata.used = true;
-			}
-
-			for (const element of elements) {
+				const selectors = get_relative_selectors(node);
+				const rule = /** @type {Compiler.AST.CSS.Rule} */ (node.metadata.rule);
+				const last = selectors.at(-1);
+				const component = last?.metadata.component;
 				if (
-					// Elements rendered through <svelte:head> are not style-scopable.
-					// Prevent css hash injection (class="s-...") on tags like <meta>, <link>, <script>.
-					!is_inside_svelte_head(element) &&
-					apply_selector(selectors, rule, element, BACKWARD)
+					component ||
+					last?.selectors.some(
+						(s) => s.type === 'PseudoClassSelector' && (s.name === 'is' || s.name === 'where')
+					)
 				) {
+					for (const instance of component ? (by_name.get(component.name) ?? []) : components) {
+						if (apply_selector(selectors, rule, instance, BACKWARD)) node.metadata.used = true;
+					}
+					if (component) {
+						if (node.metadata.used) {
+							for (const relative of node.children) {
+								if (relative.start > last.start) mark_used(relative);
+							}
+						}
+						return;
+					}
+				}
+
+				// Global and ICSS export rules do not depend on an element in this component
+				if (every_is_global(selectors, 0, selectors.length, rule)) {
 					node.metadata.used = true;
 				}
-			}
 
-			// note: we don't call context.next() here, we only recurse into
-			// selectors that don't belong to rules (i.e. inside `:is(...)` etc)
-			// when we encounter them below
+				for (const element of elements) {
+					if (
+						// Elements rendered through <svelte:head> are not style-scopable.
+						// Prevent css hash injection (class="s-...") on tags like <meta>, <link>, <script>.
+						!is_inside_svelte_head(element) &&
+						apply_selector(selectors, rule, element, BACKWARD)
+					) {
+						node.metadata.used = true;
+					}
+				}
+
+				// note: we don't call context.next() here, we only recurse into
+				// selectors that don't belong to rules (i.e. inside `:is(...)` etc)
+				// when we encounter them below
+			}
 		}
-	});
+	);
 }
 
 /** @param {Compiler.AST.CSS.Node} node */
@@ -229,6 +292,19 @@ function mark_used(node) {
 			context.next();
 		}
 	});
+}
+
+/**
+ * @param {Compiler.AST.CSS.RelativeSelector} relative
+ * @param {Compiler.AST.Component} instance
+ */
+function register_component(relative, instance) {
+	const component = relative.metadata.component;
+	if (!component) return;
+	if (component.instances.size === 0) mark_used(relative);
+	component.instances.add(instance);
+	const attributes = (instance.metadata.css_props ??= new Map());
+	for (const [key, alias] of component.props) attributes.set(key, alias);
 }
 
 /**
@@ -263,6 +339,14 @@ function matches_component_prop(selector, component) {
  */
 function get_relative_selectors(node) {
 	const selectors = truncate(node);
+	// Siblings remain in our template. Only a child/descendant combinator
+	// crosses the boundary into DOM we cannot inspect.
+	for (let i = 1; i < selectors.length; i++) {
+		if (selectors[i - 1].metadata.component && !is_sibling(selectors[i])) {
+			selectors.length = i;
+			break;
+		}
+	}
 
 	if (node.metadata.rule?.metadata.parent_rule && selectors.length > 0) {
 		let has_explicit_nesting_selector = false;
@@ -327,7 +411,7 @@ function truncate(node) {
 /**
  * @param {Compiler.AST.CSS.RelativeSelector[]} relative_selectors
  * @param {Compiler.AST.CSS.Rule} rule
- * @param {Compiler.AST.RegularElement | Compiler.AST.SvelteElement} element
+ * @param {Compiler.AST.RegularElement | Compiler.AST.SvelteElement | Compiler.AST.Component} element
  * @param {Direction} direction
  * @param {number} [from]
  * @param {number} [to]
@@ -348,9 +432,15 @@ function apply_selector(
 	const rest_from = direction === FORWARD ? from + 1 : from;
 	const rest_to = direction === FORWARD ? to : to - 1;
 
-	const matched =
-		relative_selector_might_apply_to_node(relative_selector, rule, element, direction) &&
-		apply_combinator(
+	const matches =
+		element.type === 'Component'
+			? matches_component(relative_selector, rule, element)
+			: !relative_selector.metadata.component &&
+				relative_selector_might_apply_to_node(relative_selector, rule, element, direction);
+
+	if (
+		!matches ||
+		!apply_combinator(
 			relative_selector,
 			relative_selectors,
 			rest_from,
@@ -358,16 +448,50 @@ function apply_selector(
 			rule,
 			element,
 			direction
-		);
-
-	if (matched) {
-		if (!is_outer_global(relative_selector)) {
-			relative_selector.metadata.scoped = true;
-		}
-
-		element.metadata.scoped = true;
+		)
+	) {
+		return false;
 	}
 
+	if (element.type === 'Component') {
+		register_component(relative_selector, element);
+	} else {
+		if (!is_outer_global(relative_selector)) relative_selector.metadata.scoped = true;
+		element.metadata.scoped = true;
+	}
+	return true;
+}
+
+/**
+ * @param {Compiler.AST.CSS.RelativeSelector} relative
+ * @param {Compiler.AST.CSS.Rule} rule
+ * @param {Compiler.AST.Component} element
+ */
+function matches_component(relative, rule, element) {
+	const component = relative.metadata.component;
+	if (component) {
+		const matches =
+			relative.selectors[0].type === 'NestingSelector'
+				? component.instances.has(element)
+				: component.name === element.name;
+		return matches && relative.selectors.every((s) => matches_component_prop(s, element));
+	}
+
+	// An alternative in :is() or :where() may itself be a component.
+	let matched = false;
+	for (const s of relative.selectors) {
+		if (s.type !== 'PseudoClassSelector' && s.type !== 'PseudoElementSelector') return false;
+		if (s.type !== 'PseudoClassSelector' || !s.args || (s.name !== 'is' && s.name !== 'where'))
+			continue;
+		matched = false;
+		for (const c of s.args.children) {
+			if (apply_selector(truncate(c), rule, element, BACKWARD)) {
+				c.metadata.used = true;
+				matched = true;
+			}
+		}
+		if (!matched) return false;
+	}
 	return matched;
 }
 
@@ -421,18 +545,17 @@ function apply_combinator(relative_selector, relative_selectors, from, to, rule,
 			let sibling_matched = false;
 
 			for (const possible_sibling of siblings.keys()) {
+				// `{@render foo()}<p>foo</p>` with `:global(.x) + p` is a match
 				if (
 					possible_sibling.type === 'RenderTag' ||
 					possible_sibling.type === 'SlotElement' ||
 					possible_sibling.type === 'Component'
 				) {
-					// `{@render foo()}<p>foo</p>` with `:global(.x) + p` is a match
-					if (to - from === 1 && relative_selectors[from].metadata.is_global) {
+					if (to - from === 1 && relative_selectors[from].metadata.is_global)
 						sibling_matched = true;
-					}
-				} else if (
-					apply_selector(relative_selectors, rule, possible_sibling, direction, from, to)
-				) {
+					if (possible_sibling.type !== 'Component') continue;
+				}
+				if (apply_selector(relative_selectors, rule, possible_sibling, direction, from, to)) {
 					sibling_matched = true;
 				}
 			}
@@ -1008,7 +1131,7 @@ function get_ancestor_elements(node, adjacent_only, seen = new Set()) {
  * @param {Set<Compiler.AST.SnippetBlock>} seen
  */
 function get_descendant_elements(node, adjacent_only, seen = new Set()) {
-	/** @type {Array<Compiler.AST.RegularElement | Compiler.AST.SvelteElement>} */
+	/** @type {Array<Compiler.AST.RegularElement | Compiler.AST.SvelteElement | Compiler.AST.Component>} */
 	const descendants = [];
 
 	/**
@@ -1023,6 +1146,9 @@ function get_descendant_elements(node, adjacent_only, seen = new Set()) {
 					if (!adjacent_only) {
 						context.next();
 					}
+				} else if (node.type === 'Component') {
+					descendants.push(node);
+					context.next();
 				} else if (node.type === 'RenderTag') {
 					for (const snippet of node.metadata.snippets) {
 						if (seen.has(snippet)) continue;
@@ -1195,7 +1321,7 @@ function get_possible_element_siblings(node, direction, adjacent_only, seen = ne
  * @param {Direction} direction
  * @param {boolean} adjacent_only
  * @param {Set<Compiler.AST.SnippetBlock>} seen
- * @returns {Map<Compiler.AST.RegularElement | Compiler.AST.SvelteElement, NodeExistsValue>}
+ * @returns {Map<Compiler.AST.RegularElement | Compiler.AST.SvelteElement | Compiler.AST.Component, NodeExistsValue>}
  */
 function get_possible_nested_siblings(node, direction, adjacent_only, seen = new Set()) {
 	/** @type {Array<Compiler.AST.Fragment | undefined | null>} */
@@ -1232,7 +1358,7 @@ function get_possible_nested_siblings(node, direction, adjacent_only, seen = new
 			break;
 	}
 
-	/** @type {Map<Compiler.AST.RegularElement | Compiler.AST.SvelteElement, NodeExistsValue>} NodeMap */
+	/** @type {Map<Compiler.AST.RegularElement | Compiler.AST.SvelteElement | Compiler.AST.Component, NodeExistsValue>} NodeMap */
 	const result = new Map();
 
 	let exhaustive = node.type !== 'SlotElement' && node.type !== 'SnippetBlock';
@@ -1302,7 +1428,7 @@ function higher_existence(exist1, exist2) {
  * @param {Set<Compiler.AST.SnippetBlock>} seen
  */
 function loop_child(children, direction, adjacent_only, seen) {
-	/** @type {Map<Compiler.AST.RegularElement | Compiler.AST.SvelteElement, NodeExistsValue>} */
+	/** @type {Map<Compiler.AST.RegularElement | Compiler.AST.SvelteElement | Compiler.AST.Component, NodeExistsValue>} */
 	const result = new Map();
 
 	let i = direction === FORWARD ? 0 : children.length - 1;
@@ -1315,7 +1441,7 @@ function loop_child(children, direction, adjacent_only, seen) {
 			if (adjacent_only) {
 				break;
 			}
-		} else if (child.type === 'SvelteElement') {
+		} else if (child.type === 'SvelteElement' || child.type === 'Component') {
 			result.set(child, NODE_PROBABLY_EXISTS);
 		} else if (child.type === 'RenderTag') {
 			for (const snippet of child.metadata.snippets) {
