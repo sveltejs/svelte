@@ -51,15 +51,15 @@ You can use the name of a child component in a selector. For example, if `Button
 
 If `Button` renders another component, Svelte looks through any wrappers it generated for component styles or [custom properties](custom-properties). It stops at the first real element on each branch. For example, if `Button` renders `<BaseButton />` and `BaseButton` renders `<button><strong>Save</strong></button>`, `Button` styles the `<button>`, not the `<strong>`. If `BaseButton` adds a `<div>` around the button, the `<div>` becomes the top-level element instead.
 
-Use a descendant selector to reach inside the component:
+Use a child combinator (`>`) to select direct children of the rendered roots, or a descendant combinator (a space) to reach deeper. For example, if `Button` renders `<button><strong>Save</strong></button>`:
 
 ```css
-Button strong {
-	color: red;
-}
+Button { /* the <button> */ }
+Button > strong { /* the <strong> directly inside the <button> */ }
+Button strong { /* any <strong> inside the component, at any depth */ }
 ```
 
-This matches any `<strong>` inside a `<Button>`, including ones rendered by its children. Unlike `Button` itself, it depends on the component's internal markup. As with any CSS rule, inherited properties can also affect descendants.
+`Button > *` selects the children of the top-level elements, not the elements themselves. The same applies to nested rules like `Button { & > strong { ... } }` and `Button { > strong { ... } }`.
 
 ### Matching props and element state
 
@@ -75,7 +75,10 @@ Class, ID and attribute selectors on a component match **props passed to it**, n
 | `Button:disabled` | Disabled top-level elements, regardless of the props passed to `Button` |
 | `Button::before` | The `::before` pseudo-element of each top-level element |
 
-You can combine prop tests with `:is(...)`, `:where(...)` and `:not(...)`. For example, `Button:not(.large)` checks the `class` prop, while `Button:not(:disabled)` checks the rendered elements. To check both, use `Button.large:not(:disabled)`.
+You can use `:is(...)`, `:where(...)` and `:not(...)` to test either the component (its props and position) or its rendered elements, but not both inside the same pseudo-class. For example, `Button:not(.large)` checks the `class` prop, while `Button:not(:disabled)` checks the rendered elements.
+
+- To require **both** conditions, use `Button.large:disabled`.
+- To match **either** condition, use `Button.large, Button:disabled`. Writing `Button:is(.large, :disabled)` is a compile error.
 
 Component names are case-sensitive and local to the template. If you import `Button` as `SaveButton`, use `SaveButton` in your CSS. For a component like `<Dialog.Trigger>`, escape the dot (`Dialog\.Trigger`). Without the escape, `Dialog.Trigger` matches a `<Dialog>` with a `Trigger` class.
 
@@ -83,7 +86,11 @@ Component names are case-sensitive and local to the template. If you import `But
 
 Svelte wraps matching component instances in a `<svelte-css-wrapper style="display: contents">` element, or a `<g>` in SVG. If you also pass custom properties, the two features share a single wrapper. An ordinary `<g>` in your markup is still a real element.
 
-The wrapper is part of the DOM even though it doesn't create a layout box. You can use `Button + Button` to select adjacent component instances, but selectors like `.toolbar > button` won't match a button behind a wrapper. Structural pseudo-classes such as `Button:first-child` test the rendered element's position **inside its parent**, not the position of the component among its siblings. Avoid introducing wrappers where HTML requires specific children, such as directly inside a `<table>`, since browsers may move them and break hydration.
+The wrapper is part of the DOM even though it doesn't create a layout box. You can use `Button + Button` to select adjacent component instances, but selectors like `.toolbar > button` won't match a button behind a wrapper. Avoid introducing wrappers where HTML requires specific children, such as directly inside a `<table>`, since browsers may move them and break hydration.
+
+`:first-child`, `:last-child`, `:only-child`, `:nth-child(...)` and `:nth-last-child(...)` test the **wrapper's position among its element siblings**. For example, if you render three `<Button>` instances in an otherwise empty container, `Button:nth-child(2)` styles all the roots of the second instance. Other elements in the container count too.
+
+Since different components share the same wrapper tag, `:first-of-type`, `:last-of-type`, `:only-of-type`, `:nth-of-type(...)` and `:nth-last-of-type(...)` are not supported on component selectors. Neither is the `of <selector>` form of `:nth-child(...)` or `:nth-last-child(...)`. These restrictions don't apply to ordinary element selectors such as `Button > strong:first-of-type`.
 
 Component styles participate in the normal CSS cascade. A component's own styles can win if they have higher specificity. When specificity is tied, CSS [scoping proximity](https://developer.mozilla.org/en-US/docs/Web/CSS/Reference/At-rules/@scope#how_scope_conflicts_are_resolved) can affect which rule wins.
 

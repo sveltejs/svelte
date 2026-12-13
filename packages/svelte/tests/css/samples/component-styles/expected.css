@@ -1,14 +1,16 @@
 
 	.foo.svelte-xyz {
-		@scope ([data-svelte-component]) to (:not(svelte-css-wrapper,[data-svelte-wrapper])>*){:is(svelte-css-wrapper,g)[data-svelte-component="svelte-xyz:Thing"][data-svelte-0~="big"][data-svelte-1="a"]:where(:scope) :where(:not(svelte-css-wrapper,[data-svelte-wrapper])) { color: red; }}
+		@scope ([data-svelte-component="svelte-xyz:Thing"]) to (:not(svelte-css-wrapper,[data-svelte-wrapper])>*){:scope[data-svelte-0~="big"][data-svelte-1="a"] :not(svelte-css-wrapper,:where([data-svelte-wrapper])) { color: red; }}
 	}
 
 	.bar.svelte-xyz > :is(svelte-css-wrapper,g)[data-svelte-component="svelte-xyz:Thing"][data-svelte-2="true"] {
-		@scope (&) to (:not(svelte-css-wrapper,[data-svelte-wrapper])>*){:is(.bar.svelte-xyz > :is(svelte-css-wrapper,g)[data-svelte-component="svelte-xyz:Thing"][data-svelte-2="true"]):where(:scope) :where(:not(svelte-css-wrapper,[data-svelte-wrapper])){color: blue;}}
+		@scope (&) to (:not(svelte-css-wrapper,[data-svelte-wrapper])>*){.bar.svelte-xyz > :is(svelte-css-wrapper,g)[data-svelte-component="svelte-xyz:Thing"][data-svelte-2="true"]& :where(:not(svelte-css-wrapper,[data-svelte-wrapper])){color: blue;}}
 		strong { font-weight: bold; }
-		@scope (&) to (:not(svelte-css-wrapper,[data-svelte-wrapper])>*){:is(.bar.svelte-xyz > :is(svelte-css-wrapper,g)[data-svelte-component="svelte-xyz:Thing"][data-svelte-2="true"]):where(:scope) :where(:not(svelte-css-wrapper,[data-svelte-wrapper])):disabled { opacity: 0.5; }}
+		@scope (&) to (:not(svelte-css-wrapper,[data-svelte-wrapper])>*){.bar.svelte-xyz > :is(svelte-css-wrapper,g)[data-svelte-component="svelte-xyz:Thing"][data-svelte-2="true"]& :where(:not(svelte-css-wrapper,[data-svelte-wrapper])):disabled { opacity: 0.5; }}
 	}
 
-	@scope ([data-svelte-component]) to (:not(svelte-css-wrapper,[data-svelte-wrapper])>*){:is(svelte-css-wrapper,g)[data-svelte-component="svelte-xyz:Thing"][data-svelte-0~="big"]:where(:scope) :where(:not(svelte-css-wrapper,[data-svelte-wrapper])):disabled::before { content: "disabled"; }}
-	@scope ([data-svelte-component]){:is(svelte-css-wrapper,g)[data-svelte-component="svelte-xyz:Thing"]:where(:scope) :where(:not(svelte-css-wrapper,[data-svelte-wrapper],:scope :not(svelte-css-wrapper,[data-svelte-wrapper]) *)):not(:disabled) strong { color: purple; }}
+	@scope ([data-svelte-component="svelte-xyz:Thing"]) to (:not(svelte-css-wrapper,[data-svelte-wrapper])>*){:scope :not(svelte-css-wrapper,:where([data-svelte-wrapper])) { padding: 1em; }
+	:scope[data-svelte-0~="big"] :not(svelte-css-wrapper,:where([data-svelte-wrapper])):disabled::before { content: "disabled"; }}
+	@scope ([data-svelte-component="svelte-xyz:Thing"]){:scope :not(svelte-css-wrapper,:where([data-svelte-wrapper],:scope :not(svelte-css-wrapper,[data-svelte-wrapper]) *)):not(:disabled) strong { color: purple; }}
 	:is(svelte-css-wrapper,g)[data-svelte-component="svelte-xyz:Thing"] strong { color: green; }
+	@scope ([data-svelte-component="svelte-xyz:Thing"]) to (:not(svelte-css-wrapper,[data-svelte-wrapper])>*){:scope :not(svelte-css-wrapper,:where([data-svelte-wrapper])) { margin: 0; }}

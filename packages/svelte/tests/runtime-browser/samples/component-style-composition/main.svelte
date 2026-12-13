@@ -14,6 +14,14 @@
 	Primary:disabled { opacity: 0.5; }
 	Primary:disabled::before { content: "disabled"; }
 	Primary:disabled span { letter-spacing: 3px; }
+	Primary > strong { outline-offset: 23px; }
+	Primary > * { padding-left: 4px; }
+	Primary:disabled { & > span { margin-top: 12px; } }
+	Primary:first-child { margin-right: 9px; }
+	Primary:last-child { margin-right: 15px; }
+	Primary:disabled:nth-child(even) { margin-bottom: 27px; }
+	Primary:not(:first-child) { border-top-width: 6px; }
+	Primary:only-child { opacity: 0.1; }
 	section {
 		Primary.large { margin-left: 17px; }
 	}
@@ -21,6 +29,9 @@
 		border-radius: 13px;
 		&.large { padding-top: 19px; }
 		strong { word-spacing: 5px; }
+		& > strong { margin-top: 7px; }
+		> strong { margin-right: 5px; }
+		&:nth-last-child(2) { border-bottom-width: 8px; }
 	}
-	Shape { opacity: 0.6; }
+	Shape:only-child { opacity: 0.6; }
 </style>

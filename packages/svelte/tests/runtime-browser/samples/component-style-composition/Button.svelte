@@ -2,4 +2,4 @@
 	import Label from './Label.svelte';
 </script>
 
-<button disabled><span>button</span><Label --color="red" /></button>
+<button disabled><strong>direct</strong><span><strong>nested</strong></span><Label --color="red" /></button>

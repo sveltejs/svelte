@@ -1,5 +1,6 @@
 /** @import * as Compiler from '#compiler' */
-import { is_component_prop, is_sibling } from '../../css.js';
+import * as e from '../../../errors.js';
+import { first_root_pseudo, is_logical_pseudo, is_sibling } from '../../css.js';
 import { walk } from 'zimmerframe';
 import {
 	get_parent_rules,
@@ -152,29 +153,71 @@ export function prune(stylesheet, elements, components) {
 	function prepare_component(relative, name) {
 		/** @type {Map<string, string>} */
 		const props = new Map();
-		/** @param {Compiler.AST.CSS.SimpleSelector} selector */
+		/** @type {Set<Compiler.AST.CSS.SimpleSelector>} */
+		const wrapper = new Set();
+
+		// A logical pseudo must test a single DOM node. Never silently turn a
+		// prop test into a class/attribute test on the rendered element.
+		/**
+		 * @param {Compiler.AST.CSS.SimpleSelector} selector
+		 * @returns {boolean} Whether this selector applies to the wrapper
+		 */
 		function collect(selector) {
-			if (!is_component_prop(selector)) return;
 			if (selector.type === 'PseudoClassSelector') {
-				for (const c of selector.args?.children ?? []) c.children[0].selectors.forEach(collect);
-			} else if (
-				selector.type === 'ClassSelector' ||
-				selector.type === 'IdSelector' ||
-				selector.type === 'AttributeSelector'
-			) {
-				const key =
-					selector.type === 'ClassSelector'
-						? 'class'
-						: selector.type === 'IdSelector'
-							? 'id'
-							: selector.name;
-				let alias = aliases.get(key);
-				if (!alias) aliases.set(key, (alias = `data-svelte-${aliases.size}`));
-				props.set(key, alias);
+				const name = selector.name.toLowerCase();
+				if (is_logical_pseudo(selector) && selector.args) {
+					let on_wrapper = false;
+					let on_element = false;
+					for (const c of selector.args.children) {
+						if (c.children.length !== 1) on_element = true;
+						const subject = c.children[c.children.length - 1];
+						for (const s of subject.selectors) {
+							if (collect(s)) on_wrapper = true;
+							else on_element = true;
+						}
+					}
+					if (on_wrapper && on_element) e.css_component_mixed_selector(selector, selector.name);
+					return on_wrapper;
+				}
+				if (/^(?:first|last|only|nth|nth-last)-of-type$/.test(name)) {
+					e.css_component_invalid_pseudo_class(selector, selector.name);
+				}
+				if (name === 'nth-child' || name === 'nth-last-child') {
+					// Reject the optional `of <selector-list>` until we can translate its selectors.
+					const args = selector.args?.children;
+					if (
+						args &&
+						(args.length !== 1 ||
+							args[0].children.length !== 1 ||
+							args[0].children[0].selectors.length !== 1)
+					) {
+						e.css_component_invalid_pseudo_class(selector, `${selector.name}(... of ...)`);
+					}
+					return true;
+				}
+				return name === 'first-child' || name === 'last-child' || name === 'only-child';
 			}
+			if (
+				selector.type !== 'ClassSelector' &&
+				selector.type !== 'IdSelector' &&
+				selector.type !== 'AttributeSelector'
+			)
+				return false;
+			const key =
+				selector.type === 'ClassSelector'
+					? 'class'
+					: selector.type === 'IdSelector'
+						? 'id'
+						: selector.name;
+			let alias = aliases.get(key);
+			if (!alias) aliases.set(key, (alias = `data-svelte-${aliases.size}`));
+			props.set(key, alias);
+			return true;
 		}
-		relative.selectors.forEach(collect);
-		relative.metadata.component = { name, props, instances: new Set() };
+		for (const selector of relative.selectors) {
+			if (collect(selector)) wrapper.add(selector);
+		}
+		relative.metadata.component = { name, props, wrapper, instances: new Set() };
 	}
 
 	// Resolve component names before matching, including selectors inside
@@ -226,8 +269,10 @@ export function prune(stylesheet, elements, components) {
 					const parent = node.metadata.rule?.metadata.parent_rule;
 					if (relative.selectors[0].type === 'NestingSelector' && parent) {
 						for (const outer of parent.prelude.children) {
-							const component = outer.children.at(-1)?.metadata.component;
-							if (!component?.instances.size) continue;
+							const last = outer.children[outer.children.length - 1];
+							const component = last.metadata.component;
+							// Button:hover already selects the roots, so & refers to them directly.
+							if (!component?.instances.size || first_root_pseudo(last)) continue;
 							if (!relative.metadata.component) prepare_component(relative, component.name);
 							for (const instance of component.instances) register_component(relative, instance);
 						}

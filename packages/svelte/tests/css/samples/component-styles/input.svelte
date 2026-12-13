@@ -17,7 +17,9 @@
 		&:disabled { opacity: 0.5; }
 	}
 
+	Thing { padding: 1em; }
 	Thing:disabled.big::before { content: "disabled"; }
 	Thing:not(:disabled) strong { color: purple; }
 	Thing strong { color: green; }
+	Thing { margin: 0; }
 </style>

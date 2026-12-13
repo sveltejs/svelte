@@ -576,6 +576,26 @@ export function typescript_invalid_feature(node, feature) {
 }
 
 /**
+ * `:%name%` is not supported on component selectors
+ * @param {null | number | NodeLike} node
+ * @param {string} name
+ * @returns {never}
+ */
+export function css_component_invalid_pseudo_class(node, name) {
+	e(node, 'css_component_invalid_pseudo_class', `\`:${name}\` is not supported on component selectors\nhttps://svelte.dev/e/css_component_invalid_pseudo_class`);
+}
+
+/**
+ * `:%name%(...)` cannot mix component props or positions with rendered element selectors
+ * @param {null | number | NodeLike} node
+ * @param {string} name
+ * @returns {never}
+ */
+export function css_component_mixed_selector(node, name) {
+	e(node, 'css_component_mixed_selector', `\`:${name}(...)\` cannot mix component props or positions with rendered element selectors\nhttps://svelte.dev/e/css_component_mixed_selector`);
+}
+
+/**
  * Declaration cannot be empty
  * @param {null | number | NodeLike} node
  * @returns {never}

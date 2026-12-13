@@ -273,6 +273,22 @@ Cannot assign to %thing%
 Cannot bind to %thing%
 ```
 
+### css_component_invalid_pseudo_class
+
+```
+`:%name%` is not supported on component selectors
+```
+
+Component wrappers share a tag name, so `:first-of-type`, `:last-of-type`, `:only-of-type`, `:nth-of-type(...)` and `:nth-last-of-type(...)` cannot distinguish different components. Use a child-position selector such as `:first-child` or `:nth-child(odd)` instead. The `of <selector>` syntax is not supported on component selectors.
+
+### css_component_mixed_selector
+
+```
+`:%name%(...)` cannot mix component props or positions with rendered element selectors
+```
+
+For example, `Button:is(.large, :disabled)` would have to check the `class` prop on the component and the disabled state of each rendered element. Write `Button.large, Button:disabled` instead. For an intersection, use `Button.large:disabled`.
+
 ### css_empty_declaration
 
 ```

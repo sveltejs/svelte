@@ -4,7 +4,8 @@
 import MagicString from 'magic-string';
 import { walk } from 'zimmerframe';
 import {
-	is_component_prop,
+	first_root_pseudo,
+	is_logical_pseudo,
 	is_sibling,
 	is_keyframes_node,
 	regex_css_name_boundary,
@@ -19,6 +20,8 @@ import { dev } from '../../../state.js';
  *   hash: string;
  *   minify: boolean;
  *   roots?: string;
+ *   subject?: AST.CSS.RelativeSelector;
+ *   scopes: { start: number; end: number; prelude: string }[];
  *   selector: string;
  *   keyframes: string[];
  *   specificity: {
@@ -39,6 +42,7 @@ export function render_stylesheet(source, analysis, options) {
 	/** @type {State} */
 	const state = {
 		code,
+		scopes: [],
 		hash: analysis.css.hash,
 		minify: analysis.inject_styles && !options.dev,
 		selector: `.${analysis.css.hash}`,
@@ -51,6 +55,11 @@ export function render_stylesheet(source, analysis, options) {
 	const ast = /** @type {AST.CSS.StyleSheet} */ (analysis.css.ast);
 
 	walk(/** @type {AST.CSS.Node} */ (ast), state, visitors);
+
+	for (const { start, end, prelude } of state.scopes) {
+		code.prependRight(start, `${prelude}{`);
+		code.appendLeft(end, '}');
+	}
 
 	code.remove(0, ast.content.start);
 	code.remove(/** @type {number} */ (ast.content.end), source.length);
@@ -79,17 +88,45 @@ export function render_stylesheet(source, analysis, options) {
 	return css;
 }
 
+/**
+ * Share a scope between adjacent rules without moving rules across other
+ * selectors, at-rules or nesting boundaries. Insert the braces after the walk
+ * so we can extend a scope without rewriting already transformed CSS.
+ * @param {State} state
+ * @param {number} start
+ * @param {number} end
+ * @param {string} prelude
+ */
+function add_scope(state, start, end, prelude) {
+	const previous = state.scopes.at(-1);
+	if (
+		previous &&
+		previous.prelude === prelude &&
+		previous.end <= start &&
+		!state.code.original.slice(previous.end, start).trim()
+	) {
+		previous.end = end;
+	} else {
+		state.scopes.push({ start, end, prelude });
+	}
+}
+
 // Only generated <g> elements are transparent. A <g> authored by the
 // component is a real root, just like a <div> in HTML.
 const wrappers = 'svelte-css-wrapper,[data-svelte-wrapper]';
 const root = `:where(:not(${wrappers}))`;
+// :scope supplies the attribute specificity of the wrapper. The type selector
+// in :not supplies the remaining 0-0-1, including for SVG roots.
+const typed_root = ':not(svelte-css-wrapper,:where([data-svelte-wrapper]))';
 const limit = `to (:not(${wrappers})>*)`;
 
 /**
  * When the selector continues past a root (e.g. Button:hover strong),
  * limit the root selector itself rather than cutting off its descendants.
  */
-const unbounded_root = `:where(:not(${wrappers},:scope :not(${wrappers}) *))`;
+const below_root = `:scope :not(${wrappers}) *`;
+const unbounded_root = `:where(:not(${wrappers},${below_root}))`;
+const unbounded_typed_root = `:not(svelte-css-wrapper,:where([data-svelte-wrapper],${below_root}))`;
 
 const ROOTS = 1;
 const DESCENDANTS = 2;
@@ -112,7 +149,11 @@ function scope_targets(selectors) {
 			const next = selector.children[i + 1];
 			if (relative.metadata.component?.instances.size) {
 				if (!next) target = ROOTS;
-				else if (!is_sibling(next) && first_pseudo(relative)) target = DESCENDANTS;
+				else if (
+					next.combinator?.name === '>' ||
+					(!is_sibling(next) && first_root_pseudo(relative))
+				)
+					target = DESCENDANTS;
 			} else {
 				for (const s of relative.selectors) {
 					if (
@@ -120,7 +161,8 @@ function scope_targets(selectors) {
 						(s.name === 'is' || s.name === 'where') &&
 						s.args
 					) {
-						target |= scope_targets(s.args.children);
+						const inner = scope_targets(s.args.children);
+						target |= next && inner & ROOTS ? DESCENDANTS | (inner & OTHER) : inner;
 					}
 				}
 			}
@@ -131,25 +173,27 @@ function scope_targets(selectors) {
 }
 
 /**
- * Inside @scope (&), & is equivalent to :where(:scope), with zero
- * specificity. Repeat the parent selector to retain the weight of its props.
+ * Inside @scope (&), & has zero specificity. For a single component
+ * selector we can use :scope (and the type selector in typed_root).
+ * Otherwise retain the specificity of the whole parent selector.
  * @param {AST.CSS.Rule} rule
  * @param {State} state
  */
 function scope_subject(rule, state) {
-	const selectors = rule.prelude.children
-		.filter((s) => s.metadata.used)
-		.map((s) => state.code.slice(s.children[0].selectors[0].start, s.end));
-	return `:is(${selectors.join(',')})`;
-}
-
-/** @param {AST.CSS.RelativeSelector} relative */
-function first_pseudo(relative) {
-	return relative.selectors.find(
-		(s) =>
-			(s.type === 'PseudoClassSelector' && !is_component_prop(s)) ||
-			s.type === 'PseudoElementSelector'
-	);
+	const selectors = rule.prelude.children.filter((s) => s.metadata.used);
+	if (selectors.length === 1) {
+		const [first, second] = selectors[0].children;
+		if (
+			!second &&
+			first.metadata.component &&
+			first.selectors.length === 1 &&
+			first.selectors[0].type === 'TypeSelector'
+		) {
+			return ':scope';
+		}
+		return state.code.slice(first.selectors[0].start, selectors[0].end);
+	}
+	return `:is(${selectors.map((s) => state.code.slice(s.children[0].selectors[0].start, s.end)).join(',')})`;
 }
 
 /**
@@ -158,10 +202,10 @@ function first_pseudo(relative) {
  * @param {string} source
  * @returns {string}
  */
-function render_prop(selector, props, source) {
-	if (selector.type === 'PseudoClassSelector' && selector.args) {
+function render_wrapper_selector(selector, props, source) {
+	if (selector.type === 'PseudoClassSelector' && is_logical_pseudo(selector) && selector.args) {
 		const args = selector.args.children.map((c) =>
-			c.children[0].selectors.map((s) => render_prop(s, props, source)).join('')
+			c.children[0].selectors.map((s) => render_wrapper_selector(s, props, source)).join('')
 		);
 		return `:${selector.name}(${args.join(',')})`;
 	}
@@ -182,7 +226,7 @@ function needs_nested_declarations(rule) {
 		rule.prelude.children.some((c) => c.children.at(-1)?.metadata.component) &&
 		rule.prelude.children.every((c) => {
 			const last = c.children.at(-1);
-			return !c.metadata.used || (last?.metadata.component && !first_pseudo(last));
+			return !c.metadata.used || (last?.metadata.component && !first_root_pseudo(last));
 		}) &&
 		rule.block.children.some((child) => child.type !== 'Declaration')
 	);
@@ -220,14 +264,16 @@ const visitors = {
 			for (let i = 0; i < node.children.length; i++) {
 				const child = node.children[i];
 				if (child.type !== 'Declaration') continue;
-				if (node.children[i - 1]?.type !== 'Declaration')
-					state.code.prependRight(
-						child.start,
-						`@scope (&) ${limit}{${scope_subject(rule, state)}:where(:scope) ${root}{`
-					);
-				if (node.children[i + 1]?.type !== 'Declaration') {
-					state.code.appendLeft(child.end + (state.code.original[child.end] === ';' ? 1 : 0), '}}');
-				}
+				while (node.children[i + 1]?.type === 'Declaration') i++;
+				let end = node.children[i].end;
+				if (state.code.original[end] === ';') end++;
+				const subject = scope_subject(rule, state);
+				state.code.prependRight(
+					child.start,
+					subject === ':scope' ? `:scope ${typed_root}{` : `${subject}& ${root}{`
+				);
+				state.code.appendLeft(end, '}');
+				add_scope(state, child.start, end, `@scope (&) ${limit}`);
 			}
 		}
 		next();
@@ -361,33 +407,51 @@ const visitors = {
 			}
 		}
 
-		const targets = scope_targets(node.prelude.children);
+		// `Button { > strong {} }` has an implicit `&` before the combinator.
+		const parent = node.metadata.parent_rule;
+		const implicit_child =
+			parent &&
+			needs_nested_declarations(parent) &&
+			node.prelude.children.some((c) => c.children[0].combinator?.name === '>');
+		const targets = implicit_child ? DESCENDANTS : scope_targets(node.prelude.children);
 		if (!(targets & (ROOTS | DESCENDANTS)) || needs_nested_declarations(node)) {
-			next(state.roots ? { ...state, roots: undefined } : state);
+			next(state.roots ? { ...state, roots: undefined, subject: undefined } : state);
 			return;
 		}
 
-		// Keep the original selector inside @scope so it retains its specificity.
-		// :where(:scope) anchors the match to this instance, not an inner wrapper.
+		// In @scope, & is shorthand for :where(:scope). Anchor the match
+		// to the current instance, not one of its nested wrappers.
 		let start = '[data-svelte-component]';
 		if (targets & OTHER) start = `:root,${start}`;
 		const bounded =
 			targets === ROOTS && node.block.children.every((child) => child.type === 'Declaration');
 
+		let simple_parent = false;
 		if (node.metadata.parent_rule) {
 			const selectors = node.prelude.children.filter((c) => c.metadata.used);
 			const [first, second] = selectors[0].children;
-			if (first.selectors[0].type === 'NestingSelector') {
+			if (implicit_child || first.selectors[0].type === 'NestingSelector') {
 				start = '&';
-				if (second?.metadata.component && first.selectors.length === 1 && selectors.length === 1) {
+				if (
+					!implicit_child &&
+					second?.metadata.component?.instances.size &&
+					first.selectors.length === 1 &&
+					selectors.length === 1
+				) {
 					start += `${second.combinator?.name}[data-svelte-component]`;
 					state.code.remove(first.start, second.selectors[0].start);
 				} else {
 					const subject = scope_subject(node.metadata.parent_rule, state);
+					simple_parent = subject === ':scope';
 					for (const selector of selectors) {
-						const nesting = selector.children[0].selectors[0];
-						if (nesting.type === 'NestingSelector')
+						const relative = selector.children[0];
+						const nesting = relative.selectors[0];
+						if (implicit_child && relative.combinator?.name === '>') {
+							const roots = simple_parent ? ` ${unbounded_typed_root}` : `& ${unbounded_root}`;
+							state.code.prependRight(selector.start, subject + roots);
+						} else if (nesting.type === 'NestingSelector') {
 							state.code.update(nesting.start, nesting.end, subject);
+						}
 					}
 				}
 			} else if (first.combinator && selectors.length === 1) {
@@ -395,9 +459,26 @@ const visitors = {
 				state.code.remove(first.start, first.selectors[0].start);
 			}
 		}
-		next({ ...state, roots: `:where(:scope) ${bounded ? root : unbounded_root}` });
-		state.code.prependRight(node.start, `@scope (${start})${bounded ? ` ${limit}` : ''}{`);
-		state.code.appendLeft(node.end, '}');
+		// For a single component type, put the component id in the scope
+		// prelude once rather than repeating it in every rule.
+		const subject =
+			start === '[data-svelte-component]' && node.prelude.children.length === 1
+				? node.prelude.children[0].children.find(
+						(s, i, children) =>
+							s.metadata.component?.instances.size &&
+							!is_sibling(children[i + 1]) &&
+							s.selectors[0].type === 'TypeSelector'
+					)
+				: undefined;
+		if (subject?.metadata.component) {
+			start = `[data-svelte-component="${state.hash}:${subject.metadata.component.name}"]`;
+		}
+		const roots =
+			subject || simple_parent
+				? ` ${bounded ? typed_root : unbounded_typed_root}`
+				: `& ${bounded ? root : unbounded_root}`;
+		next({ ...state, subject, roots });
+		add_scope(state, node.start, node.end, `@scope (${start})${bounded ? ` ${limit}` : ''}`);
 	},
 	SelectorList(node, { state, next, path }) {
 		const parent = path.at(-1);
@@ -492,14 +573,18 @@ const visitors = {
 		for (const relative_selector of node.children) {
 			const component = relative_selector.metadata.component;
 			if (component && component.instances.size) {
-				const { code, hash } = context.state;
-				const pseudo = first_pseudo(relative_selector);
+				const { code, hash, subject, roots } = context.state;
+				const suffix = roots ?? '>*';
+				const pseudo = first_root_pseudo(relative_selector);
 				for (const selector of relative_selector.selectors) {
 					let replacement;
 					if (selector.type === 'TypeSelector') {
-						replacement = `:is(svelte-css-wrapper,g)[data-svelte-component="${hash}:${component.name}"]`;
-					} else if (is_component_prop(selector)) {
-						replacement = render_prop(selector, component.props, code.original);
+						replacement =
+							subject === relative_selector
+								? ':scope'
+								: `:is(svelte-css-wrapper,g)[data-svelte-component="${hash}:${component.name}"]`;
+					} else if (component.wrapper.has(selector)) {
+						replacement = render_wrapper_selector(selector, component.props, code.original);
 					} else {
 						continue;
 					}
@@ -513,18 +598,22 @@ const visitors = {
 						code.update(selector.start, selector.end, replacement);
 					}
 				}
-				if (pseudo && is_sibling(node.children[node.children.indexOf(relative_selector) + 1])) {
+				const next = node.children[node.children.indexOf(relative_selector) + 1];
+				if (pseudo && is_sibling(next)) {
 					// The sibling is next to the wrapper, not its rendered roots.
 					code.prependRight(pseudo.start, ':has(>*');
 					code.appendLeft(relative_selector.end, ')');
 				} else if (pseudo) {
-					code.prependRight(pseudo.start, context.state.roots ?? '>*');
+					code.prependRight(pseudo.start, suffix);
+				} else if (next?.combinator?.name === '>') {
+					// `Button > strong` starts at the rendered roots, not the wrapper.
+					code.appendLeft(relative_selector.end, suffix);
 				} else if (
-					relative_selector === node.children.at(-1) &&
+					!next &&
 					!context.path.some((p) => p.type === 'PseudoClassSelector' && p.name === 'has') &&
 					(!node.metadata.rule || !needs_nested_declarations(node.metadata.rule))
 				) {
-					code.appendLeft(relative_selector.end, context.state.roots ?? '>*');
+					code.appendLeft(relative_selector.end, suffix);
 				}
 				continue;
 			}
