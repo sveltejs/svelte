@@ -66,7 +66,21 @@ export function build_element_attributes(node, context, transform) {
 						attribute.value[0].data = '\n' + attribute.value[0].data;
 					}
 
-					content = b.call('$.escape', build_attribute_value(attribute.value, context, transform));
+					const chunks =
+						attribute.value === true
+							? []
+							: Array.isArray(attribute.value)
+								? attribute.value
+								: [attribute.value];
+
+					// skip the empty text left behind when a source newline after `<textarea>` is stripped
+					const first = chunks.find((chunk) => chunk.type !== 'Text' || chunk.data !== '');
+
+					content = b.call(
+						// a dynamic value can start with a newline that the HTML parser would drop
+						first?.type === 'ExpressionTag' ? '$.escape_leading_newline' : '$.escape',
+						build_attribute_value(attribute.value, context, transform)
+					);
 				} else if (node.name !== 'select') {
 					// omit value attribute for select elements, it's irrelevant for the initially selected value and has no
 					// effect on the selected value after the user interacts with the select element (the value _property_ does, but not the attribute)
@@ -144,7 +158,10 @@ export function build_element_attributes(node, context, transform) {
 				is_content_editable_binding(attribute.name) ||
 				(attribute.name === 'value' && node.name === 'textarea')
 			) {
-				content = b.call('$.escape', expression);
+				content = b.call(
+					attribute.name === 'value' ? '$.escape_leading_newline' : '$.escape',
+					expression
+				);
 			} else if (attribute.name === 'group' && attribute.expression.type !== 'SequenceExpression') {
 				const value_attribute = /** @type {AST.Attribute | undefined} */ (
 					node.attributes.find((attr) => attr.type === 'Attribute' && attr.name === 'value')

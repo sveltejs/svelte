@@ -203,7 +203,8 @@ export function RegularElement(node, context) {
 		);
 	} else {
 		// For optgroup or select with rich content, add a hydration marker at the end
-		process_children(trimmed, { ...context, state });
+		// the HTML parser drops a newline right after `<pre>`, so a dynamic first child needs one extra
+		process_children(trimmed, { ...context, state }, name === 'pre');
 		if (
 			(name === 'optgroup' || name === 'select') &&
 			is_customizable_select_element(node) &&

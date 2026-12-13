@@ -32,8 +32,11 @@ export const empty_comment = b.literal(EMPTY_COMMENT);
  * recursing into child nodes.
  * @param {Array<AST.SvelteNode>} nodes
  * @param {ComponentContext} context
+ * @param {boolean} [leading_newline] whether a leading newline in the first expression needs restoring (`<pre>`)
  */
-export function process_children(nodes, { visit, state }) {
+export function process_children(nodes, { visit, state }, leading_newline = false) {
+	const escape = leading_newline ? '$.escape_leading_newline' : '$.escape';
+
 	/** @type {Array<AST.Text | AST.Comment | AST.ExpressionTag>} */
 	let sequence = [];
 
@@ -58,10 +61,15 @@ export function process_children(nodes, { visit, state }) {
 				const evaluated = state.scope.evaluate(node.expression);
 
 				if (evaluated.is_known) {
-					quasi.value.cooked += escape_html((evaluated.value ?? '') + '');
+					const value = escape_html((evaluated.value ?? '') + '');
+					quasi.value.cooked +=
+						node === nodes[0] && leading_newline && value[0] === '\n' ? '\n' + value : value;
 				} else {
 					expressions.push(
-						b.call('$.escape', /** @type {Expression} */ (visit(node.expression, state)))
+						b.call(
+							node === nodes[0] ? escape : '$.escape',
+							/** @type {Expression} */ (visit(node.expression, state))
+						)
 					);
 
 					quasi = b.quasi('', i + 1 === sequence.length);
@@ -86,7 +94,10 @@ export function process_children(nodes, { visit, state }) {
 
 			let call = b.call(
 				'$$renderer.push',
-				b.thunk(b.call('$.escape', expression), node.metadata.expression.has_await)
+				b.thunk(
+					b.call(nodes[0] === node ? escape : '$.escape', expression),
+					node.metadata.expression.has_await
+				)
 			);
 
 			const blockers = node.metadata.expression.blockers();
