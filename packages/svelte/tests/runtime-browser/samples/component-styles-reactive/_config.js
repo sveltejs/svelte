@@ -9,8 +9,8 @@ export default test({
 		assert.equal(wrappers.length, 1);
 		const [wrapper] = wrappers;
 		assert.equal(wrapper.getAttribute('data-svelte-component'), 'svelte-xyz:Thing');
-		assert.equal(wrapper.getAttribute('data-svelte-0'), 'big');
-		assert.equal(wrapper.getAttribute('data-svelte-1'), 'true');
+		assert.equal(wrapper.getAttribute('data-svelte-0'), '');
+		assert.equal(wrapper.getAttribute('data-svelte-1'), '');
 		assert.equal(/** @type {HTMLElement} */ (wrapper).style.getPropertyValue('--color'), 'red');
 		assert.htmlEqual(wrapper.innerHTML, '<span>big</span><strong>true</strong>');
 		const [g] = output.querySelectorAll('g');
@@ -27,7 +27,7 @@ export default test({
 		button.click();
 		flushSync();
 		assert.equal(window.getComputedStyle(span).color, window.getComputedStyle(output).color);
-		assert.equal(wrapper.getAttribute('data-svelte-0'), 'small');
+		assert.equal(wrapper.getAttribute('data-svelte-0'), null);
 		assert.equal(wrapper.hasAttribute('data-svelte-1'), false);
 		assert.htmlEqual(wrapper.innerHTML, '<span>small</span><strong>false</strong>');
 	}

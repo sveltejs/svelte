@@ -181,6 +181,7 @@ export {
 	$document as document
 } from './dom/operations.js';
 export { attr, clsx } from '../shared/attributes.js';
+export { css_match } from '../shared/css.js';
 export { snapshot } from '../shared/clone.js';
 export { noop, fallback, to_array, exclude_from_object } from '../shared/utils.js';
 export {

@@ -472,6 +472,7 @@ export function props_id(renderer) {
 }
 
 export { attr, clsx };
+export { css_match } from '../shared/css.js';
 
 export { html } from './blocks/html.js';
 

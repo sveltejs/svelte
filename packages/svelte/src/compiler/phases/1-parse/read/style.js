@@ -593,7 +593,7 @@ function read_attribute_value(parser) {
 				parser.eat(quote_mark, true);
 			}
 
-			return value.trim();
+			return quote_mark ? value : value.trim();
 		} else {
 			value += char;
 		}
