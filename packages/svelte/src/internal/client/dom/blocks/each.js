@@ -645,6 +645,7 @@ function reconcile(state, array, anchor, flags, get_key) {
 		if ((effect.f & EFFECT_OFFSCREEN) !== 0) {
 			effect.f ^= EFFECT_OFFSCREEN;
 			resume_effect(effect);
+			if (is_animated) effect.nodes?.a?.unfix();
 
 			if (effect === current) {
 				move(effect, null, anchor);
