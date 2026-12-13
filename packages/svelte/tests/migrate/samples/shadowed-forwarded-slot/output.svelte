@@ -22,10 +22,10 @@
 </MyInput>
 <MyInput>
 	{#snippet label()}
-		<div >
+		<div>
 			<MyComponent>
 				{#snippet label()}
-						<div >
+						<div>
 						{@render label_render?.()}
 					</div>
 					{/snippet}
@@ -34,14 +34,14 @@
 	{/snippet}
 </MyInput>
 
-<MyInput >
+<MyInput>
 	{#snippet children({ args })}
 		{@render children_render?.()}
 	{/snippet}
 </MyInput>
 
 <MyInput>
-	<div >
+	<div>
 		{#snippet children({ args })}
 				{@render children_render?.()}
 					{/snippet}
