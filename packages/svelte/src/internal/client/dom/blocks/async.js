@@ -80,7 +80,7 @@ export function async(node, blockers = [], expressions = [], fn) {
 			}
 
 			// the mismatch may have interrupted a component, leaving its context active
-			restore(false);
+			restore(null);
 
 			var effect = last === null ? parent.first : last.next;
 
