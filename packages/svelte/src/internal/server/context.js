@@ -1,4 +1,5 @@
 /** @import { SSRContext } from '#server' */
+/** @import { Renderer } from './renderer.js' */
 import { DEV } from 'esm-env';
 import { create_context, get_or_init_context_map } from '../shared/context.js';
 import * as e from './errors.js';
@@ -65,19 +66,16 @@ export function getAllContexts() {
 }
 
 /**
+ * @param {Renderer} renderer
  * @param {Function} [fn]
  */
-export function push(fn) {
-	ssr_context = { p: ssr_context, c: null, r: null, i: false };
+export function push_component(renderer, fn) {
+	ssr_context = { p: ssr_context, c: null, r: renderer, i: false };
 
 	if (DEV) {
 		ssr_context.function = fn;
 		ssr_context.element = ssr_context.p?.element;
 	}
-}
-
-export function pop() {
-	ssr_context = /** @type {SSRContext} */ (ssr_context).p;
 }
 
 /**
