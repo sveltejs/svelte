@@ -351,7 +351,7 @@ export class Renderer {
 
 			if (!failed_snippet) throw error;
 
-			const result = this.global.transformError(error);
+			const result = with_ssr_context(parent_context, () => this.global.transformError(error));
 
 			child.#out.length = 0;
 			child.#boundary = null;

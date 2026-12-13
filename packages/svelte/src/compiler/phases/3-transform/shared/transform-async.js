@@ -66,8 +66,12 @@ export function async_arrow(body, params = []) {
 		},
 
 		CallExpression(node, context) {
-			context.next();
-			if (!is_context_free_internal_call(node)) {
+			if (is_context_free_internal_call(node)) {
+				for (const arg of node.arguments) {
+					context.visit(arg);
+				}
+			} else {
+				context.next();
 				tag_pending();
 			}
 		},
@@ -104,6 +108,14 @@ export function async_arrow(body, params = []) {
 		AssignmentExpression(node, context) {
 			if (node.left.type === 'Identifier') {
 				context.visit(node.right);
+				if (
+					node.operator !== '=' &&
+					node.operator !== '&&=' &&
+					node.operator !== '||=' &&
+					node.operator !== '??='
+				) {
+					tag_pending();
+				}
 			} else if (node.left.type === 'MemberExpression') {
 				context.visit(node.left);
 				context.visit(node.right);
@@ -113,6 +125,40 @@ export function async_arrow(body, params = []) {
 				context.visit(node.right);
 				context.visit(node.left);
 				tag_pending();
+			}
+		},
+
+		Property(node, context) {
+			if (node.computed) {
+				context.visit(node.key);
+				if (!is_primitive(node.key)) tag_pending();
+			}
+			context.visit(node.value);
+		},
+
+		ClassExpression(node, context) {
+			if (node.superClass) {
+				context.visit(node.superClass);
+				tag_pending();
+			}
+			context.visit(node.body);
+		},
+
+		ClassBody(node, context) {
+			// All computed keys are evaluated before any static initializers or blocks.
+			for (const member of node.body) {
+				if (member.type !== 'StaticBlock' && member.computed) {
+					context.visit(member.key);
+					if (!is_primitive(member.key)) tag_pending();
+				}
+			}
+
+			for (const member of node.body) {
+				if (member.type === 'StaticBlock') {
+					context.visit(member);
+				} else if (member.type === 'PropertyDefinition' && member.static && member.value) {
+					context.visit(member.value);
+				}
 			}
 		},
 
@@ -142,6 +188,7 @@ export function async_arrow(body, params = []) {
 			}
 		},
 
+		ImportExpression: visit_and_tag_pending,
 		MemberExpression: visit_and_tag_pending,
 		NewExpression: visit_and_tag_pending,
 		SpreadElement: visit_and_tag_pending,
@@ -240,6 +287,8 @@ function is_context_free_internal_call(node) {
 				: null;
 
 	if (name === '$.escape' || name === '$.html') {
+		// Don't preserve context for every `{await x}` or `{@html await x}` just in case
+		// the value's `toString` or `Symbol.toPrimitive` calls `getContext`.
 		return true;
 	}
 

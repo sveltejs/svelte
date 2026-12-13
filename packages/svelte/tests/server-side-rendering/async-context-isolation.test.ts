@@ -39,6 +39,48 @@ describe('concurrent SSR context isolation', () => {
 		disable_async_mode_flag();
 	});
 
+	test('restores context for static blocks after evaluating computed class keys', async () => {
+		const Component = compile_server_component(
+			'StaticBlock',
+			`
+			<script>
+				import { getContext } from 'svelte';
+				const C = $derived(class {
+					static { this.value = getContext('key'); }
+					[await 0]() {}
+				});
+			</script>
+			<p>{C.value}</p>
+			`
+		);
+
+		const result = await render(Component, { context: new Map([['key', 'ok']]) });
+		expect(result.body).toContain('ok');
+	});
+
+	test('clears restored context when an async derived throws', async () => {
+		const Component = compile_server_component(
+			'ThrowingDerived',
+			`
+			<script>
+				let { fail } = $props();
+				const value = $derived(fail(await 0));
+			</script>
+			<p>{value}</p>
+			`
+		);
+
+		let read!: Promise<unknown>;
+		function fail() {
+			read = Promise.resolve().then(() => getContext('key'));
+			throw new Error(getContext('key'));
+		}
+
+		const result = render(Component, { props: { fail }, context: new Map([['key', 'boom']]) });
+		await expect(Promise.resolve(result)).rejects.toThrow('boom');
+		await expect(read).rejects.toThrow('lifecycle_outside_component');
+	});
+
 	const Victim = compile_server_component(
 		'Victim',
 		`
