@@ -6,8 +6,9 @@ import { extract_paths } from '../../../../utils/ast.js';
 import * as b from '#compiler/builders';
 import * as assert from '../../../../utils/assert.js';
 import { get_rune, should_proxy } from '../../../scope.js';
-import { async_thunk, get_prop_source, is_prop_source, is_state_source } from '../utils.js';
+import { get_prop_source, is_prop_source, is_state_source } from '../utils.js';
 import { get_value } from './shared/declarations.js';
+import { async_arrow } from '../../shared/transform-async.js';
 
 /**
  * @param {VariableDeclaration} node
@@ -200,13 +201,14 @@ export function VariableDeclaration(node, context) {
 			}
 
 			if (rune === '$derived' || rune === '$derived.by') {
-				const metadata = context.state.analysis.async_deriveds.get(
+				const is_async = context.state.analysis.async_deriveds.has(
 					/** @type {CallExpression} */ (init)
 				);
-				const is_async = metadata !== undefined;
+				const child_state =
+					rune === '$derived' ? { ...context.state, in_async: false } : context.state;
 
 				if (declarator.id.type === 'Identifier') {
-					let expression = /** @type {Expression} */ (context.visit(value));
+					let expression = /** @type {Expression} */ (context.visit(value, child_state));
 
 					if (is_async) {
 						const location = dev && !is_ignored(init, 'await_waterfall') && locate_node(init);
@@ -214,7 +216,7 @@ export function VariableDeclaration(node, context) {
 						/** @type {Expression} */
 						let call = b.call(
 							'$.async_derived',
-							async_thunk(expression, metadata),
+							async_arrow(expression),
 							dev && b.literal(declarator.id.name),
 							location ? b.literal(location) : undefined
 						);
@@ -230,7 +232,7 @@ export function VariableDeclaration(node, context) {
 					}
 				} else {
 					const init = /** @type {CallExpression} */ (declarator.init);
-					let expression = /** @type {Expression} */ (context.visit(value));
+					let expression = /** @type {Expression} */ (context.visit(value, child_state));
 
 					let rhs = value;
 
@@ -247,7 +249,7 @@ export function VariableDeclaration(node, context) {
 
 							call = b.call(
 								'$.async_derived',
-								async_thunk(expression, metadata),
+								async_arrow(expression),
 								dev &&
 									b.literal(
 										`[$derived ${declarator.id.type === 'ArrayPattern' ? 'iterable' : 'object'}]`
