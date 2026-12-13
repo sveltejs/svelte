@@ -26,6 +26,7 @@ import {
 	BLOCK_EFFECT,
 	ROOT_EFFECT,
 	EFFECT_TRANSPARENT,
+	EFFECT_OFFSCREEN,
 	DERIVED,
 	CLEAN,
 	EAGER_EFFECT,
@@ -728,7 +729,7 @@ function pause_children(effect, transitions, local) {
 
 		// If this child is a root effect, then it will become an independent root when its parent
 		// is destroyed, it should therefore not become inert nor partake in transitions.
-		if ((child.f & ROOT_EFFECT) === 0) {
+		if ((child.f & (ROOT_EFFECT | EFFECT_OFFSCREEN)) === 0) {
 			var transparent =
 				(child.f & EFFECT_TRANSPARENT) !== 0 ||
 				// If this is a branch effect without a block effect parent,
@@ -751,21 +752,22 @@ function pause_children(effect, transitions, local) {
  * @param {Effect} effect
  */
 export function resume_effect(effect) {
-	effect.f &= ~PAUSED;
-	resume_children(effect, true);
+	if ((effect.f & (PAUSED | INERT)) === 0) return;
+
+	// Offscreen branches resume reactivity immediately, but stay PAUSED until
+	// their controller puts them back onscreen and plays their intros.
+	var intro = (effect.f & EFFECT_OFFSCREEN) === 0;
+	if (intro) effect.f &= ~PAUSED;
+	resume_children(effect, true, intro);
 }
 
 /**
  * @param {Effect} effect
  * @param {boolean} local
+ * @param {boolean} intro
  */
-function resume_children(effect, local) {
-	// this subtree was paused for its own reasons (e.g. a block whose condition
-	// is still false) — its controller will resume or destroy it
-	if ((effect.f & PAUSED) !== 0) return;
-
-	if ((effect.f & INERT) === 0) return;
-	effect.f ^= INERT;
+function resume_children(effect, local, intro) {
+	effect.f &= ~INERT;
 
 	// If a dependency of this effect may have changed while it was paused,
 	// schedule the effect to update. we don't use `is_dirty`
@@ -787,13 +789,16 @@ function resume_children(effect, local) {
 		// TODO we don't need to call resume_children recursively with a linked list in place
 		// it's slightly more involved though as we have to account for `transparent` changing
 		// through the tree.
-		resume_children(child, transparent ? local : false);
+		// Independently paused subtrees are resumed by their own controller.
+		if ((child.f & (PAUSED | ROOT_EFFECT | EFFECT_OFFSCREEN)) === 0) {
+			resume_children(child, transparent ? local : false, intro);
+		}
 		child = sibling;
 	}
 
 	var t = effect.nodes && effect.nodes.t;
 
-	if (t !== null) {
+	if (intro && t !== null) {
 		for (const transition of t) {
 			if (transition.is_global || local) {
 				transition.in();

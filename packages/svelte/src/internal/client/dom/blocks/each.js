@@ -399,7 +399,7 @@ export function each(node, flags, get_collection, get_key, render_fn, fallback_f
 
 		var keys = new Set();
 		var batch = /** @type {Batch} */ (current_batch);
-		var defer = should_defer_append();
+		var defer = should_defer_append() || (async_mode_flag && batch?.started);
 
 		for (var index = 0; index < length; index += 1) {
 			if (
@@ -450,8 +450,8 @@ export function each(node, flags, get_collection, get_key, render_fn, fallback_f
 				if (!first_run) {
 					// until it is committed, the item only exists for the batches that select it
 					item.e.f |= EFFECT_OFFSCREEN;
-					if (defer) batch.unskip_new_effect(item.e);
 				}
+				if (defer) batch.unskip_new_effect(item.e);
 
 				items.set(key, item);
 			}
@@ -492,7 +492,7 @@ export function each(node, flags, get_collection, get_key, render_fn, fallback_f
 			set_hydrate_node(skip_nodes());
 		}
 
-		if (!first_run) {
+		if (!first_run || defer) {
 			pending.set(batch, keys);
 
 			if (defer) {
@@ -642,6 +642,7 @@ function reconcile(state, array, anchor, flags, get_key) {
 
 		if ((effect.f & EFFECT_OFFSCREEN) !== 0) {
 			effect.f ^= EFFECT_OFFSCREEN;
+			resume_effect(effect);
 
 			if (effect === current) {
 				move(effect, null, anchor);

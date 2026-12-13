@@ -131,6 +131,7 @@ export class BranchManager {
 					insert_before(this.anchor, offscreen.fragment);
 					onscreen = offscreen.effect;
 					onscreen.f &= ~EFFECT_OFFSCREEN;
+					resume_effect(onscreen);
 				}
 			}
 
@@ -228,8 +229,9 @@ export class BranchManager {
 
 		this.#batches.set(batch, key);
 
-		// Even on the first run, keep the fork's selection until it commits or is discarded.
-		if (defer || batch?.is_fork) {
+		// A block created during traversal can be inside an offscreen branch. Even on
+		// its first run, keep its selection until the batch commits or is discarded.
+		if (defer || (async_mode_flag && batch?.started)) {
 			for (const [k, effect] of this.#onscreen) {
 				if (k === key) {
 					batch.unskip_effect(effect);
