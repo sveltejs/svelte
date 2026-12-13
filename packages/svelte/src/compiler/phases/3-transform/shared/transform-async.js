@@ -287,6 +287,8 @@ function is_context_free_internal_call(node) {
 				: null;
 
 	if (name === '$.escape' || name === '$.html') {
+		// Don't preserve context for every `{await x}` or `{@html await x}` just in case
+		// the value's `toString` or `Symbol.toPrimitive` calls `getContext`.
 		return true;
 	}
 
