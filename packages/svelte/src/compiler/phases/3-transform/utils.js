@@ -25,9 +25,32 @@ import { dev } from '../../state.js';
 export function build_css_attributes(node, hash, props) {
 	if (node.type !== 'Component' || !node.metadata.css_props) return;
 	const attributes = [b.init('data-svelte-component', b.literal(`${hash}:${node.name}`))];
-	for (const [name, alias] of node.metadata.css_props) {
-		const value = b.member(props, b.literal(name), true);
-		attributes.push(b.init(alias, name === 'class' ? b.call('$.clsx', value) : value));
+	for (const [selector, alias] of node.metadata.css_props) {
+		if (
+			selector.type !== 'ClassSelector' &&
+			selector.type !== 'IdSelector' &&
+			selector.type !== 'AttributeSelector'
+		)
+			continue;
+
+		const is_class = selector.type === 'ClassSelector';
+		const name = is_class ? 'class' : selector.type === 'IdSelector' ? 'id' : selector.name;
+		const value = b.member(props, b.literal(name.replace(/\\(.)/g, '$1')), true);
+		const matcher =
+			selector.type === 'AttributeSelector' ? selector.matcher : is_class ? '~=' : '=';
+		const expected = selector.type === 'AttributeSelector' ? selector.value : selector.name;
+		attributes.push(
+			b.init(
+				alias,
+				b.call(
+					'$.css_match',
+					name === 'class' ? b.call('$.clsx', value) : value,
+					b.literal(matcher),
+					b.literal(expected),
+					b.literal(selector.type === 'AttributeSelector' && !!selector.flags?.includes('i'))
+				)
+			)
+		);
 	}
 	return b.object(attributes);
 }

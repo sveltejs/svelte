@@ -142,9 +142,8 @@ export function prune(stylesheet, elements, components) {
 		group.push(component);
 	}
 
-	// Use inert, case-sensitive aliases rather than creating duplicate ids or
-	// turning arbitrary component props into active HTML attributes.
-	/** @type {Map<string, string>} */
+	// Publish only selector match results, never component prop values.
+	/** @type {Map<Compiler.AST.CSS.SimpleSelector, string>} */
 	const aliases = new Map();
 
 	/**
@@ -152,7 +151,7 @@ export function prune(stylesheet, elements, components) {
 	 * @param {string} name
 	 */
 	function prepare_component(relative, name) {
-		/** @type {Map<string, string>} */
+		/** @type {Map<Compiler.AST.CSS.SimpleSelector, string>} */
 		const props = new Map();
 		/** @type {Set<Compiler.AST.CSS.SimpleSelector>} */
 		const wrapper = new Set();
@@ -204,15 +203,9 @@ export function prune(stylesheet, elements, components) {
 				selector.type !== 'AttributeSelector'
 			)
 				return false;
-			const key =
-				selector.type === 'ClassSelector'
-					? 'class'
-					: selector.type === 'IdSelector'
-						? 'id'
-						: selector.name;
-			let alias = aliases.get(key);
-			if (!alias) aliases.set(key, (alias = `data-svelte-${aliases.size}`));
-			props.set(key, alias);
+			let alias = aliases.get(selector);
+			if (!alias) aliases.set(selector, (alias = `data-svelte-${aliases.size}`));
+			props.set(selector, alias);
 			return true;
 		}
 		for (const selector of relative.selectors) {

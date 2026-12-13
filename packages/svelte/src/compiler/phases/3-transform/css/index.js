@@ -198,7 +198,7 @@ function scope_subject(rule, state) {
 
 /**
  * @param {AST.CSS.SimpleSelector} selector
- * @param {Map<string, string>} props
+ * @param {Map<AST.CSS.SimpleSelector, string>} props
  * @param {string} source
  * @returns {string}
  */
@@ -209,15 +209,8 @@ function render_wrapper_selector(selector, props, source) {
 		);
 		return `:${selector.name}(${args.join(',')})`;
 	}
-	if (selector.type === 'AttributeSelector') {
-		return source
-			.slice(selector.start, selector.end)
-			.replace(selector.name, /** @type {string} */ (props.get(selector.name)));
-	}
-	if (selector.type !== 'ClassSelector' && selector.type !== 'IdSelector')
-		return source.slice(selector.start, selector.end);
-	const is_class = selector.type === 'ClassSelector';
-	return `[${props.get(is_class ? 'class' : 'id')}${is_class ? '~=' : '='}"${selector.name}"]`;
+	const alias = props.get(selector);
+	return alias ? `[${alias}]` : source.slice(selector.start, selector.end);
 }
 
 /** @param {AST.CSS.Rule} rule */

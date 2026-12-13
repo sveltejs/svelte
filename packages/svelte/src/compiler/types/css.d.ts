@@ -117,7 +117,7 @@ export namespace _CSS {
 			scoped: boolean;
 			component?: {
 				name: string;
-				props: Map<string, string>;
+				props: Map<SimpleSelector, string>;
 				wrapper: Set<SimpleSelector>;
 				instances: Set<AST.Component>;
 			};
