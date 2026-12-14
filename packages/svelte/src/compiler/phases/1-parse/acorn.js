@@ -196,9 +196,11 @@ export function parse_parameters_at(parser, index) {
  */
 function check_bindings(p, patterns) {
 	for (const pattern of patterns) {
-		for (const id of /** @type {any[]} */ (extract_identifiers(pattern))) {
+		const binding = pattern.type === 'AssignmentPattern' ? pattern.left : pattern;
+
+		for (const id of /** @type {any[]} */ (extract_identifiers(binding))) {
 			if (id.name === 'this') p.raise(id.start, `Unexpected keyword 'this'`);
-			if (id.optional && id !== pattern) {
+			if (id.optional && id !== binding) {
 				p.raise(id.start, 'A binding element cannot be optional');
 			}
 		}
