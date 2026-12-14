@@ -444,6 +444,9 @@ function schedule_possible_effect_self_invalidation(value, effect, seen) {
 		return;
 	}
 
+	// Visiting a sibling derived can allocate `seen`, but doesn't make a direct dependency indirect.
+	var status = seen === undefined ? DIRTY : MAYBE_DIRTY;
+
 	for (var i = 0; i < reactions.length; i++) {
 		var reaction = reactions[i];
 
@@ -457,8 +460,10 @@ function schedule_possible_effect_self_invalidation(value, effect, seen) {
 
 			schedule_possible_effect_self_invalidation(derived, effect, seen);
 		} else if (effect === reaction) {
-			var batch = /** @type {Batch} */ (current_batch);
-			batch.schedule(effect, seen === undefined ? DIRTY : MAYBE_DIRTY);
+			// TODO 6.0 replace `Batch.ensure()` with `current_batch` — it
+			// only exists because in Svelte 5 a `flushSync` could null
+			// out the current batch, so we have to create a new one
+			Batch.ensure().schedule(effect, status);
 		}
 	}
 }
@@ -1349,8 +1354,11 @@ export function update_effect(effect) {
 		effect.teardown = typeof teardown === 'function' ? teardown : null;
 
 		// Whether an effect is dirty is determined by the exact versions of its dependencies (see
-		// `update_dependencies`) — this only marks when it last ran, which `$inspect.trace` uses
-		effect.wv = write_version;
+		// `update_dependencies`) — this only marks when it last ran, which `$inspect.trace` uses.
+		// Branch and root effects reuse `wv` as a traversal stamp (see `Batch.#resolve`).
+		if ((flags & (BRANCH_EFFECT | ROOT_EFFECT)) === 0) {
+			effect.wv = write_version;
+		}
 
 		// In DEV, increment versions of any sources that were written to during the effect,
 		// so that they are correctly marked as dirty when the effect re-runs
@@ -1478,6 +1486,9 @@ export function get(signal) {
 			view_batch === null &&
 			reactivity_loss_tracker &&
 			!reactivity_loss_tracker.warned &&
+			// Another reaction can run before the tracker is cleared (e.g. an eager effect).
+			// Reads tracked by that reaction aren't lost dependencies of the async expression.
+			(active_reaction === null || (active_reaction.f & REACTION_IS_UPDATING) === 0) &&
 			(reactivity_loss_tracker.effect.f & REACTION_IS_UPDATING) === 0 &&
 			!reactivity_loss_tracker.effect_deps.has(signal)
 		) {

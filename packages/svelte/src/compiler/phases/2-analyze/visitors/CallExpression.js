@@ -267,12 +267,11 @@ export function CallExpression(node, context) {
 		context.next({
 			...context.state,
 			function_depth: context.state.function_depth + 1,
-			derived_function_depth: context.state.function_depth + 1,
 			expression
 		});
 
 		if (expression.has_await) {
-			context.state.analysis.async_deriveds.set(node, expression);
+			context.state.analysis.async_deriveds.add(node);
 		}
 
 		// Tell surrounding declaration tag about metadata for correct calculation of blockers etc
