@@ -23,7 +23,7 @@ import {
 	ASYNC,
 	REACTION_IS_UPDATING,
 	BOUNDARY_EFFECT,
-	EFFECT_POST_RENDER
+	EFFECT_POST_COMMIT
 } from '#client/constants';
 import { async_mode_flag, custom_renderers_flag } from '../../flags/index.js';
 import { deferred, define_property } from '../../shared/utils.js';
@@ -888,7 +888,7 @@ export class Batch {
 					effects.push(effect);
 				} else if (
 					(async_mode_flag && (flags & (RENDER_EFFECT | MANAGED_EFFECT)) !== 0) ||
-					(flags & EFFECT_POST_RENDER) !== 0
+					(flags & EFFECT_POST_COMMIT) !== 0
 				) {
 					// Action updates must observe committed markup even in synchronous mode.
 					render_effects.push(effect);
