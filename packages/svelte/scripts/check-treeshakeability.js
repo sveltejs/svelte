@@ -4,6 +4,7 @@ import process from 'node:process';
 import { rollup } from 'rollup';
 import virtual from '@rollup/plugin-virtual';
 import { nodeResolve } from '@rollup/plugin-node-resolve';
+import terser from '@rollup/plugin-terser';
 import { compile } from 'svelte/compiler';
 
 const pkg = JSON.parse(fs.readFileSync('package.json', 'utf8'));
@@ -28,8 +29,9 @@ const cached_modules = new Map();
 
 /**
  * @param {string} entry
+ * @param {boolean} [minify]
  */
-async function bundle_code(entry) {
+async function bundle_code(entry, minify = false) {
 	const bundle = await rollup({
 		input: '__entry__',
 		cache: { modules: [...cached_modules.values()] },
@@ -55,7 +57,9 @@ async function bundle_code(entry) {
 		}
 	}
 
-	const { output } = await bundle.generate({});
+	const { output } = await bundle.generate({
+		plugins: minify ? [terser({ mangle: false })] : []
+	});
 	await bundle.close();
 
 	if (output.length > 1) {
@@ -161,18 +165,22 @@ const bundle = await bundle_code(
 	).js.code
 );
 
+let failed_bundle = bundle;
+
 /**
  * Asserts that the specified strings are absent from the bundle
+ * @param {string} bundle
  * @param {string} case_name
  * @param {string[]} strings
  */
-function check_bundle(case_name, ...strings) {
+function check_bundle(bundle, case_name, ...strings) {
 	for (const string of strings) {
 		const index = bundle.indexOf(string);
 		if (index >= 0) {
 			// eslint-disable-next-line no-console
 			console.error(`❌ ${case_name} not treeshakeable`);
 			failed = true;
+			failed_bundle = bundle;
 
 			let lines = bundle.slice(index - 500, index + 500).split('\n');
 			const target_line = lines.findIndex((line) => line.includes(string));
@@ -189,16 +197,18 @@ function check_bundle(case_name, ...strings) {
 	console.error(`✅ ${case_name} treeshakeable`);
 }
 
-check_bundle('Hydration code', 'hydrate_node', 'hydrate_next');
-check_bundle('Legacy code', 'component_context.l');
-check_bundle('$inspect.trace', `'CreatedAt'`);
+check_bundle(bundle, 'Hydration code', 'hydrate_node', 'hydrate_next');
+check_bundle(bundle, 'Legacy code', 'component_context.l');
+check_bundle(bundle, '$inspect.trace', `'CreatedAt'`);
 check_bundle(
+	bundle,
 	'Custom renderer code',
 	'push_renderer',
 	'renderer_cannot_cross',
 	'sync_shared_containers'
 );
 check_bundle(
+	bundle,
 	'Async-only code',
 	'function async_expression',
 	'function increment_pending',
@@ -207,10 +217,30 @@ check_bundle(
 	'this.local_pending_count += d'
 );
 
+// Minify to remove declarations left unused after Rollup folds away the value-view reads.
+// Keep names so we can assert on the remaining functions, and use eager to exercise in_real_world.
+const value_view_bundle = await bundle_code(
+	compile(
+		`<script>let count = $state(0);</script>
+		<button onclick={() => count++}>{$state.eager(count)}</button>`,
+		{ filename: 'App.svelte' }
+	).js.code +
+		`\nimport { mount } from ${JSON.stringify(client_main)};
+		mount(App, { target: document.body });`,
+	true
+);
+
+check_bundle(
+	value_view_bundle,
+	'Async value views',
+	'function get_view(',
+	'function get_view_check('
+);
+
 if (failed) {
 	// eslint-disable-next-line no-console
 	console.error('Full bundle at', path.resolve('scripts/_bundle.js'));
-	fs.writeFileSync('scripts/_bundle.js', bundle);
+	fs.writeFileSync('scripts/_bundle.js', failed_bundle);
 }
 
 // eslint-disable-next-line no-console
