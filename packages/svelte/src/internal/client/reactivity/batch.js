@@ -1520,18 +1520,10 @@ export class Batch {
 	with_view(fn) {
 		if (view_batch === this) return fn();
 
-		var previous_batch_values = batch_values;
-		var previous_view_cache = view_cache;
-		var previous_view_batch = view_batch;
-
-		try {
+		return in_real_world(() => {
 			this.activate();
 			return fn();
-		} finally {
-			batch_values = previous_batch_values;
-			view_cache = previous_view_cache;
-			view_batch = previous_view_batch;
-		}
+		});
 	}
 
 	/**
