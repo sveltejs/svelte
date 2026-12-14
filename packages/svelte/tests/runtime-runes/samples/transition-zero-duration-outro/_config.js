@@ -13,6 +13,9 @@ export default test({
 				<p>should disappear immediately</p>
 				<p>should disappear after delay</p>
 				<p>should tick immediately</p>
+				<p>NaN should disappear immediately</p>
+				<p>NaN should disappear after delay</p>
+				<p>NaN should tick immediately</p>
 			`
 		);
 
@@ -27,6 +30,9 @@ export default test({
 				<p style="opacity: 0;">should disappear immediately</p>
 				<p>should disappear after delay</p>
 				<p data-t="0">should tick immediately</p>
+				<p style="opacity: 0;">NaN should disappear immediately</p>
+				<p>NaN should disappear after delay</p>
+				<p data-t="0">NaN should tick immediately</p>
 			`
 		);
 
@@ -39,6 +45,9 @@ export default test({
 				<p style="opacity: 0;">should disappear immediately</p>
 				<p style="opacity: 0;">should disappear after delay</p>
 				<p data-t="0">should tick immediately</p>
+				<p style="opacity: 0;">NaN should disappear immediately</p>
+				<p style="opacity: 0;">NaN should disappear after delay</p>
+				<p data-t="0">NaN should tick immediately</p>
 			`
 		);
 
@@ -54,6 +63,9 @@ export default test({
 				<p style="">should disappear immediately</p>
 				<p style="">should disappear after delay</p>
 				<p data-t="1">should tick immediately</p>
+				<p style="">NaN should disappear immediately</p>
+				<p style="">NaN should disappear after delay</p>
+				<p data-t="1">NaN should tick immediately</p>
 			`
 		);
 
@@ -69,6 +81,9 @@ export default test({
 				<p style="opacity: 0;">should disappear immediately</p>
 				<p style="">should disappear after delay</p>
 				<p data-t="0">should tick immediately</p>
+				<p style="opacity: 0;">NaN should disappear immediately</p>
+				<p style="">NaN should disappear after delay</p>
+				<p data-t="0">NaN should tick immediately</p>
 			`
 		);
 

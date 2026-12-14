@@ -2,7 +2,6 @@ import { teardown } from '../../reactivity/effects.js';
 import { array_from, define_property } from '../../../shared/utils.js';
 import { is_passive_event } from '../../../../utils.js';
 import { hydrating } from '../hydration.js';
-import { queue_micro_task } from '../task.js';
 import { FILENAME } from '../../../../constants.js';
 import * as w from '../../warnings.js';
 import {
@@ -97,23 +96,7 @@ export function create_event(event_name, dom, handler, options = {}) {
 		}
 	}
 
-	// Chrome has a bug where pointer events don't work when attached to a DOM element that has been cloned
-	// with cloneNode() and the DOM element is disconnected from the document. To ensure the event works, we
-	// defer the attachment till after it's been appended to the document. TODO: remove this once Chrome fixes
-	// this bug. The same applies to wheel events and touch events.
-	if (
-		!is_custom_renderer &&
-		(event_name.startsWith('pointer') || event_name.startsWith('touch') || event_name === 'wheel')
-	) {
-		target_handler.__removed = false;
-		queue_micro_task(() => {
-			if (!target_handler.__removed) {
-				add_event_listener(dom, event_name, target_handler, options);
-			}
-		});
-	} else {
-		add_event_listener(dom, event_name, target_handler, options);
-	}
+	add_event_listener(dom, event_name, target_handler, options);
 
 	return target_handler;
 }
@@ -132,7 +115,6 @@ export function on(element, type, handler, options = {}) {
 	var target_handler = create_event(type, element, handler, options);
 
 	return () => {
-		target_handler.__removed = true;
 		remove_event_listener(element, type, target_handler, options);
 	};
 }
@@ -161,7 +143,6 @@ export function event(event_name, dom, handler, capture, passive) {
 			dom instanceof HTMLMediaElement)
 	) {
 		teardown(() => {
-			target_handler.__removed = true;
 			remove_event_listener(dom, event_name, target_handler, options);
 		});
 	}
