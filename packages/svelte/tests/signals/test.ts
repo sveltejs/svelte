@@ -3622,5 +3622,49 @@ describe('signals', () => {
 				}
 			};
 		});
+
+		test(`allows mutating local state created inside untrack within the same reaction (async: ${async})`, () => {
+			if (async) enable_async_mode_flag();
+
+			let effect_runs = 0;
+			const local_derived = derived(() => {
+				let local: Source<number>;
+				$.untrack(() => {
+					local = state(1);
+				});
+				set(local!, 2);
+				return $.get(local!);
+			});
+
+			const derived_log: number[] = [];
+
+			render_effect(() => {
+				derived_log.push($.get(local_derived));
+			});
+
+			if (!async) {
+				render_effect(() => {
+					effect_runs++;
+					let local: Source<number>;
+					$.untrack(() => {
+						local = state(10);
+					});
+					$.get(local!);
+					set(local!, 20);
+				});
+			}
+
+			return () => {
+				try {
+					flushSync();
+					assert.deepEqual(derived_log, [2]);
+					if (!async) {
+						assert.equal(effect_runs, 1);
+					}
+				} finally {
+					if (async) disable_async_mode_flag();
+				}
+			};
+		});
 	}
 });
