@@ -7,16 +7,30 @@ export default test({
 		const [select] = target.querySelectorAll('select');
 		const [output] = target.querySelectorAll('output');
 
-		select.value = 'Express';
-		select.dispatchEvent(new Event('change'));
-		flushSync();
-		assert.equal(output.textContent, 'Express');
+		async function reset() {
+			select.value = 'Express';
+			select.dispatchEvent(new Event('change'));
+			flushSync();
+			assert.equal(output.textContent, 'Express');
 
-		form.reset();
-		await Promise.resolve();
-		flushSync();
+			form.reset();
+			await Promise.resolve();
+			flushSync();
+		}
 
+		await reset();
 		assert.equal(output.textContent, 'Standard');
 		assert.equal(select.value, 'Standard');
+
+		select.disabled = true;
+		await reset();
+		assert.equal(output.textContent, 'Standard');
+		assert.equal(select.value, 'Standard');
+
+		select.disabled = false;
+		select.size = 3;
+		await reset();
+		assert.equal(output.textContent, '');
+		assert.equal(select.selectedIndex, -1);
 	}
 });

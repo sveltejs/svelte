@@ -188,10 +188,14 @@ export function bind_select_value(select, get, set = get) {
 			value = [].map.call(select.querySelectorAll(query), get_option_value);
 		} else {
 			/** @type {HTMLOptionElement | null} */
-			var selected_option =
-				select.querySelector(query) ??
-				// :enabled also skips options inside a disabled <optgroup>
-				select.querySelector('option:enabled');
+			var selected_option = select.querySelector(query);
+
+			// Only a single-row select defaults to the first non-disabled option.
+			// :enabled would also exclude options when the select itself is disabled.
+			if (!selected_option && select.size <= 1) {
+				selected_option = select.querySelector('option:not([disabled], optgroup[disabled] option)');
+			}
+
 			value = selected_option && get_option_value(selected_option);
 		}
 
