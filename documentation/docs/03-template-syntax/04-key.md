@@ -31,3 +31,26 @@ You can track multiple values via an array — this component will be recreated 
 	<Component />
 {/key}
 ```
+
+If the expression is a function reference, Svelte uses the function itself as the key. It does not call the function. Use a function call if you want its return value to be the key.
+
+In this example, changing pages recreates the input and clears its text. Using `{#key getPage}` instead would leave the input in place because the function reference doesn't change.
+
+```svelte
+<script>
+	let page = $state(1);
+
+	function getPage() {
+		return page;
+	}
+</script>
+
+<button onclick={() => (page += 1)}>Next page</button>
+
+{#key getPage()}
+	<label>
+		Notes for page {page}
+		<input />
+	</label>
+{/key}
+```
