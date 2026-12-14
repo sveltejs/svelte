@@ -16,7 +16,8 @@ export default test({
 		);
 
 		// content outside the block is hydrated, not re-rendered
-		assert.deepEqual([...target.querySelectorAll('p')], [before, after]);
+		assert.strictEqual(target.firstElementChild, before);
+		assert.strictEqual(target.lastElementChild, after);
 
 		target.querySelector('button')?.click();
 		flushSync();

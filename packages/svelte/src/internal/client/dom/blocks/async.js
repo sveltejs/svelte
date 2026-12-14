@@ -2,7 +2,7 @@
 /** @import { Blocker } from '../../reactivity/async.js' */
 import { HYDRATION_ERROR } from '../../../../constants.js';
 import { capture, flatten } from '../../reactivity/async.js';
-import { destroy_effect } from '../../reactivity/effects.js';
+import { destroy_effect_children } from '../../reactivity/effects.js';
 import { active_effect, get } from '../../runtime.js';
 import {
 	hydrate_next,
@@ -57,48 +57,35 @@ export function async(node, blockers = [], expressions = [], fn) {
 	}
 
 	flatten(blockers, [], expressions, (values) => {
+		// get values eagerly to avoid creating blocks if they reject
+		for (const d of values) get(d);
+
+		if (!was_hydrating) {
+			fn(node, ...values);
+			return;
+		}
+
 		var restore = capture();
 		var parent = /** @type {Effect} */ (active_effect);
 		var last = parent.last;
 
-		if (was_hydrating) {
-			set_hydrating(true);
-			set_hydrate_node(previous_hydrate_node);
-		}
+		set_hydrating(true);
+		set_hydrate_node(previous_hydrate_node);
 
 		try {
-			// get values eagerly to avoid creating blocks if they reject
-			for (const d of values) get(d);
-
 			fn(node, ...values);
+			return;
 		} catch (error) {
-			// `hydrate(...)` can only recover from mismatches that happen synchronously,
-			// so we recover from this one here, by discarding the server-rendered
-			// content of this block and rendering it from scratch
-			if (!was_hydrating || error !== HYDRATION_ERROR) {
-				throw error;
-			}
-
-			// the mismatch may have interrupted a component, leaving its context active
-			restore(null);
-
-			var effect = last === null ? parent.first : last.next;
-
-			while (effect !== null) {
-				var next = effect.next;
-				destroy_effect(effect, false);
-				effect = next;
-			}
-
-			set_hydrate_node(previous_hydrate_node);
-			var anchor = skip_nodes();
-
-			set_hydrating(false);
-			fn(anchor, ...values);
+			if (error !== HYDRATION_ERROR) throw error;
 		} finally {
-			if (was_hydrating) {
-				set_hydrating(false);
-			}
+			set_hydrating(false);
 		}
+
+		// `hydrate` can only recover synchronously. Undo the interrupted render
+		// and mount just this block with the original component context.
+		restore(null);
+		destroy_effect_children(parent, false, last);
+		set_hydrate_node(previous_hydrate_node);
+		fn(skip_nodes(), ...values);
 	});
 }

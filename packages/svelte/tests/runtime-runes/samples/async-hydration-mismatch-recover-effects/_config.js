@@ -11,8 +11,8 @@ export default test({
 		await tick();
 		assert.htmlEqual(target.innerHTML, '<span>child</span> <input> <p>after</p>');
 
-		// the effects created by the failed attempt never run, and its head content is removed
-		assert.deepEqual(logs, ['mount', 'effect']);
+		// The failed attempt is aborted before retrying with the original context.
+		assert.deepEqual(logs, ['parent', true, 'parent', 'mount', 'effect']);
 		assert.equal(window.document.head.querySelectorAll('meta[name="child"]').length, 1);
 	},
 

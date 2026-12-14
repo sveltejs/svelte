@@ -1,7 +1,15 @@
-<script>
-	import { onMount } from 'svelte';
+<script lang="ts">
+	import { getAbortSignal, getContext, onMount, setContext } from 'svelte';
 
-	let { label } = $props();
+	let { label }: { label: string } = $props();
+
+	console.log(getContext('label'));
+	setContext('label', label);
+
+	$effect.pre(() => {
+		const signal = getAbortSignal();
+		return () => console.log(signal.aborted);
+	});
 
 	onMount(() => console.log('mount'));
 	$effect(() => console.log('effect'));
