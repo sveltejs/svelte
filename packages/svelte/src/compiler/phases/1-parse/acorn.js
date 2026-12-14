@@ -180,13 +180,18 @@ export function parse_parameters_at(parser, index) {
 }
 
 /**
- * acorn-typescript lets any binding be called `this`, not just the first parameter of a function
+ * acorn-typescript allows `this` and optional parameters in destructuring patterns
  * @param {any} p
  * @param {Pattern[]} patterns
  */
 function check_bindings(p, patterns) {
-	for (const { name, start } of /** @type {any[]} */ (patterns.flatMap(extract_identifiers))) {
-		if (name === 'this') p.raise(start, `Unexpected keyword 'this'`);
+	for (const pattern of patterns) {
+		for (const id of /** @type {any[]} */ (extract_identifiers(pattern))) {
+			if (id.name === 'this') p.raise(id.start, `Unexpected keyword 'this'`);
+			if (id.optional && id !== pattern) {
+				p.raise(id.start, 'A binding element cannot be optional');
+			}
+		}
 	}
 }
 
