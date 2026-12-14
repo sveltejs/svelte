@@ -4,7 +4,7 @@
 import { walk } from 'zimmerframe';
 import * as e from '../../../errors.js';
 import { create_fragment, ExpressionMetadata } from '../../nodes.js';
-import { parse_parameters_at, parse_statement_at } from '../acorn.js';
+import { parse_each_expression_at, parse_parameters_at, parse_statement_at } from '../acorn.js';
 import read_pattern from '../read/context.js';
 import read_expression, { get_loose_identifier } from '../read/expression.js';
 import { find_matching_bracket, match_bracket } from '../utils/bracket.js';
@@ -85,8 +85,6 @@ function read_declaration(parser) {
 		return null;
 	}
 
-	const initial_comment_count = parser.root.comments.length;
-
 	/** @type {import('estree').Statement | import('estree').VariableDeclaration} */
 	let declaration;
 	try {
@@ -124,7 +122,7 @@ function read_declaration(parser) {
 
 	if (declaration.type !== 'VariableDeclaration') {
 		if (declaration.type === 'ExpressionStatement') {
-			parser.root.comments.length = initial_comment_count; // Else they show up duplicated
+			discard_comments(parser, start);
 			return null;
 		} else {
 			// This is a TSTypeAliasDeclaration
@@ -190,44 +188,7 @@ function open(parser) {
 	if (parser.eat('each')) {
 		parser.require_whitespace();
 
-		const template = parser.template;
-		let end = parser.template.length;
-
-		/** @type {Expression | undefined} */
-		let expression;
-
-		// we have to do this loop because `{#each x as { y = z }}` fails to parse —
-		// the `as { y = z }` is treated as an Expression but it's actually a Pattern.
-		// the 'fix' is to backtrack and hide everything from the `as` onwards, until
-		// we get a valid expression
-		while (!expression) {
-			try {
-				expression = read_expression(parser, undefined, true);
-			} catch (err) {
-				end = /** @type {any} */ (err).position[0] - 2;
-
-				while (end > start && parser.template.slice(end, end + 2) !== 'as') {
-					end -= 1;
-				}
-
-				if (end <= start) {
-					if (parser.loose) {
-						expression = get_loose_identifier(parser);
-						if (expression) {
-							break;
-						}
-					}
-					throw err;
-				}
-
-				// @ts-expect-error parser.template is meant to be readonly, this is a special case
-				parser.template = template.slice(0, end);
-				discard_comments(parser, parser.index);
-			}
-		}
-
-		// @ts-expect-error
-		parser.template = template;
+		let expression = read_expression(parser, undefined, parse_each_expression_at);
 
 		parser.allow_whitespace();
 

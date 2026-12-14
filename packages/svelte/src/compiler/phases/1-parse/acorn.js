@@ -9,7 +9,28 @@ import { locator } from '../../state.js';
 import { extract_identifiers } from '../../utils/ast.js';
 
 const JSParser = acorn.Parser;
-const TSParser = JSParser.extend(tsPlugin());
+
+class TSParser extends /** @type {any} */ (JSParser.extend(tsPlugin())) {
+	/** Whether this is the expression of an `{#each}` block */
+	each = false;
+
+	/**
+	 * In `{#each x as { y = z }}`, `{ y = z }` is not a type, so the expression ends before the `as`
+	 * @param {any} left
+	 * @param {number} start
+	 * @param {any} loc
+	 * @param {number} precedence
+	 * @param {any} for_init
+	 */
+	parseExprOp(left, start, loc, precedence, for_init) {
+		if (!this.each || !this.isContextual('as')) {
+			return super.parseExprOp(left, start, loc, precedence, for_init);
+		}
+
+		const { node } = this.tryParse(() => super.parseExprOp(left, start, loc, precedence, for_init));
+		return node ?? left;
+	}
+}
 
 /**
  * @typedef {Comment & {
@@ -80,30 +101,22 @@ export function parse(source, comments, typescript, is_script, index = 0) {
  * @returns {acorn.Expression & { leadingComments?: CommentWithLocation[]; trailingComments?: CommentWithLocation[]; }}
  */
 export function parse_expression_at(parser, index) {
-	const acorn = parser.ts ? TSParser : JSParser;
+	return parse_at(parser, index, (p) => p.parseExpression(), true);
+}
 
-	const { onComment, add_comments } = get_comment_handlers(
-		parser.template,
-		parser.root.comments,
-		index
-	);
+/**
+ * Parses the expression of an `{#each}` block
+ * @param {Parser} parser
+ * @param {number} index
+ * @returns {acorn.Expression}
+ */
+export function parse_each_expression_at(parser, index) {
+	const read = (/** @type {any} */ p) => {
+		if (parser.ts) p.each = true;
+		return p.parseExpression();
+	};
 
-	try {
-		const ast = acorn.parseExpressionAt(parser.template, index, {
-			onComment,
-			sourceType: 'module',
-			ecmaVersion: 16,
-			locations: true,
-			preserveParens: true,
-			startLocation: start_location(parser, index)
-		});
-
-		add_comments(ast);
-
-		return ast;
-	} catch (e) {
-		handle_parse_error(e);
-	}
+	return parse_at(parser, index, read, true);
 }
 
 /**
@@ -172,8 +185,9 @@ function check_bindings(p, patterns) {
  * @param {Parser} parser
  * @param {number} index
  * @param {(p: any) => any} read `any`, because acorn's parse methods aren't in its public types
+ * @param {boolean} [preserve_parens]
  */
-function parse_at(parser, index, read) {
+function parse_at(parser, index, read, preserve_parens = false) {
 	const acorn = /** @type {any} */ (parser.ts ? TSParser : JSParser);
 	const source = parser.template;
 
@@ -186,6 +200,7 @@ function parse_at(parser, index, read) {
 				sourceType: 'module',
 				ecmaVersion: 16,
 				locations: true,
+				preserveParens: preserve_parens,
 				startLocation: start_location(parser, index)
 			},
 			source,
