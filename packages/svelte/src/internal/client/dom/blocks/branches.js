@@ -115,8 +115,6 @@ export class BranchManager {
 				var offscreen = this.#offscreen.get(key);
 
 				if (offscreen) {
-					// effect could have been outro'ed before through a prior batch — resume if necessary
-					resume_effect(offscreen.effect);
 					this.#onscreen.set(key, offscreen.effect);
 					this.#offscreen.delete(key);
 
@@ -133,6 +131,7 @@ export class BranchManager {
 					insert_before(this.anchor, offscreen.fragment);
 					onscreen = offscreen.effect;
 					onscreen.f &= ~EFFECT_OFFSCREEN;
+					resume_effect(onscreen);
 				}
 			}
 
@@ -152,6 +151,8 @@ export class BranchManager {
 						// keep the effect offscreen, as another batch will need it
 						var fragment = create_fragment();
 						move_effect(effect, fragment);
+						effect.f |= EFFECT_OFFSCREEN;
+						resume_effect(effect);
 
 						append_child(fragment, create_anchor()); // TODO can we avoid this?
 
@@ -228,7 +229,13 @@ export class BranchManager {
 
 		this.#batches.set(batch, key);
 
-		if (defer) {
+		if (hydrating) {
+			this.anchor = hydrate_node;
+		}
+
+		// A block created during traversal can be inside an offscreen branch. Even on
+		// its first run, keep its selection until the batch commits or is discarded.
+		if (defer || (async_mode_flag && batch?.started)) {
 			for (const [k, effect] of this.#onscreen) {
 				if (k === key) {
 					batch.unskip_effect(effect);
@@ -248,10 +255,6 @@ export class BranchManager {
 			batch.oncommit(this.#commit);
 			batch.ondiscard(this.#discard);
 		} else {
-			if (hydrating) {
-				this.anchor = hydrate_node;
-			}
-
 			this.#commit(batch);
 
 			// Sync mode only (remove once non-async mode is removed): an earlier eager block run
