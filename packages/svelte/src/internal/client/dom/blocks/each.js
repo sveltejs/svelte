@@ -647,11 +647,11 @@ function reconcile(state, array, anchor, flags, get_key) {
 
 		if ((effect.f & EFFECT_OFFSCREEN) !== 0) {
 			effect.f ^= EFFECT_OFFSCREEN;
-			resume_effect(effect);
 			if (is_animated) effect.nodes?.a?.unfix();
 
 			if (effect === current) {
 				move(effect, null, anchor);
+				resume_effect(effect);
 			} else {
 				var next = prev ? prev.next : current;
 
@@ -665,6 +665,7 @@ function reconcile(state, array, anchor, flags, get_key) {
 				link(state, effect, next);
 
 				move(effect, next, anchor);
+				resume_effect(effect);
 				prev = effect;
 
 				matched = [];
