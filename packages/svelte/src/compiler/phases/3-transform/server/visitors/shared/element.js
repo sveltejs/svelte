@@ -13,6 +13,7 @@ import {
 	ELEMENT_PRESERVE_ATTRIBUTE_CASE
 } from '../../../../../../constants.js';
 import { build_attribute_value } from './utils.js';
+import { is_empty_dom_attribute } from '../../../utils.js';
 import {
 	is_boolean_attribute,
 	is_content_editable_binding,
@@ -323,12 +324,14 @@ export function build_spread_object(element, attributes, context, transform) {
 			} else if (attribute.type === 'Attribute') {
 				let name = get_attribute_name(element, attribute);
 				if (is_select && name === 'defaultvalue') name = 'defaultValue';
-				const value = build_attribute_value(
-					attribute.value,
-					context,
-					transform,
-					WHITESPACE_INSENSITIVE_ATTRIBUTES.includes(name)
-				);
+				const value = is_empty_dom_attribute(element, attribute)
+					? b.literal('')
+					: build_attribute_value(
+							attribute.value,
+							context,
+							transform,
+							WHITESPACE_INSENSITIVE_ATTRIBUTES.includes(name)
+						);
 
 				return b.prop('init', b.key(name), value);
 			} else if (attribute.type === 'BindDirective') {
