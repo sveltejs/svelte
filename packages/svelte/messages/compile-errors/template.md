@@ -271,6 +271,10 @@ The same applies to components:
 
 > `<%name%>` does not support non-event attributes or spread attributes
 
+## incompatible_with_custom_renderer
+
+> %message% is not compatible with `customRenderer`
+
 ## js_parse_error
 
 > %message%
@@ -296,10 +300,6 @@ HTML restricts where certain elements can appear. In case of a violation the bro
 - `<p>hello <div>world</div></p>` will result in `<p>hello </p><div>world</div><p></p>` (the `<div>` autoclosed the `<p>` because `<p>` cannot contain block-level elements)
 - `<option><div>option a</div></option>` will result in `<option>option a</option>` (the `<div>` is removed)
 - `<table><tr><td>cell</td></tr></table>` will result in `<table><tbody><tr><td>cell</td></tr></tbody></table>` (a `<tbody>` is auto-inserted)
-
-## render_tag_invalid_call_expression
-
-> Calling a snippet function using apply, bind or call is not allowed
 
 ## render_tag_invalid_expression
 
@@ -429,6 +429,10 @@ HTML restricts where certain elements can appear. In case of a violation the bro
 
 > Valid `<svelte:...>` tag names are %list%
 
+## svelte_options_customrenderer_disabled
+
+> `customRenderer` cannot be set in `<svelte:options>` unless the `experimental.customRenderer` compiler option is enabled
+
 ## svelte_options_deprecated_tag
 
 > "tag" option is deprecated — use "customElement" instead
@@ -502,6 +506,10 @@ See https://html.spec.whatwg.org/multipage/custom-elements.html#valid-custom-ele
 ## transition_duplicate
 
 > Cannot use multiple `%type%:` directives on a single element
+
+## transition_invalid_modifier
+
+> Invalid transition modifier `%modifier%`. Valid modifiers are `local` and `global`
 
 ## unexpected_eof
 
