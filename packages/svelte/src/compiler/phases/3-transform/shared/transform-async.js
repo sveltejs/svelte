@@ -27,6 +27,9 @@ export function async_arrow(body, params = []) {
 	/** Whether a pickled await has already executed on the current control-flow path */
 	let has_pickled = false;
 
+	let in_loop = false;
+	let has_for_await = false;
+
 	function tag_pending() {
 		if (pending.size > 0) {
 			for (const node of pending) {
@@ -46,6 +49,18 @@ export function async_arrow(body, params = []) {
 		tag_pending();
 	}
 
+	/**
+	 * @param {ESTree.Node} _
+	 * @param {Context<ESTree.Node, null>} context
+	 */
+	function visit_loop(_, context) {
+		// A later iteration can use context or suspend before the previously visited await.
+		const was_in_loop = in_loop;
+		in_loop = true;
+		context.next();
+		in_loop = was_in_loop;
+	}
+
 	// Pass 1: walk in execution order to discover which awaits need `$.save`
 	walk(/** @type {ESTree.Node} */ (body), null, {
 		// don't cross into nested functions
@@ -58,8 +73,9 @@ export function async_arrow(body, params = []) {
 			// `await` synchronously reads `.then` on its argument (which can read state/context),
 			// and any await after a pickled await must also go through `$.save` to run `unsave()`
 			tag_pending();
-			if (has_pickled) {
+			if (has_pickled || in_loop) {
 				pickled.add(node);
+				has_pickled = true;
 			} else {
 				pending.add(node);
 			}
@@ -180,6 +196,15 @@ export function async_arrow(body, params = []) {
 			has_pickled ||= consequent_pickled;
 		},
 
+		DoWhileStatement: visit_loop,
+		ForInStatement: visit_loop,
+		ForOfStatement(node, context) {
+			has_for_await ||= node.await;
+			visit_loop(node, context);
+		},
+		ForStatement: visit_loop,
+		WhileStatement: visit_loop,
+
 		VariableDeclarator(node, context) {
 			if (node.init) context.visit(node.init);
 			if (node.id.type !== 'Identifier') {
@@ -196,7 +221,8 @@ export function async_arrow(body, params = []) {
 		UpdateExpression: visit_and_tag_pending
 	});
 
-	if (pickled.size === 0) {
+	// Native for-await loops can suspend without going through `$.save`.
+	if (pickled.size === 0 || has_for_await) {
 		return b.arrow(params, body, true);
 	}
 
@@ -362,11 +388,12 @@ export function transform_body(instance_body, runner, transform) {
 				return b.thunk(b.void0, false);
 			}
 
-			if (entry_statements.length === 1 && entry_statements[0].type === 'ExpressionStatement') {
-				return b.thunk(entry_statements[0].expression, entry.has_await);
-			}
+			const body =
+				entry_statements.length === 1 && entry_statements[0].type === 'ExpressionStatement'
+					? entry_statements[0].expression
+					: b.block(entry_statements);
 
-			return b.thunk(b.block(entry_statements), entry.has_await);
+			return entry.has_await ? b.unthunk(async_arrow(body)) : b.thunk(body);
 		});
 
 		// TODO get the `$$promises` ID from scope
