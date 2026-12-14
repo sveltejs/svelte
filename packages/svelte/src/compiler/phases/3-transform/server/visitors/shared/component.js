@@ -295,11 +295,6 @@ export function build_inline_component(node, expression, context) {
 		push_prop(b.prop('init', b.id('$$slots'), b.object(serialized_slots)));
 	}
 
-	const props =
-		node.type === 'Component' && node.metadata.css_props?.size
-			? b.id(context.state.scope.generate('component_props'))
-			: null;
-	const attributes = build_css_attributes(node, context.state.analysis.css.hash, props ?? b.null);
 	const props_expression =
 		props_and_spreads.length === 0 ||
 		(props_and_spreads.length === 1 && Array.isArray(props_and_spreads[0]))
@@ -308,6 +303,19 @@ export function build_inline_component(node, expression, context) {
 					'$.spread_props',
 					b.array(props_and_spreads.map((p) => (Array.isArray(p) ? b.object(p) : p)))
 				);
+	const css = build_css_attributes(
+		node,
+		context.state.analysis.css.hash,
+		props_expression,
+		context.state.scope
+	);
+	const props = css?.props;
+	const attributes =
+		css &&
+		b.object([
+			...Array.from(css.fixed, ([name, value]) => b.init(name, b.literal(value))),
+			...css.dynamic
+		]);
 
 	const dynamic =
 		node.type === 'SvelteComponent' || (node.type === 'Component' && node.metadata.dynamic);

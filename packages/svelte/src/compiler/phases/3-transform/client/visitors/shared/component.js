@@ -437,11 +437,6 @@ export function build_component(node, component_name, loc, context) {
 		push_prop(b.init('$$legacy', b.true));
 	}
 
-	const props =
-		node.type === 'Component' && node.metadata.css_props?.size
-			? b.id(context.state.scope.generate('component_props'))
-			: null;
-	const attributes = build_css_attributes(node, context.state.analysis.css.hash, props ?? b.null);
 	const props_expression =
 		props_and_spreads.length === 0 ||
 		(props_and_spreads.length === 1 && Array.isArray(props_and_spreads[0]))
@@ -450,6 +445,13 @@ export function build_component(node, component_name, loc, context) {
 					'$.spread_props',
 					...props_and_spreads.map((p) => (Array.isArray(p) ? b.object(p) : p))
 				);
+	const css = build_css_attributes(
+		node,
+		context.state.analysis.css.hash,
+		props_expression,
+		context.state.scope
+	);
+	const props = css?.props;
 
 	/** @param {Expression} node_id */
 	let fn = (node_id) => {
@@ -508,7 +510,7 @@ export function build_component(node, component_name, loc, context) {
 	const async_values = memoizer.async_values();
 	const blockers = memoizer.blockers();
 
-	if (custom_css_props.length > 0 || attributes) {
+	if (custom_css_props.length > 0 || css) {
 		const is_async = async_values || blockers;
 		const state = is_async ? { ...context.state, template: new Template() } : context.state;
 		const wrapper = is_async ? b.id(context.state.scope.generate('css_wrapper')) : anchor;
@@ -522,6 +524,10 @@ export function build_component(node, component_name, loc, context) {
 			// this boils down to <svelte-css-wrapper style='display: contents'><!></svelte-css-wrapper>
 			state.template.push_element('svelte-css-wrapper', node.start, false);
 			state.template.set_prop('style', 'display: contents');
+		}
+
+		if (css) {
+			for (const [name, value] of css.fixed) state.template.set_prop(name, value);
 		}
 
 		state.template.push_comment();
@@ -543,7 +549,7 @@ export function build_component(node, component_name, loc, context) {
 					'$.css_props',
 					wrapper,
 					custom_css_props.length ? b.thunk(b.object(custom_css_props)) : b.null,
-					attributes && b.thunk(attributes)
+					css?.dynamic.length ? b.thunk(b.object(css.dynamic)) : undefined
 				)
 			),
 			b.stmt(

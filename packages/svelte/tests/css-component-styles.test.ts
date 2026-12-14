@@ -9,6 +9,38 @@ function component(depth: number, selector = '&, &, div') {
 
 const options: CompileOptions = { experimental: { scopedComponentStyles: true } };
 
+describe('component style markers', () => {
+	for (const fragments of ['html', 'tree'] as const) {
+		it(`puts static markers in the ${fragments} template without an attribute effect`, () => {
+			const { js } = compile(
+				`<Button class="large" disabled />
+				<style>Button.large[disabled]:not(.small) { color: red }</style>`,
+				{ ...options, fragments, cssHash: () => 'svelte-xyz' }
+			);
+			const template = js.code.split('export default')[0];
+			assert.include(template, 'svelte-xyz:Button');
+			assert.include(template, 'data-svelte-0');
+			assert.include(template, 'data-svelte-1');
+			assert.notInclude(template, 'data-svelte-2');
+			assert.notInclude(template, 'large');
+			assert.notInclude(js.code, '$.css_match');
+			assert.match(js.code, /\$\.css_props\(\w+, null\);/);
+		});
+	}
+
+	it('only evaluates the dynamic predicates at runtime', () => {
+		const { js } = compile(
+			`<script>let { disabled } = $props();</script>
+			<Button class="large" {disabled} />
+			<style>Button.large[disabled] { color: red }</style>`,
+			options
+		);
+		assert.include(js.code, 'data-svelte-0=""');
+		assert.include(js.code, "'data-svelte-1': $.css_match");
+		assert.lengthOf(js.code.match(/\$\.css_match/g) ?? [], 1);
+	});
+});
+
 describe('component selector expansion', () => {
 	for (const generate of ['client', 'server'] as const) {
 		for (const dev of [false, true]) {
