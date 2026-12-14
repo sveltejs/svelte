@@ -580,6 +580,8 @@ function escape_attribute_text(node) {
  */
 const svelte_visitors = (comments, state) => ({
 	Root(node, context) {
+		let started = false;
+
 		if (node.options) {
 			context.write('<svelte:options');
 
@@ -589,9 +591,8 @@ const svelte_visitors = (comments, state) => ({
 			}
 
 			context.write(' />');
+			started = true;
 		}
-
-		let started = false;
 
 		for (const item of [node.module, node.instance, node.fragment, node.css]) {
 			if (!item) continue;

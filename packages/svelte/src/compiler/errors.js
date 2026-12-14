@@ -228,6 +228,15 @@ export function import_svelte_internal_forbidden(node) {
 }
 
 /**
+ * `$inspect(...)` can only be used as a standalone statement or template expression
+ * @param {null | number | NodeLike} node
+ * @returns {never}
+ */
+export function inspect_invalid_placement(node) {
+	e(node, 'inspect_invalid_placement', `\`$inspect(...)\` can only be used as a standalone statement or template expression\nhttps://svelte.dev/e/inspect_invalid_placement`);
+}
+
+/**
  * `$inspect.trace(...)` cannot be used inside a generator function
  * @param {null | number | NodeLike} node
  * @returns {never}
@@ -1254,15 +1263,6 @@ export function node_invalid_placement(node, message) {
 }
 
 /**
- * Calling a snippet function using apply, bind or call is not allowed
- * @param {null | number | NodeLike} node
- * @returns {never}
- */
-export function render_tag_invalid_call_expression(node) {
-	e(node, 'render_tag_invalid_call_expression', `Calling a snippet function using apply, bind or call is not allowed\nhttps://svelte.dev/e/render_tag_invalid_call_expression`);
-}
-
-/**
  * `{@render ...}` tags can only contain call expressions
  * @param {null | number | NodeLike} node
  * @returns {never}
@@ -1726,6 +1726,16 @@ export function transition_conflict(node, type, existing) {
  */
 export function transition_duplicate(node, type) {
 	e(node, 'transition_duplicate', `Cannot use multiple \`${type}:\` directives on a single element\nhttps://svelte.dev/e/transition_duplicate`);
+}
+
+/**
+ * Invalid transition modifier `%modifier%`. Valid modifiers are `local` and `global`
+ * @param {null | number | NodeLike} node
+ * @param {string} modifier
+ * @returns {never}
+ */
+export function transition_invalid_modifier(node, modifier) {
+	e(node, 'transition_invalid_modifier', `Invalid transition modifier \`${modifier}\`. Valid modifiers are \`local\` and \`global\`\nhttps://svelte.dev/e/transition_invalid_modifier`);
 }
 
 /**

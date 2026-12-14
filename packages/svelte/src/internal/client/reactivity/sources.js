@@ -55,10 +55,16 @@ export function set_eager_effects(v) {
 	eager_effects = v;
 }
 
-export let eager_effects_deferred = false;
+export let eager_effects_deferred = 0;
 
-export function set_eager_effects_deferred() {
-	eager_effects_deferred = true;
+export function defer_eager_effects() {
+	eager_effects_deferred++;
+}
+
+export function flush_deferred_eager_effects() {
+	if (--eager_effects_deferred === 0 && eager_effects.size > 0) {
+		flush_eager_effects();
+	}
 }
 
 /**
@@ -287,8 +293,6 @@ export function internal_set(source, value, updated_during_traversal = null) {
 }
 
 export function flush_eager_effects() {
-	eager_effects_deferred = false;
-
 	// eager effects run in the real world, not in the view of a batch
 	in_real_world(run_eager_effects);
 }

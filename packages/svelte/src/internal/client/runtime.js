@@ -54,6 +54,7 @@ import {
 	current_batch,
 	first_batch,
 	flushSync,
+	is_eager,
 	push_teardown_context,
 	teardown_context,
 	view_batch,
@@ -93,6 +94,13 @@ let teardown_run = { v: undefined, wv: 0, e: false, assigned: false };
 
 /** @type {null | Reaction} */
 export let active_reaction = null;
+
+/**
+ * The reaction whose dependencies are being collected. Unlike `active_reaction`, this
+ * stays set when tracking is temporarily disabled (for example, during a teardown).
+ * @type {null | Reaction}
+ */
+let updating_reaction = null;
 
 export let untracking = false;
 
@@ -457,28 +465,38 @@ export function is_dirty(reaction) {
 }
 
 /**
- * @param {Value} signal
+ * @param {Value} value
  * @param {Effect} effect
- * @param {boolean} [root]
+ * @param {Set<Reaction>} [seen]
  */
-function schedule_possible_effect_self_invalidation(signal, effect, root = true) {
-	var reactions = signal.reactions;
+function schedule_possible_effect_self_invalidation(value, effect, seen) {
+	var reactions = value.reactions;
 	if (reactions === null) return;
 
-	if (!async_mode_flag && current_sources !== null && current_sources.has(signal)) {
+	if (!async_mode_flag && current_sources !== null && current_sources.has(value)) {
 		return;
 	}
+
+	// Visiting a sibling derived can allocate `seen`, but doesn't make a direct dependency indirect.
+	var status = seen === undefined ? DIRTY : MAYBE_DIRTY;
 
 	for (var i = 0; i < reactions.length; i++) {
 		var reaction = reactions[i];
 
 		if ((reaction.f & DERIVED) !== 0) {
-			schedule_possible_effect_self_invalidation(/** @type {Derived} */ (reaction), effect, false);
+			var derived = /** @type {Derived} */ (reaction);
+
+			// Shared deriveds can be reached through many paths, but only need to be walked once.
+			seen ??= new Set();
+			if (seen.has(derived)) continue;
+			seen.add(derived);
+
+			schedule_possible_effect_self_invalidation(derived, effect, seen);
 		} else if (effect === reaction) {
-			/** @type {Batch} */ (current_batch).schedule(
-				/** @type {Effect} */ (reaction),
-				root ? DIRTY : MAYBE_DIRTY
-			);
+			// TODO 6.0 replace `Batch.ensure()` with `current_batch` — it
+			// only exists because in Svelte 5 a `flushSync` could null
+			// out the current batch, so we have to create a new one
+			Batch.ensure().schedule(effect, status);
 		}
 	}
 }
@@ -563,7 +581,7 @@ function abort_replaced(reaction, flags) {
 	var is_derived = (flags & DERIVED) !== 0;
 
 	// a teardown's run of a derived doesn't replace anything (see `teardown_view`)
-	if (is_derived && is_destroying_effect) return;
+	if (is_derived && is_destroying_effect && !is_eager) return;
 
 	var real = batch === null || !batch.is_fork;
 
@@ -666,6 +684,7 @@ export function update_reaction(reaction) {
 	var previous_view_read_versions = view_read_versions;
 	var previous_untracked_writes = untracked_writes;
 	var previous_reaction = active_reaction;
+	var previous_updating_reaction = updating_reaction;
 	var previous_sources = current_sources;
 	var previous_component_context = component_context;
 	var previous_untracking = untracking;
@@ -680,6 +699,7 @@ export function update_reaction(reaction) {
 	active_reaction = (flags & (BRANCH_EFFECT | ROOT_EFFECT)) === 0 ? reaction : null;
 
 	current_sources = null;
+	updating_reaction = reaction;
 	set_component_context(reaction.ctx);
 	untracking = false;
 	update_version = ++read_version;
@@ -717,33 +737,11 @@ export function update_reaction(reaction) {
 			}
 		}
 
-		// If we are returning to an previous reaction then
-		// we need to increment the read version to ensure that
-		// any dependencies in this reaction aren't marked with
-		// the same version
-		if (previous_reaction !== null && previous_reaction !== reaction) {
-			read_version++;
-
-			// update the `rv` of the previous reaction's deps — both existing and new —
-			// so that they are not added again
-			if (previous_reaction.deps !== null) {
-				for (let i = 0; i < previous_skipped_deps; i += 1) {
-					previous_reaction.deps[i].rv = read_version;
-				}
-			}
-
-			if (previous_deps !== null) {
-				for (const dep of previous_deps) {
-					dep.rv = read_version;
-				}
-			}
-
-			if (untracked_writes !== null) {
-				if (previous_untracked_writes === null) {
-					previous_untracked_writes = untracked_writes;
-				} else {
-					previous_untracked_writes.push(.../** @type {Source[]} */ (untracked_writes));
-				}
+		if (previous_reaction !== null && previous_reaction !== reaction && untracked_writes !== null) {
+			if (previous_untracked_writes === null) {
+				previous_untracked_writes = untracked_writes;
+			} else {
+				previous_untracked_writes.push(.../** @type {Source[]} */ (untracked_writes));
 			}
 		}
 
@@ -778,12 +776,32 @@ export function update_reaction(reaction) {
 			});
 		}
 
+		// A nested run advances the read version even if tracking was temporarily
+		// disabled. Refresh the suspended run's reads so that they aren't added again,
+		// and so that values read only by the nested run can still become dependencies.
+		if (previous_updating_reaction !== null && previous_updating_reaction !== reaction) {
+			read_version++;
+
+			if (previous_updating_reaction.deps !== null) {
+				for (let i = 0; i < previous_skipped_deps; i += 1) {
+					previous_updating_reaction.deps[i].rv = read_version;
+				}
+			}
+
+			if (previous_deps !== null) {
+				for (const dep of previous_deps) {
+					dep.rv = read_version;
+				}
+			}
+		}
+
 		reaction.f ^= REACTION_IS_UPDATING;
 		new_deps = previous_deps;
 		skipped_deps = previous_skipped_deps;
 		view_read_versions = previous_view_read_versions;
 		untracked_writes = previous_untracked_writes;
 		active_reaction = previous_reaction;
+		updating_reaction = previous_updating_reaction;
 		current_sources = previous_sources;
 		set_component_context(previous_component_context);
 		untracking = previous_untracking;
@@ -832,7 +850,7 @@ function update_dependencies(reaction, flags, value, error) {
 		abort_controller = null;
 	}
 
-	if ((flags & DERIVED) !== 0 && is_destroying_effect) {
+	if ((flags & DERIVED) !== 0 && is_destroying_effect && !is_eager) {
 		// The run belongs to the teardown's view of the world (see `teardown_view`).
 		// Its value can't be more recent than what it read
 		var wv = 0;
@@ -1361,12 +1379,19 @@ export function update_effect(effect) {
 		}
 
 		execute_effect_teardown(effect);
+
+		// A teardown may have destroyed this effect or one of its ancestors.
+		if ((effect.f & DESTROYED) !== 0) return;
+
 		var teardown = update_reaction(effect);
 		effect.teardown = typeof teardown === 'function' ? teardown : null;
 
 		// Whether an effect is dirty is determined by the exact versions of its dependencies (see
-		// `update_dependencies`) — this only marks when it last ran, which `$inspect.trace` uses
-		effect.wv = write_version;
+		// `update_dependencies`) — this only marks when it last ran, which `$inspect.trace` uses.
+		// Branch and root effects reuse `wv` as a traversal stamp (see `Batch.#resolve`).
+		if ((flags & (BRANCH_EFFECT | ROOT_EFFECT)) === 0) {
+			effect.wv = write_version;
+		}
 
 		// In DEV, increment versions of any sources that were written to during the effect,
 		// so that they are correctly marked as dirty when the effect re-runs
@@ -1399,8 +1424,12 @@ export async function tick() {
 		return new Promise((f) => {
 			// Race them against each other - in almost all cases requestAnimationFrame will fire first,
 			// but e.g. in case the window is not focused or a view transition happens, requestAnimationFrame
-			// will be delayed and setTimeout helps us resolve fast enough in that case
-			requestAnimationFrame(() => f());
+			// will be delayed and setTimeout helps us resolve fast enough in that case.
+			// Custom renderers can run where `requestAnimationFrame` doesn't exist (e.g. Node with
+			// the `svelte-custom-renderer` condition), in which case `setTimeout` alone is enough
+			if (typeof requestAnimationFrame === 'function') {
+				requestAnimationFrame(() => f());
+			}
 			setTimeout(() => f());
 		});
 	}
@@ -1430,6 +1459,7 @@ export function settled() {
 export function get(signal) {
 	var flags = signal.f;
 	var is_derived = (flags & DERIVED) !== 0;
+	var should_connect = false;
 
 	captured_signals?.add(signal);
 
@@ -1444,6 +1474,10 @@ export function get(signal) {
 		var destroyed = active_effect !== null && (active_effect.f & DESTROYED) !== 0;
 
 		if (!destroyed && (current_sources === null || !current_sources.has(signal))) {
+			// Only connect deriveds when this read is recorded by a connected reaction.
+			should_connect =
+				is_derived && (signal.f & CONNECTED) === 0 && (active_reaction.f & CONNECTED) !== 0;
+
 			var deps = active_reaction.deps;
 
 			if ((active_reaction.f & REACTION_IS_UPDATING) !== 0) {
@@ -1485,6 +1519,9 @@ export function get(signal) {
 			view_batch === null &&
 			reactivity_loss_tracker &&
 			!reactivity_loss_tracker.warned &&
+			// Another reaction can run before the tracker is cleared (e.g. an eager effect).
+			// Reads tracked by that reaction aren't lost dependencies of the async expression.
+			(active_reaction === null || (active_reaction.f & REACTION_IS_UPDATING) === 0) &&
 			(reactivity_loss_tracker.effect.f & REACTION_IS_UPDATING) === 0 &&
 			!reactivity_loss_tracker.effect_deps.has(signal)
 		) {
@@ -1532,7 +1569,7 @@ export function get(signal) {
 		}
 	}
 
-	if (is_destroying_effect) {
+	if (is_destroying_effect && !is_eager) {
 		// teardowns have their own view of the world; nothing read here is recorded
 		var held = teardown_view(signal);
 
@@ -1551,13 +1588,6 @@ export function get(signal) {
 
 	if (is_derived) {
 		var derived = /** @type {Derived} */ (signal);
-
-		// connect disconnected deriveds when reading them inside a connected reaction
-		var should_connect =
-			(derived.f & CONNECTED) === 0 &&
-			!untracking &&
-			active_reaction !== null &&
-			(active_reaction.f & CONNECTED) !== 0;
 
 		var is_new = (derived.f & REACTION_RAN) === 0;
 

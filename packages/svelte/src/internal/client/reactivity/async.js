@@ -179,20 +179,23 @@ var restored = false;
  * active before the expression evaluated can be reapplied afterwards —
  * `await a + b` becomes `(await $.save(a))() + b`
  * @template T
- * @param {Promise<T>} promise
+ * @param {T | Promise<T>} value
  * @returns {Promise<() => T>}
  */
-export async function save(promise) {
+export async function save(value) {
 	var restore = capture();
+	// `await` reads a thenable's `then` synchronously, which can read state (a
+	// SvelteKit remote query does), so read it while the context is still active
+	var promise = Promise.resolve(value);
 	// the context restored by an earlier `save` in this expression must not
 	// outlive the synchronous segment that is about to end at this `await`
 	unsave();
-	var value = await promise;
+	var resolved = await promise;
 
 	return () => {
 		restore();
 		restored = true;
-		return value;
+		return resolved;
 	};
 }
 
@@ -201,13 +204,9 @@ export async function save(promise) {
  * so that a foreign microtask can never run inside a restored reaction context.
  * Called at every suspension point, and at the end of async expression bodies —
  * `async () => (await $.save(a))().b` becomes `async () => { try { return (await $.save(a))().b; } finally { $.unsave(); } }`
- * @template T
- * @param {T} [value]
- * @returns {T}
  */
-export function unsave(value) {
+export function unsave() {
 	if (restored) unset_context();
-	return /** @type {T} */ (value);
 }
 
 /**
@@ -218,7 +217,6 @@ export function unsave(value) {
  * @returns {Promise<() => T>}
  */
 export async function track_reactivity_loss(promise) {
-	unsave();
 	var previous_reactivity_loss_tracker = reactivity_loss_tracker;
 	// Ensure that unrelated reads after an async operation is kicked off don't cause false positives
 	queueMicrotask(() => {
@@ -509,8 +507,8 @@ export function wait(blockers) {
 }
 
 /**
- * Adds pending work to the current batch, and to the boundary of the active effect. If the batch is merged
- * into another one before the work is done, it's that batch's from then on (see `Batch#merge`)
+ * Adds pending work to the current batch, and updates `$effect.pending()` on the active boundary.
+ * If the batch is merged into another one before the work is done, it's that batch's from then on (see `Batch#merge`)
  * @returns {() => void}
  */
 export function increment_pending() {
@@ -518,23 +516,13 @@ export function increment_pending() {
 	var boundary = effect.b; // undefined if called outside the render tree, e.g. a standalone $effect.root
 	var batch = merge_target(/** @type {Batch} */ (current_batch));
 
-	/** The nearest boundary with a pending snippet, if there is one */
-	var pending = boundary;
-
-	while (pending && !pending.is_pending) {
-		pending = pending.parent;
-	}
-
 	batch.increment(effect);
-	pending?.increment(effect, batch);
 	boundary?.update_effect_pending(1);
 
 	return () => {
 		// Update the pending source before the batch can flush and commit the resolved content.
 		boundary?.update_effect_pending(-1);
 		merge_target(batch).decrement(effect);
-		// The boundary keeps counts under the originating batch, even if it was merged.
-		pending?.decrement(effect, batch);
 	};
 }
 
