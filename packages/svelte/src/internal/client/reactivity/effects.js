@@ -493,11 +493,12 @@ export function execute_effect_teardown(effect) {
 /**
  * @param {Effect} signal
  * @param {boolean} remove_dom
+ * @param {Effect | null} after Only destroy children added after this effect
  * @returns {void}
  */
-export function destroy_effect_children(signal, remove_dom = false) {
-	var effect = signal.first;
-	signal.first = signal.last = null;
+export function destroy_effect_children(signal, remove_dom = false, after = null) {
+	var effect = after === null ? signal.first : after.next;
+	if (after === null) signal.first = signal.last = null;
 
 	while (effect !== null) {
 		abort_all(effect);
@@ -505,6 +506,7 @@ export function destroy_effect_children(signal, remove_dom = false) {
 		var next = effect.next;
 
 		if ((effect.f & ROOT_EFFECT) !== 0) {
+			if (after !== null) unlink_effect(effect);
 			detach_root_effect(effect);
 		} else {
 			destroy_effect(effect, remove_dom);
