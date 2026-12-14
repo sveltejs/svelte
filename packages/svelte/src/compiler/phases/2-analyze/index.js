@@ -168,6 +168,10 @@ const visitors = {
 	ExportSpecifier,
 	ExpressionStatement,
 	ExpressionTag,
+	ForOfStatement(node, context) {
+		if (node.await) return AwaitExpression(node, context);
+		context.next();
+	},
 	Fragment,
 	FunctionDeclaration,
 	FunctionExpression,
@@ -1072,6 +1076,12 @@ function calculate_blockers(instance, analysis) {
 				},
 				AssignmentExpression(node, context) {
 					update(node.left, context.state.scope);
+				},
+				ForOfStatement(node, context) {
+					if (node.await && node.left.type !== 'VariableDeclaration') {
+						update(node.left, context.state.scope);
+					}
+					context.next();
 				},
 				UpdateExpression(node, context) {
 					update(

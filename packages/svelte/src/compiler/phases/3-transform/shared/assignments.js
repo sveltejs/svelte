@@ -1,4 +1,4 @@
-/** @import { AssignmentExpression, AssignmentOperator, Expression, Node, Pattern, Statement } from 'estree' */
+/** @import { AssignmentExpression, AssignmentOperator, Expression, ForOfStatement, Node, Pattern, Statement } from 'estree' */
 /** @import { Context as ClientContext } from '../client/types.js' */
 /** @import { Context as ServerContext } from '../server/types.js' */
 import { extract_paths, is_expression_async } from '../../../utils/ast.js';
@@ -89,4 +89,38 @@ export function visit_assignment_expression(node, context, build_assignment) {
 	}
 
 	return build_assignment(node.operator, node.left, node.right, context);
+}
+
+/**
+ * Move complex loop targets into the body so they run with context restored,
+ * and assignments to reactive bindings go through the usual assignment transform.
+ * @param {ForOfStatement} node
+ * @param {ClientContext | ServerContext} context
+ */
+export function visit_for_of_statement(node, context) {
+	const { left } = node;
+	if (
+		!node.await ||
+		!context.state.is_instance ||
+		context.state.scope.function_depth !== 1 ||
+		(left.type === 'VariableDeclaration' && left.declarations[0].id.type === 'Identifier')
+	) {
+		context.next();
+		return;
+	}
+
+	const value = b.id('$$value');
+	const init =
+		left.type === 'VariableDeclaration'
+			? b.declaration(left.kind, [b.declarator(left.declarations[0].id, value)])
+			: b.stmt(b.assignment('=', left, value));
+	return b.for_of(
+		b.const(value, null),
+		/** @type {Expression} */ (context.visit(node.right)),
+		b.block([
+			/** @type {Statement} */ (context.visit(init)),
+			/** @type {Statement} */ (context.visit(node.body))
+		]),
+		true
+	);
 }

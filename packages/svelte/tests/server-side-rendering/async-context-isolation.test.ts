@@ -103,26 +103,37 @@ describe('concurrent SSR context isolation', () => {
 		await expect(read).rejects.toThrow('lifecycle_outside_component');
 	});
 
-	test('does not restore context before an implicit for-await suspension', async () => {
+	test('clears context before each implicit for-await suspension', async () => {
 		const Component = compile_server_component(
 			'ForAwait',
 			`
 			<script>
-				let { iterable } = $props();
-				for await (const value of iterable(await 0)) {}
+				let { iterable, check } = $props();
+				for await (const value of iterable(await 0)) {
+					check();
+					if (value === 1) continue;
+					break;
+				}
 			</script>
 			`
 		);
 
-		let read!: Promise<unknown>;
-		function iterable() {
-			read = Promise.resolve().then(() => getContext('key'));
-			return [];
+		const reads: Promise<unknown>[] = [];
+		function check() {
+			expect(getContext('key')).toBe('ok');
+			reads.push(Promise.resolve().then(() => getContext('key')));
 		}
 
-		const result = render(Component, { props: { iterable } });
-		await result;
-		await expect(read).rejects.toThrow('lifecycle_outside_component');
+		function iterable() {
+			check();
+			return [1, 2];
+		}
+
+		await render(Component, { props: { iterable, check }, context: new Map([['key', 'ok']]) });
+		expect(reads).toHaveLength(3);
+		for (const read of reads) {
+			await expect(read).rejects.toThrow('lifecycle_outside_component');
+		}
 	});
 
 	const Victim = compile_server_component(

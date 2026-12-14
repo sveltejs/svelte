@@ -199,7 +199,11 @@ export function async_arrow(body, params = []) {
 		DoWhileStatement: visit_loop,
 		ForInStatement: visit_loop,
 		ForOfStatement(node, context) {
-			has_for_await ||= node.await;
+			if (node.await) {
+				tag_pending();
+				has_for_await = true;
+				has_pickled = true;
+			}
 			visit_loop(node, context);
 		},
 		ForStatement: visit_loop,
@@ -221,10 +225,12 @@ export function async_arrow(body, params = []) {
 		UpdateExpression: visit_and_tag_pending
 	});
 
-	// Native for-await loops can suspend without going through `$.save`.
-	if (pickled.size === 0 || has_for_await) {
+	if (pickled.size === 0 && !has_for_await) {
 		return b.arrow(params, body, true);
 	}
+
+	// A standalone loop has no continuation in this thunk. Its body handles cleanup.
+	const standalone = body.type === 'BlockStatement' && body.body.length === 1 ? body.body[0] : null;
 
 	// Pass 2: rewrite only the discovered awaits and wrap in `try { ... } finally { $.unsave(); }`
 	const transformed = /** @type {ESTree.Expression | ESTree.BlockStatement} */ (
@@ -232,6 +238,32 @@ export function async_arrow(body, params = []) {
 			FunctionDeclaration() {},
 			FunctionExpression() {},
 			ArrowFunctionExpression() {},
+
+			LabeledStatement(node, context) {
+				const body = /** @type {ESTree.Statement} */ (context.visit(node.body));
+				// Keep labels on the loop itself so labelled `continue` remains valid.
+				if (body.type === 'TryStatement' && node.body.type !== 'TryStatement') {
+					body.block.body[0] = { ...node, body: body.block.body[0] };
+					return body;
+				}
+				return { ...node, body };
+			},
+
+			ForOfStatement(node, context) {
+				const loop = /** @type {ESTree.ForOfStatement} */ (context.next() ?? node);
+				if (!node.await) return loop;
+
+				// Let JS handle next() and return(), but clear context before either can
+				// suspend. Restore it on entry to each iteration and on every exit path.
+				const { left, right, body } = loop;
+				const statements = [
+					b.stmt(b.call('$$restore')),
+					...(body.type === 'BlockStatement' ? body.body : [body])
+				];
+				const iteration = try_finally(b.block(statements), '$.unsave');
+				const transformed = b.for_of(left, b.call('$.unsave', right), b.block([iteration]), true);
+				return node === standalone ? transformed : try_finally(b.block([transformed]), '$$restore');
+			},
 
 			AwaitExpression(node, context) {
 				const argument = /** @type {ESTree.Expression} */ (context.visit(node.argument));
@@ -247,15 +279,23 @@ export function async_arrow(body, params = []) {
 		})
 	);
 
-	const block = b.block([
-		{
-			type: 'TryStatement',
-			block: transformed.type === 'BlockStatement' ? transformed : b.block([b.return(transformed)]),
-			finalizer: b.block([b.stmt(b.call('$.unsave'))])
-		}
-	]);
+	const block =
+		transformed.type === 'BlockStatement' ? transformed : b.block([b.return(transformed)]);
+	const statements =
+		standalone?.type === 'ForOfStatement' && standalone.await && pickled.size === 0
+			? block
+			: b.block([try_finally(block, '$.unsave')]);
+	if (has_for_await) statements.body.unshift(b.const('$$restore', b.call('$.save_context')));
+	return b.arrow(params, statements, true);
+}
 
-	return b.arrow(params, block, true);
+/**
+ * @param {ESTree.BlockStatement} block
+ * @param {string} cleanup
+ * @returns {ESTree.TryStatement}
+ */
+function try_finally(block, cleanup) {
+	return { type: 'TryStatement', block, finalizer: b.block([b.stmt(b.call(cleanup))]) };
 }
 
 /**

@@ -112,6 +112,7 @@ export {
 	for_await_track_reactivity_loss,
 	run,
 	save,
+	save_context,
 	track_reactivity_loss,
 	unsave,
 	run_after_blockers,

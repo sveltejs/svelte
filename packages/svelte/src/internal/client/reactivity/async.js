@@ -209,14 +209,30 @@ export async function save(value) {
 	};
 }
 
+/** Capture context for the implicit awaits in a `for await` loop. */
+export function save_context() {
+	var restore = capture();
+
+	return () => {
+		// Getting the iterator can throw synchronously, before we suspend.
+		if (active_effect === null) {
+			restore();
+			restored = true;
+		}
+	};
+}
+
 /**
  * Unset the context if a `save` thunk restored it in the current synchronous segment,
  * so that a foreign microtask can never run inside a restored reaction context.
  * Called at every suspension point, and at the end of async expression bodies —
  * `async () => (await $.save(a))().b` becomes `async () => { try { return (await $.save(a))().b; } finally { $.unsave(); } }`
+ * @template T
+ * @param {T} [value] The iterable, when suspending before a `for await` loop
  */
-export function unsave() {
+export function unsave(value) {
 	if (restored) unset_context();
+	return value;
 }
 
 /**

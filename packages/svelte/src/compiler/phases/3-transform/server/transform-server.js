@@ -7,6 +7,7 @@ import { set_scope } from '../../scope.js';
 import { extract_identifiers } from '../../../utils/ast.js';
 import * as b from '#compiler/builders';
 import { component_name, custom_renderer, dev, filename } from '../../../state.js';
+import { visit_for_of_statement } from '../shared/assignments.js';
 import { render_stylesheet } from '../css/index.js';
 import { AssignmentExpression } from './visitors/AssignmentExpression.js';
 import { AwaitBlock } from './visitors/AwaitBlock.js';
@@ -50,6 +51,7 @@ const global_visitors = {
 	CallExpression,
 	ClassBody,
 	ExpressionStatement,
+	ForOfStatement: visit_for_of_statement,
 	Identifier,
 	LabeledStatement,
 	MemberExpression,
