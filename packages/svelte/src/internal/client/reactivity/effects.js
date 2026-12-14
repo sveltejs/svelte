@@ -655,7 +655,8 @@ export function unlink_effect(effect) {
  * out of the DOM, because it might have transitions. Instead, we 'pause' it.
  * It stays around (in memory, and in the DOM) until outro transitions have
  * completed, and if the state change is reversed then we _resume_ it.
- * A paused effect does not update, and the DOM subtree becomes inert.
+ * The subtree is inert during the outro. If another batch needs it afterwards,
+ * it resumes updating offscreen without playing its intros.
  * @param {Effect} effect
  * @param {() => void} [callback]
  * @param {boolean} [destroy]
@@ -727,8 +728,8 @@ function pause_children(effect, transitions, local) {
 	while (child !== null) {
 		var sibling = child.next;
 
-		// If this child is a root effect, then it will become an independent root when its parent
-		// is destroyed, it should therefore not become inert nor partake in transitions.
+		// Root effects outlive their parent. Offscreen branches belong to other batches.
+		// Neither should become inert or take part in this outro.
 		if ((child.f & (ROOT_EFFECT | EFFECT_OFFSCREEN)) === 0) {
 			var transparent =
 				(child.f & EFFECT_TRANSPARENT) !== 0 ||
