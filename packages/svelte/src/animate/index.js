@@ -16,15 +16,20 @@ export function flip(node, { from, to }, params = {}) {
 	var style = getComputedStyle(node);
 
 	// find the transform origin, expressed as a pair of values between 0 and 1
-	var transform = style.transform === 'none' ? '' : style.transform;
 	var [ox, oy] = style.transformOrigin.split(' ').map(parseFloat);
-	ox /= node.clientWidth;
-	oy /= node.clientHeight;
+	var width = /** @type {HTMLElement} */ (node).offsetWidth ?? node.clientWidth;
+	var height = /** @type {HTMLElement} */ (node).offsetHeight ?? node.clientHeight;
+	ox = width && ox ? ox / width : 0;
+	oy = height && oy ? oy / height : 0;
 
-	// calculate effect of parent transforms and zoom
+	// calculate effect of ancestor transforms and zoom
 	var zoom = get_zoom(node); // https://drafts.csswg.org/css-viewport/#effective-zoom
-	var sx = node.clientWidth / to.width / zoom;
-	var sy = node.clientHeight / to.height / zoom;
+	var [a, b, c, d] = get_ancestor_matrix(node);
+	var det = (a * d - b * c) * zoom;
+
+	if (det === 0) {
+		return { delay, duration: 0, easing };
+	}
 
 	// find the starting position of the transform origin
 	var fx = from.left + from.width * ox;
@@ -34,13 +39,33 @@ export function flip(node, { from, to }, params = {}) {
 	var tx = to.left + to.width * ox;
 	var ty = to.top + to.height * oy;
 
-	// find the translation at the start of the transform
-	var dx = (fx - tx) * sx;
-	var dy = (fy - ty) * sy;
+	// find the translation at the start of the animation
+	var vx = fx - tx;
+	var vy = fy - ty;
+	var dx = (d * vx - c * vy) / det;
+	var dy = (-b * vx + a * vy) / det;
 
-	// find the relative scale at the start of the transform
-	var dsx = from.width / to.width;
-	var dsy = from.height / to.height;
+	// find the relative scale at the start of the animation
+	var dsx = from.width === to.width || to.width === 0 ? 1 : from.width / to.width;
+	var dsy = from.height === to.height || to.height === 0 ? 1 : from.height / to.height;
+	var has_scale = Math.abs(dsx - 1) > 1e-4 || Math.abs(dsy - 1) > 1e-4;
+
+	var has_translate = Boolean(style.translate && style.translate !== 'none');
+	var [base_tx = '0px', base_ty = '0px', base_tz] = has_translate
+		? split_css_values(style.translate)
+		: [];
+	var tz = base_tz ? ` ${base_tz}` : '';
+
+	var base_sx = 1;
+	var base_sy = 1;
+	var base_sz = '';
+
+	if (has_scale && style.scale && style.scale !== 'none') {
+		var scale_parts = style.scale.split(' ');
+		base_sx = +scale_parts[0];
+		base_sy = +(scale_parts[1] ?? scale_parts[0]);
+		if (scale_parts[2] !== undefined) base_sz = ` ${scale_parts[2]}`;
+	}
 
 	return {
 		delay,
@@ -49,12 +74,125 @@ export function flip(node, { from, to }, params = {}) {
 		css: (t, u) => {
 			var x = u * dx;
 			var y = u * dy;
-			var sx = t + u * dsx;
-			var sy = t + u * dsy;
 
-			return `transform: ${transform} translate(${x}px, ${y}px) scale(${sx}, ${sy});`;
+			var translate = has_translate
+				? `calc(${base_tx} + ${x}px) calc(${base_ty} + ${y}px)${tz}`
+				: `${x}px ${y}px`;
+
+			if (has_scale) {
+				var sx = (t + u * dsx) * base_sx;
+				var sy = (t + u * dsy) * base_sy;
+				return `translate: ${translate}; scale: ${sx} ${sy}${base_sz};`;
+			}
+
+			return `translate: ${translate};`;
 		}
 	};
+}
+
+/**
+ * Splits a space-separated CSS value list while preserving parenthesized functions like `calc(...)`.
+ * @param {string} value
+ */
+function split_css_values(value) {
+	var result = [];
+	var depth = 0;
+	var start = 0;
+
+	for (var i = 0; i < value.length; i += 1) {
+		var c = value[i];
+		if (c === '(') depth += 1;
+		else if (c === ')') depth -= 1;
+		else if (c === ' ' && depth === 0) {
+			if (i > start) result.push(value.slice(start, i));
+			start = i + 1;
+		}
+	}
+
+	if (start < value.length) result.push(value.slice(start));
+	return result;
+}
+
+/**
+ * Returns the cumulative 2x2 linear transform `[a, b, c, d]` of `element`'s ancestors
+ * (in CSS `matrix(a, b, c, d, tx, ty)` order).
+ * @param {Element} element
+ * @returns {[number, number, number, number]}
+ */
+function get_ancestor_matrix(element) {
+	var a = 1;
+	var b = 0;
+	var c = 0;
+	var d = 1;
+	var current = element.parentElement;
+
+	while (current !== null) {
+		var style = getComputedStyle(current);
+
+		if (style.transform && style.transform !== 'none') {
+			var parts = style.transform.slice(style.transform.indexOf('(') + 1, -1).split(',');
+			var t0 = 1;
+			var t1 = 0;
+			var t2 = 0;
+			var t3 = 1;
+
+			if (parts.length === 16) {
+				t0 = +parts[0];
+				t1 = +parts[1];
+				t2 = +parts[4];
+				t3 = +parts[5];
+			} else if (parts.length === 6) {
+				t0 = +parts[0];
+				t1 = +parts[1];
+				t2 = +parts[2];
+				t3 = +parts[3];
+			}
+
+			var na = t0 * a + t2 * b;
+			var nb = t1 * a + t3 * b;
+			var nc = t0 * c + t2 * d;
+			var nd = t1 * c + t3 * d;
+			a = na;
+			b = nb;
+			c = nc;
+			d = nd;
+		}
+
+		if (style.scale && style.scale !== 'none') {
+			var scale_parts = style.scale.split(' ');
+			var sx = +scale_parts[0];
+			var sy = +(scale_parts[1] ?? scale_parts[0]);
+			a *= sx;
+			c *= sx;
+			b *= sy;
+			d *= sy;
+		}
+
+		if (style.rotate && style.rotate !== 'none' && !style.rotate.includes(' ')) {
+			var angle = parseFloat(style.rotate);
+			var rad = style.rotate.endsWith('deg')
+				? (angle * Math.PI) / 180
+				: style.rotate.endsWith('grad')
+					? (angle * Math.PI) / 200
+					: style.rotate.endsWith('turn')
+						? angle * Math.PI * 2
+						: angle;
+			var cos = Math.cos(rad);
+			var sin = Math.sin(rad);
+			var ra = cos * a - sin * b;
+			var rb = sin * a + cos * b;
+			var rc = cos * c - sin * d;
+			var rd = sin * c + cos * d;
+			a = ra;
+			b = rb;
+			c = rc;
+			d = rd;
+		}
+
+		current = current.parentElement;
+	}
+
+	return [a, b, c, d];
 }
 
 /**
@@ -70,7 +208,7 @@ function get_zoom(element) {
 	var zoom = 1;
 
 	while (current !== null) {
-		zoom *= +getComputedStyle(current).zoom;
+		zoom *= +getComputedStyle(current).zoom || 1;
 		current = /** @type {Element | null} */ (current.parentElement);
 	}
 
