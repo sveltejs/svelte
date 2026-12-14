@@ -17,7 +17,6 @@ import {
 	ERROR_VALUE,
 	MANAGED_EFFECT,
 	REACTION_RAN,
-	DESTROYING,
 	EFFECT_OFFSCREEN,
 	ASSIGNED,
 	ASYNC,
@@ -54,7 +53,7 @@ import {
 	source,
 	increment
 } from './sources.js';
-import { eager_effect, eager_effects_used, teardown, unlink_effect } from './effects.js';
+import { eager_effect, eager_effects_used, unlink_effect } from './effects.js';
 import { UNINITIALIZED } from '../../../constants.js';
 import { set_signal_status, update_derived_status } from './status.js';
 import { invariant } from '../../shared/dev.js';
@@ -414,14 +413,23 @@ export class Batch {
 	}
 
 	/**
-	 * Whether `effect` is a branch that this batch skips, or that only exists offscreen for other batches
+	 * Whether `effect` is a branch that this batch skips, that only exists offscreen for other batches,
+	 * or that a batch whose writes are part of this batch's view skips (unless this batch selected it)
 	 * @param {Effect} effect
 	 */
 	#skips(effect) {
-		return (
-			this.#skipped_branches.has(effect) ||
-			((effect.f & EFFECT_OFFSCREEN) !== 0 && !this.#unskipped_branches.has(effect))
-		);
+		if (this.#skipped_branches.has(effect)) return true;
+		if (this.#unskipped_branches.has(effect)) return false;
+
+		if ((effect.f & EFFECT_OFFSCREEN) !== 0) return true;
+
+		for (var i = this.folded.length - 1; i >= 0; i--) {
+			var batch = this.folded[i];
+			if (batch.#skipped_branches.has(effect)) return true;
+			if (batch.#unskipped_branches.has(effect)) return false;
+		}
+
+		return false;
 	}
 
 	/**
@@ -1775,7 +1783,7 @@ function is_flush_blocked() {
 	}
 
 	return (
-		(reaction !== null && (reaction.f & EFFECT) === 0) ||
+		reaction !== null ||
 		collected_effects !== null ||
 		current_runner !== null ||
 		current_batch?.is_fork ||
@@ -2078,8 +2086,9 @@ function eager_flush() {
 	});
 }
 
-/** @type {Map<Reaction, Source<number>>} */
-var version_map = new Map();
+// Keep versions stable across reruns without retaining the reactions that read them.
+/** @type {WeakMap<Reaction, Source<number>>} */
+var version_map = new WeakMap();
 
 /**
  * Whether we are currently evaluating a `$state.eager(...)` expression
@@ -2104,18 +2113,16 @@ export function eager(fn) {
 		}
 	}
 
-	let parent = active_reaction;
+	let version = version_map.get(active_reaction);
 
-	let version = version_map.get(parent) ?? source(0);
-	version_map.set(parent, version);
+	if (version === undefined) {
+		version = source(0);
+		version_map.set(active_reaction, version);
 
-	if (DEV) {
-		version.label ??= '$state.eager version';
+		if (DEV) {
+			version.label = '$state.eager version';
+		}
 	}
-
-	teardown(() => {
-		if (parent.f & DESTROYING) version_map.delete(parent);
-	});
 
 	get(version);
 

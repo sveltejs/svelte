@@ -174,6 +174,7 @@ function destroy_effects(state, to_destroy, remove_dom = true) {
 
 			const fragment = create_fragment();
 			move_effect(e, fragment);
+			resume_effect(e);
 
 			// `reconcile` expects offscreen items to come after all onscreen items
 			if (e !== state.effect.last) {
@@ -287,7 +288,7 @@ export function each(node, flags, get_collection, get_key, render_fn, fallback_f
 	/** @type {Map<Batch, Set<any>>} */
 	var pending = new Map();
 
-	var first_run = true;
+	var runs = 0;
 
 	/**
 	 * @param {Batch} batch
@@ -301,6 +302,9 @@ export function each(node, flags, get_collection, get_key, render_fn, fallback_f
 
 		try {
 			state.pending.delete(batch);
+
+			// Until the block re-runs, its initial items are already in place.
+			if (runs === 1) return;
 
 			// The effect doesn't necessarily re-run in a batch right before that batch commits
 			// (its view of the collection may not have changed), so we read the collection
@@ -349,8 +353,7 @@ export function each(node, flags, get_collection, get_key, render_fn, fallback_f
 	 * Destroys the offscreen items that no pending batch selects anymore. Offscreen items only exist
 	 * for the batches that select them: they were created in their view, or kept for them when a
 	 * commit removed them (see `destroy_effects`). A batch stops selecting an item when it's discarded,
-	 * or when its block runs again without it. `reconcile` doesn't destroy such an item if it was kept,
-	 * as kept items are paused, and it leaves paused items alone (taking them to be outroing)
+	 * or when its block runs again without it. `reconcile` leaves offscreen items alone.
 	 */
 	function destroy_unselected() {
 		/** @type {Set<Effect> | undefined} */
@@ -361,7 +364,7 @@ export function each(node, flags, get_collection, get_key, render_fn, fallback_f
 		while (effect !== null) {
 			var prev = effect.prev;
 
-			// (an offscreen fallback isn't paused, so the next commit shows it or destroys it, see above)
+			// The commit handles the fallback separately.
 			if ((effect.f & BRANCH_EFFECT) !== 0 && effect !== fallback) {
 				if ((effect.f & EFFECT_OFFSCREEN) === 0) break;
 
@@ -378,6 +381,7 @@ export function each(node, flags, get_collection, get_key, render_fn, fallback_f
 	}
 
 	var effect = block(() => {
+		var first_run = ++runs === 1;
 		var array = /** @type {V[]} */ (get(each_array));
 		var length = array.length;
 
@@ -399,7 +403,7 @@ export function each(node, flags, get_collection, get_key, render_fn, fallback_f
 
 		var keys = new Set();
 		var batch = /** @type {Batch} */ (current_batch);
-		var defer = should_defer_append();
+		var defer = should_defer_append() || (async_mode_flag && batch?.started);
 
 		for (var index = 0; index < length; index += 1) {
 			if (
@@ -450,8 +454,8 @@ export function each(node, flags, get_collection, get_key, render_fn, fallback_f
 				if (!first_run) {
 					// until it is committed, the item only exists for the batches that select it
 					item.e.f |= EFFECT_OFFSCREEN;
-					if (defer) batch.unskip_new_effect(item.e);
 				}
+				if (defer) batch.unskip_new_effect(item.e);
 
 				items.set(key, item);
 			}
@@ -492,13 +496,16 @@ export function each(node, flags, get_collection, get_key, render_fn, fallback_f
 			set_hydrate_node(skip_nodes());
 		}
 
-		if (!first_run) {
+		if (!first_run || defer) {
 			pending.set(batch, keys);
 
 			if (defer) {
-				for (const [key, item] of items) {
-					if (!keys.has(key)) {
-						batch.skip_effect(item.e);
+				// Every selected key is in `items`, so equal sizes mean there's nothing to skip.
+				if (items.size !== keys.size) {
+					for (const [key, item] of items) {
+						if (!keys.has(key)) {
+							batch.skip_effect(item.e);
+						}
 					}
 				}
 
@@ -540,8 +547,6 @@ export function each(node, flags, get_collection, get_key, render_fn, fallback_f
 
 	/** @type {EachState} */
 	var state = { effect, flags, items, pending, outrogroups: null, fallback };
-
-	first_run = false;
 
 	if (hydrating) {
 		anchor = hydrate_node;
@@ -642,9 +647,11 @@ function reconcile(state, array, anchor, flags, get_key) {
 
 		if ((effect.f & EFFECT_OFFSCREEN) !== 0) {
 			effect.f ^= EFFECT_OFFSCREEN;
+			if (is_animated) effect.nodes?.a?.unfix();
 
 			if (effect === current) {
 				move(effect, null, anchor);
+				resume_effect(effect);
 			} else {
 				var next = prev ? prev.next : current;
 
@@ -658,6 +665,7 @@ function reconcile(state, array, anchor, flags, get_key) {
 				link(state, effect, next);
 
 				move(effect, next, anchor);
+				resume_effect(effect);
 				prev = effect;
 
 				matched = [];
@@ -762,7 +770,7 @@ function reconcile(state, array, anchor, flags, get_key) {
 
 		while (current !== null) {
 			// If the each block isn't inert, then inert effects are currently outroing and will be removed once the transition is finished
-			if ((current.f & INERT) === 0 && current !== state.fallback) {
+			if ((current.f & (INERT | EFFECT_OFFSCREEN)) === 0 && current !== state.fallback) {
 				to_destroy.push(current);
 			}
 
