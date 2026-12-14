@@ -190,8 +190,8 @@ export function bind_select_value(select, get, set = get) {
 			/** @type {HTMLOptionElement | null} */
 			var selected_option =
 				select.querySelector(query) ??
-				// will fall back to first non-disabled option if no option is selected
-				select.querySelector('option:not([disabled])');
+				// :enabled also skips options inside a disabled <optgroup>
+				select.querySelector('option:enabled');
 			value = selected_option && get_option_value(selected_option);
 		}
 
