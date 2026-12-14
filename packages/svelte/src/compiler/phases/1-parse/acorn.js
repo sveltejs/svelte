@@ -8,9 +8,21 @@ import * as e from '../../errors.js';
 import { locator } from '../../state.js';
 import { extract_identifiers } from '../../utils/ast.js';
 
-const JSParser = acorn.Parser;
+class JSParser extends /** @type {any} */ (acorn.Parser) {
+	/**
+	 * acorn adds the line and column to the message, and counts all lines before `pos` to do so.
+	 * That is slow, since errors are also how it finds out that something isn't a type or an arrow function
+	 * @param {number} pos
+	 * @param {string} message
+	 */
+	raise(pos, message) {
+		throw Object.assign(new SyntaxError(message), { pos });
+	}
+}
 
-class TSParser extends /** @type {any} */ (JSParser.extend(tsPlugin())) {
+JSParser.prototype.raiseRecoverable = JSParser.prototype.raise;
+
+class TSParser extends JSParser.extend(tsPlugin()) {
 	/** Whether this is the expression of an `{#each}` block */
 	each = false;
 
@@ -55,7 +67,6 @@ export function parse(source, comments, typescript, is_script, index = 0) {
 		index
 	);
 
-	// @ts-expect-error
 	const parse_statement = acorn.prototype.parseStatement;
 
 	// If we're dealing with a <script> then it might contain an export
@@ -89,7 +100,6 @@ export function parse(source, comments, typescript, is_script, index = 0) {
 		return handle_parse_error(err);
 	} finally {
 		if (is_script) {
-			// @ts-expect-error
 			acorn.prototype.parseStatement = parse_statement;
 		}
 	}
@@ -237,14 +247,12 @@ export function has_lf_line_breaks_only(template) {
 	return !regex_non_lf_line_break.test(template);
 }
 
-const regex_position_indicator = / \(\d+:\d+\)$/;
-
 /**
  * @param {any} err
  * @returns {never}
  */
 function handle_parse_error(err) {
-	e.js_parse_error(err.pos, err.message.replace(regex_position_indicator, ''));
+	e.js_parse_error(err.pos, err.message);
 }
 
 /**
