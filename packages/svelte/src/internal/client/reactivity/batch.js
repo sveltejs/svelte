@@ -17,7 +17,6 @@ import {
 	ERROR_VALUE,
 	MANAGED_EFFECT,
 	REACTION_RAN,
-	DESTROYING,
 	EFFECT_OFFSCREEN,
 	ASSIGNED,
 	ASYNC,
@@ -54,7 +53,7 @@ import {
 	source,
 	increment
 } from './sources.js';
-import { eager_effect, eager_effects_used, teardown, unlink_effect } from './effects.js';
+import { eager_effect, eager_effects_used, unlink_effect } from './effects.js';
 import { UNINITIALIZED } from '../../../constants.js';
 import { set_signal_status, update_derived_status } from './status.js';
 import { invariant } from '../../shared/dev.js';
@@ -2078,8 +2077,9 @@ function eager_flush() {
 	});
 }
 
-/** @type {Map<Reaction, Source<number>>} */
-var version_map = new Map();
+// Keep versions stable across reruns without retaining the reactions that read them.
+/** @type {WeakMap<Reaction, Source<number>>} */
+var version_map = new WeakMap();
 
 /**
  * Whether we are currently evaluating a `$state.eager(...)` expression
@@ -2104,18 +2104,16 @@ export function eager(fn) {
 		}
 	}
 
-	let parent = active_reaction;
+	let version = version_map.get(active_reaction);
 
-	let version = version_map.get(parent) ?? source(0);
-	version_map.set(parent, version);
+	if (version === undefined) {
+		version = source(0);
+		version_map.set(active_reaction, version);
 
-	if (DEV) {
-		version.label ??= '$state.eager version';
+		if (DEV) {
+			version.label = '$state.eager version';
+		}
 	}
-
-	teardown(() => {
-		if (parent.f & DESTROYING) version_map.delete(parent);
-	});
 
 	get(version);
 
