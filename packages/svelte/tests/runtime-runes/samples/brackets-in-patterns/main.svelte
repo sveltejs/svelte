@@ -11,7 +11,7 @@
 	<p>{d}</p>
 {/await}
 
-{#snippet e<T extends ')'>(f = ')', g = { ')': ')' } /* ) */)}
+{#snippet e<T /* > */ extends ')'>(f = ')', g = { ')': ')' } /* ) */)}
 	<p>{f} {g[')']}</p>
 {/snippet}
 

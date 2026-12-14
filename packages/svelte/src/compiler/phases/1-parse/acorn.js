@@ -164,7 +164,17 @@ export function parse_type_annotation_at(parser, index) {
 }
 
 /**
- * Parses the parameters of a function, starting at its `(` or at the `<` of its type parameters
+ * Parses the type parameters of a snippet, starting at `<`
+ * @param {Parser} parser
+ * @param {number} index
+ * @returns {{ end: number }}
+ */
+export function parse_type_parameters_at(parser, index) {
+	return parse_at(parser, index, (p) => p.tsParseTypeParameters(p.tsParseConstModifier));
+}
+
+/**
+ * Parses the parameters of a function, starting at `(`
  * @param {Parser} parser
  * @param {number} index
  * @returns {{ params: Pattern[], end: number }}

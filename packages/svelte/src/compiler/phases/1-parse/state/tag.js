@@ -4,18 +4,21 @@
 import { walk } from 'zimmerframe';
 import * as e from '../../../errors.js';
 import { create_fragment, ExpressionMetadata } from '../../nodes.js';
-import { parse_each_expression_at, parse_parameters_at, parse_statement_at } from '../acorn.js';
+import {
+	parse_each_expression_at,
+	parse_parameters_at,
+	parse_statement_at,
+	parse_type_parameters_at
+} from '../acorn.js';
 import read_pattern from '../read/context.js';
 import read_expression, { get_loose_identifier } from '../read/expression.js';
-import { find_matching_bracket, match_bracket } from '../utils/bracket.js';
+import { find_matching_bracket } from '../utils/bracket.js';
 
 const regex_whitespace_with_closing_curly_brace = /\s*}/y;
 const regex_supported_declaration = /(?:let|const)\b/y;
 const regex_unsupported_declaration = /(?:var|interface|enum)\b/y;
 // `type` is a contextual keyword; this is just a shape hint, confirmed by parsing.
 const regex_maybe_type_declaration = /type\b/y;
-
-const pointy_bois = { '<': '>' };
 
 /** @param {Parser} parser */
 export default function tag(parser) {
@@ -427,29 +430,25 @@ function open(parser) {
 
 		parser.allow_whitespace();
 
-		const params_start = parser.index;
-
 		// snippets could have a generic signature, e.g. `#snippet foo<T>(...)`
 		/** @type {string | undefined} */
 		let type_params;
 
-		// if we match a generic opening
 		if (parser.ts && parser.match('<')) {
 			const start = parser.index;
-			const end = match_bracket(parser, start, pointy_bois);
+			const { end } = parse_type_parameters_at(parser, start);
 
 			type_params = parser.template.slice(start + 1, end - 1);
 
 			parser.index = end;
+			parser.allow_whitespace();
 		}
-
-		parser.allow_whitespace();
 
 		/** @type {Pattern[]} */
 		let parameters = [];
 
 		if (parser.eat('(', true, false)) {
-			const { params, end } = parse_parameters_at(parser, params_start);
+			const { params, end } = parse_parameters_at(parser, parser.index - 1);
 
 			parameters = params;
 			parser.index = end;
