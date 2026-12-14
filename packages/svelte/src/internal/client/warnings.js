@@ -99,12 +99,23 @@ export function event_handler_invalid(handler, suggestion) {
 }
 
 /**
- * Expected to find a hydratable with key `%key%` during hydration, but did not.
+ * In Svelte 6, `flushSync` will be a no-op while updates are being processed. Its callback will still run, but pending updates will not be flushed by this call. Using the `experimental.async` flag opts into this behaviour today
+ */
+export function flush_sync_ignored() {
+	if (DEV) {
+		console.warn(`%c[svelte] flush_sync_ignored\n%cIn Svelte 6, \`flushSync\` will be a no-op while updates are being processed. Its callback will still run, but pending updates will not be flushed by this call. Using the \`experimental.async\` flag opts into this behaviour today\nhttps://svelte.dev/e/flush_sync_ignored`, bold, normal);
+	} else {
+		console.warn(`https://svelte.dev/e/flush_sync_ignored`);
+	}
+}
+
+/**
+ * Expected to find a hydratable with key `%key%` during hydration, but did not
  * @param {string} key
  */
 export function hydratable_missing_but_expected(key) {
 	if (DEV) {
-		console.warn(`%c[svelte] hydratable_missing_but_expected\n%cExpected to find a hydratable with key \`${key}\` during hydration, but did not.\nhttps://svelte.dev/e/hydratable_missing_but_expected`, bold, normal);
+		console.warn(`%c[svelte] hydratable_missing_but_expected\n%cExpected to find a hydratable with key \`${key}\` during hydration, but did not\nhttps://svelte.dev/e/hydratable_missing_but_expected`, bold, normal);
 	} else {
 		console.warn(`https://svelte.dev/e/hydratable_missing_but_expected`);
 	}

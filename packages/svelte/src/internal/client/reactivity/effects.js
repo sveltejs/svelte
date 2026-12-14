@@ -26,6 +26,7 @@ import {
 	BLOCK_EFFECT,
 	ROOT_EFFECT,
 	EFFECT_TRANSPARENT,
+	EFFECT_OFFSCREEN,
 	DERIVED,
 	CLEAN,
 	EAGER_EFFECT,
@@ -45,7 +46,13 @@ import { DEV } from 'esm-env';
 import { define_property } from '../../shared/utils.js';
 import { get_next_sibling, remove_node, append_child } from '../dom/operations.js';
 import { component_context, dev_current_component_function, dev_stack } from '../context.js';
-import { Batch, collected_effects, set_teardown_context, teardown_context } from './batch.js';
+import {
+	Batch,
+	collected_effects,
+	enqueue_detached_root,
+	set_teardown_context,
+	teardown_context
+} from './batch.js';
 import { flatten } from './async.js';
 import { set_signal_status } from './status.js';
 import { push_renderer, current_renderer, pop_renderer } from '../custom-renderer/state.js';
@@ -486,11 +493,12 @@ export function execute_effect_teardown(effect) {
 /**
  * @param {Effect} signal
  * @param {boolean} remove_dom
+ * @param {Effect | null} after Only destroy children added after this effect
  * @returns {void}
  */
-export function destroy_effect_children(signal, remove_dom = false) {
-	var effect = signal.first;
-	signal.first = signal.last = null;
+export function destroy_effect_children(signal, remove_dom = false, after = null) {
+	var effect = after === null ? signal.first : after.next;
+	if (after === null) signal.first = signal.last = null;
 
 	while (effect !== null) {
 		abort_all(effect);
@@ -498,8 +506,8 @@ export function destroy_effect_children(signal, remove_dom = false) {
 		var next = effect.next;
 
 		if ((effect.f & ROOT_EFFECT) !== 0) {
-			// this is now an independent root
-			effect.parent = null;
+			if (after !== null) unlink_effect(effect);
+			detach_root_effect(effect);
 		} else {
 			destroy_effect(effect, remove_dom);
 		}
@@ -517,11 +525,28 @@ export function destroy_block_effect_children(signal) {
 
 	while (effect !== null) {
 		var next = effect.next;
-		if ((effect.f & BRANCH_EFFECT) === 0) {
+
+		if ((effect.f & ROOT_EFFECT) !== 0) {
+			// the block keeps its branches, so take the root out of the list
+			unlink_effect(effect);
+			detach_root_effect(effect);
+		} else if ((effect.f & BRANCH_EFFECT) === 0) {
 			destroy_effect(effect);
 		}
+
 		effect = next;
 	}
+}
+
+/**
+ * Turns a child root effect into an independent root when the effect it was
+ * created in is destroyed or re-run. If the root was already marked for the
+ * active traversal pass, enqueue it so this pass still traverses it.
+ * @param {Effect} effect
+ */
+function detach_root_effect(effect) {
+	effect.parent = effect.prev = effect.next = null;
+	enqueue_detached_root(effect);
 }
 
 /**
@@ -632,7 +657,8 @@ export function unlink_effect(effect) {
  * out of the DOM, because it might have transitions. Instead, we 'pause' it.
  * It stays around (in memory, and in the DOM) until outro transitions have
  * completed, and if the state change is reversed then we _resume_ it.
- * A paused effect does not update, and the DOM subtree becomes inert.
+ * The subtree is inert during the outro. If another batch needs it afterwards,
+ * it resumes updating offscreen without playing its intros.
  * @param {Effect} effect
  * @param {() => void} [callback]
  * @param {boolean} [destroy]
@@ -704,9 +730,9 @@ function pause_children(effect, transitions, local) {
 	while (child !== null) {
 		var sibling = child.next;
 
-		// If this child is a root effect, then it will become an independent root when its parent
-		// is destroyed, it should therefore not become inert nor partake in transitions.
-		if ((child.f & ROOT_EFFECT) === 0) {
+		// Root effects outlive their parent. Offscreen branches belong to other batches.
+		// Neither should become inert or take part in this outro.
+		if ((child.f & (ROOT_EFFECT | EFFECT_OFFSCREEN)) === 0) {
 			var transparent =
 				(child.f & EFFECT_TRANSPARENT) !== 0 ||
 				// If this is a branch effect without a block effect parent,
@@ -729,21 +755,22 @@ function pause_children(effect, transitions, local) {
  * @param {Effect} effect
  */
 export function resume_effect(effect) {
-	effect.f &= ~PAUSED;
-	resume_children(effect, true);
+	if ((effect.f & (PAUSED | INERT)) === 0) return;
+
+	// Offscreen branches resume reactivity immediately, but stay PAUSED until
+	// their controller puts them back onscreen and plays their intros.
+	var intro = (effect.f & EFFECT_OFFSCREEN) === 0;
+	if (intro) effect.f &= ~PAUSED;
+	resume_children(effect, true, intro);
 }
 
 /**
  * @param {Effect} effect
  * @param {boolean} local
+ * @param {boolean} intro
  */
-function resume_children(effect, local) {
-	// this subtree was paused for its own reasons (e.g. a block whose condition
-	// is still false) — its controller will resume or destroy it
-	if ((effect.f & PAUSED) !== 0) return;
-
-	if ((effect.f & INERT) === 0) return;
-	effect.f ^= INERT;
+function resume_children(effect, local, intro) {
+	effect.f &= ~INERT;
 
 	// If a dependency of this effect may have changed while it was paused,
 	// schedule the effect to update. we don't use `is_dirty`
@@ -765,13 +792,16 @@ function resume_children(effect, local) {
 		// TODO we don't need to call resume_children recursively with a linked list in place
 		// it's slightly more involved though as we have to account for `transparent` changing
 		// through the tree.
-		resume_children(child, transparent ? local : false);
+		// Independently paused subtrees are resumed by their own controller.
+		if ((child.f & (PAUSED | ROOT_EFFECT | EFFECT_OFFSCREEN)) === 0) {
+			resume_children(child, transparent ? local : false, intro);
+		}
 		child = sibling;
 	}
 
 	var t = effect.nodes && effect.nodes.t;
 
-	if (t !== null) {
+	if (intro && t !== null) {
 		for (const transition of t) {
 			if (transition.is_global || local) {
 				transition.in();
