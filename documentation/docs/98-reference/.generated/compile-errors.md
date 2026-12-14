@@ -779,12 +779,6 @@ Declaring or accessing a prop starting with `$$` is illegal (they are reserved f
 Cyclical dependency detected: %cycle%
 ```
 
-### render_tag_invalid_call_expression
-
-```
-Calling a snippet function using apply, bind or call is not allowed
-```
-
 ### render_tag_invalid_expression
 
 ```

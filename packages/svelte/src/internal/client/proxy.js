@@ -31,7 +31,7 @@ import * as e from './errors.js';
 import { tag } from './dev/tracing.js';
 import { get_error } from '../shared/dev.js';
 import { tracing_mode_flag } from '../flags/index.js';
-import { batch_values, teardown_context } from './reactivity/batch.js';
+import { batch_values, is_eager, teardown_context } from './reactivity/batch.js';
 
 // TODO move all regexes into shared module?
 const regex_is_valid_identifier = /^[a-zA-Z_$][a-zA-Z_$0-9]*$/;
@@ -54,7 +54,7 @@ function batch_value(source) {
  */
 function observed_value(source) {
 	var entry =
-		is_destroying_effect && source.wv <= teardown_version
+		is_destroying_effect && !is_eager && source.wv <= teardown_version
 			? teardown_context?.reverted_values.get(source)
 			: undefined;
 
