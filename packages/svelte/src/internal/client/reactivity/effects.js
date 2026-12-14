@@ -45,7 +45,13 @@ import { DEV } from 'esm-env';
 import { define_property } from '../../shared/utils.js';
 import { get_next_sibling, remove_node, append_child } from '../dom/operations.js';
 import { component_context, dev_current_component_function, dev_stack } from '../context.js';
-import { Batch, collected_effects, set_teardown_context, teardown_context } from './batch.js';
+import {
+	Batch,
+	collected_effects,
+	enqueue_detached_root,
+	set_teardown_context,
+	teardown_context
+} from './batch.js';
 import { flatten } from './async.js';
 import { set_signal_status } from './status.js';
 import { push_renderer, current_renderer, pop_renderer } from '../custom-renderer/state.js';
@@ -498,8 +504,7 @@ export function destroy_effect_children(signal, remove_dom = false) {
 		var next = effect.next;
 
 		if ((effect.f & ROOT_EFFECT) !== 0) {
-			// this is now an independent root
-			effect.parent = null;
+			detach_root_effect(effect);
 		} else {
 			destroy_effect(effect, remove_dom);
 		}
@@ -517,11 +522,28 @@ export function destroy_block_effect_children(signal) {
 
 	while (effect !== null) {
 		var next = effect.next;
-		if ((effect.f & BRANCH_EFFECT) === 0) {
+
+		if ((effect.f & ROOT_EFFECT) !== 0) {
+			// the block keeps its branches, so take the root out of the list
+			unlink_effect(effect);
+			detach_root_effect(effect);
+		} else if ((effect.f & BRANCH_EFFECT) === 0) {
 			destroy_effect(effect);
 		}
+
 		effect = next;
 	}
+}
+
+/**
+ * Turns a child root effect into an independent root when the effect it was
+ * created in is destroyed or re-run. If the root was already marked for the
+ * active traversal pass, enqueue it so this pass still traverses it.
+ * @param {Effect} effect
+ */
+function detach_root_effect(effect) {
+	effect.parent = effect.prev = effect.next = null;
+	enqueue_detached_root(effect);
 }
 
 /**
