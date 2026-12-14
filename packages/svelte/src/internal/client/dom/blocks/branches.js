@@ -229,6 +229,10 @@ export class BranchManager {
 
 		this.#batches.set(batch, key);
 
+		if (hydrating) {
+			this.anchor = hydrate_node;
+		}
+
 		// A block created during traversal can be inside an offscreen branch. Even on
 		// its first run, keep its selection until the batch commits or is discarded.
 		if (defer || (async_mode_flag && batch?.started)) {
@@ -251,10 +255,6 @@ export class BranchManager {
 			batch.oncommit(this.#commit);
 			batch.ondiscard(this.#discard);
 		} else {
-			if (hydrating) {
-				this.anchor = hydrate_node;
-			}
-
 			this.#commit(batch);
 
 			// Sync mode only (remove once non-async mode is removed): an earlier eager block run
