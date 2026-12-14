@@ -500,9 +500,12 @@ export function each(node, flags, get_collection, get_key, render_fn, fallback_f
 			pending.set(batch, keys);
 
 			if (defer) {
-				for (const [key, item] of items) {
-					if (!keys.has(key)) {
-						batch.skip_effect(item.e);
+				// Every selected key is in `items`, so equal sizes mean there's nothing to skip.
+				if (items.size !== keys.size) {
+					for (const [key, item] of items) {
+						if (!keys.has(key)) {
+							batch.skip_effect(item.e);
+						}
 					}
 				}
 
