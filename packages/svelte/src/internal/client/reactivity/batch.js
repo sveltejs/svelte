@@ -421,10 +421,15 @@ export class Batch {
 		if (this.#skipped_branches.has(effect)) return true;
 		if (this.#unskipped_branches.has(effect)) return false;
 
-		return (
-			(effect.f & EFFECT_OFFSCREEN) !== 0 ||
-			this.folded.some((batch) => batch.#skipped_branches.has(effect))
-		);
+		if ((effect.f & EFFECT_OFFSCREEN) !== 0) return true;
+
+		for (var i = this.folded.length - 1; i >= 0; i--) {
+			var batch = this.folded[i];
+			if (batch.#skipped_branches.has(effect)) return true;
+			if (batch.#unskipped_branches.has(effect)) return false;
+		}
+
+		return false;
 	}
 
 	/**
