@@ -3,7 +3,7 @@ import { compile } from 'svelte/compiler';
 import { render } from 'svelte/server';
 import type { Component } from 'svelte';
 import * as server_internal from '../../src/internal/server/index.js';
-import { getContext } from '../../src/internal/server/context.js';
+import { getContext, setContext } from '../../src/internal/server/context.js';
 import { disable_async_mode_flag, enable_async_mode_flag } from '../../src/internal/flags/index.js';
 
 function deferred<T = void>() {
@@ -78,6 +78,50 @@ describe('concurrent SSR context isolation', () => {
 
 		const result = render(Component, { props: { fail }, context: new Map([['key', 'boom']]) });
 		await expect(Promise.resolve(result)).rejects.toThrow('boom');
+		await expect(read).rejects.toThrow('lifecycle_outside_component');
+	});
+
+	test('clears restored context when an instance script tries to set context after an await', async () => {
+		const Component = compile_server_component(
+			'LateContext',
+			`
+			<script>
+				let { fail } = $props();
+				fail(await 0);
+			</script>
+			`
+		);
+
+		let read!: Promise<unknown>;
+		function fail() {
+			read = Promise.resolve().then(() => getContext('key'));
+			setContext('key', 'too late');
+		}
+
+		const result = render(Component, { props: { fail } });
+		await expect(Promise.resolve(result)).rejects.toThrow('set_context_after_init');
+		await expect(read).rejects.toThrow('lifecycle_outside_component');
+	});
+
+	test('does not restore context before an implicit for-await suspension', async () => {
+		const Component = compile_server_component(
+			'ForAwait',
+			`
+			<script>
+				let { iterable } = $props();
+				for await (const value of iterable(await 0)) {}
+			</script>
+			`
+		);
+
+		let read!: Promise<unknown>;
+		function iterable() {
+			read = Promise.resolve().then(() => getContext('key'));
+			return [];
+		}
+
+		const result = render(Component, { props: { iterable } });
+		await result;
 		await expect(read).rejects.toThrow('lifecycle_outside_component');
 	});
 

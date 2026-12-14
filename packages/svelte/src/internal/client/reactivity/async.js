@@ -190,7 +190,17 @@ export async function save(value) {
 	// the context restored by an earlier `save` in this expression must not
 	// outlive the synchronous segment that is about to end at this `await`
 	unsave();
-	var resolved = await promise;
+
+	try {
+		var resolved = await promise;
+	} catch (error) {
+		// Restore context in the caller's continuation, before its catch/finally runs.
+		return () => {
+			restore();
+			restored = true;
+			throw error;
+		};
+	}
 
 	return () => {
 		restore();

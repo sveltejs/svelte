@@ -237,8 +237,11 @@ export class Renderer {
 		let promise = Promise.resolve(with_ssr_context(context, thunks[0]));
 		const promises = [promise];
 
-		if (context !== null && thunks.length > 1) {
-			// the remaining thunks run after an `await`, by which point it is too late to set context
+		if (
+			context !== null &&
+			(thunks.length > 1 || (context.r === this && this.#is_component_body))
+		) {
+			// Later thunks and continuations within the first thunk run after initialization.
 			context.i = true;
 		}
 
