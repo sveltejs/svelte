@@ -36,7 +36,8 @@ import {
 	get_view_check,
 	set_view_check,
 	derived_checks,
-	get_live_effect
+	get_live_effect,
+	is_destroyed
 } from '../runtime.js';
 import { equals, safe_equals } from './equality.js';
 import * as e from '../errors.js';
@@ -498,12 +499,12 @@ export function update_derived(signal) {
 
 	if (!is_dirty(derived)) return;
 
-	var owner = get_live_effect(derived);
 	var records = view_batch?.records;
 	var record = records?.get(derived);
+	var owner = record === undefined ? null : get_live_effect(derived);
 
 	if (record !== undefined && is_current(record.deps, record.dv, owner)) {
-		if (owner !== null && (owner.f & DESTROYED) !== 0) return;
+		if (is_destroyed(owner)) return;
 		/** @type {Map<Reaction, BatchRecord>} */ (records).delete(derived);
 		promote_record(derived, record);
 	} else {
@@ -567,7 +568,7 @@ export function get_view(derived) {
 		entry = /** @type {DerivedRecord | undefined} */ (batch.records?.get(derived)) ?? derived;
 	}
 
-	if (owner !== null && (owner.f & DESTROYED) !== 0) return entry;
+	if (is_destroyed(owner)) return entry;
 
 	if ((derived.f & CONNECTED) !== 0) {
 		cache.set(derived, entry);

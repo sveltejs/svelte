@@ -283,7 +283,7 @@ export function is_current(deps, dv, owner = null) {
 
 			// A dependency can throw into a boundary that destroys the owner. The result
 			// of this check will be discarded, so don't evaluate the rest of the graph.
-			if (owner !== null && (owner.f & DESTROYED) !== 0) return true;
+			if (is_destroyed(owner)) return true;
 
 			if (version !== dv[i]) return false;
 		}
@@ -315,7 +315,7 @@ export function is_current(deps, dv, owner = null) {
 export function changed_since(deps, wv, owner = null, unchanged = null) {
 	if (deps !== null) {
 		for (var i = 0; i < deps.length; i++) {
-			if (owner !== null && (owner.f & DESTROYED) !== 0) return false;
+			if (is_destroyed(owner)) return false;
 
 			var dep = deps[i];
 
@@ -334,7 +334,7 @@ export function changed_since(deps, wv, owner = null, unchanged = null) {
 				run = get_view(/** @type {Derived} */ (dep));
 			}
 
-			if (owner !== null && (owner.f & DESTROYED) !== 0) return false;
+			if (is_destroyed(owner)) return false;
 
 			// (an equal value keeps its version, so a derived whose value didn't change since doesn't count either)
 			if (run.wv > wv) {
@@ -384,7 +384,12 @@ export function get_live_effect(reaction) {
 			? /** @type {Derived} */ (reaction).parent
 			: /** @type {Effect} */ (reaction);
 
-	return effect !== null && (effect.f & DESTROYED) !== 0 ? null : effect;
+	return is_destroyed(effect) ? null : effect;
+}
+
+/** @param {Effect | null} effect */
+export function is_destroyed(effect) {
+	return effect !== null && (effect.f & DESTROYED) !== 0;
 }
 
 /**
@@ -402,14 +407,14 @@ export function is_dirty(reaction) {
 		return false;
 	}
 
+	if ((flags & (DIRTY | ASSIGNED)) === DIRTY) return true;
+
 	var owner = get_live_effect(reaction);
 
 	if ((flags & ASSIGNED) !== 0) {
 		// A value assigned to a derived holds until one of its dependencies is written after it, which its flags
 		// can't tell: writes that don't change the real world (e.g. those of a fork) mark the derived, too
 		if (changed_since(reaction.deps, reaction.wv, owner)) return true;
-	} else if ((flags & DIRTY) !== 0) {
-		return true;
 	} else {
 		var run = run_of(reaction);
 		var deps = run.deps;
@@ -437,14 +442,14 @@ export function is_dirty(reaction) {
 			}
 
 			if (!is_current(deps, dv, owner)) return true;
-			if (owner !== null && (owner.f & DESTROYED) !== 0) return false;
 
 			// A write may have invalidated dependencies we already visited. Clearing the
 			// memo alone wouldn't stop this in-flight check from adding a stale result.
 			if (
 				checking &&
 				(flags & (CONNECTED | DERIVED)) === DERIVED &&
-				checks_version === derived_checks_version
+				checks_version === derived_checks_version &&
+				!is_destroyed(owner)
 			) {
 				// The memo may have been allocated while checking a dependency. Disconnected
 				// deriveds must stay MAYBE_DIRTY, but need not be checked once per path.
@@ -455,7 +460,7 @@ export function is_dirty(reaction) {
 		}
 	}
 
-	if (owner !== null && (owner.f & DESTROYED) !== 0) return false;
+	if (is_destroyed(owner)) return false;
 
 	if ((flags & CONNECTED) !== 0) {
 		set_signal_status(reaction, CLEAN);
