@@ -1518,6 +1518,23 @@ export class Batch {
 	}
 
 	/**
+	 * Run in this batch's view without changing the caller's read context.
+	 * The current batch is left intact, just as with `ensure()` — writes and newly
+	 * created effects still need to be flushed after returning to the caller.
+	 * @template T
+	 * @param {() => T} fn
+	 * @returns {T}
+	 */
+	with_view(fn) {
+		if (view_batch === this) return fn();
+
+		return in_real_world(() => {
+			this.activate();
+			return fn();
+		});
+	}
+
+	/**
 	 * The record of `reaction` in this batch's view of the world, i.e. that of this batch
 	 * or of the (earlier) batches whose changes it includes, if any
 	 * @param {Reaction} reaction
