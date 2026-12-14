@@ -1,10 +1,10 @@
-/** @import { ArrowFunctionExpression, Expression, Identifier, Pattern, VariableDeclaration } from 'estree' */
+/** @import { Expression, Identifier, Pattern, VariableDeclaration } from 'estree' */
 /** @import { AST } from '#compiler' */
 /** @import { Parser } from '../index.js' */
 import { walk } from 'zimmerframe';
 import * as e from '../../../errors.js';
 import { create_fragment, ExpressionMetadata } from '../../nodes.js';
-import { parse_expression_at, parse_statement_at } from '../acorn.js';
+import { parse_parameters_at, parse_statement_at } from '../acorn.js';
 import read_pattern from '../read/context.js';
 import read_expression, { get_loose_identifier } from '../read/expression.js';
 import { find_matching_bracket, match_bracket } from '../utils/bracket.js';
@@ -90,7 +90,7 @@ function read_declaration(parser) {
 	/** @type {import('estree').Statement | import('estree').VariableDeclaration} */
 	let declaration;
 	try {
-		declaration = parse_statement_at(parser, parser.template, start);
+		declaration = parse_statement_at(parser, start);
 	} catch (error) {
 		if (!parser.loose) throw error;
 
@@ -145,6 +145,15 @@ function read_declaration(parser) {
 	parser.eat('}', true);
 
 	return declaration;
+}
+
+/**
+ * Forgets the comments from `index` onwards, for when the parser goes back to read it again
+ * @param {Parser} parser
+ * @param {number} index
+ */
+function discard_comments({ root: { comments } }, index) {
+	while (comments.length > 0 && comments[comments.length - 1].start >= index) comments.pop();
 }
 
 /** @param {Parser} parser */
@@ -213,6 +222,7 @@ function open(parser) {
 
 				// @ts-expect-error parser.template is meant to be readonly, this is a special case
 				parser.template = template.slice(0, end);
+				discard_comments(parser, parser.index);
 			}
 		}
 
@@ -254,6 +264,7 @@ function open(parser) {
 				while (parser.template.slice(end, end + 2) !== 'as') end -= 1;
 
 				parser.index = end;
+				discard_comments(parser, end);
 			}
 		}
 
@@ -473,29 +484,15 @@ function open(parser) {
 
 		parser.allow_whitespace();
 
-		const matched = parser.eat('(', true, false);
+		/** @type {Pattern[]} */
+		let parameters = [];
 
-		if (matched) {
-			let parentheses = 1;
+		if (parser.eat('(', true, false)) {
+			const { params, end } = parse_parameters_at(parser, params_start);
 
-			while (parser.index < parser.template.length && (!parser.match(')') || parentheses !== 1)) {
-				if (parser.match('(')) parentheses++;
-				if (parser.match(')')) parentheses--;
-				parser.index += 1;
-			}
-
-			parser.eat(')', true);
+			parameters = params;
+			parser.index = end;
 		}
-
-		let function_expression = matched
-			? /** @type {ArrowFunctionExpression} */ (
-					parse_expression_at(
-						parser,
-						parser.template.slice(0, parser.index) + ' => {}',
-						params_start
-					)
-				)
-			: { params: [] };
 
 		parser.allow_whitespace();
 		parser.eat('}', true);
@@ -507,7 +504,7 @@ function open(parser) {
 			end: -1,
 			expression: id,
 			typeParams: type_params,
-			parameters: function_expression.params,
+			parameters,
 			body: create_fragment(),
 			metadata: {
 				can_hoist: false,

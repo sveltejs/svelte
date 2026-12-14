@@ -39,7 +39,7 @@ export default function read_expression(parser, opening_token, disallow_loose) {
 	if (simple) return simple;
 
 	try {
-		const node = parse_expression_at(parser, parser.template, parser.index);
+		const node = parse_expression_at(parser, parser.index);
 
 		let index = /** @type {number} */ (node.end);
 

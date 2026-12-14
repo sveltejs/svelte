@@ -1,4 +1,4 @@
-/** @import { Comment, Program, Statement } from 'estree' */
+/** @import { Comment, Pattern, Program, Statement } from 'estree' */
 /** @import { AST } from '#compiler' */
 /** @import { Parser } from './index.js' */
 import * as acorn from 'acorn';
@@ -6,6 +6,7 @@ import { walk } from 'zimmerframe';
 import { tsPlugin } from '@sveltejs/acorn-typescript';
 import * as e from '../../errors.js';
 import { locator } from '../../state.js';
+import { extract_identifiers } from '../../utils/ast.js';
 
 const JSParser = acorn.Parser;
 const TSParser = JSParser.extend(tsPlugin());
@@ -75,17 +76,20 @@ export function parse(source, comments, typescript, is_script, index = 0) {
 
 /**
  * @param {Parser} parser
- * @param {string} source
  * @param {number} index
  * @returns {acorn.Expression & { leadingComments?: CommentWithLocation[]; trailingComments?: CommentWithLocation[]; }}
  */
-export function parse_expression_at(parser, source, index) {
+export function parse_expression_at(parser, index) {
 	const acorn = parser.ts ? TSParser : JSParser;
 
-	const { onComment, add_comments } = get_comment_handlers(source, parser.root.comments, index);
+	const { onComment, add_comments } = get_comment_handlers(
+		parser.template,
+		parser.root.comments,
+		index
+	);
 
 	try {
-		const ast = acorn.parseExpressionAt(source, index, {
+		const ast = acorn.parseExpressionAt(parser.template, index, {
 			onComment,
 			sourceType: 'module',
 			ecmaVersion: 16,
@@ -104,17 +108,78 @@ export function parse_expression_at(parser, source, index) {
 
 /**
  * @param {Parser} parser
- * @param {string} source
  * @param {number} index
  * @returns {Statement}
  */
-export function parse_statement_at(parser, source, index) {
-	// cast to `any`: acorn's Parser constructor and parseStatement/nextToken aren't in its public types
+export function parse_statement_at(parser, index) {
+	return parse_at(parser, index, (p) => p.parseStatement(null, true, Object.create(null)));
+}
+
+/**
+ * Parses a destructuring pattern, without its type annotation
+ * @param {Parser} parser
+ * @param {number} index
+ * @returns {Pattern & { end: number }}
+ */
+export function parse_pattern_at(parser, index) {
+	return parse_at(parser, index, (p) => {
+		const node = p.parseBindingAtom();
+		p.checkLValPattern(node);
+		check_bindings(p, [node]);
+		return node;
+	});
+}
+
+/**
+ * Parses a type annotation, starting at its `:`
+ * @param {Parser} parser
+ * @param {number} index
+ * @returns {{ typeAnnotation: any, end: number }}
+ */
+export function parse_type_annotation_at(parser, index) {
+	return parse_at(parser, index, (p) => p.tsParseTypeAnnotation());
+}
+
+/**
+ * Parses the parameters of a function, starting at its `(` or at the `<` of its type parameters
+ * @param {Parser} parser
+ * @param {number} index
+ * @returns {{ params: Pattern[], end: number }}
+ */
+export function parse_parameters_at(parser, index) {
+	return parse_at(parser, index, (p) => {
+		const node = p.startNode();
+		p.parseFunctionParams(node);
+		p.checkParams(node, false);
+		check_bindings(p, node.params);
+		return p.finishNode(node, 'ArrowFunctionExpression');
+	});
+}
+
+/**
+ * acorn-typescript lets any binding be called `this`, not just the first parameter of a function
+ * @param {any} p
+ * @param {Pattern[]} patterns
+ */
+function check_bindings(p, patterns) {
+	for (const { name, start } of /** @type {any[]} */ (patterns.flatMap(extract_identifiers))) {
+		if (name === 'this') p.raise(start, `Unexpected keyword 'this'`);
+	}
+}
+
+/**
+ * This is like `parseExpressionAt`, but for everything else acorn can read
+ * @param {Parser} parser
+ * @param {number} index
+ * @param {(p: any) => any} read `any`, because acorn's parse methods aren't in its public types
+ */
+function parse_at(parser, index, read) {
 	const acorn = /** @type {any} */ (parser.ts ? TSParser : JSParser);
+	const source = parser.template;
+
 	const { onComment, add_comments } = get_comment_handlers(source, parser.root.comments, index);
 
 	try {
-		// This is like parseExpressionAt but for statements
 		const p = new acorn(
 			{
 				onComment,
@@ -127,11 +192,11 @@ export function parse_statement_at(parser, source, index) {
 			index
 		);
 		p.nextToken();
-		const statement = /** @type {Statement} */ (p.parseStatement(null, true, Object.create(null)));
-		add_comments(/** @type {acorn.Node} */ (statement));
-		return statement;
+		const node = read(p);
+		add_comments(node);
+		return node;
 	} catch (err) {
-		// A statement that runs to the end of the source (e.g. an unterminated declaration tag)
+		// Something that runs to the end of the source (e.g. an unterminated declaration tag)
 		// is an EOF, not a stray token; preserve the friendlier `unexpected_eof` diagnostic.
 		if (/** @type {any} */ (err).pos === source.length) e.unexpected_eof(source.length);
 		handle_parse_error(err);

@@ -1,0 +1,1238 @@
+{
+	"css": null,
+	"js": [],
+	"start": 0,
+	"end": 302,
+	"type": "Root",
+	"fragment": {
+		"type": "Fragment",
+		"nodes": [
+			{
+				"type": "Text",
+				"start": 27,
+				"end": 29,
+				"raw": "\n\n",
+				"data": "\n\n"
+			},
+			{
+				"type": "EachBlock",
+				"start": 29,
+				"end": 151,
+				"expression": {
+					"type": "Identifier",
+					"start": 36,
+					"end": 41,
+					"loc": {
+						"start": {
+							"line": 3,
+							"column": 7
+						},
+						"end": {
+							"line": 3,
+							"column": 12
+						}
+					},
+					"name": "items"
+				},
+				"body": {
+					"type": "Fragment",
+					"nodes": [
+						{
+							"type": "Text",
+							"start": 99,
+							"end": 101,
+							"raw": "\n\t",
+							"data": "\n\t"
+						},
+						{
+							"type": "ConstTag",
+							"start": 101,
+							"end": 138,
+							"declaration": {
+								"type": "VariableDeclaration",
+								"kind": "const",
+								"declarations": [
+									{
+										"type": "VariableDeclarator",
+										"id": {
+											"type": "ArrayPattern",
+											"start": 109,
+											"end": 133,
+											"loc": {
+												"start": {
+													"line": 4,
+													"column": 9
+												},
+												"end": {
+													"line": 4,
+													"column": 22
+												}
+											},
+											"elements": [
+												{
+													"type": "AssignmentPattern",
+													"start": 110,
+													"end": 121,
+													"loc": {
+														"start": {
+															"line": 4,
+															"column": 10
+														},
+														"end": {
+															"line": 4,
+															"column": 21
+														}
+													},
+													"left": {
+														"type": "Identifier",
+														"start": 110,
+														"end": 111,
+														"loc": {
+															"start": {
+																"line": 4,
+																"column": 10
+															},
+															"end": {
+																"line": 4,
+																"column": 11
+															}
+														},
+														"name": "c"
+													},
+													"right": {
+														"type": "Literal",
+														"start": 114,
+														"end": 121,
+														"loc": {
+															"start": {
+																"line": 4,
+																"column": 14
+															},
+															"end": {
+																"line": 4,
+																"column": 21
+															}
+														},
+														"value": {},
+														"raw": "/[\\]}]/",
+														"regex": {
+															"pattern": "[\\]}]",
+															"flags": ""
+														}
+													}
+												}
+											],
+											"typeAnnotation": {
+												"type": "TSTypeAnnotation",
+												"start": 122,
+												"end": 133,
+												"typeAnnotation": {
+													"type": "TSTupleType",
+													"start": 124,
+													"end": 133,
+													"loc": {
+														"start": {
+															"line": 4,
+															"column": 24
+														},
+														"end": {
+															"line": 4,
+															"column": 33
+														}
+													},
+													"elementTypes": [
+														{
+															"type": "TSOptionalType",
+															"start": 125,
+															"end": 132,
+															"loc": {
+																"start": {
+																	"line": 4,
+																	"column": 25
+																},
+																"end": {
+																	"line": 4,
+																	"column": 32
+																}
+															},
+															"typeAnnotation": {
+																"type": "TSTypeReference",
+																"start": 125,
+																"end": 131,
+																"loc": {
+																	"start": {
+																		"line": 4,
+																		"column": 25
+																	},
+																	"end": {
+																		"line": 4,
+																		"column": 31
+																	}
+																},
+																"typeName": {
+																	"type": "Identifier",
+																	"start": 125,
+																	"end": 131,
+																	"loc": {
+																		"start": {
+																			"line": 4,
+																			"column": 25
+																		},
+																		"end": {
+																			"line": 4,
+																			"column": 31
+																		}
+																	},
+																	"name": "RegExp"
+																}
+															}
+														}
+													]
+												}
+											}
+										},
+										"init": {
+											"type": "Identifier",
+											"start": 136,
+											"end": 137,
+											"loc": {
+												"start": {
+													"line": 4,
+													"column": 36
+												},
+												"end": {
+													"line": 4,
+													"column": 37
+												}
+											},
+											"name": "b"
+										},
+										"start": 109,
+										"end": 137
+									}
+								],
+								"start": 103,
+								"end": 137
+							}
+						},
+						{
+							"type": "Text",
+							"start": 138,
+							"end": 140,
+							"raw": "\n\t",
+							"data": "\n\t"
+						},
+						{
+							"type": "ExpressionTag",
+							"start": 140,
+							"end": 143,
+							"expression": {
+								"type": "Identifier",
+								"start": 141,
+								"end": 142,
+								"loc": {
+									"start": {
+										"line": 5,
+										"column": 2
+									},
+									"end": {
+										"line": 5,
+										"column": 3
+									}
+								},
+								"name": "c"
+							}
+						},
+						{
+							"type": "Text",
+							"start": 143,
+							"end": 144,
+							"raw": "\n",
+							"data": "\n"
+						}
+					]
+				},
+				"context": {
+					"type": "ObjectPattern",
+					"start": 45,
+					"end": 91,
+					"loc": {
+						"start": {
+							"line": 3,
+							"column": 16
+						},
+						"end": {
+							"line": 3,
+							"column": 38
+						}
+					},
+					"properties": [
+						{
+							"type": "Property",
+							"start": 47,
+							"end": 48,
+							"loc": {
+								"start": {
+									"line": 3,
+									"column": 18
+								},
+								"end": {
+									"line": 3,
+									"column": 19
+								}
+							},
+							"method": false,
+							"shorthand": true,
+							"computed": false,
+							"key": {
+								"type": "Identifier",
+								"start": 47,
+								"end": 48,
+								"loc": {
+									"start": {
+										"line": 3,
+										"column": 18
+									},
+									"end": {
+										"line": 3,
+										"column": 19
+									}
+								},
+								"name": "a"
+							},
+							"value": {
+								"type": "Identifier",
+								"start": 47,
+								"end": 48,
+								"loc": {
+									"start": {
+										"line": 3,
+										"column": 18
+									},
+									"end": {
+										"line": 3,
+										"column": 19
+									}
+								},
+								"name": "a"
+							},
+							"kind": "init",
+							"trailingComments": [
+								{
+									"type": "Block",
+									"value": " } ",
+									"start": 49,
+									"end": 56
+								}
+							]
+						},
+						{
+							"type": "Property",
+							"start": 58,
+							"end": 65,
+							"loc": {
+								"start": {
+									"line": 3,
+									"column": 29
+								},
+								"end": {
+									"line": 3,
+									"column": 36
+								}
+							},
+							"method": false,
+							"shorthand": true,
+							"computed": false,
+							"key": {
+								"type": "Identifier",
+								"start": 58,
+								"end": 59,
+								"loc": {
+									"start": {
+										"line": 3,
+										"column": 29
+									},
+									"end": {
+										"line": 3,
+										"column": 30
+									}
+								},
+								"name": "b"
+							},
+							"value": {
+								"type": "AssignmentPattern",
+								"start": 58,
+								"end": 65,
+								"loc": {
+									"start": {
+										"line": 3,
+										"column": 29
+									},
+									"end": {
+										"line": 3,
+										"column": 36
+									}
+								},
+								"left": {
+									"type": "Identifier",
+									"start": 58,
+									"end": 59,
+									"loc": {
+										"start": {
+											"line": 3,
+											"column": 29
+										},
+										"end": {
+											"line": 3,
+											"column": 30
+										}
+									},
+									"name": "b"
+								},
+								"right": {
+									"type": "Literal",
+									"start": 62,
+									"end": 65,
+									"loc": {
+										"start": {
+											"line": 3,
+											"column": 33
+										},
+										"end": {
+											"line": 3,
+											"column": 36
+										}
+									},
+									"value": "}",
+									"raw": "'}'"
+								}
+							},
+							"kind": "init"
+						}
+					],
+					"typeAnnotation": {
+						"type": "TSTypeAnnotation",
+						"start": 67,
+						"end": 91,
+						"typeAnnotation": {
+							"type": "TSTypeLiteral",
+							"start": 69,
+							"end": 91,
+							"loc": {
+								"start": {
+									"line": 3,
+									"column": 40
+								},
+								"end": {
+									"line": 3,
+									"column": 62
+								}
+							},
+							"members": [
+								{
+									"type": "TSPropertySignature",
+									"start": 71,
+									"end": 81,
+									"loc": {
+										"start": {
+											"line": 3,
+											"column": 42
+										},
+										"end": {
+											"line": 3,
+											"column": 52
+										}
+									},
+									"computed": false,
+									"key": {
+										"type": "Identifier",
+										"start": 71,
+										"end": 72,
+										"loc": {
+											"start": {
+												"line": 3,
+												"column": 42
+											},
+											"end": {
+												"line": 3,
+												"column": 43
+											}
+										},
+										"name": "a"
+									},
+									"typeAnnotation": {
+										"type": "TSTypeAnnotation",
+										"start": 72,
+										"end": 80,
+										"loc": {
+											"start": {
+												"line": 3,
+												"column": 43
+											},
+											"end": {
+												"line": 3,
+												"column": 51
+											}
+										},
+										"typeAnnotation": {
+											"type": "TSStringKeyword",
+											"start": 74,
+											"end": 80,
+											"loc": {
+												"start": {
+													"line": 3,
+													"column": 45
+												},
+												"end": {
+													"line": 3,
+													"column": 51
+												}
+											}
+										}
+									}
+								},
+								{
+									"type": "TSPropertySignature",
+									"start": 82,
+									"end": 89,
+									"loc": {
+										"start": {
+											"line": 3,
+											"column": 53
+										},
+										"end": {
+											"line": 3,
+											"column": 60
+										}
+									},
+									"computed": false,
+									"key": {
+										"type": "Identifier",
+										"start": 82,
+										"end": 83,
+										"loc": {
+											"start": {
+												"line": 3,
+												"column": 53
+											},
+											"end": {
+												"line": 3,
+												"column": 54
+											}
+										},
+										"name": "b"
+									},
+									"optional": true,
+									"typeAnnotation": {
+										"type": "TSTypeAnnotation",
+										"start": 84,
+										"end": 89,
+										"loc": {
+											"start": {
+												"line": 3,
+												"column": 55
+											},
+											"end": {
+												"line": 3,
+												"column": 60
+											}
+										},
+										"typeAnnotation": {
+											"type": "TSLiteralType",
+											"start": 86,
+											"end": 89,
+											"loc": {
+												"start": {
+													"line": 3,
+													"column": 57
+												},
+												"end": {
+													"line": 3,
+													"column": 60
+												}
+											},
+											"literal": {
+												"type": "Literal",
+												"start": 86,
+												"end": 89,
+												"loc": {
+													"start": {
+														"line": 3,
+														"column": 57
+													},
+													"end": {
+														"line": 3,
+														"column": 60
+													}
+												},
+												"value": "}",
+												"raw": "'}'"
+											}
+										}
+									}
+								}
+							]
+						}
+					}
+				},
+				"index": "i",
+				"key": {
+					"type": "Identifier",
+					"start": 96,
+					"end": 97,
+					"loc": {
+						"start": {
+							"line": 3,
+							"column": 67
+						},
+						"end": {
+							"line": 3,
+							"column": 68
+						}
+					},
+					"name": "a"
+				}
+			},
+			{
+				"type": "Text",
+				"start": 151,
+				"end": 153,
+				"raw": "\n\n",
+				"data": "\n\n"
+			},
+			{
+				"type": "AwaitBlock",
+				"start": 153,
+				"end": 200,
+				"expression": {
+					"type": "Identifier",
+					"start": 161,
+					"end": 168,
+					"loc": {
+						"start": {
+							"line": 8,
+							"column": 8
+						},
+						"end": {
+							"line": 8,
+							"column": 15
+						}
+					},
+					"name": "promise"
+				},
+				"value": {
+					"type": "ObjectPattern",
+					"start": 174,
+					"end": 185,
+					"loc": {
+						"start": {
+							"line": 8,
+							"column": 21
+						},
+						"end": {
+							"line": 8,
+							"column": 32
+						}
+					},
+					"properties": [
+						{
+							"type": "Property",
+							"start": 176,
+							"end": 183,
+							"loc": {
+								"start": {
+									"line": 8,
+									"column": 23
+								},
+								"end": {
+									"line": 8,
+									"column": 30
+								}
+							},
+							"method": false,
+							"shorthand": true,
+							"computed": false,
+							"key": {
+								"type": "Identifier",
+								"start": 176,
+								"end": 177,
+								"loc": {
+									"start": {
+										"line": 8,
+										"column": 23
+									},
+									"end": {
+										"line": 8,
+										"column": 24
+									}
+								},
+								"name": "d"
+							},
+							"value": {
+								"type": "AssignmentPattern",
+								"start": 176,
+								"end": 183,
+								"loc": {
+									"start": {
+										"line": 8,
+										"column": 23
+									},
+									"end": {
+										"line": 8,
+										"column": 30
+									}
+								},
+								"left": {
+									"type": "Identifier",
+									"start": 176,
+									"end": 177,
+									"loc": {
+										"start": {
+											"line": 8,
+											"column": 23
+										},
+										"end": {
+											"line": 8,
+											"column": 24
+										}
+									},
+									"name": "d"
+								},
+								"right": {
+									"type": "TemplateLiteral",
+									"start": 180,
+									"end": 183,
+									"loc": {
+										"start": {
+											"line": 8,
+											"column": 27
+										},
+										"end": {
+											"line": 8,
+											"column": 30
+										}
+									},
+									"expressions": [],
+									"quasis": [
+										{
+											"type": "TemplateElement",
+											"start": 181,
+											"end": 182,
+											"loc": {
+												"start": {
+													"line": 8,
+													"column": 28
+												},
+												"end": {
+													"line": 8,
+													"column": 29
+												}
+											},
+											"value": {
+												"raw": "}",
+												"cooked": "}"
+											},
+											"tail": true
+										}
+									]
+								}
+							},
+							"kind": "init"
+						}
+					]
+				},
+				"error": null,
+				"pending": null,
+				"then": {
+					"type": "Fragment",
+					"nodes": [
+						{
+							"type": "Text",
+							"start": 186,
+							"end": 188,
+							"raw": "\n\t",
+							"data": "\n\t"
+						},
+						{
+							"type": "ExpressionTag",
+							"start": 188,
+							"end": 191,
+							"expression": {
+								"type": "Identifier",
+								"start": 189,
+								"end": 190,
+								"loc": {
+									"start": {
+										"line": 9,
+										"column": 2
+									},
+									"end": {
+										"line": 9,
+										"column": 3
+									}
+								},
+								"name": "d"
+							}
+						},
+						{
+							"type": "Text",
+							"start": 191,
+							"end": 192,
+							"raw": "\n",
+							"data": "\n"
+						}
+					]
+				},
+				"catch": null
+			},
+			{
+				"type": "Text",
+				"start": 200,
+				"end": 202,
+				"raw": "\n\n",
+				"data": "\n\n"
+			},
+			{
+				"type": "SnippetBlock",
+				"start": 202,
+				"end": 302,
+				"expression": {
+					"type": "Identifier",
+					"name": "e",
+					"start": 212,
+					"end": 213,
+					"loc": {
+						"start": {
+							"line": 12,
+							"column": 10,
+							"character": 212
+						},
+						"end": {
+							"line": 12,
+							"column": 11,
+							"character": 213
+						}
+					}
+				},
+				"typeParams": "T extends ')'",
+				"parameters": [
+					{
+						"type": "AssignmentPattern",
+						"start": 229,
+						"end": 236,
+						"loc": {
+							"start": {
+								"line": 12,
+								"column": 27
+							},
+							"end": {
+								"line": 12,
+								"column": 34
+							}
+						},
+						"left": {
+							"type": "Identifier",
+							"start": 229,
+							"end": 230,
+							"loc": {
+								"start": {
+									"line": 12,
+									"column": 27
+								},
+								"end": {
+									"line": 12,
+									"column": 28
+								}
+							},
+							"name": "f"
+						},
+						"right": {
+							"type": "Literal",
+							"start": 233,
+							"end": 236,
+							"loc": {
+								"start": {
+									"line": 12,
+									"column": 31
+								},
+								"end": {
+									"line": 12,
+									"column": 34
+								}
+							},
+							"value": ")",
+							"raw": "')'"
+						}
+					},
+					{
+						"type": "AssignmentPattern",
+						"start": 238,
+						"end": 273,
+						"loc": {
+							"start": {
+								"line": 12,
+								"column": 36
+							},
+							"end": {
+								"line": 12,
+								"column": 71
+							}
+						},
+						"left": {
+							"type": "Identifier",
+							"start": 238,
+							"end": 258,
+							"loc": {
+								"start": {
+									"line": 12,
+									"column": 36
+								},
+								"end": {
+									"line": 12,
+									"column": 56
+								}
+							},
+							"name": "g",
+							"typeAnnotation": {
+								"type": "TSTypeAnnotation",
+								"start": 239,
+								"end": 258,
+								"loc": {
+									"start": {
+										"line": 12,
+										"column": 37
+									},
+									"end": {
+										"line": 12,
+										"column": 56
+									}
+								},
+								"typeAnnotation": {
+									"type": "TSMappedType",
+									"start": 241,
+									"end": 258,
+									"loc": {
+										"start": {
+											"line": 12,
+											"column": 39
+										},
+										"end": {
+											"line": 12,
+											"column": 56
+										}
+									},
+									"typeParameter": {
+										"type": "TSTypeParameter",
+										"start": 244,
+										"end": 250,
+										"loc": {
+											"start": {
+												"line": 12,
+												"column": 42
+											},
+											"end": {
+												"line": 12,
+												"column": 48
+											}
+										},
+										"name": "K",
+										"constraint": {
+											"type": "TSTypeReference",
+											"start": 249,
+											"end": 250,
+											"loc": {
+												"start": {
+													"line": 12,
+													"column": 47
+												},
+												"end": {
+													"line": 12,
+													"column": 48
+												}
+											},
+											"typeName": {
+												"type": "Identifier",
+												"start": 249,
+												"end": 250,
+												"loc": {
+													"start": {
+														"line": 12,
+														"column": 47
+													},
+													"end": {
+														"line": 12,
+														"column": 48
+													}
+												},
+												"name": "T"
+											}
+										}
+									},
+									"nameType": null,
+									"optional": "-",
+									"typeAnnotation": {
+										"type": "TSTypeReference",
+										"start": 255,
+										"end": 256,
+										"loc": {
+											"start": {
+												"line": 12,
+												"column": 53
+											},
+											"end": {
+												"line": 12,
+												"column": 54
+											}
+										},
+										"typeName": {
+											"type": "Identifier",
+											"start": 255,
+											"end": 256,
+											"loc": {
+												"start": {
+													"line": 12,
+													"column": 53
+												},
+												"end": {
+													"line": 12,
+													"column": 54
+												}
+											},
+											"name": "K"
+										}
+									}
+								}
+							}
+						},
+						"right": {
+							"type": "ObjectExpression",
+							"start": 261,
+							"end": 273,
+							"loc": {
+								"start": {
+									"line": 12,
+									"column": 59
+								},
+								"end": {
+									"line": 12,
+									"column": 71
+								}
+							},
+							"properties": [
+								{
+									"type": "Property",
+									"start": 263,
+									"end": 271,
+									"loc": {
+										"start": {
+											"line": 12,
+											"column": 61
+										},
+										"end": {
+											"line": 12,
+											"column": 69
+										}
+									},
+									"method": false,
+									"shorthand": false,
+									"computed": false,
+									"key": {
+										"type": "Literal",
+										"start": 263,
+										"end": 266,
+										"loc": {
+											"start": {
+												"line": 12,
+												"column": 61
+											},
+											"end": {
+												"line": 12,
+												"column": 64
+											}
+										},
+										"value": ")",
+										"raw": "')'"
+									},
+									"value": {
+										"type": "Literal",
+										"start": 268,
+										"end": 271,
+										"loc": {
+											"start": {
+												"line": 12,
+												"column": 66
+											},
+											"end": {
+												"line": 12,
+												"column": 69
+											}
+										},
+										"value": ")",
+										"raw": "')'"
+									},
+									"kind": "init"
+								}
+							]
+						},
+						"trailingComments": [
+							{
+								"type": "Block",
+								"value": " ) ",
+								"start": 274,
+								"end": 281
+							}
+						]
+					}
+				],
+				"body": {
+					"type": "Fragment",
+					"nodes": [
+						{
+							"type": "Text",
+							"start": 283,
+							"end": 285,
+							"raw": "\n\t",
+							"data": "\n\t"
+						},
+						{
+							"type": "ExpressionTag",
+							"start": 285,
+							"end": 288,
+							"expression": {
+								"type": "Identifier",
+								"start": 286,
+								"end": 287,
+								"loc": {
+									"start": {
+										"line": 13,
+										"column": 2
+									},
+									"end": {
+										"line": 13,
+										"column": 3
+									}
+								},
+								"name": "f"
+							}
+						},
+						{
+							"type": "ExpressionTag",
+							"start": 288,
+							"end": 291,
+							"expression": {
+								"type": "Identifier",
+								"start": 289,
+								"end": 290,
+								"loc": {
+									"start": {
+										"line": 13,
+										"column": 5
+									},
+									"end": {
+										"line": 13,
+										"column": 6
+									}
+								},
+								"name": "g"
+							}
+						},
+						{
+							"type": "Text",
+							"start": 291,
+							"end": 292,
+							"raw": "\n",
+							"data": "\n"
+						}
+					]
+				}
+			}
+		]
+	},
+	"options": null,
+	"comments": [
+		{
+			"type": "Block",
+			"value": " } ",
+			"start": 49,
+			"end": 56,
+			"loc": {
+				"start": {
+					"line": 3,
+					"column": 20
+				},
+				"end": {
+					"line": 3,
+					"column": 27
+				}
+			}
+		},
+		{
+			"type": "Block",
+			"value": " ) ",
+			"start": 274,
+			"end": 281,
+			"loc": {
+				"start": {
+					"line": 12,
+					"column": 72
+				},
+				"end": {
+					"line": 12,
+					"column": 79
+				}
+			}
+		}
+	],
+	"instance": {
+		"type": "Script",
+		"start": 0,
+		"end": 27,
+		"context": "default",
+		"content": {
+			"type": "Program",
+			"start": 18,
+			"end": 18,
+			"loc": {
+				"start": {
+					"line": 1,
+					"column": 0
+				},
+				"end": {
+					"line": 1,
+					"column": 27
+				}
+			},
+			"body": [],
+			"sourceType": "module"
+		},
+		"attributes": [
+			{
+				"type": "Attribute",
+				"start": 8,
+				"end": 17,
+				"name": "lang",
+				"name_loc": {
+					"start": {
+						"line": 1,
+						"column": 8,
+						"character": 8
+					},
+					"end": {
+						"line": 1,
+						"column": 12,
+						"character": 12
+					}
+				},
+				"value": [
+					{
+						"start": 14,
+						"end": 16,
+						"type": "Text",
+						"raw": "ts",
+						"data": "ts"
+					}
+				]
+			}
+		]
+	}
+}
