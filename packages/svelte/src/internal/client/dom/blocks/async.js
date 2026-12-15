@@ -1,6 +1,7 @@
 /** @import { Effect, TemplateNode, Value } from '#client' */
 /** @import { Blocker } from '../../reactivity/async.js' */
 import { HYDRATION_ERROR } from '../../../../constants.js';
+import { component_context } from '../../context.js';
 import { capture, flatten } from '../../reactivity/async.js';
 import { destroy_effect_children } from '../../reactivity/effects.js';
 import { active_effect, get } from '../../runtime.js';
@@ -77,6 +78,9 @@ export function async(node, blockers = [], expressions = [], fn) {
 		var parent = /** @type {Effect} */ (active_effect);
 		var last = parent.last;
 
+		// Once DOM hydration resumes, `hydrating` alone determines whether to reuse
+		// server data, so blocks can turn it off when recovering from a mismatch.
+		if (component_context?.h) component_context.h = false;
 		set_hydrating(true);
 		set_hydrate_node(previous_hydrate_node);
 

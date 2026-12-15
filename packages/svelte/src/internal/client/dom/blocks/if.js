@@ -1,6 +1,5 @@
 /** @import { TemplateNode } from '#client' */
 import { EFFECT_TRANSPARENT } from '#client/constants';
-import { component_context } from '../../context.js';
 import {
 	hydrate_next,
 	hydrating,
@@ -47,17 +46,9 @@ export function if_block(node, fn, elseif = false) {
 				set_hydrate_node(anchor);
 				branches.anchor = anchor;
 
-				var context = component_context;
-				var hydrate_data = context?.h;
-				if (context) context.h = false;
-
 				set_hydrating(false);
-				try {
-					branches.ensure(key, fn);
-				} finally {
-					set_hydrating(true);
-					if (context) context.h = hydrate_data;
-				}
+				branches.ensure(key, fn);
+				set_hydrating(true);
 
 				return;
 			}
