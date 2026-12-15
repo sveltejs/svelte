@@ -399,7 +399,24 @@ export class Batch {
 		last_batch = this;
 	}
 
-	is_deferred() {
+	/** @param {Reaction} block */
+	record_block_error(block) {
+		if (this.is_fork) return;
+
+		var record = this.records?.get(block);
+		if (!record) return;
+
+		block.f |= ERROR_VALUE;
+
+		// Discarding a failed batch doesn't undo its writes. Keep the dependencies
+		// the block read before throwing, so a change to any of them can fix it.
+		if (!this.#is_deferred()) {
+			block.deps = record.deps;
+			block.dv = record.dv;
+		}
+	}
+
+	#is_deferred() {
 		if (!async_mode_flag) return false;
 
 		if (this.is_fork) return true;
@@ -715,7 +732,7 @@ export class Batch {
 					this.#traverse(root, effects, render_effects, version);
 				}
 			} catch (e) {
-				const is_deferred = this.is_deferred();
+				const is_deferred = this.#is_deferred();
 
 				if (is_deferred) {
 					// Preserve collected and scheduled effects before resetting the roots clears their status.
@@ -801,7 +818,7 @@ export class Batch {
 		}
 
 		// if the batch has outstanding pending work, stash effects and bail
-		if (this.is_deferred()) {
+		if (this.#is_deferred()) {
 			this.#defer_effects(render_effects);
 			this.#defer_effects(effects);
 
