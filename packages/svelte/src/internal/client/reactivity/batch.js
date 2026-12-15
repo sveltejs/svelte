@@ -2145,8 +2145,11 @@ function eager_flush() {
 				// A committed rerun already read the latest value. If the writes are
 				// still pending, the new eager effect may only exist in that batch's
 				// view, so the committed reader still needs the version bump.
-				const batch = async_mode_flag && merge_target(origin);
-				if (batch && batch.linked && batch.current.size > 0) increment(version);
+				if (async_mode_flag) {
+					const batch = merge_target(origin);
+					if (batch.linked && batch.current.size > 0) increment(version);
+				}
+
 				continue;
 			}
 
