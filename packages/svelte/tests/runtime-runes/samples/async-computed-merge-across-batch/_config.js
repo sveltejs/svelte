@@ -5,18 +5,23 @@ export default test({
 	mode: ['client'],
 	async test({ assert, target }) {
 		await tick();
-		const [a, b, c, read, resolve_a, resolve_b] = target.querySelectorAll('button');
-		const [output] = target.querySelectorAll('output');
+		const [a, unrelated, b, c, read, resolve_a, resolve_b] = target.querySelectorAll('button');
+		const [output, eager] = target.querySelectorAll('output');
 
 		a.click();
+		await tick();
+		unrelated.click();
 		await tick();
 		b.click();
 		await tick();
 		c.click();
 		await tick();
 
-		// C merges into A (both write x), skipping B. Neither B's nor C's
-		// computed values should be visible to an independent batch yet.
+		// C merges into A (both write x). Looking past the unrelated batch,
+		// B is now the last writer of d, so an eager read sees 2, not C's 10.
+		assert.htmlEqual(eager.innerHTML, '2');
+
+		// An independent batch still sees the committed value.
 		read.click();
 		await tick();
 		assert.htmlEqual(output.innerHTML, '<p>0/0/0</p><p>1:0</p><p>1:0</p>');
