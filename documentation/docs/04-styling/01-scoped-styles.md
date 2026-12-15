@@ -64,8 +64,6 @@ You can use the name of a child component in a selector. For example, if `Button
 
 `Button` selects **all the top-level elements** rendered by each `<Button>` in this component. If `Button` renders two buttons, both are styled. If it renders only text, there's no element to style.
 
-If `Button` renders another component, Svelte looks through any wrappers it generated for component styles or [custom properties](custom-properties). It stops at the first real element on each branch. For example, if `Button` renders `<BaseButton />` and `BaseButton` renders `<button><strong>Save</strong></button>`, `Button` styles the `<button>`, not the `<strong>`. If `BaseButton` adds a `<div>` around the button, the `<div>` becomes the top-level element instead.
-
 Use a child combinator (`>`) to filter the top-level elements. For example, if `Button` renders `<button><strong>Save</strong></button>`:
 
 ```css
