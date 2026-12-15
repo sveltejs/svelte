@@ -52,6 +52,7 @@ import {
 	Batch,
 	batch_values,
 	current_batch,
+	eager_block_writes,
 	first_batch,
 	flushSync,
 	is_eager,
@@ -362,13 +363,24 @@ export function changed_since(deps, wv, owner = null, unchanged = null) {
 }
 
 /**
- * For block/async effects returns the record of the {@link view_batch} (if any), else reaction itself.
+ * An eager block selects branches for the next batch while the previous one
+ * is committing. Its run, like its selection, belongs to the next batch.
+ * @param {number} flags
+ */
+function record_batch(flags) {
+	return (flags & BLOCK_EFFECT) !== 0 && eager_block_writes !== null ? current_batch : view_batch;
+}
+
+/**
+ * For block/async effects returns the applicable batch record (if any), else reaction itself.
  * @param {Reaction} reaction
  * @returns {Reaction | BatchRecord}
  */
 export function run_of(reaction) {
 	return (
-		((reaction.f & (BLOCK_EFFECT | ASYNC)) !== 0 && view_batch?.get_record(reaction)) || reaction
+		((reaction.f & (BLOCK_EFFECT | ASYNC)) !== 0 &&
+			record_batch(reaction.f)?.get_record(reaction)) ||
+		reaction
 	);
 }
 
@@ -561,7 +573,7 @@ export function abort_record(reaction, record, rerun = false) {
 	for (var b = first_batch; b !== null; b = b.next) {
 		if (
 			b.records?.get(reaction) === record &&
-			!(rerun && (b === view_batch || supersedes(current_batch, b)))
+			!(rerun && (b === record_batch(reaction.f) || supersedes(current_batch, b)))
 		) {
 			return;
 		}
@@ -590,7 +602,7 @@ function abort_replaced(reaction, flags) {
 
 	var real = batch === null || !batch.is_fork;
 
-	abort_record(reaction, view_batch?.records?.get(reaction), true);
+	abort_record(reaction, record_batch(flags)?.records?.get(reaction), true);
 
 	if (is_derived ? batch_values === null || (real && is_outdated(reaction)) : real) {
 		// (the controller stays referenced until the new run is stored, see `keep_global_run`)
@@ -667,7 +679,7 @@ export function abort_all(reaction) {
 /**
  * Whether or not we should unconditionally record a reaction run within a batch, as opposed
  * to updating the signal directly. True for async effects, and previously-initialized
- * block effects (as long as they run during traversal, rather than on commit)
+ * block effects that run during traversal or eagerly for the next batch
  * @param {number} flags
  */
 function is_recorded_effect(flags) {
@@ -678,7 +690,7 @@ function is_recorded_effect(flags) {
 		return false;
 	}
 
-	return view_batch !== null && view_batch === current_batch;
+	return current_batch !== null && record_batch(flags) === current_batch;
 }
 
 /** @param {Reaction} reaction */
@@ -1054,7 +1066,7 @@ function update_record(reaction, flags, length, value, error) {
 	}
 
 	if (should_record) {
-		var batch = /** @type {Batch} */ (view_batch);
+		var batch = /** @type {Batch} */ (record_batch(flags));
 
 		(batch.records ??= new Map()).set(
 			reaction,

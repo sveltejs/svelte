@@ -299,20 +299,15 @@ export class Batch {
 	folded = [];
 
 	/**
-	 * When the batch is committed (and the DOM is updated), we need to remove old branches
-	 * and append new ones by calling the functions added inside (if/each/key/etc) blocks.
-	 * Each callback maps to the writes that apply in the teardowns it causes, if it was added
-	 * while block effects re-ran eagerly (see `eager_block_writes`)
-	 * @type {Map<(batch: Batch) => void, Map<Value, BatchValue> | null> | null}
+	 * A block can run several times before the batch commits. Keep its most recent
+	 * selection and teardown context, in order of first registration.
+	 * @type {Map<(batch: Batch) => void, {
+	 *   discard: ((batch: Batch) => void) | null,
+	 *   effect: Effect | null,
+	 *   writes: Map<Value, BatchValue> | null
+	 * }> | null}
 	 */
-	#commit_callbacks = null;
-
-	/**
-	 * If a fork is discarded, we need to destroy any effects that are no longer needed
-	 * (see `#commit_callbacks`)
-	 * @type {Map<(batch: Batch) => void, Map<Value, BatchValue> | null> | null}
-	 */
-	#discard_callbacks = null;
+	#callbacks = null;
 
 	/**
 	 * Async effects that are currently in flight
@@ -440,6 +435,23 @@ export class Batch {
 	is_skipped(effect) {
 		for (var e = /** @type {Effect | null} */ (effect); e !== null; e = e.parent) {
 			if (this.#skips(e)) return true;
+		}
+
+		return false;
+	}
+
+	/**
+	 * Only discard updates inside branches this batch deselected. Unlike `is_skipped`,
+	 * an offscreen branch alone doesn't count: an `{#await}` can update there in its
+	 * own batch before another batch adopts the branch.
+	 * @param {Effect | null} effect
+	 */
+	#is_deselected(effect) {
+		if (this.#skipped_branches.size === 0) return false;
+
+		while (effect !== null) {
+			if (this.#skipped_branches.has(effect)) return true;
+			effect = effect.parent;
 		}
 
 		return false;
@@ -843,7 +855,7 @@ export class Batch {
 		this.#release_records(true);
 
 		// append/remove/resume branches
-		this.#run_callbacks(this.#commit_callbacks);
+		this.#run_callbacks(true);
 
 		var was_flushing_effects = is_flushing_effects;
 		var previous_captured_writes = captured_writes;
@@ -1103,8 +1115,7 @@ export class Batch {
 		// What the merged batch did on its own (e.g. branches it selected) is obsolete once this batch is
 		// done — whether it commits or is discarded (e.g. because of an error)
 		const discard = () => batch.discard();
-		this.oncommit(discard);
-		this.ondiscard(discard);
+		this.oncommit(discard, discard);
 		batch.merged = this;
 		batch.#unlink();
 	}
@@ -1275,7 +1286,7 @@ export class Batch {
 	}
 
 	discard() {
-		this.#run_callbacks(this.#discard_callbacks);
+		this.#run_callbacks(false);
 
 		for (const deferred of this.async_deriveds.values()) {
 			deferred.reject(OBSOLETE);
@@ -1395,20 +1406,17 @@ export class Batch {
 		});
 	}
 
-	/** @param {(batch: Batch) => void} fn */
-	oncommit(fn) {
-		(this.#commit_callbacks ??= new Map()).set(
-			fn,
-			eager_block_writes?.size ? eager_block_writes : null
-		);
-	}
-
-	/** @param {(batch: Batch) => void} fn */
-	ondiscard(fn) {
-		(this.#discard_callbacks ??= new Map()).set(
-			fn,
-			eager_block_writes?.size ? eager_block_writes : null
-		);
+	/**
+	 * @param {(batch: Batch) => void} commit
+	 * @param {((batch: Batch) => void) | null} [discard]
+	 * @param {Effect | null} [effect] The block whose selection this commits, if any
+	 */
+	oncommit(commit, discard = null, effect = null) {
+		(this.#callbacks ??= new Map()).set(commit, {
+			discard,
+			effect,
+			writes: eager_block_writes?.size ? eager_block_writes : null
+		});
 	}
 
 	/**
@@ -1418,15 +1426,20 @@ export class Batch {
 	 * run's view, like they would have during the run: of the values that the current teardown context
 	 * reverts, the writes of the effects that ran before the one whose writes caused the run are restored.
 	 * Callbacks run untracked, because a batch can commit while an effect runs (e.g. one that calls `flushSync`)
-	 * @param {Map<(batch: Batch) => void, Map<Value, BatchValue> | null> | null} callbacks
+	 * @param {boolean} commit
 	 */
-	#run_callbacks(callbacks) {
+	#run_callbacks(commit) {
+		const callbacks = this.#callbacks;
 		if (callbacks === null || callbacks.size === 0) return;
 
 		untrack(() => {
-			for (const [fn, writes] of callbacks) {
+			for (const [fn, { discard, effect, writes }] of callbacks) {
+				// A later block run may have deselected (and possibly re-selected) an ancestor.
+				var callback = commit && !this.#is_deselected(effect) ? fn : discard;
+				if (callback === null) continue;
+
 				if (writes === null) {
-					fn(this);
+					callback(this);
 					continue;
 				}
 
@@ -1437,7 +1450,7 @@ export class Batch {
 				}
 
 				try {
-					fn(this);
+					callback(this);
 				} finally {
 					teardown_context = context.parent;
 				}
@@ -1706,7 +1719,15 @@ export class Batch {
 				// Otherwise, the effect would rerun and restart its async work in every batch.
 				var replaced = (reaction.f & ASYNC) !== 0 && is_outdated(record) && !is_outdated(reaction);
 
-				if (commit && !replaced) {
+				if (
+					commit &&
+					(reaction.f & BLOCK_EFFECT) !== 0 &&
+					this.#is_deselected(/** @type {Effect} */ (reaction))
+				) {
+					// The block's selection is discarded. Revalidate against the last committed
+					// run if the branch resumes before its outro finishes (see `resume_children`).
+					if ((reaction.f & CLEAN) !== 0) set_signal_status(reaction, MAYBE_DIRTY);
+				} else if (commit && !replaced) {
 					promote_record(reaction, record);
 
 					// The committed run is now what applies in the view of every batch without a run of the async

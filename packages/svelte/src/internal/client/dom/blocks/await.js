@@ -119,8 +119,7 @@ export function await_block(node, get_input, pending_fn, then_fn, catch_fn) {
 
 		if (fork || forks.has(batch)) {
 			forks.set(batch, run);
-			batch.oncommit(commit);
-			batch.ondiscard(discard);
+			batch.oncommit(commit, discard, effect);
 		}
 
 		if (!fork) {

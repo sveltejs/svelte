@@ -2,6 +2,7 @@
 /** @import { Renderer } from '../../custom-renderer/types.js' */
 /** @import { Batch } from '../../reactivity/batch.js' */
 import { current_batch } from '../../reactivity/batch.js';
+import { active_effect } from '../../runtime.js';
 import {
 	branch,
 	destroy_effect,
@@ -252,8 +253,7 @@ export class BranchManager {
 				}
 			}
 
-			batch.oncommit(this.#commit);
-			batch.ondiscard(this.#discard);
+			batch.oncommit(this.#commit, this.#discard, active_effect);
 		} else {
 			this.#commit(batch);
 
