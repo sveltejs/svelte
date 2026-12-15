@@ -4,36 +4,19 @@ import { test } from '../../test';
 export default test({
 	async test({ assert, target }) {
 		await tick();
-		const [add, reverse, remove] = target.querySelectorAll('button');
-		const outputs = target.querySelectorAll('output');
+		const [add, reverse, resolve] = target.querySelectorAll('button');
+		const [output] = target.querySelectorAll('output');
 
-		/** @param {string[]} labels */
-		function check(labels) {
-			for (const output of outputs) {
-				assert.htmlEqual(output.innerHTML, labels.map((label) => `<li>${label}</li>`).join(''));
-			}
-		}
-
-		check(['a']);
-
-		for (let i = 2; i <= 4; i++) {
-			add.click();
-			await tick();
-			check(['a', 'b', 'c', 'd'].slice(0, i));
-		}
-
-		reverse.click();
-		await tick();
-		check(['d', 'c', 'b', 'a']);
-
-		for (let i = 1; i <= 4; i++) {
-			remove.click();
-			await tick();
-			check(['d', 'c', 'b', 'a'].slice(i));
-		}
+		assert.htmlEqual(output.innerHTML, '<b>a</b><i>a</i>');
 
 		add.click();
 		await tick();
-		check(['a']);
+		reverse.click();
+		await tick();
+		assert.htmlEqual(output.innerHTML, '<b>a</b><i>a</i>');
+
+		resolve.click();
+		await tick();
+		assert.htmlEqual(output.innerHTML, '<b>b</b><b>a</b><i>b</i><i>a</i>');
 	}
 });

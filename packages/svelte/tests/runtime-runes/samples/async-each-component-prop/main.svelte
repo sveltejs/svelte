@@ -1,21 +1,23 @@
 <script lang="ts">
 	import Child from './Child.svelte';
 
-	const items = $state(['a']);
+	const items = $state([Promise.resolve('a')]);
+	const { promise, resolve } = Promise.withResolvers<string>();
 </script>
 
-<button onclick={() => items.push(String.fromCharCode(97 + items.length))}>add</button>
+<button onclick={() => items.push(promise)}>add</button>
 <button onclick={() => items.reverse()}>reverse</button>
-<button onclick={() => items.shift()}>remove</button>
+<button onclick={() => resolve('b')}>resolve</button>
+
+{#snippet row(label: string)}
+	<i>{label}</i>
+{/snippet}
 
 <output>
-	{#each items as id (id)}
-		<Child label={await Promise.resolve(id)} />
+	{#each items as item (item)}
+		<Child label={await item} />
 	{/each}
-</output>
-
-<output>
-	{#each items as id}
-		<Child label={await Promise.resolve(id)} />
+	{#each items as item}
+		{@render row(await item)}
 	{/each}
 </output>
