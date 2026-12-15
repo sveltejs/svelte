@@ -935,6 +935,15 @@ function set_derived_value(derived, value, error) {
 }
 
 /**
+ * Whether the version seen in a batch is also the latest value in the real world.
+ * @param {Value} dep
+ * @param {number} version
+ */
+export function is_global_version(dep, version) {
+	return dep.wv === version && (dep.f & (DERIVED | CLEAN)) !== DERIVED;
+}
+
+/**
  * The general case of `update_dependencies`, which
  * 1. decides where the run belongs: to the batch whose view of the world is active (as a record, see
  *    `Batch#records`), or to the real world (as the reaction's global state)
@@ -984,11 +993,7 @@ function update_record(reaction, flags, length, value, error) {
 
 		// Within a batch's view, a derived's run belongs to the batch unless everything it read is the latest
 		// value: the version it saw is the real-world one, and — for a derived — that one is up to date
-		if (
-			batch_values !== null &&
-			(flags & DERIVED) !== 0 &&
-			(dv[i] !== dep.wv || (dep.f & (DERIVED | CLEAN)) === DERIVED)
-		) {
+		if (batch_values !== null && (flags & DERIVED) !== 0 && !is_global_version(dep, dv[i])) {
 			should_record = true;
 		}
 	}
@@ -1035,9 +1040,7 @@ function update_record(reaction, flags, length, value, error) {
 		// only those that this run or a record that a batch holds read remain
 		var added = new Set(read);
 		if (keep) {
-			for (var b = first_batch; b !== null; b = b.next) {
-				for (dep of b.records?.get(reaction)?.deps ?? []) added.add(dep);
-			}
+			add_batch_dependencies(reaction, added);
 		}
 
 		var next = keep ? Array.from(added) : read;
@@ -1211,6 +1214,7 @@ export function promote_record(reaction, record) {
 	if ((reaction.f & DERIVED) !== 0) {
 		var derived = /** @type {Derived} */ (reaction);
 
+		prune_edges(derived);
 		derived.v = record.v;
 		derived.wv = /** @type {number} */ (record.wv);
 		derived.f = (record.e ? derived.f | ERROR_VALUE : derived.f & ~ERROR_VALUE) & ~ASSIGNED;
@@ -1233,26 +1237,37 @@ function has_batch_record(reaction) {
 }
 
 /**
- * Remove the edges of an effect that only runs no batch holds anymore needed (because the batch committed and
- * its record was promoted, or because it was dropped), once no batch holds a record of it, so that its edges are
- * what its global run read again. `update_record` only prunes edges in global runs,
- * which block and async effects hardly ever have: they run in batches.
- * (Not for deriveds: their edges also notify the reactions that read the value of a record that was dropped. They
- * are pruned by their next global run)
- * @param {Reaction} effect
+ * @param {Reaction} reaction
+ * @param {Set<Value>} deps
  */
-export function prune_edges(effect) {
-	var edges = effect.edges;
-	var deps = effect.deps;
+function add_batch_dependencies(reaction, deps) {
+	for (var b = first_batch; b !== null; b = b.next) {
+		for (var dep of b.records?.get(reaction)?.deps ?? []) deps.add(dep);
+	}
+}
 
-	if (edges === deps || has_batch_record(effect)) return;
+/**
+ * Drop dependencies that neither the global run nor any remaining batch needs.
+ * In particular, an edge can keep a subscription alive even if nothing writes to it.
+ * @param {Reaction} reaction
+ */
+export function prune_edges(reaction) {
+	var edges = reaction.edges;
+	var deps = reaction.deps;
 
-	// (the edges are a superset of `deps`, so nothing needs to be connected)
-	for (var dep of /** @type {Value[]} */ (edges)) {
-		if (deps === null || !includes.call(deps, dep)) remove_reaction(effect, dep);
+	if (edges === deps || edges === null) return;
+
+	if (has_batch_record(reaction)) {
+		var live = new Set(deps);
+		add_batch_dependencies(reaction, live);
+		deps = Array.from(live);
 	}
 
-	effect.edges = deps;
+	for (var dep of edges) {
+		if (deps === null || !includes.call(deps, dep)) remove_reaction(reaction, dep);
+	}
+
+	reaction.edges = deps;
 }
 
 /**

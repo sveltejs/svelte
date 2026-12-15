@@ -1,7 +1,12 @@
-import { get, untrack } from '../internal/client/runtime.js';
+/** @import { Derived } from '#client' */
+import { CONNECTED } from '#client/constants';
+import { async_mode_flag } from '../internal/flags/index.js';
+import { unowned_derived } from '../internal/client/reactivity/deriveds.js';
+import { active_reaction, get, untrack } from '../internal/client/runtime.js';
 import { effect_tracking, render_effect } from '../internal/client/reactivity/effects.js';
 import { source, increment } from '../internal/client/reactivity/sources.js';
 import { tag } from '../internal/client/dev/tracing.js';
+import { noop } from '../internal/shared/utils.js';
 import { DEV } from 'esm-env';
 import { queue_micro_task } from '../internal/client/dom/task.js';
 
@@ -61,35 +66,54 @@ export function createSubscriber(start) {
 		tag(version, 'createSubscriber version');
 	}
 
-	return () => {
-		if (effect_tracking()) {
-			get(version);
+	/** @type {Derived<void> | undefined} */
+	let lifetime;
 
-			render_effect(() => {
-				if (subscribers === 0) {
-					stop = untrack(() => start(() => increment(version)));
+	function subscribe() {
+		if (subscribers === 0) {
+			stop = untrack(() => start(() => increment(version)));
+		}
+
+		subscribers++;
+
+		return () => {
+			// Allow an effect to resubscribe during the same flush without restarting the subscription.
+			queue_micro_task(() => {
+				if (--subscribers === 0) {
+					stop?.();
+					stop = undefined;
+					// A disconnected derived must re-read the value when it reconnects.
+					increment(version);
 				}
+			});
+		};
+	}
 
-				subscribers += 1;
+	return () => {
+		if (!effect_tracking()) return;
 
-				return () => {
-					queue_micro_task(() => {
-						// Only count down after a microtask, else we would reach 0 before our own render effect reruns,
-						// but reach 1 again when the tick callback of the prior teardown runs. That would mean we
-						// re-subscribe unnecessarily and create a memory leak because the old subscription is never cleaned up.
-						subscribers -= 1;
+		get(version);
 
-						if (subscribers === 0) {
-							stop?.();
-							stop = undefined;
-							// Increment the version to ensure any dependent deriveds are marked dirty when the subscription is picked up again later.
-							// If we didn't do this then the comparison of write versions would determine that the derived has a later version than
-							// the subscriber, and it would not be re-run.
-							increment(version);
-						}
-					});
-				};
+		if (!async_mode_flag) {
+			render_effect(subscribe);
+			return;
+		}
+
+		// A fork can re-run the same effect with different dependencies. Let the graph
+		// keep the subscription alive until the last run that read it goes away.
+		const d = (lifetime ??= unowned_derived(() => {
+			render_effect(subscribe);
+		}));
+
+		// A disconnected derived records dependencies but doesn't keep them alive.
+		// Give it a reader of its own until it connects or is destroyed.
+		if (active_reaction !== null && (active_reaction.f & CONNECTED) === 0) {
+			render_effect(() => {
+				get(d);
+				return noop;
 			});
 		}
+
+		get(d);
 	};
 }
