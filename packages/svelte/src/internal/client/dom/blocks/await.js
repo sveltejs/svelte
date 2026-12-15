@@ -70,16 +70,38 @@ export function await_block(node, get_input, pending_fn, then_fn, catch_fn) {
 	 */
 	var forks = new Map();
 
-	/** @param {Batch} batch */
-	var commit = (batch) => {
-		var run = forks.get(batch);
-		if (run) current = run;
-		forks.delete(batch);
-	};
+	/**
+	 * Real runs settle independently of their batch. Keep their latest state until commit:
+	 * another batch can run the block with older inputs in the meantime, without invalidating
+	 * this batch's run (so that revalidation won't run the block again).
+	 * @type {Map<Batch, { run: {}, replay?: () => void }> | undefined}
+	 */
+	var pending;
 
 	/** @param {Batch} batch */
 	var discard = (batch) => {
 		forks.delete(batch);
+		pending?.delete(batch);
+	};
+
+	/** @param {Batch} batch */
+	var commit = (batch) => {
+		var run = forks.get(batch);
+		if (run) current = run;
+
+		var entry = pending?.get(batch);
+		discard(batch);
+
+		if (pending && entry && entry.run !== current) {
+			// A newer run in another pending batch still takes precedence. That batch
+			// will revalidate against this commit if its inputs changed.
+			for (const [b, other] of pending) {
+				if (b.linked && other.run === current) return;
+			}
+
+			current = entry.run;
+			if (entry.replay) queue_micro_task(entry.replay);
+		}
 	};
 
 	/**
@@ -120,10 +142,16 @@ export function await_block(node, get_input, pending_fn, then_fn, catch_fn) {
 		var run = {};
 
 		// (not the first run, which creates the block for every batch's view, see `should_defer_append`)
-		var fork = async_mode_flag && batch.is_fork && should_defer_append();
+		var deferred = async_mode_flag && should_defer_append();
+		var fork = deferred && batch.is_fork;
 
-		if (async_mode_flag && (fork || forks.has(batch))) {
-			forks.set(batch, run);
+		if (deferred) {
+			if (fork || forks.has(batch)) {
+				forks.set(batch, run);
+			} else {
+				(pending ??= new Map()).set(batch, { run });
+			}
+
 			batch.oncommit(commit);
 			batch.ondiscard(discard);
 		}
@@ -151,22 +179,36 @@ export function await_block(node, get_input, pending_fn, then_fn, catch_fn) {
 
 		if (is_promise(input)) {
 			var restore = capture();
-			var resolved = false;
 			var sync = true;
 
-			/**
-			 * @param {(set: (source: Source, value: any) => void) => void} fn
-			 */
+			/** @typedef {(set: (source: Source, value: any) => void) => void} ApplyState */
+			/** @type {ApplyState | null} */
+			var state = null;
+
+			/** @param {ApplyState} fn */
 			const resolve = (fn) => {
-				if ((effect.f & DESTROYED) !== 0 || !is_latest(run, batch)) return;
+				if ((effect.f & DESTROYED) !== 0) return;
+
+				state = fn;
+
+				// Synchronous settlements already select their branch in the owning batch.
+				if (async_mode_flag && !sync) {
+					var entry = pending?.get(batch);
+					if (entry?.run === run) {
+						entry.replay = () => {
+							// The promise may have settled since the pending state was queued.
+							if (state === fn) resolve(fn);
+						};
+					}
+				}
+
+				if (!is_latest(run, batch)) return;
 
 				if (sync && hydrating) {
 					// Wait until hydration is complete before switching from the server's pending branch.
 					queueMicrotask(() => resolve(fn));
 					return;
 				}
-
-				resolved = true;
 
 				var target = owner(batch);
 
@@ -258,7 +300,7 @@ export function await_block(node, get_input, pending_fn, then_fn, catch_fn) {
 				// Wait a microtask before checking if we should show the pending state as
 				// the promise might have resolved by then
 				queue_micro_task(() => {
-					if (!resolved) {
+					if (state === null) {
 						resolve(() => {
 							branches.ensure(PENDING, pending_fn);
 						});
