@@ -1,6 +1,6 @@
 import * as fs from 'node:fs';
-import { assert } from 'vitest';
-import { parse } from 'svelte/compiler';
+import { assert, expectTypeOf, it } from 'vitest';
+import { compile, parse, type AST } from 'svelte/compiler';
 import { try_load_json } from '../helpers.js';
 import { suite, type BaseTest } from '../suite.js';
 
@@ -30,3 +30,19 @@ const { test, run } = suite<ParserTest>(async (config, cwd) => {
 export { test };
 
 await run(__dirname);
+
+it('preserves the AST shapes for omitted and explicit options', () => {
+	const source = '<p>Hello</p>';
+	const implicit = parse(source);
+	const legacy = parse(source, { modern: false, filename: 'App.svelte' });
+	const modern = parse(source, { modern: true, loose: true });
+
+	expectTypeOf(implicit).toEqualTypeOf<Record<string, any>>();
+	expectTypeOf(legacy).toEqualTypeOf<Record<string, any>>();
+	expectTypeOf(modern).toEqualTypeOf<AST.Root>();
+
+	assert.deepEqual(implicit, legacy);
+	assert.deepEqual(compile(source, {}).ast, legacy);
+	assert.deepEqual(compile(source, { modernAst: false }).ast, legacy);
+	assert.deepEqual(compile(source, { modernAst: true }).ast, modern);
+});

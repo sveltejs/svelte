@@ -64,6 +64,16 @@ export interface OptimizeOptions {
 	hydrate?: boolean;
 }
 
+export interface ParseOptions {
+	/** @deprecated This option is unused and will be removed in Svelte 6. */
+	filename?: string;
+	/**
+	 * Try to return an AST even if the input will not successfully compile.
+	 * @since 5.13.0
+	 */
+	loose?: boolean;
+}
+
 export interface CompileOptions extends ModuleCompileOptions {
 	/**
 	 * Sets the name of the resulting JavaScript class (though the compiler will rename it if it would otherwise conflict with other variables in scope).
@@ -193,7 +203,7 @@ export interface CompileOptions extends ModuleCompileOptions {
 	 */
 	hmr?: boolean;
 	/**
-	 * If `true`, returns the modern version of the AST.
+	 * If `true`, returns the modern version of the AST. The legacy AST (`false`) is deprecated.
 	 * Will become `true` by default in Svelte 6, and the option will be removed in Svelte 7.
 	 *
 	 * @default false
