@@ -215,6 +215,7 @@ export function transition(flags, element, get_fn, get_params) {
 	var is_outro = (flags & TRANSITION_OUT) !== 0;
 	var is_both = is_intro && is_outro;
 	var is_global = (flags & TRANSITION_GLOBAL) !== 0;
+	var intro_pending = is_intro && should_intro;
 
 	/** @type {'in' | 'out' | 'both'} */
 	var direction = is_both ? 'both' : is_intro ? 'in' : 'out';
@@ -252,6 +253,7 @@ export function transition(flags, element, get_fn, get_params) {
 	var transition = {
 		is_global,
 		in() {
+			intro_pending = false;
 			element.inert = inert;
 
 			if (!is_intro) {
@@ -321,27 +323,24 @@ export function transition(flags, element, get_fn, get_params) {
 	// if this is a local transition, we only want to run it if the parent (branch) effect's
 	// parent (block) effect is where the state change happened. we can determine that by
 	// looking at whether the block effect is currently initializing
-	if (is_intro && should_intro) {
-		var run = is_global;
+	if (intro_pending && !is_global) {
+		var block = /** @type {Effect | null} */ (e.parent);
 
-		if (!run) {
-			var block = /** @type {Effect | null} */ (e.parent);
-
-			// skip over transparent blocks (e.g. snippets, else-if blocks)
-			while (block && (block.f & EFFECT_TRANSPARENT) !== 0) {
-				while ((block = block.parent)) {
-					if ((block.f & BLOCK_EFFECT) !== 0) break;
-				}
+		// skip over transparent blocks (e.g. snippets, else-if blocks)
+		while (block && (block.f & EFFECT_TRANSPARENT) !== 0) {
+			while ((block = block.parent)) {
+				if ((block.f & BLOCK_EFFECT) !== 0) break;
 			}
-
-			run = !block || (block.f & REACTION_RAN) !== 0;
 		}
 
-		if (run) {
-			effect(() => {
-				untrack(() => transition.in());
-			});
-		}
+		intro_pending = !block || (block.f & REACTION_RAN) !== 0;
+	}
+
+	if (intro_pending) {
+		effect(() => {
+			// Resuming an offscreen branch may have already started the intro.
+			if (intro_pending) untrack(() => transition.in());
+		});
 	}
 }
 

@@ -17,12 +17,12 @@ import {
 	ERROR_VALUE,
 	MANAGED_EFFECT,
 	REACTION_RAN,
-	DESTROYING,
 	EFFECT_OFFSCREEN,
 	ASSIGNED,
 	ASYNC,
 	REACTION_IS_UPDATING,
-	BOUNDARY_EFFECT
+	BOUNDARY_EFFECT,
+	EFFECT_POST_COMMIT
 } from '#client/constants';
 import { async_mode_flag, custom_renderers_flag } from '../../flags/index.js';
 import { deferred, define_property } from '../../shared/utils.js';
@@ -54,7 +54,7 @@ import {
 	source,
 	increment
 } from './sources.js';
-import { eager_effect, eager_effects_used, teardown, unlink_effect } from './effects.js';
+import { eager_effect, eager_effects_used, unlink_effect } from './effects.js';
 import { UNINITIALIZED } from '../../../constants.js';
 import { set_signal_status, update_derived_status } from './status.js';
 import { invariant } from '../../shared/dev.js';
@@ -414,14 +414,23 @@ export class Batch {
 	}
 
 	/**
-	 * Whether `effect` is a branch that this batch skips, or that only exists offscreen for other batches
+	 * Whether `effect` is a branch that this batch skips, that only exists offscreen for other batches,
+	 * or that a batch whose writes are part of this batch's view skips (unless this batch selected it)
 	 * @param {Effect} effect
 	 */
 	#skips(effect) {
-		return (
-			this.#skipped_branches.has(effect) ||
-			((effect.f & EFFECT_OFFSCREEN) !== 0 && !this.#unskipped_branches.has(effect))
-		);
+		if (this.#skipped_branches.has(effect)) return true;
+		if (this.#unskipped_branches.has(effect)) return false;
+
+		if ((effect.f & EFFECT_OFFSCREEN) !== 0) return true;
+
+		for (var i = this.folded.length - 1; i >= 0; i--) {
+			var batch = this.folded[i];
+			if (batch.#skipped_branches.has(effect)) return true;
+			if (batch.#unskipped_branches.has(effect)) return false;
+		}
+
+		return false;
 	}
 
 	/**
@@ -968,7 +977,11 @@ export class Batch {
 					}
 				} else if ((flags & EFFECT) !== 0) {
 					effects.push(effect);
-				} else if (async_mode_flag && (flags & (RENDER_EFFECT | MANAGED_EFFECT)) !== 0) {
+				} else if (
+					(async_mode_flag && (flags & (RENDER_EFFECT | MANAGED_EFFECT)) !== 0) ||
+					(flags & EFFECT_POST_COMMIT) !== 0
+				) {
+					// Action updates must observe committed markup even in synchronous mode.
 					render_effects.push(effect);
 				} else if (is_dirty(effect)) {
 					update_effect(effect);
@@ -1510,6 +1523,23 @@ export class Batch {
 	}
 
 	/**
+	 * Run in this batch's view without changing the caller's read context.
+	 * The current batch is left intact, just as with `ensure()` — writes and newly
+	 * created effects still need to be flushed after returning to the caller.
+	 * @template T
+	 * @param {() => T} fn
+	 * @returns {T}
+	 */
+	with_view(fn) {
+		if (view_batch === this) return fn();
+
+		return in_real_world(() => {
+			this.activate();
+			return fn();
+		});
+	}
+
+	/**
 	 * The record of `reaction` in this batch's view of the world, i.e. that of this batch
 	 * or of the (earlier) batches whose changes it includes, if any
 	 * @param {Reaction} reaction
@@ -1775,7 +1805,7 @@ function is_flush_blocked() {
 	}
 
 	return (
-		(reaction !== null && (reaction.f & EFFECT) === 0) ||
+		reaction !== null ||
 		collected_effects !== null ||
 		current_runner !== null ||
 		current_batch?.is_fork ||
@@ -2078,8 +2108,9 @@ function eager_flush() {
 	});
 }
 
-/** @type {Map<Reaction, Source<number>>} */
-var version_map = new Map();
+// Keep versions stable across reruns without retaining the reactions that read them.
+/** @type {WeakMap<Reaction, Source<number>>} */
+var version_map = new WeakMap();
 
 /**
  * Whether we are currently evaluating a `$state.eager(...)` expression
@@ -2104,18 +2135,16 @@ export function eager(fn) {
 		}
 	}
 
-	let parent = active_reaction;
+	let version = version_map.get(active_reaction);
 
-	let version = version_map.get(parent) ?? source(0);
-	version_map.set(parent, version);
+	if (version === undefined) {
+		version = source(0);
+		version_map.set(active_reaction, version);
 
-	if (DEV) {
-		version.label ??= '$state.eager version';
+		if (DEV) {
+			version.label = '$state.eager version';
+		}
 	}
-
-	teardown(() => {
-		if (parent.f & DESTROYING) version_map.delete(parent);
-	});
 
 	get(version);
 
