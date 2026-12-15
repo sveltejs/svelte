@@ -95,13 +95,6 @@ let teardown_run = { v: undefined, wv: 0, e: false, assigned: false };
 /** @type {null | Reaction} */
 export let active_reaction = null;
 
-/**
- * The reaction whose dependencies are being collected. Unlike `active_reaction`, this
- * stays set when tracking is temporarily disabled (for example, during a teardown).
- * @type {null | Reaction}
- */
-let updating_reaction = null;
-
 export let untracking = false;
 
 /** @param {null | Reaction} reaction */
@@ -146,11 +139,8 @@ export let new_deps = null;
 export let skipped_deps = 0;
 
 /**
- * The versions of deriveds that the current reaction's run read while a view of the world was active,
- * indexed by dependency position so the array can be reused directly as `dv` in `update_record`.
- * The view's cache may be invalidated or repopulated during the run, and doesn't hold disconnected
- * deriveds at all, so it can't tell afterwards which version the run saw. `-1` if it read different
- * versions of the same derived
+ * In a batch view, record derived versions at read time — a write may evict or replace the
+ * cached value before the run ends. `update_record` fills in the sources and keeps this as `dv`.
  * @type {number[] | null}
  */
 let view_read_versions = null;
@@ -175,10 +165,18 @@ export function set_untracked_writes(value) {
  **/
 export let write_version = 1;
 
-/** @type {number} Used to version each read of a source of derived to avoid duplicating dependencies inside a reaction */
-let read_version = 0;
+/**
+ * Each run owns the slots [read_start, read_end). A signal's `rv` is its slot, or 0 if unread.
+ * This tells us both whether we've read it in this run and its index in the dependencies.
+ * Save the previous slot so a nested run can read the same signal without losing our place.
+ * @type {number[]}
+ */
+const read_stack = [0];
+let read_start = 1;
+let read_end = 1;
 
-export let update_version = read_version;
+let update_id = 0;
+export let update_version = 0;
 
 /** @param {number} value */
 export function set_update_version(value) {
@@ -686,18 +684,20 @@ function is_recorded_effect(flags) {
 export function update_reaction(reaction) {
 	const batch = current_batch;
 	var previous_deps = new_deps;
+	var previous_read_start = read_start;
 	var previous_skipped_deps = skipped_deps;
 	var previous_view_read_versions = view_read_versions;
 	var previous_untracked_writes = untracked_writes;
 	var previous_reaction = active_reaction;
-	var previous_updating_reaction = updating_reaction;
 	var previous_sources = current_sources;
 	var previous_component_context = component_context;
 	var previous_untracking = untracking;
 	var previous_update_version = update_version;
 
 	var flags = reaction.f;
+	var deps = reaction.deps;
 
+	read_start = read_end;
 	new_deps = /** @type {null | Value[]} */ (null);
 	skipped_deps = 0;
 	view_read_versions = null;
@@ -705,10 +705,9 @@ export function update_reaction(reaction) {
 	active_reaction = (flags & (BRANCH_EFFECT | ROOT_EFFECT)) === 0 ? reaction : null;
 
 	current_sources = null;
-	updating_reaction = reaction;
 	set_component_context(reaction.ctx);
 	untracking = false;
-	update_version = ++read_version;
+	update_version = ++update_id;
 
 	var previous_abort_controller = abort_controller;
 	abort_controller = null;
@@ -782,32 +781,21 @@ export function update_reaction(reaction) {
 			});
 		}
 
-		// A nested run advances the read version even if tracking was temporarily
-		// disabled. Refresh the suspended run's reads so that they aren't added again,
-		// and so that values read only by the nested run can still become dependencies.
-		if (previous_updating_reaction !== null && previous_updating_reaction !== reaction) {
-			read_version++;
-
-			if (previous_updating_reaction.deps !== null) {
-				for (let i = 0; i < previous_skipped_deps; i += 1) {
-					previous_updating_reaction.deps[i].rv = read_version;
-				}
-			}
-
-			if (previous_deps !== null) {
-				for (const dep of previous_deps) {
-					dep.rv = read_version;
-				}
-			}
+		// Pop this run's dependencies in reverse order to restore any outer reads.
+		if (new_deps !== null) {
+			for (let i = new_deps.length - 1; i >= 0; i--) new_deps[i].rv = read_stack[--read_end];
+		}
+		if (deps !== null) {
+			for (let i = skipped_deps - 1; i >= 0; i--) deps[i].rv = read_stack[--read_end];
 		}
 
 		reaction.f ^= REACTION_IS_UPDATING;
+		read_start = previous_read_start;
 		new_deps = previous_deps;
 		skipped_deps = previous_skipped_deps;
 		view_read_versions = previous_view_read_versions;
 		untracked_writes = previous_untracked_writes;
 		active_reaction = previous_reaction;
-		updating_reaction = previous_updating_reaction;
 		current_sources = previous_sources;
 		set_component_context(previous_component_context);
 		untracking = previous_untracking;
@@ -974,25 +962,18 @@ function update_record(reaction, flags, length, value, error) {
 				: /** @type {Value[]} */ (deps).slice(0, skipped_deps).concat(new_deps ?? []);
 	}
 
-	// A global run in the real world updates the versions in place. Anything else needs a new array:
-	// a record must not share it with the global state, and a derived's run can turn out to belong
-	// to the batch halfway through the loop. In a view, reuse `view_read_versions` directly as `dv`
-	var dv =
-		batch_values === null
-			? !should_record && reaction.dv !== null
-				? reaction.dv
-				: []
-			: (view_read_versions ?? []);
-	view_read_versions = null;
+	// Only a global run in the real world can update its versions in place.
+	var dv = (!should_record && batch_values === null ? reaction.dv : view_read_versions) ?? [];
 
 	for (var i = 0; i < length; i++) {
 		var dep = /** @type {Value[]} */ (read)[i];
-		dv[i] =
-			batch_values === null
-				? dep.wv
-				: (dep.f & DERIVED) !== 0
-					? (dv[i] ?? -1)
-					: (batch_values.get(dep) ?? dep).wv;
+		if (batch_values === null) {
+			dv[i] = dep.wv;
+		} else if ((dep.f & DERIVED) === 0) {
+			dv[i] = (batch_values.get(dep) ?? dep).wv;
+		} else {
+			dv[i] ??= -1;
+		}
 
 		// Within a batch's view, a derived's run belongs to the batch unless everything it read is the latest
 		// value: the version it saw is the real-world one, and — for a derived — that one is up to date
@@ -1160,47 +1141,6 @@ function keep_global_run(derived, flags) {
 		// the signal belongs to the batches that kept the run now. (If none did, `set_global_signal` aborts it)
 		record.ac = ac;
 		derived.ac = null;
-	}
-}
-
-/**
- * Record the version of `derived` that the current run saw in a batch view,
- * indexed by its position in the reaction's dependencies so the array can be
- * reused directly as `dv` in `update_record`.
- * @param {Derived} derived
- * @param {number} wv
- */
-function record_view_read(derived, wv) {
-	var deps = /** @type {Reaction} */ (active_reaction).deps;
-	var idx = (new_deps === null ? skipped_deps : skipped_deps + new_deps.length) - 1;
-	var last =
-		idx >= 0
-			? new_deps === null
-				? /** @type {Value[]} */ (deps)[idx]
-				: new_deps[new_deps.length - 1]
-			: null;
-
-	// First reads (and back-to-back rereads) are always at the last dependency slot.
-	// Otherwise locate the earlier slot where this derived was already recorded.
-	if (last !== derived) {
-		if (view_read_versions === null) return;
-
-		idx = deps !== null ? index_of.call(deps, derived) : -1;
-
-		if (idx === -1 || idx >= skipped_deps) {
-			var ni = new_deps !== null ? index_of.call(new_deps, derived) : -1;
-			if (ni === -1) return;
-			idx = skipped_deps + ni;
-		}
-	}
-
-	var versions = (view_read_versions ??= []);
-	var seen = versions[idx];
-
-	if (seen === undefined) {
-		versions[idx] = wv;
-	} else if (seen !== wv) {
-		versions[idx] = -1;
 	}
 }
 
@@ -1499,6 +1439,7 @@ export function get(signal) {
 
 	/** The reaction that reads `signal` after an `await`, if any */
 	var late_reader = null;
+	var tracked = false;
 
 	// Register the dependency on the current reaction signal.
 	if (active_reaction !== null && !untracking) {
@@ -1516,8 +1457,9 @@ export function get(signal) {
 
 			if ((active_reaction.f & REACTION_IS_UPDATING) !== 0) {
 				// we're in the effect init/update cycle
-				if (signal.rv < read_version) {
-					signal.rv = read_version;
+				if (signal.rv < read_start) {
+					read_stack[read_end] = signal.rv;
+					signal.rv = read_end++;
 
 					// If the signal is accessing the same dependencies in the same
 					// order as it did last time, increment `skipped_deps`
@@ -1530,6 +1472,8 @@ export function get(signal) {
 						new_deps.push(signal);
 					}
 				}
+
+				tracked = true;
 			} else {
 				late_reader = active_reaction;
 
@@ -1653,15 +1597,14 @@ export function get(signal) {
 			view = get_view(derived);
 		}
 
-		// Remember what this run actually read, even if a later write invalidates the
-		// view's cache or an untracked read repopulates it (see `update_record`)
-		if (
-			view !== undefined &&
-			active_reaction !== null &&
-			!untracking &&
-			(active_reaction.f & REACTION_IS_UPDATING) !== 0
-		) {
-			record_view_read(derived, view.wv);
+		if (view !== undefined && tracked) {
+			var index = signal.rv - read_start;
+			var versions = (view_read_versions ??= []);
+			var seen = versions[index];
+
+			// A run that saw two different versions can't be current in any view.
+			if (seen === undefined) versions[index] = view.wv;
+			else if (seen !== view.wv) versions[index] = -1;
 		}
 
 		if (should_connect && !is_new) {

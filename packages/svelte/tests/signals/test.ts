@@ -217,6 +217,7 @@ describe('signals', () => {
 							// Eviction alone doesn't make the read stale, but a new output version does.
 							// A later read must not replace the version the tracked read actually saw.
 							assert.equal($.is_current(reader!.deps, reader!.dv!), !changes);
+							assert.equal(reader!.dv![0] === -1, changes && reread === 'tracked');
 						} finally {
 							destroy();
 						}
@@ -229,98 +230,40 @@ describe('signals', () => {
 		}
 	}
 
-	it('batch view records mixed source and derived dependencies in positional order', () => {
+	it('a nested read restores both reused and new dependencies of the outer run', () => {
 		enable_async_mode_flag();
 		try {
-			const s1 = source(1);
-			const s2 = source(10);
 			const input = source(0);
-			const d1 = derived(() => $.get(s1) + 1);
-			const d2 = derived(() => Number($.get(input) >= 0));
+			const first = derived(() => $.get(input));
+			const second = derived(() => $.get(input) + 1);
+			const nested = derived(() => {
+				$.get(second);
+				$.get(first);
+				throw new Error('nested');
+			});
+			const kick = source(false);
+
 			const f = fork(() => {
 				let reader: Effect;
 				const destroy = effect_root(() => {
 					reader = render_effect(() => {
-						$.get(s1);
-						$.get(d1);
-						$.get(s2);
-						$.get(d2);
-						$.untrack(() => set(input, 1));
-					});
-				});
-				try {
-					assert.equal(reader!.deps!.length, 4);
-					assert.equal(reader!.dv!.length, 4);
-					assert.equal($.is_current(reader!.deps, reader!.dv!), true);
-				} finally {
-					destroy();
-				}
-			});
-			f.discard();
-		} finally {
-			disable_async_mode_flag();
-		}
-	});
-
-	for (const target_dep of ['skipped', 'new'] as const) {
-		for (const changes of [false, true]) {
-			it(`batch view detects ${changes ? 'changed' : 'equal'} reread of ${target_dep} derived dependency`, () => {
-				enable_async_mode_flag();
-				try {
-					const kick = source(0);
-					const input = source(0);
-					const skipped_d = derived(() => (changes ? $.get(input) : Number($.get(input) >= 0)));
-					const new_d = derived(() => (changes ? $.get(input) + 1 : Number($.get(input) >= 0)));
-					const f = fork(() => {
-						let reader: Effect;
-						let run = 0;
-						const destroy = effect_root(() => {
-							reader = render_effect(() => {
-								run++;
-								$.get(skipped_d);
-								const k = $.get(kick);
-								if (k > 0) {
-									$.get(new_d);
-									$.untrack(() => set(input, 1));
-									$.get(target_dep === 'skipped' ? skipped_d : new_d);
-								}
-							});
-						});
-						try {
-							assert.equal(run, 1);
-							set(kick, 1);
-							// Re-run effect directly in the fork view to exercise skipped_deps + new_deps
-							$.update_effect(reader!);
-							assert.equal(run, 2);
-							assert.equal($.is_current(reader!.deps, reader!.dv!), !changes);
-						} finally {
-							destroy();
+						$.get(first);
+						if ($.get(kick)) {
+							$.get(second);
+							assert.throws(() => $.get(nested), 'nested');
+							$.untrack(() => set(first, 42));
+							$.get(second);
+							$.get(first);
 						}
 					});
-					f.discard();
-				} finally {
-					disable_async_mode_flag();
-				}
-			});
-		}
-	}
-
-	it('batch view detects inconsistent reread after direct derived assignment', () => {
-		enable_async_mode_flag();
-		try {
-			const input = source(0);
-			const value = derived(() => $.get(input));
-			const f = fork(() => {
-				let reader: Effect;
-				const destroy = effect_root(() => {
-					reader = render_effect(() => {
-						$.get(value);
-						$.untrack(() => set(value, 42));
-						$.get(value);
-					});
 				});
 				try {
-					assert.equal($.is_current(reader!.deps, reader!.dv!), false);
+					set(kick, true);
+					$.update_effect(reader!);
+					// Only `first` was read at two different versions. `nested` was
+					// invalidated, but we never read its new value.
+					assert.deepEqual(reader!.deps, [first, kick, second, nested]);
+					assert.deepEqual(reader!.dv, [-1, $.version_of(kick), second.wv, nested.wv]);
 				} finally {
 					destroy();
 				}
