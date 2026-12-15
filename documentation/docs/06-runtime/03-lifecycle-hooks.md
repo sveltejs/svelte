@@ -153,7 +153,7 @@ With runes, we can use `$effect.pre`, which behaves the same as `$effect` but ru
 	}
 </script>
 
-<div class:dark={theme === 'dark'}>
+<div class={{ dark: theme === 'dark' }}>
 	<div bind:this={viewport}>
 		{#each messages as message}
 			<p>{message}</p>

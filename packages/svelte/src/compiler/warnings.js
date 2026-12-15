@@ -109,6 +109,7 @@ export const codes = [
 	'attribute_quoted',
 	'bind_invalid_each_rest',
 	'block_empty',
+	'class_directive_deprecated',
 	'component_name_lowercase',
 	'element_implicitly_closed',
 	'element_invalid_self_closing_tag',
@@ -747,6 +748,14 @@ export function bind_invalid_each_rest(node, name) {
  */
 export function block_empty(node) {
 	w(node, 'block_empty', `Empty block\nhttps://svelte.dev/e/block_empty`);
+}
+
+/**
+ * `class:` directives are deprecated. Use a `class` attribute with an object or array instead
+ * @param {null | NodeLike} node
+ */
+export function class_directive_deprecated(node) {
+	w(node, 'class_directive_deprecated', `\`class:\` directives are deprecated. Use a \`class\` attribute with an object or array instead\nhttps://svelte.dev/e/class_directive_deprecated`);
 }
 
 /**
