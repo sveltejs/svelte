@@ -267,10 +267,8 @@ export function internal_set(source, value, updated_during_traversal = null) {
 			}
 		}
 
-		// It's possible that the current reaction might not have up-to-date dependencies
-		// whilst it's actively running. So in the case of ensuring it registers the reaction
-		// properly for itself, we need to ensure the current effect actually gets
-		// scheduled. i.e: `$effect(() => x++)`
+		// Record this write so that once we know all the effect's dependencies,
+		// we can check whether the write should cause the effect to run again.
 		if (
 			is_runes() &&
 			active_effect !== null &&
