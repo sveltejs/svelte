@@ -71,7 +71,13 @@ export function createSubscriber(start) {
 
 	function subscribe() {
 		if (subscribers === 0) {
-			stop = untrack(() => start(() => increment(version)));
+			try {
+				stop = untrack(() => start(() => increment(version)));
+			} catch (error) {
+				// A failed start must not leave a permanently cached error in the lifetime derived.
+				lifetime = undefined;
+				throw error;
+			}
 		}
 
 		subscribers++;
