@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { execSync, fork } from 'node:child_process';
+import { execFileSync, execSync, fork } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { safe } from '../utils.js';
 import { generate_report } from './generate-report.js';
@@ -46,8 +46,16 @@ if (
 	requested_branches.push('main');
 }
 
+for (const ref of [original_ref, ...requested_branches]) {
+	if (ref.startsWith('-')) {
+		throw new Error(`Invalid Git reference: ${ref}`);
+	}
+
+	execFileSync('git', ['rev-parse', '--verify', '--end-of-options', `${ref}^{commit}`]);
+}
+
 process.on('exit', () => {
-	execSync(`git checkout ${original_ref}`);
+	execFileSync('git', ['checkout', original_ref, '--']);
 });
 
 for (const branch of requested_branches) {
@@ -60,7 +68,7 @@ for (const branch of requested_branches) {
 	const branch_result_file = `${outdir}/${branch}.json`;
 	if (fs.existsSync(branch_result_file)) fs.rmSync(branch_result_file, { force: true });
 
-	execSync(`git checkout ${branch}`);
+	execFileSync('git', ['checkout', branch, '--']);
 
 	await new Promise((fulfil, reject) => {
 		const child = fork(runner, [], {
