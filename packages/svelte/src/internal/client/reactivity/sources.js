@@ -3,9 +3,8 @@ import { DEV } from 'esm-env';
 import {
 	active_reaction,
 	active_effect,
-	untracked_writes,
 	get,
-	set_untracked_writes,
+	record_write,
 	untrack,
 	update_effect,
 	current_sources,
@@ -278,11 +277,7 @@ export function internal_set(source, value, updated_during_traversal = null) {
 			(active_effect.f & CLEAN) !== 0 &&
 			(active_effect.f & (BRANCH_EFFECT | ROOT_EFFECT)) === 0
 		) {
-			if (untracked_writes === null) {
-				set_untracked_writes([source]);
-			} else {
-				untracked_writes.push(source);
-			}
+			record_write(source);
 		}
 	} else if (is_destroying_effect) {
 		// not a change, but the teardown no longer sees a reverted value
