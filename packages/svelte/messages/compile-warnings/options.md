@@ -2,6 +2,12 @@
 
 > The `accessors` option has been deprecated. It will have no effect in runes mode
 
+## options_deprecated_component_api
+
+> `compatibility.componentApi: 4` is deprecated. Use `mount` or `hydrate` on the client and `render` on the server instead
+
+The `compatibility.componentApi` option lets Svelte 5 components emulate the Svelte 4 component API. Before removing it, [migrate code that instantiates components](v5-migration-guide#Components-are-no-longer-classes) or update any dependencies that still use the class-based API.
+
 ## options_deprecated_immutable
 
 > The `immutable` option has been deprecated. It will have no effect in runes mode

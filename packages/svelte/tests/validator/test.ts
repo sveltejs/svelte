@@ -147,3 +147,13 @@ it('errors if namespace is provided but unrecognised', () => {
 		});
 	}, /namespace should be one of "html", "mathml" or "svg"/);
 });
+
+it('warns once when opting into the class-based component API', () => {
+	function warnings(componentApi: 4 | 5) {
+		return compile('', { compatibility: { componentApi } }).warnings.map((w) => w.code);
+	}
+
+	assert.deepEqual(warnings(5), []);
+	assert.deepEqual(warnings(4), ['options_deprecated_component_api']);
+	assert.deepEqual(warnings(4), []);
+});
