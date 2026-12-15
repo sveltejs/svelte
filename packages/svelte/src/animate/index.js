@@ -239,15 +239,48 @@ function get_zoom(element) {
 	return zoom;
 }
 
+/** @type {(() => HTMLSlotElement | null) | undefined} */
+var assigned_slot_getter;
+/** @type {(() => Element | null) | undefined} */
+var parent_element_getter;
+/** @type {(() => Node | null) | undefined} */
+var parent_node_getter;
+/** @type {(() => Element) | undefined} */
+var shadow_host_getter;
+
 /**
  * @param {Element} element
  * @returns {Element | null}
  */
 function get_parent(element) {
-	return (
-		element.assignedSlot ??
-		element.parentElement ??
-		/** @type {ShadowRoot} */ (element.getRootNode()).host ??
-		null
+	// Initialize lazily so importing svelte/animate does not require a DOM.
+	assigned_slot_getter ??= /** @type {() => HTMLSlotElement | null} */ (
+		Object.getOwnPropertyDescriptor(Element.prototype, 'assignedSlot')?.get
 	);
+	parent_element_getter ??= /** @type {() => Element | null} */ (
+		Object.getOwnPropertyDescriptor(Node.prototype, 'parentElement')?.get
+	);
+
+	// Named form controls can shadow traversal properties on the element itself.
+	var slot = assigned_slot_getter.call(element);
+	if (slot !== null) return slot;
+
+	var parent = parent_element_getter.call(element);
+	if (parent !== null) return parent;
+
+	parent_node_getter ??= /** @type {() => Node | null} */ (
+		Object.getOwnPropertyDescriptor(Node.prototype, 'parentNode')?.get
+	);
+	var root = parent_node_getter.call(element);
+
+	if (root?.nodeType === 11 && 'host' in root) {
+		// The native getter validates that this is a ShadowRoot, including across realms.
+		shadow_host_getter ??= /** @type {() => Element} */ (
+			Object.getOwnPropertyDescriptor(ShadowRoot.prototype, 'host')?.get
+		);
+		return shadow_host_getter.call(root);
+	}
+
+	// Documents (which can have a named `host` form) and ordinary fragments end the walk.
+	return null;
 }
