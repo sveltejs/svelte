@@ -2,7 +2,12 @@
 /** @import { AST, ValidatedCompileOptions } from '#compiler' */
 /** @import { ComponentAnalysis } from '../../types.js' */
 import MagicString from 'magic-string';
-import { scope_rule, scope_declarations, transform_component_selector } from './components.js';
+import {
+	apply_scopes,
+	scope_rule,
+	scope_declarations,
+	transform_component_selector
+} from './components.js';
 import { walk } from 'zimmerframe';
 import { is_keyframes_node, regex_css_name_boundary, remove_css_prefix } from '../../css.js';
 import { merge_with_preprocessor_map } from '../../../utils/mapped_code.js';
@@ -54,10 +59,7 @@ export function render_stylesheet(source, analysis, options) {
 
 	walk(/** @type {AST.CSS.Node} */ (ast), state, visitors);
 
-	for (const { start, end, prelude } of state.scopes) {
-		code.prependRight(start, `${prelude}{`);
-		code.appendLeft(end, '}');
-	}
+	apply_scopes(state);
 
 	code.remove(0, ast.content.start);
 	code.remove(/** @type {number} */ (ast.content.end), source.length);

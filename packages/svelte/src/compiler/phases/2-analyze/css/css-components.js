@@ -129,7 +129,7 @@ export function analyze_scope(selector) {
 							outer.selectors[0].type === 'NestingSelector' ? '&' : outer.metadata.component.name;
 					} else if (
 						!outer &&
-						selector.metadata.rule?.metadata.parent_rule?.metadata.scope === 'wrapper'
+						selector.metadata.rule?.metadata.parent_rule?.metadata.scope?.wrapper
 					) {
 						boundary = '&';
 					}
@@ -154,17 +154,15 @@ export function analyze_rule_scope(rule) {
 	const selectors = rule.prelude.children.filter((s) => s.metadata.used);
 	if (!selectors.length) return;
 	const flat = rule.block.children.every((child) => child.type === 'Declaration');
-	if (!flat && selectors.every((s) => s.children.at(-1)?.metadata.component)) {
-		// Nested selectors must stay relative to the wrapper, not its roots.
-		rule.metadata.scope = 'wrapper';
-		return;
-	}
+	// Nested selectors must stay relative to the wrapper, not its roots.
+	const wrapper = !flat && selectors.every((s) => s.children.at(-1)?.metadata.component);
 	const implicit_child =
-		rule.metadata.parent_rule?.metadata.scope === 'wrapper' &&
+		!!rule.metadata.parent_rule?.metadata.scope?.wrapper &&
 		selectors.some((s) => s.children[0].combinator?.name === '>');
 	const targets = implicit_child ? DESCENDANTS : scope_targets(selectors);
-	if (targets !== OTHER) {
+	if (wrapper || targets !== OTHER) {
 		rule.metadata.scope = {
+			wrapper,
 			selectors,
 			implicit_child,
 			bounded: flat && targets === ROOTS,

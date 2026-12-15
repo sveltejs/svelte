@@ -28,4 +28,18 @@
 	SortableList :is(SortableItem) { flex-shrink: 3; }
 	SortableList :where(Other) { order: 4; }
 	SortableList > Other, SortableList SortableItem { outline-offset: 5px; }
+	SortableList > SortableItem, SortableList > Other {
+		padding-right: 21px;
+		> article { margin-top: 22px; }
+		strong { margin-left: 23px; }
+	}
+	SortableList > Other, SortableList SortableItem {
+		@media all { min-width: 24px; }
+		> article { min-height: 25px; }
+	}
+	SortableList {
+		> SortableItem, & > Other {
+			> article { border-radius: 26px; }
+		}
+	}
 </style>

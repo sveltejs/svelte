@@ -27,6 +27,14 @@ function add_scope(state, start, end, prelude) {
 	}
 }
 
+/** @param {State} state */
+export function apply_scopes(state) {
+	for (const { start, end, prelude } of state.scopes) {
+		state.code.prependRight(start, `${prelude}{`);
+		state.code.appendLeft(end, '}');
+	}
+}
+
 // Only generated <g> elements are transparent. A <g> authored by the
 // component is a real root, just like a <div> in HTML.
 const generic = '[data-svelte-component]';
@@ -101,9 +109,14 @@ function use_selector_budget(state, rule, length) {
  * @param {AST.CSS.Rule} rule
  * @param {State} state
  * @param {boolean} [allow_scope]
+ * @param {AST.CSS.ComplexSelector[]} [selectors]
  */
-function scope_subject(rule, state, allow_scope = true) {
-	const selectors = rule.prelude.children.filter((s) => s.metadata.used);
+function scope_subject(
+	rule,
+	state,
+	allow_scope = true,
+	selectors = rule.prelude.children.filter((s) => s.metadata.used)
+) {
 	if (selectors.length === 1) {
 		const [first, second] = selectors[0].children;
 		if (
@@ -117,7 +130,8 @@ function scope_subject(rule, state, allow_scope = true) {
 		}
 	}
 	const subjects = selectors.map((s) => {
-		const subject = state.code.slice(s.children[0].selectors[0].start, s.end);
+		const start = s.metadata.scope?.boundary === '&' ? s.start : s.children[0].selectors[0].start;
+		const subject = state.code.slice(start, s.end);
 		use_selector_budget(state, rule, subject.length);
 		return subject;
 	});
@@ -190,8 +204,9 @@ function nested_scope(node, parent, implicit_child, state) {
  */
 export function scope_rule(node, state, next) {
 	const plan = node.metadata.scope;
-	if (!plan || plan === 'wrapper') {
-		const wrapper_rule = plan ? node : undefined;
+	const wrapper_rule = plan?.wrapper ? node : undefined;
+	const direct = plan?.selectors.some((s) => s.metadata.scope?.boundary);
+	if (!plan || (wrapper_rule && !direct)) {
 		next(
 			wrapper_rule || state.wrapper_rule || state.roots
 				? { ...state, wrapper_rule, roots: undefined, subject: undefined }
@@ -202,7 +217,6 @@ export function scope_rule(node, state, next) {
 
 	const { selectors, bounded, implicit_child, mixed } = plan;
 	const parent = node.metadata.parent_rule;
-	const direct = selectors.some((s) => s.metadata.scope?.boundary);
 	const nested = parent && !direct ? nested_scope(node, parent, implicit_child, state) : undefined;
 	if (direct && parent) {
 		for (const selector of selectors) {
@@ -217,30 +231,50 @@ export function scope_rule(node, state, next) {
 
 	// For a single component type, put its id in the scope prelude once.
 	const subject =
-		!nested && !mixed && selectors.length === 1 ? selectors[0].metadata.scope?.subject : undefined;
+		!wrapper_rule && !nested && !mixed && selectors.length === 1
+			? selectors[0].metadata.scope?.subject
+			: undefined;
 	let start = nested?.start ?? (mixed ? `:root,${generic}` : generic);
 	if (subject?.metadata.component) {
 		start = `[data-svelte-component="${state.hash}:${subject.metadata.component.name}"]`;
 	}
 	const roots = root_suffix(nested?.typed ?? !!subject, bounded);
-	next({ ...state, wrapper_rule: undefined, subject, roots });
+	const split = selectors.some(
+		(s) => s.metadata.scope?.boundary !== selectors[0].metadata.scope?.boundary
+	);
+	const child = { ...state, wrapper_rule, subject, roots, scopes: split ? [] : state.scopes };
+	next(child);
+	// Copies of the block must include the scopes generated inside it.
+	if (split) apply_scopes(child);
 
 	// Adjacent selectors with the same boundary can share a block. When the
 	// boundary changes, replace just the comma with the transformed block.
 	let from = node.start;
+	let group = 0;
 	let block;
 	for (let i = 0; i < selectors.length; i++) {
 		const outer = selectors[i].metadata.scope?.boundary;
 		const next = selectors[i + 1];
 		if (next && outer === next.metadata.scope?.boundary) continue;
 		const end = next ? selectors[i].end : node.end;
+		let anchor = outer && !subject ? generic : start;
+		if (wrapper_rule) {
+			// Nested @scope (&) can rebind :scope. Restrict the scope itself
+			// to this group's wrappers, not every component inside the list.
+			const matches = selectors.slice(group, i + 1);
+			anchor = scope_subject(node, state, false, matches);
+			if (matches.length === 1) anchor = `:is(${anchor})`;
+			use_selector_budget(state, node, anchor.length);
+			for (const selector of matches) state.code.appendLeft(selector.end, ':where(:scope)');
+			group = i + 1;
+		}
 		if (next) {
 			block ??= state.code.slice(node.block.start, node.block.end);
 			use_selector_budget(state, node, block.length);
 			state.code.remove(end, next.start);
 			state.code.appendLeft(end, block);
 		}
-		const anchor = outer ? `:scope ${subject ? start : generic}:not(${below_root})` : start;
+		if (outer) anchor = `:scope ${anchor}:not(${below_root})`;
 		add_scope(state, from, end, `@scope (${anchor})${bounded ? ` ${limit}` : ''}`);
 		if (outer) {
 			const boundary = outer === '&' ? outer : `[data-svelte-component="${state.hash}:${outer}"]`;

@@ -50,14 +50,13 @@ export namespace _CSS {
 		metadata: {
 			parent_rule: null | Rule;
 			/** Keep nested selectors on the wrapper, or scope the entire rule. */
-			scope?:
-				| 'wrapper'
-				| {
-						selectors: ComplexSelector[];
-						implicit_child: boolean;
-						bounded: boolean;
-						mixed: boolean;
-				  };
+			scope?: {
+				wrapper: boolean;
+				selectors: ComplexSelector[];
+				implicit_child: boolean;
+				bounded: boolean;
+				mixed: boolean;
+			};
 			has_local_selectors: boolean;
 			/**
 			 * `true` if the rule contains a ComplexSelector whose RelativeSelectors are all global or global-like

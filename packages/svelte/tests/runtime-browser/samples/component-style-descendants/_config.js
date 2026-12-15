@@ -23,6 +23,30 @@ export default test({
 			all.map((s) => s.outlineOffset),
 			['5px', '0px', '0px', '5px', '5px', '0px']
 		);
+		assert.deepEqual(
+			all.map((s) => s.paddingRight),
+			['7px', '0px', '0px', '21px', '21px', '0px']
+		);
+		assert.deepEqual(
+			all.map((s) => s.marginTop),
+			['0px', '0px', '9px', '22px', '22px', '0px']
+		);
+		assert.deepEqual(
+			Array.from(target.querySelectorAll('strong'), (el) => window.getComputedStyle(el).marginLeft),
+			['0px', '0px', '0px', '23px', '23px', '0px']
+		);
+		assert.deepEqual(
+			all.map((s) => s.minWidth),
+			['24px', '0px', '0px', '24px', '24px', '0px']
+		);
+		assert.deepEqual(
+			all.map((s) => s.minHeight),
+			['25px', '0px', '0px', '25px', '25px', '0px']
+		);
+		assert.deepEqual(
+			all.map((s) => s.borderTopLeftRadius),
+			['0px', '0px', '0px', '26px', '26px', '0px']
+		);
 		const items = [nested, row, internal, outside];
 		const styles = items.map((el) => window.getComputedStyle(el));
 		assert.deepEqual(
