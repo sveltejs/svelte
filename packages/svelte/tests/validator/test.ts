@@ -144,6 +144,7 @@ it.each([undefined, true])('warns about legacy syntax with runes: %s', (runes) =
 		['<svelte:options accessors />', 'options_deprecated_accessors'],
 		['<svelte:options immutable />', 'options_deprecated_immutable'],
 		['<button on:click={fn}>click</button>', 'event_directive_deprecated'],
+		['<Widget on:change={fn} />', 'event_directive_deprecated'],
 		['<svelte:element this={tag} on:input={fn} />', 'event_directive_deprecated'],
 		['<svelte:window on:resize={fn} />', 'event_directive_deprecated'],
 		['<svelte:document on:click={fn} />', 'event_directive_deprecated'],
@@ -171,18 +172,15 @@ it.each([undefined, true])('warns about legacy syntax with runes: %s', (runes) =
 	}
 });
 
-it.each([undefined, true])(
-	'preserves component event and native slot interop with runes: %s',
-	(runes) => {
-		const { warnings } = compile(
-			`<Widget on:change={fn} /><Widget slot="prop" />
+it.each([undefined, true])('preserves native slot interop with runes: %s', (runes) => {
+	const { warnings } = compile(
+		`<Widget slot="prop" />
 			<custom-element><p slot="title">Title</p></custom-element>
 			{#if $$slots.item}<slot name="item" />{/if}`,
-			{ generate: false, runes, customElement: true }
-		);
-		assert.deepEqual(warnings, []);
-	}
-);
+		{ generate: false, runes, customElement: true }
+	);
+	assert.deepEqual(warnings, []);
+});
 
 it('only warns about references to the implicit $$slots object', () => {
 	const { warnings } = compile('<script>function get($$slots) { return $$slots; }</script>', {

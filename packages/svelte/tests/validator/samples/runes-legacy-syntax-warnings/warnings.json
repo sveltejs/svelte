@@ -1,5 +1,11 @@
 [
 	{
+		"code": "event_directive_deprecated",
+		"message": "Using `on:click` to listen to component events is deprecated. Use a callback prop instead",
+		"start": { "line": 9, "column": 8 },
+		"end": { "line": 9, "column": 22 }
+	},
+	{
 		"code": "slot_element_deprecated",
 		"end": {
 			"column": 13,

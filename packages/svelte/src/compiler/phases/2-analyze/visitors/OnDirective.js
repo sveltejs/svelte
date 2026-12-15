@@ -17,9 +17,10 @@ export function OnDirective(node, context) {
 
 	const parent = context.path.at(-1);
 
-	// Component events may be part of a third-party API without a callback prop equivalent.
-	if (parent && !is_component_node(parent)) {
+	if (parent && is_component_node(parent)) {
 		w.event_directive_deprecated(node, node.name);
+	} else {
+		w.event_directive_deprecated(node, node.name, `on${node.name}`);
 	}
 
 	if (parent?.type === 'SvelteElement' || parent?.type === 'RegularElement') {

@@ -12,6 +12,12 @@
 		}
 	},
 	{
+		"code": "event_directive_deprecated",
+		"message": "Using `on:click` to listen to component events is deprecated. Use a callback prop instead",
+		"start": { "line": 9, "column": 3 },
+		"end": { "line": 9, "column": 11 }
+	},
+	{
 		"code": "attribute_illegal_colon",
 		"end": {
 			"column": 15,

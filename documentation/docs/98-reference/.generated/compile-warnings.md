@@ -700,8 +700,14 @@ In a future version of Svelte, self-closing tags may be upgraded from a warning 
 ### event_directive_deprecated
 
 ```
-Using `on:%name%` to listen to the %name% event is deprecated. Use the event attribute `on%name%` instead
+Using `on:%name%` to listen to component events is deprecated. Use a callback prop instead
 ```
+
+```
+Using `on:%name%` to listen to the %name% event is deprecated. Use the event attribute `%attribute%` instead
+```
+
+For [component events](v5-migration-guide#Event-changes-Component-events), you may also need to update the child component to accept a callback prop instead of dispatching an event. If the component comes from a library, check whether a newer version provides a callback prop.
 
 See [the migration guide](v5-migration-guide#Event-changes) for more info.
 
