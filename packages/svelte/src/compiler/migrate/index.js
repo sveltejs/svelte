@@ -1133,6 +1133,11 @@ const template = {
 		state.has_svelte_self = true;
 		next();
 	},
+	EachBlock(node, { state, next }) {
+		const apply = migrate_each_item_assignments(node, state);
+		next();
+		apply?.();
+	},
 	SvelteElement(node, { state, path, next }) {
 		migrate_slot_usage(node, path, state);
 		if (node.tag.type === 'Literal') {
@@ -1436,6 +1441,159 @@ const template = {
 		next();
 	}
 };
+
+/**
+ * Runes mode does not allow reassigning or binding to the item of an `{#each}` block,
+ * so `bind:value={item}` and `item = x` become `items[i]`, which is what the
+ * `each_item_invalid_assignment` error suggests. Where that can't be done safely,
+ * a migration task is added instead. Returns a function that applies the rewrite,
+ * to be called once the block's contents have been migrated
+ * @param {AST.EachBlock} node
+ * @param {State} state
+ * @returns {(() => void) | undefined}
+ */
+function migrate_each_item_assignments(node, state) {
+	const scopes = state.analysis.template.scopes;
+	const scope = scopes.get(node);
+	if (!scope || !node.context) return;
+
+	/** @type {string | null} */
+	let name = null;
+
+	/** @type {Array<{ node: Identifier, shorthand: boolean }>} */
+	const targets = [];
+
+	let can_rewrite = node.context.type === 'Identifier';
+
+	for (const id of extract_identifiers(node.context)) {
+		const binding = scope.declarations.get(id.name);
+		if (!binding?.reassigned) continue;
+
+		name ??= id.name;
+
+		for (const reference of binding.references) {
+			const parent = reference.path.at(-1);
+
+			if (
+				(parent?.type === 'BindDirective' && parent.expression === reference.node) ||
+				(parent?.type === 'AssignmentExpression' && parent.left === reference.node) ||
+				(parent?.type === 'UpdateExpression' && parent.argument === reference.node)
+			) {
+				// `on:` directives are rewritten from the original source, which would undo this
+				if (reference.path.some((node) => node.type === 'OnDirective')) can_rewrite = false;
+
+				const shorthand =
+					parent.type === 'BindDirective' &&
+					!state.str.original.slice(parent.start, reference.node.start).includes('{');
+
+				targets.push({ node: reference.node, shorthand });
+			} else if (
+				parent?.type === 'ArrayPattern' ||
+				parent?.type === 'ObjectPattern' ||
+				parent?.type === 'Property' ||
+				parent?.type === 'RestElement' ||
+				parent?.type === 'AssignmentPattern'
+			) {
+				// part of a destructuring assignment
+				can_rewrite = false;
+			}
+		}
+	}
+
+	if (name === null) return;
+
+	const root = get_static_member_root(node.expression);
+
+	if (
+		!can_rewrite ||
+		root === null ||
+		is_declared_within(root, scope, scopes, true) ||
+		(node.index && is_declared_within(node.index, scope, scopes, false))
+	) {
+		const line_start = state.str.original.lastIndexOf('\n', node.start - 1) + 1;
+		const indent = state.str.original.slice(line_start, node.start);
+		has_migration_task = true;
+		state.str.appendLeft(
+			node.start,
+			`<!-- @migration-task: migrate this each block by hand, \`${name}\` is reassigned or bound, which runes mode does not allow -->\n${/^\s*$/.test(indent) ? indent : ''}`
+		);
+		return;
+	}
+
+	const context = node.context;
+	const index = node.index ?? scope.generate('i');
+
+	return () => {
+		if (!node.index) {
+			state.str.appendLeft(/** @type {number} */ (context.end), `, ${index}`);
+		}
+
+		let array = state.str
+			.snip(
+				/** @type {number} */ (node.expression.start),
+				/** @type {number} */ (node.expression.end)
+			)
+			.toString();
+
+		// a prop becomes `props.x` when `$$props` is used, but that prefix is not part of the snip
+		if (
+			state.analysis.uses_props &&
+			scope.get(/** @type {string} */ (root))?.kind === 'bindable_prop'
+		) {
+			array = `${state.names.props}.${array}`;
+		}
+
+		// the array is now mutated directly, so a prop needs to be bindable, as with `bind:value={items[0]}`
+		const prop = state.props.find((prop) => prop.local === root);
+		if (prop) prop.bindable = true;
+
+		for (const target of targets) {
+			const member = `${array}[${index}]`;
+
+			state.str.update(
+				/** @type {number} */ (target.node.start),
+				/** @type {number} */ (target.node.end),
+				target.shorthand ? `${target.node.name}={${member}}` : member
+			);
+		}
+	};
+}
+
+/**
+ * Returns the name at the root of `a` or `a.b.c`, or `null` if the expression could
+ * evaluate to something else each time (like `a.filter(fn)`)
+ * @param {Node} node
+ * @returns {string | null}
+ */
+function get_static_member_root(node) {
+	if (node.type === 'Identifier') return node.name;
+	if (node.type === 'MemberExpression' && (!node.computed || node.property.type === 'Literal')) {
+		return get_static_member_root(node.object);
+	}
+	return null;
+}
+
+/**
+ * Whether `name` is declared in a scope inside `scope` (or in `scope` itself, if
+ * `include_self` is set), where it would shadow the variable we refer to
+ * @param {string} name
+ * @param {Scope} scope
+ * @param {Map<any, Scope>} scopes
+ * @param {boolean} include_self
+ */
+function is_declared_within(name, scope, scopes, include_self) {
+	for (const candidate of new Set(scopes.values())) {
+		if (!candidate.declarations.has(name)) continue;
+		if (candidate === scope) {
+			if (include_self) return true;
+			continue;
+		}
+		for (let parent = candidate.parent; parent; parent = parent.parent) {
+			if (parent === scope) return true;
+		}
+	}
+	return false;
+}
 
 /**
  * @param {State} state
