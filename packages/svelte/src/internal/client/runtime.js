@@ -159,11 +159,15 @@ let view_read_versions = null;
  * so that the dependency can be added to the effect later on if it then reads it
  * @type {null | Value[]}
  */
-export let untracked_writes = null;
+let untracked_writes = null;
 
-/** @param {null | Value[]} value */
-export function set_untracked_writes(value) {
-	untracked_writes = value;
+/** @param {Value} source */
+export function record_write(source) {
+	// In a teardown or a restored async context, the effect can be active without
+	// an update_reaction call on the stack to consume these writes.
+	if (updating_reaction !== null) {
+		(untracked_writes ??= []).push(source);
+	}
 }
 
 /**
@@ -742,7 +746,12 @@ export function update_reaction(reaction) {
 			}
 		}
 
-		if (previous_reaction !== null && previous_reaction !== reaction && untracked_writes !== null) {
+		if (
+			untracked_writes !== null &&
+			previous_reaction !== null &&
+			previous_reaction === previous_updating_reaction &&
+			previous_reaction !== reaction
+		) {
 			if (previous_untracked_writes === null) {
 				previous_untracked_writes = untracked_writes;
 			} else {
@@ -1188,6 +1197,8 @@ function seen_version(signal) {
  * @param {boolean} error
  */
 function derived_version(derived, batch, value, error) {
+	if (!async_mode_flag) return derived.wv;
+
 	if (!error) {
 		var previous = /** @type {DerivedRecord | undefined} */ (batch.get_record(derived));
 		if (previous !== undefined && !previous.e && derived.equals.call(previous, value)) {
