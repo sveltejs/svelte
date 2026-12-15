@@ -34,7 +34,6 @@ import {
 	get,
 	derived_checks_version,
 	get_view_check,
-	set_view_check,
 	derived_checks,
 	get_live_effect,
 	is_destroyed
@@ -571,12 +570,14 @@ export function get_view(derived) {
 		entry = /** @type {DerivedRecord | undefined} */ (batch.records?.get(derived)) ?? derived;
 	}
 
-	if (is_destroyed(owner)) return entry;
+	// A write during evaluation may have invalidated a dependency before the result
+	// was cached. Let the next read check the run's versions instead of reusing it blindly.
+	if (is_destroyed(owner) || checks_version !== derived_checks_version) return entry;
 
 	if ((derived.f & CONNECTED) !== 0) {
 		cache.set(derived, entry);
 	} else if (derived_checks !== null) {
-		set_view_check(derived, entry, checks_version);
+		derived_checks.set(derived, { entry, wv: entry.wv });
 	}
 
 	return entry;

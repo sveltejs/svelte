@@ -177,10 +177,11 @@ export let write_version = 1;
 /**
  * Each run owns the slots [read_start, read_end). A signal's `rv` is its slot, or 0 if unread.
  * This tells us both whether we've read it in this run and its index in the dependencies.
- * Save the previous slot so a nested run can read the same signal without losing our place.
+ * Only runs with outer reads need to save previous slots. Push those contiguously,
+ * regardless of how many dependencies the outermost run has read.
  * @type {number[]}
  */
-const read_stack = [0];
+const read_stack = [];
 let read_start = 1;
 let read_end = 1;
 
@@ -209,11 +210,16 @@ let checked_deps = 0;
  */
 export let derived_checks = null;
 
-/** Explicit writes can invalidate checks even before the memo is allocated. */
+/**
+ * `is_dirty` and `get_view` snapshot this before checking dependencies. If a write or abort
+ * invalidates the check before it finishes, don't put its result in `derived_checks` (which
+ * may not have been allocated yet) or, for a connected derived, the batch's `view_cache`.
+ * Computing a new derived value doesn't invalidate checks of the same inputs.
+ */
 export let derived_checks_version = 0;
 
 export function invalidate_derived_checks() {
-	if (checked_deps !== 0) {
+	if (checked_deps !== 0 || batch_values !== null) {
 		derived_checks?.clear();
 		derived_checks_version++;
 	}
@@ -235,19 +241,6 @@ export function get_view_check(derived) {
 
 	var check = derived_checks.get(derived);
 	if (check && check.entry.wv === check.wv) return check.entry;
-}
-
-/**
- * Remember what `get_view` resolved for a disconnected derived, unless an explicit write happened since it
- * started (`version` is the `derived_checks_version` from then), which may have invalidated what it read
- * @param {Derived} derived
- * @param {Derived | DerivedRecord | BatchValue} entry
- * @param {number} version
- */
-export function set_view_check(derived, entry, version) {
-	if (derived_checks !== null && version === derived_checks_version) {
-		derived_checks.set(derived, { entry, wv: entry.wv });
-	}
 }
 
 /** @param {boolean} [is_derived] A computed result, rather than an explicit write (including a derived assignment). */
@@ -800,15 +793,12 @@ export function update_reaction(reaction) {
 			});
 		}
 
-		// Pop this run's dependencies in reverse order to restore any outer reads.
-		if (new_deps !== null) {
-			for (let i = new_deps.length - 1; i >= 0; i--) new_deps[i].rv = read_stack[--read_end];
-		}
-		if (deps !== null) {
-			for (let i = read_end - read_start - 1; i >= 0; i--) deps[i].rv = read_stack[--read_end];
-		}
+		// Restore the new suffix before the reused prefix, in reverse read order.
+		if (new_deps !== null) restore_reads(new_deps, new_deps.length);
+		if (deps !== null) restore_reads(deps, get_skipped_deps());
 
 		reaction.f ^= REACTION_IS_UPDATING;
+		read_end = read_start;
 		read_start = previous_read_start;
 		new_deps = previous_deps;
 		view_read_versions = previous_view_read_versions;
@@ -820,6 +810,18 @@ export function update_reaction(reaction) {
 		untracking = previous_untracking;
 		update_version = previous_update_version;
 		abort_controller = previous_abort_controller;
+	}
+}
+
+/**
+ * @param {Value[]} deps
+ * @param {number} length
+ */
+function restore_reads(deps, length) {
+	if (read_start === 1) {
+		for (let i = 0; i < length; i++) deps[i].rv = 0;
+	} else {
+		for (let i = length - 1; i >= 0; i--) deps[i].rv = /** @type {number} */ (read_stack.pop());
 	}
 }
 
@@ -1460,7 +1462,7 @@ export function get(signal) {
 			if ((active_reaction.f & REACTION_IS_UPDATING) !== 0) {
 				// we're in the effect init/update cycle
 				if (signal.rv < read_start) {
-					read_stack[read_end] = signal.rv;
+					if (read_start !== 1) read_stack.push(signal.rv);
 					signal.rv = read_end++;
 
 					// Reuse the prefix we read in the same order as the last run.
@@ -1597,7 +1599,9 @@ export function get(signal) {
 
 		if (view !== undefined && tracked) {
 			var index = signal.rv - read_start;
-			var versions = (view_read_versions ??= []);
+			// Leave room for preceding sources without a sparse write to an empty array.
+			// oxlint-disable-next-line unicorn/no-new-array
+			var versions = (view_read_versions ??= new Array(index + 1));
 			var seen = versions[index];
 
 			// A run that saw two different versions can't be current in any view.

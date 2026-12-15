@@ -264,6 +264,7 @@ describe('signals', () => {
 					// invalidated, but we never read its new value.
 					assert.deepEqual(reader!.deps, [first, kick, second, nested]);
 					assert.deepEqual(reader!.dv, [-1, $.version_of(kick), second.wv, nested.wv]);
+					for (const dep of reader!.deps!) assert.equal(dep.rv, 0);
 				} finally {
 					destroy();
 				}
@@ -274,31 +275,44 @@ describe('signals', () => {
 		}
 	});
 
-	it('batch view detects inconsistent reread of a disconnected derived after write', () => {
-		enable_async_mode_flag();
-		try {
-			const input = source(0);
-			const inner = derived(() => $.get(input));
-			let runs = 0;
-			const outer = derived(() => {
-				runs++;
-				const a = $.get(inner);
-				if (runs === 1) $.untrack(() => set(input, 1));
-				const b = $.get(inner);
-				return a + b;
+	for (const connected of [false, true]) {
+		for (const reread of [false, true]) {
+			it(`batch view rechecks a ${connected ? 'connected' : 'disconnected'} derived after a write during evaluation (${reread ? 'reread' : 'single read'})`, () => {
+				enable_async_mode_flag();
+				try {
+					const input = source(0);
+					const inner = derived(() => $.get(input));
+					let runs = 0;
+					const outer = derived(() => {
+						runs++;
+						const a = $.get(inner);
+						if (runs === 1) $.untrack(() => set(input, 1));
+						return reread ? a + $.get(inner) : a;
+					});
+					const f = fork(() => {
+						function check() {
+							assert.equal($.get(outer), reread ? 1 : 0);
+							// The write happened before `outer` could be added to the view cache.
+							assert.equal($.get(outer), reread ? 2 : 1);
+							assert.equal(runs, 2);
+						}
+
+						if (connected) {
+							const destroy = effect_root(() => {
+								render_effect(check);
+							});
+							destroy();
+						} else {
+							check();
+						}
+					});
+					f.discard();
+				} finally {
+					disable_async_mode_flag();
+				}
 			});
-			const f = fork(() => {
-				assert.equal($.get(outer), 1);
-				// `outer` is disconnected, so `inner` stayed disconnected; rereading `inner` saw two versions,
-				// so the batch record must be treated as stale on the next read.
-				assert.equal($.get(outer), 2);
-				assert.equal(runs, 2);
-			});
-			f.discard();
-		} finally {
-			disable_async_mode_flag();
 		}
-	});
+	}
 
 	it('invalidates batch view entries after their derived disconnects', () => {
 		enable_async_mode_flag();
