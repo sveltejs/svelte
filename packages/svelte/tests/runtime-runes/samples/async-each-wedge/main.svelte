@@ -1,37 +1,25 @@
 <script lang="ts">
-	let selected = $state(0);
-	// A deterministic version of the overlapping timers in the stress test.
-	let time = 0;
-	let seed = 1;
-	const queued: { time: number; resolve: () => void }[] = [];
+	const a = Promise.withResolvers<string>();
+	const b = Promise.withResolvers<string>();
+	const c = Promise.withResolvers<string>();
+	const d = Promise.withResolvers<string>();
 
-	function later(value: string): Promise<string> {
-		if (selected === 0) return Promise.resolve(value);
-		seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
-		const delay = 20 + Math.floor((seed / 2 ** 32) * 80);
-		return new Promise((resolve) => queued.push({ time: time + delay, resolve: () => resolve(value) }));
-	}
-
-	function advance() {
-		time++;
-		for (const entry of queued.filter((entry) => entry.time <= time)) {
-			queued.splice(queued.indexOf(entry), 1);
-			entry.resolve();
-		}
-	}
-
-	function itemsOf(group: number): number[] {
-		return Array.from({ length: 3 + (group % 6) }, (_, index) => group + index);
-	}
+	let rows = $state.raw<PromiseWithResolvers<string>[]>([]);
 </script>
 
-<button onclick={() => selected++}>next</button>
-<button onclick={advance}>advance</button>
+<button onclick={() => rows = [a]}>show A</button>
+<button onclick={() => rows = [b]}>show B</button>
+<button onclick={() => rows = [c, d]}>show C and D</button>
+<button onclick={() => rows = [c]}>show C</button>
+
+<button onclick={() => a.resolve('A')}>resolve A</button>
+<button onclick={() => b.resolve('B')}>resolve B</button>
+<button onclick={() => c.resolve('C')}>resolve C</button>
+<button onclick={() => d.resolve('D')}>resolve D</button>
+
 <output>
-	<p>{selected}</p>
-	{#each itemsOf(selected) as item (item)}
-		{@const first = await later(`${item}/${selected}`)}
-		{@const second = await later(`${item}/${selected}`)}
-		<pre>{first} {second}</pre>
+	{#each rows as row (row)}
+		{@const value = await row.promise}
+		<p>{value}</p>
 	{/each}
 </output>
