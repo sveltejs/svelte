@@ -148,7 +148,7 @@ function get_ancestor_matrix(element) {
 	var b = 0;
 	var c = 0;
 	var d = 1;
-	var current = element.parentElement;
+	var current = get_parent(element);
 
 	while (current !== null) {
 		var style = getComputedStyle(current);
@@ -213,7 +213,7 @@ function get_ancestor_matrix(element) {
 			d = rd;
 		}
 
-		current = current.parentElement;
+		current = get_parent(current);
 	}
 
 	return [a, b, c, d];
@@ -233,8 +233,21 @@ function get_zoom(element) {
 
 	while (current !== null) {
 		zoom *= +getComputedStyle(current).zoom || 1;
-		current = /** @type {Element | null} */ (current.parentElement);
+		current = get_parent(current);
 	}
 
 	return zoom;
+}
+
+/**
+ * @param {Element} element
+ * @returns {Element | null}
+ */
+function get_parent(element) {
+	return (
+		element.assignedSlot ??
+		element.parentElement ??
+		/** @type {ShadowRoot} */ (element.getRootNode()).host ??
+		null
+	);
 }
