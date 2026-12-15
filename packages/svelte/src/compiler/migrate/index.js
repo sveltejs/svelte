@@ -1460,8 +1460,14 @@ function migrate_each_item_assignments(node, state) {
 	/** @type {string | null} */
 	let name = null;
 
-	/** @type {Array<{ node: Identifier, shorthand: boolean }>} */
+	/** @type {Array<{ node: Identifier, prefix: string, suffix: string }>} */
 	const targets = [];
+
+	/** @type {Binding['references']} */
+	const reads = [];
+
+	/** Functions that assign to the item, which must not read a stale value after doing so */
+	const functions = new Set();
 
 	let can_rewrite = node.context.type === 'Identifier';
 
@@ -1474,28 +1480,39 @@ function migrate_each_item_assignments(node, state) {
 		for (const reference of binding.references) {
 			const parent = reference.path.at(-1);
 
-			if (
-				(parent?.type === 'BindDirective' && parent.expression === reference.node) ||
+			if (parent?.type === 'BindDirective' && parent.expression === reference.node) {
+				const shorthand = !state.str.original
+					.slice(parent.start, reference.node.start)
+					.includes('{');
+
+				targets.push({
+					node: reference.node,
+					prefix: shorthand ? `${reference.node.name}={` : '',
+					suffix: shorthand ? '}' : ''
+				});
+			} else if (
 				(parent?.type === 'AssignmentExpression' && parent.left === reference.node) ||
 				(parent?.type === 'UpdateExpression' && parent.argument === reference.node)
 			) {
-				// `on:` directives are rewritten from the original source, which would undo this
-				if (reference.path.some((node) => node.type === 'OnDirective')) can_rewrite = false;
+				targets.push({ node: reference.node, prefix: '', suffix: '' });
 
-				const shorthand =
-					parent.type === 'BindDirective' &&
-					!state.str.original.slice(parent.start, reference.node.start).includes('{');
-
-				targets.push({ node: reference.node, shorthand });
+				const fn = reference.path.findLast(
+					(node) =>
+						node.type === 'ArrowFunctionExpression' ||
+						node.type === 'FunctionExpression' ||
+						node.type === 'FunctionDeclaration'
+				);
+				if (fn) functions.add(fn);
 			} else if (
 				parent?.type === 'ArrayPattern' ||
-				parent?.type === 'ObjectPattern' ||
-				parent?.type === 'Property' ||
 				parent?.type === 'RestElement' ||
-				parent?.type === 'AssignmentPattern'
+				(parent?.type === 'AssignmentPattern' && parent.left === reference.node) ||
+				(parent?.type === 'Property' && reference.path.at(-2)?.type === 'ObjectPattern')
 			) {
 				// part of a destructuring assignment
 				can_rewrite = false;
+			} else {
+				reads.push(reference);
 			}
 		}
 	}
@@ -1504,12 +1521,7 @@ function migrate_each_item_assignments(node, state) {
 
 	const root = get_static_member_root(node.expression);
 
-	if (
-		!can_rewrite ||
-		root === null ||
-		is_declared_within(root, scope, scopes, true) ||
-		(node.index && is_declared_within(node.index, scope, scopes, false))
-	) {
+	const add_task = () => {
 		const line_start = state.str.original.lastIndexOf('\n', node.start - 1) + 1;
 		const indent = state.str.original.slice(line_start, node.start);
 		has_migration_task = true;
@@ -1517,17 +1529,36 @@ function migrate_each_item_assignments(node, state) {
 			node.start,
 			`<!-- @migration-task: migrate this each block by hand, \`${name}\` is reassigned or bound, which runes mode does not allow -->\n${/^\s*$/.test(indent) ? indent : ''}`
 		);
+	};
+
+	if (
+		!can_rewrite ||
+		root === null ||
+		is_declared_within(root, scope, scopes, true) ||
+		(node.index && is_declared_within(node.index, scope, scopes, false))
+	) {
+		add_task();
 		return;
+	}
+
+	// in a function that assigns to the item, `item` would still be the old value afterwards
+	for (const reference of reads) {
+		if (reference.path.some((node) => functions.has(node))) {
+			const parent = reference.path.at(-1);
+			const shorthand = parent?.type === 'Property' && parent.shorthand;
+
+			targets.push({
+				node: reference.node,
+				prefix: shorthand ? `${reference.node.name}: ` : '',
+				suffix: ''
+			});
+		}
 	}
 
 	const context = node.context;
 	const index = node.index ?? scope.generate('i');
 
 	return () => {
-		if (!node.index) {
-			state.str.appendLeft(/** @type {number} */ (context.end), `, ${index}`);
-		}
-
 		let array = state.str
 			.snip(
 				/** @type {number} */ (node.expression.start),
@@ -1543,19 +1574,37 @@ function migrate_each_item_assignments(node, state) {
 			array = `${state.names.props}.${array}`;
 		}
 
+		const member = `${array}[${index}]`;
+
+		/** @param {MagicString} str */
+		const rewrite = (str) => {
+			for (const target of targets) {
+				str.update(
+					/** @type {number} */ (target.node.start),
+					/** @type {number} */ (target.node.end),
+					target.prefix + member + target.suffix
+				);
+			}
+		};
+
+		try {
+			// some parts of the template, like `on:` directives and `<slot>` props, are
+			// rewritten from the original source, so an edit inside them can't be made
+			rewrite(state.str.clone());
+		} catch {
+			add_task();
+			return;
+		}
+
+		if (!node.index) {
+			state.str.appendLeft(/** @type {number} */ (context.end), `, ${index}`);
+		}
+
 		// the array is now mutated directly, so a prop needs to be bindable, as with `bind:value={items[0]}`
 		const prop = state.props.find((prop) => prop.local === root);
 		if (prop) prop.bindable = true;
 
-		for (const target of targets) {
-			const member = `${array}[${index}]`;
-
-			state.str.update(
-				/** @type {number} */ (target.node.start),
-				/** @type {number} */ (target.node.end),
-				target.shorthand ? `${target.node.name}={${member}}` : member
-			);
-		}
+		rewrite(state.str);
 	};
 }
 

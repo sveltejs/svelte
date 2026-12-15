@@ -36,3 +36,10 @@
 {#each rows as row}
 	<Row bind:row />
 {/each}
+
+{#each numbers as number}
+	<button onclick={() => {
+		number *= 2;
+		console.log({ number });
+	}}>{number}</button>
+{/each}
