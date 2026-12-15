@@ -516,7 +516,7 @@ export function each(node, flags, get_collection, get_key, render_fn, fallback_f
 
 				// Sync mode only (remove once non-async mode is removed): an earlier eager block run
 				// during `flush_queued_effects` ran with `defer = true` and may have skipped these branches
-				if (!async_mode_flag && batch !== null && batch.has_skipped_branches) {
+				if (!async_mode_flag && batch !== null && batch.skipped_branches.size > 0) {
 					for (const key of keys) {
 						var selected = items.get(key);
 						if (selected !== undefined) {

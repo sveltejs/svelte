@@ -356,7 +356,7 @@ export class Batch {
 	 * is committed — we skip over these during `#process`
 	 * @type {Set<Effect>}
 	 */
-	#skipped_branches = new Set();
+	skipped_branches = new Set();
 
 	/**
 	 * Branches that this batch selected (see `unskip_effect`). A branch that is offscreen until
@@ -417,14 +417,14 @@ export class Batch {
 	 * @param {Effect} effect
 	 */
 	#skips(effect) {
-		if (this.#skipped_branches.has(effect)) return true;
+		if (this.skipped_branches.has(effect)) return true;
 		if (this.#unskipped_branches.has(effect)) return false;
 
 		if ((effect.f & EFFECT_OFFSCREEN) !== 0) return true;
 
 		for (var i = this.folded.length - 1; i >= 0; i--) {
 			var batch = this.folded[i];
-			if (batch.#skipped_branches.has(effect)) return true;
+			if (batch.skipped_branches.has(effect)) return true;
 			if (batch.#unskipped_branches.has(effect)) return false;
 		}
 
@@ -441,25 +441,6 @@ export class Batch {
 		}
 
 		return false;
-	}
-
-	/**
-	 * A batch that is removing an ancestor of `effect`. Unlike `is_skipped`,
-	 * don't count branches that merely exist offscreen for another batch.
-	 * @param {Effect} effect
-	 */
-	static pending_removal(effect) {
-		if (!async_mode_flag) return null;
-
-		for (var batch = last_batch; batch !== null; batch = batch.prev) {
-			if (batch.is_fork || batch.current.size === 0 || batch.#skipped_branches.size === 0) continue;
-
-			for (var e = /** @type {Effect | null} */ (effect); e !== null; e = e.parent) {
-				if (batch.#skipped_branches.has(e)) return batch;
-			}
-		}
-
-		return null;
 	}
 
 	/**
@@ -520,7 +501,7 @@ export class Batch {
 	 * @param {Effect} effect
 	 */
 	skip_effect(effect) {
-		this.#skipped_branches.add(effect);
+		this.skipped_branches.add(effect);
 		this.#unskipped_branches.delete(effect);
 	}
 
@@ -529,10 +510,10 @@ export class Batch {
 	 */
 	unskip_effect(effect) {
 		if (
-			this.#skipped_branches.delete(effect) ||
+			this.skipped_branches.delete(effect) ||
 			(!this.#unskipped_branches.has(effect) &&
 				((effect.f & EFFECT_OFFSCREEN) !== 0 ||
-					(async_mode_flag && this.folded.some((batch) => batch.#skipped_branches.has(effect)))))
+					(async_mode_flag && this.folded.some((batch) => batch.skipped_branches.has(effect)))))
 		) {
 			// This batch adopts a branch that it skipped (whose effects may have been reset, see `reset_branch`),
 			// that so far only existed offscreen (possibly for another batch, whose view of the world its
@@ -542,13 +523,6 @@ export class Batch {
 		}
 
 		this.#unskipped_branches.add(effect);
-	}
-
-	/**
-	 * Sync mode only (remove once non-async mode is removed)
-	 */
-	get has_skipped_branches() {
-		return this.#skipped_branches.size > 0;
 	}
 
 	/**
@@ -822,7 +796,7 @@ export class Batch {
 			this.#defer_effects(render_effects);
 			this.#defer_effects(effects);
 
-			for (const e of this.#skipped_branches) {
+			for (const e of this.skipped_branches) {
 				reset_branch(e, first_version);
 			}
 
@@ -2133,6 +2107,25 @@ function apply(source, entry) {
 /** @type {Map<Effect, Batch>} */
 let eager_updates = new Map();
 
+/**
+ * A batch that is removing an ancestor of `effect`. Unlike `is_skipped`,
+ * don't count branches that merely exist offscreen for another batch.
+ * @param {Effect} effect
+ */
+function pending_removal(effect) {
+	if (!async_mode_flag) return null;
+
+	for (var batch = last_batch; batch !== null; batch = batch.prev) {
+		if (batch.is_fork || batch.current.size === 0 || batch.skipped_branches.size === 0) continue;
+
+		for (var e = /** @type {Effect | null} */ (effect); e !== null; e = e.parent) {
+			if (batch.skipped_branches.has(e)) return batch;
+		}
+	}
+
+	return null;
+}
+
 function eager_flush() {
 	flushSync(() => {
 		const updates = eager_updates;
@@ -2156,7 +2149,7 @@ function eager_flush() {
 			// A branch waiting for its replacement is still live, but its deriveds
 			// may no longer be safe to read. Invalidate the reader in the batch
 			// removing it, so it updates only if the branch is selected again.
-			const batch = Batch.pending_removal(effect);
+			const batch = pending_removal(effect);
 			if (batch) {
 				batch.capture(version, version.v + 1, false);
 			} else if ((effect.f & INERT) !== 0 || is_dirty(effect)) {

@@ -274,7 +274,7 @@ export class BranchManager {
 
 			// Sync mode only (remove once non-async mode is removed): an earlier eager block run
 			// during `flush_queued_effects` ran with `defer = true` and may have skipped this branch
-			if (!async_mode_flag && batch !== null && batch.has_skipped_branches) {
+			if (!async_mode_flag && batch !== null && batch.skipped_branches.size > 0) {
 				var selected = this.#onscreen.get(key);
 				if (selected !== undefined) {
 					batch.unskip_effect(selected);
