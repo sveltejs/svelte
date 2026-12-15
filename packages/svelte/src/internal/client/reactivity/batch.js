@@ -9,13 +9,11 @@ import {
 	DIRTY,
 	EFFECT,
 	INERT,
-	RENDER_EFFECT,
 	ROOT_EFFECT,
 	MAYBE_DIRTY,
 	DERIVED,
 	EAGER_EFFECT,
 	ERROR_VALUE,
-	MANAGED_EFFECT,
 	REACTION_RAN,
 	EFFECT_OFFSCREEN,
 	ASSIGNED,
@@ -978,7 +976,7 @@ export class Batch {
 				} else if ((flags & EFFECT) !== 0) {
 					effects.push(effect);
 				} else if (
-					(async_mode_flag && (flags & (RENDER_EFFECT | MANAGED_EFFECT)) !== 0) ||
+					(async_mode_flag && (flags & (BLOCK_EFFECT | ASYNC)) === 0) ||
 					(flags & EFFECT_POST_COMMIT) !== 0
 				) {
 					// Action updates must observe committed markup even in synchronous mode.
