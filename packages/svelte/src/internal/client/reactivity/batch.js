@@ -58,7 +58,7 @@ import { eager_effect, eager_effects_used, unlink_effect } from './effects.js';
 import { UNINITIALIZED } from '../../../constants.js';
 import { set_signal_status, update_derived_status } from './status.js';
 import { invariant } from '../../shared/dev.js';
-import { committed_runs, OBSOLETE } from './deriveds.js';
+import { OBSOLETE } from './deriveds.js';
 import { is_runes } from '../context.js';
 import { current_runner, merge_target } from './async.js';
 
@@ -2067,34 +2067,30 @@ function flush_queued_effects(effects, earlier_writes = null) {
 }
 
 /**
- * A fork can commit after another batch superseded one of its writes. Don't let a stale
- * run replace the one that batch committed. Check against the committing view, not a
- * later batch's pending writes. Deriveds can't be evaluated here, so we still validate
- * the run on read (see `update_derived` and `get_view`).
+ * Reuse the value seen by committed effects without evaluating dependencies during commit.
+ * A fork can commit after another batch superseded its writes, so don't replace a clean
+ * run or promote a record whose inputs already have different versions.
  * @param {Derived} derived
  * @param {Map<Reaction, BatchRecord>} records
  */
 function keep_committed_run(derived, records) {
-	var record = /** @type {DerivedRecord | undefined} */ (records.get(derived));
-	// Ignore previous global runs saved by `keep_global_run` and runs about to be aborted.
-	if (!record || record.historical || record.ac || (derived.f & DESTROYED) !== 0) return;
-
-	// Dependencies can appear later in the map if a run was replaced. Consume each run once.
-	records.delete(derived);
-	if (record.deps !== null) {
-		for (var i = 0; i < record.deps.length; i++) {
-			var dep = record.deps[i];
-			var version = record.dv[i];
-			if ((dep.f & DERIVED) !== 0) {
-				var child = /** @type {Derived} */ (dep);
-				keep_committed_run(child, records);
-				if (committed_runs.get(child)?.wv === version) continue;
-			}
-			if ((batch_values?.get(dep) ?? dep).wv !== version) return;
-		}
+	var record = records.get(derived);
+	if (!record || (derived.f & (CLEAN | DESTROYED | ASSIGNED)) !== 0 || derived.ac || record.ac) {
+		return;
 	}
 
-	committed_runs.set(derived, record);
+	// A dependency can come later in the map if the derived ran more than once.
+	records.delete(derived);
+	for (var dep of record.deps ?? []) {
+		if ((dep.f & DERIVED) !== 0) keep_committed_run(/** @type {Derived} */ (dep), records);
+	}
+
+	if (is_outdated(record)) return;
+
+	// Matching versions aren't enough: derived dependencies may themselves be stale.
+	// Let the next read validate them, even if this derived is connected.
+	promote_record(derived, record);
+	set_signal_status(derived, MAYBE_DIRTY);
 }
 
 /**

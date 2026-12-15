@@ -7,7 +7,7 @@ import {
 } from '../../src/internal/flags';
 import { Batch, flushSync, fork } from '../../src/internal/client/reactivity/batch';
 import { increment_pending } from '../../src/internal/client/reactivity/async';
-import { committed_runs, derived } from '../../src/internal/client/reactivity/deriveds';
+import { derived } from '../../src/internal/client/reactivity/deriveds';
 import { block, effect, effect_root } from '../../src/internal/client/reactivity/effects';
 import { internal_set, state, set } from '../../src/internal/client/reactivity/sources';
 import { get } from '../../src/internal/client/runtime';
@@ -47,7 +47,33 @@ it.each([false, true])(
 	}
 );
 
-it('does not retain a previous global run after a fork releases it', async () => {
+it('keeps a run that acquired a derived dependency after its first read', async () => {
+	enable_async_mode_flag();
+	try {
+		const a = state(0);
+		const step = state(0);
+		const input = derived(() => get(a));
+		const copy = derived(() => ({ a: get(step) === 2 ? get(input) : 0 }));
+		get(copy);
+		flushSync();
+
+		let expected;
+		const pending = fork(() => {
+			set(step, 1);
+			get(copy); // record copy before input
+			set(step, 2);
+			set(a, 2);
+			expected = get(copy);
+		});
+
+		await pending.commit();
+		assert.strictEqual(get(copy), expected);
+	} finally {
+		disable_async_mode_flag();
+	}
+});
+
+it('keeps the current global run when a fork releases a previous one', async () => {
 	enable_async_mode_flag();
 	try {
 		const a = state(0);
@@ -59,11 +85,14 @@ it('does not retain a previous global run after a fork releases it', async () =>
 		const pending = fork(() => set(b, 1));
 		flushSync(() => set(a, 1));
 		// This global run saves the previous one in the pending fork.
-		fork(() => get(copy)).discard();
+		let expected;
+		fork(() => {
+			expected = get(copy);
+		}).discard();
 		await pending.commit();
 
 		assert.equal(get(copy).a, 1);
-		assert.isFalse(committed_runs.has(copy));
+		assert.strictEqual(get(copy), expected);
 	} finally {
 		disable_async_mode_flag();
 	}

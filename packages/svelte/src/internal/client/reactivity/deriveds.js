@@ -69,17 +69,6 @@ export function set_reactivity_loss_tracker(v) {
 export const recent_async_deriveds = new Set();
 
 /**
- * The runs of deriveds that batches held when they committed (see `Batch#release_records`). A run in a batch's
- * view is only the real-world value if its dependencies still hold what it read, which can't be checked when the
- * batch commits, so it is checked on the next read instead — in the real world (see `update_derived`), or in the
- * view of a batch that is still pending (see `get_view`). Using the run keeps the value that the committed effects
- * saw, instead of evaluating the derived again, which would give them a different value from the one they show
- * (e.g. a new `$state` proxy, if the derived creates one)
- * @type {WeakMap<Derived, DerivedRecord>}
- */
-export const committed_runs = new WeakMap();
-
-/**
  * @template V
  * @param {() => V} fn
  * @returns {Derived<V>}
@@ -512,18 +501,12 @@ export function update_derived(signal) {
 
 	var records = view_batch?.records;
 	var record = records?.get(derived);
-	var committed = async_mode_flag ? committed_runs.get(derived) : undefined;
-	var owner = record === undefined && committed === undefined ? null : get_live_effect(derived);
-
-	if (committed !== undefined) committed_runs.delete(derived);
+	var owner = record === undefined ? null : get_live_effect(derived);
 
 	if (record !== undefined && is_current(record.deps, record.dv, owner)) {
 		if (is_destroyed(owner)) return;
 		/** @type {Map<Reaction, BatchRecord>} */ (records).delete(derived);
 		promote_record(derived, record);
-	} else if (committed !== undefined && is_current(committed.deps, committed.dv, owner)) {
-		if (is_destroyed(owner)) return;
-		promote_record(derived, committed);
 	} else {
 		// (the result is stored by `update_dependencies`)
 		execute_derived(derived);
@@ -568,7 +551,6 @@ export function get_view(derived) {
 	var held = written ?? derived;
 	var assigned = written === undefined ? (derived.f & ASSIGNED) !== 0 : written.assigned;
 	var record = /** @type {DerivedRecord | undefined} */ (batch.get_record(derived));
-	var committed = committed_runs.get(derived);
 
 	if (assigned && !changed_since((record ?? derived).deps, held.wv, owner)) {
 		entry = held;
@@ -581,14 +563,6 @@ export function get_view(derived) {
 		is_current(derived.deps, derived.dv, owner)
 	) {
 		entry = derived;
-	} else if (
-		// a committed batch can stay linked (see `Batch#move_to_front`), and other batches see its writes, too
-		committed !== undefined &&
-		written === undefined &&
-		!assigned &&
-		is_current(committed.deps, committed.dv, owner)
-	) {
-		entry = committed;
 	} else {
 		execute_derived(derived);
 

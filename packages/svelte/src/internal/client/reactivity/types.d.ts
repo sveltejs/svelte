@@ -110,8 +110,6 @@ export interface BatchRecord {
 
 /** A record of a derived, which — unlike the record of an effect — has a value */
 export interface DerivedRecord extends BatchRecord {
-	/** A previous global run saved by `keep_global_run`, not a run produced by this batch */
-	historical?: boolean;
 	v: any;
 	wv: number;
 	e: boolean;
