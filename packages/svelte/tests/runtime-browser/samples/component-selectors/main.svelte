@@ -27,7 +27,7 @@
 	Button:not(.big) { opacity: 0.5; }
 	Button:is(.big, .small) { opacity: 0.75; }
 	:is(Button, Link) { letter-spacing: 2px; }
-	:is(Button, Link) > strong { padding-bottom: 21px; }
+	:is(Button, Link) > * > strong { padding-bottom: 21px; }
 	:where(Button, Link) strong { margin-left: 23px; }
 	:where(Button, Link) { word-spacing: 3px; }
 	section:has(> Button.big) { padding-bottom: 22px; }

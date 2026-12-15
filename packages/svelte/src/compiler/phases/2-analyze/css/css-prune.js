@@ -1,6 +1,7 @@
 /** @import * as Compiler from '#compiler' */
 import * as e from '../../../errors.js';
 import { scoped_component_styles } from '../../../state.js';
+import { regex_valid_component_name } from '../../1-parse/state/element.js';
 import { first_root_pseudo, is_logical_pseudo, is_sibling } from '../../css.js';
 import { walk } from 'zimmerframe';
 import {
@@ -239,26 +240,68 @@ export function prune(stylesheet, elements, components) {
 		});
 	}
 
-	// Once a rule selects a component, its descendants are unknown. Only
-	// explicit nesting selectors can refer back to the matched instances.
+	// Beyond a component boundary, DOM selectors are unscoped, but component
+	// names still refer to calls in this template (including passed snippets).
+	/**
+	 * @param {Compiler.AST.CSS.RelativeSelector[]} relatives
+	 * @param {Set<Compiler.AST.Component>} parents
+	 */
+	function match_descendants(relatives, parents) {
+		const outer = parents;
+		for (const relative of relatives) {
+			const component = relative.metadata.component;
+			const type = relative.selectors[0];
+			if (!component) {
+				// A component name is never a request to style another file's imports.
+				if (
+					type.type === 'TypeSelector' &&
+					type.namespace === undefined &&
+					!relative.metadata.is_global &&
+					regex_valid_component_name.test(type.name.replaceAll('\\.', '.'))
+				)
+					return false;
+				continue;
+			}
+			if (type.type === 'NestingSelector') continue;
+			if (is_sibling(relative)) parents = outer;
+			for (const instance of by_name.get(component.name) ?? []) {
+				if (
+					relative.selectors.every((s) => matches_component_prop(s, instance)) &&
+					inside_component(instance, parents)
+				) {
+					register_component(relative, instance);
+				}
+			}
+			if (!component.instances.size) return false;
+			parents = component.instances;
+		}
+		return true;
+	}
+
 	walk(
 		/** @type {Compiler.AST.CSS.Node} */ (stylesheet),
-		{ inside_component: false },
+		{ parents: /** @type {Set<Compiler.AST.Component> | null} */ (null) },
 		{
 			Rule(node, context) {
 				context.visit(node.prelude);
 				if (node.metadata.is_global_block) return;
-				const inside_component = node.prelude.children.some((c) => {
-					if (!c.metadata.used) return false;
-					if (context.state.inside_component && !is_sibling(c.children[1])) return true;
-					return c.children.some(
-						(s, i) => s.metadata.component?.instances.size && !is_sibling(c.children[i + 1])
-					);
-				});
-				context.visit(node.block, { inside_component });
+				if (!by_name.size || !node.block.children.some((child) => child.type !== 'Declaration')) {
+					context.visit(node.block);
+					return;
+				}
+				/** @type {Set<Compiler.AST.Component>} */
+				const parents = new Set();
+				for (const c of node.prelude.children) {
+					if (!c.metadata.used) continue;
+					const i = c.children.findLastIndex((s) => s.metadata.component?.instances.size);
+					if (i !== -1 && is_sibling(c.children[i + 1])) continue;
+					const instances = c.children[i]?.metadata.component?.instances ?? context.state.parents;
+					if (instances) for (const instance of instances) parents.add(instance);
+				}
+				context.visit(node.block, { parents: parents.size ? parents : null });
 			},
 			ComplexSelector(node, context) {
-				if (context.state.inside_component) {
+				if (context.state.parents) {
 					const relative = node.children[0];
 					const parent = node.metadata.rule?.metadata.parent_rule;
 					if (relative.selectors[0].type === 'NestingSelector' && parent) {
@@ -271,8 +314,12 @@ export function prune(stylesheet, elements, components) {
 							for (const instance of component.instances) register_component(relative, instance);
 						}
 					}
-					if (!relative.metadata.component || !is_sibling(node.children[1])) {
-						mark_used(node);
+					if (
+						relative.selectors[0].type !== 'NestingSelector' ||
+						!relative.metadata.component ||
+						!is_sibling(node.children[1])
+					) {
+						if (match_descendants(node.children, context.state.parents)) mark_used(node);
 						return;
 					}
 				}
@@ -289,9 +336,12 @@ export function prune(stylesheet, elements, components) {
 					for (const instance of component ? (by_name.get(component.name) ?? []) : components) {
 						if (apply_selector(selectors, rule, instance, BACKWARD)) node.metadata.used = true;
 					}
-					if (node.metadata.used) {
-						for (const relative of node.children) {
-							if (relative.start > last.start) mark_used(relative);
+					if (node.metadata.used && last.start < node.children[node.children.length - 1].start) {
+						const tail = node.children.filter((s) => s.start > last.start);
+						if (component && !match_descendants(tail, component.instances)) {
+							node.metadata.used = false;
+						} else {
+							for (const relative of tail) mark_used(relative);
 						}
 					}
 					if (component) return;
@@ -319,6 +369,57 @@ export function prune(stylesheet, elements, components) {
 			}
 		}
 	);
+
+	// A matching prefix isn't enough: `List Missing` shouldn't change the DOM
+	// for List. Only emit markers for selectors that survive pruning.
+	if (by_name.size) {
+		walk(/** @type {Compiler.AST.CSS.Node} */ (stylesheet), null, {
+			Rule(node, context) {
+				if (
+					node.block.children.some(
+						(child) => child.type !== 'Rule' || child.prelude.children.some((c) => c.metadata.used)
+					)
+				)
+					context.next();
+			},
+			ComplexSelector(node, context) {
+				if (node.metadata.used) context.next();
+			},
+			RelativeSelector(node, context) {
+				const component = node.metadata.component;
+				if (component) {
+					for (const instance of component.instances) {
+						const attributes = (instance.metadata.css_props ??= new Map());
+						for (const [key, alias] of component.props) attributes.set(key, alias);
+					}
+				}
+				context.next();
+			}
+		});
+	}
+}
+
+/**
+ * @param {Compiler.AST.Component | Compiler.AST.RenderTag | Compiler.AST.SvelteComponent | Compiler.AST.SvelteSelf} node
+ * @param {Set<Compiler.AST.Component>} parents
+ * @param {Set<Compiler.AST.SnippetBlock>} seen
+ * @returns {boolean}
+ */
+function inside_component(node, parents, seen = new Set()) {
+	for (let i = node.metadata.path.length - 1; i >= 0; i--) {
+		const ancestor = node.metadata.path[i];
+		if (ancestor.type === 'Component' && parents.has(ancestor)) return true;
+		if (ancestor.type === 'SnippetBlock') {
+			if (seen.has(ancestor)) return false;
+			seen.add(ancestor);
+			for (const site of ancestor.metadata.sites) {
+				if (site.type === 'Component' && parents.has(site)) return true;
+				if (inside_component(site, parents, seen)) return true;
+			}
+			return false;
+		}
+	}
+	return false;
 }
 
 /** @param {Compiler.AST.CSS.Node} node */
@@ -340,8 +441,6 @@ function register_component(relative, instance) {
 	if (!component) return;
 	if (component.instances.size === 0) mark_used(relative);
 	component.instances.add(instance);
-	const attributes = (instance.metadata.css_props ??= new Map());
-	for (const [key, alias] of component.props) attributes.set(key, alias);
 }
 
 /**

@@ -41,6 +41,34 @@ describe('component style markers', () => {
 	});
 });
 
+describe('component root filters', () => {
+	it('treats > * as the rendered roots and preserves subsequent combinators', () => {
+		const css = (selector: string) =>
+			compile(`<Button /><style>${selector} { color: red }</style>`, {
+				...options,
+				cssHash: () => 'svelte-xyz'
+			}).css!.code;
+		assert.equal(css('Button > *'), css('Button'));
+		assert.equal(css('Button > :disabled'), css('Button:disabled'));
+		assert.equal(css('Button > :hover > strong'), css('Button:hover > strong'));
+		assert.equal(css('Button>[data-active]'), css('Button > [data-active]'));
+	});
+});
+
+describe('component descendants', () => {
+	for (const selector of ['List Item', 'List Missing', 'List { Item { color: red } }']) {
+		it(`warns without wrapping unrelated components for ${selector}`, () => {
+			const rule = selector.includes('{') ? selector : `${selector} { color: red }`;
+			const { warnings, js } = compile(`<List /><Item /><style>${rule}</style>`, options);
+			assert.deepEqual(
+				warnings.map((w) => w.code),
+				['css_unused_selector']
+			);
+			assert.notInclude(js.code, 'svelte-css-wrapper');
+		});
+	}
+});
+
 describe('component selector expansion', () => {
 	for (const generate of ['client', 'server'] as const) {
 		for (const dev of [false, true]) {

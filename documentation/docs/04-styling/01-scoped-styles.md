@@ -66,19 +66,47 @@ You can use the name of a child component in a selector. For example, if `Button
 
 If `Button` renders another component, Svelte looks through any wrappers it generated for component styles or [custom properties](custom-properties). It stops at the first real element on each branch. For example, if `Button` renders `<BaseButton />` and `BaseButton` renders `<button><strong>Save</strong></button>`, `Button` styles the `<button>`, not the `<strong>`. If `BaseButton` adds a `<div>` around the button, the `<div>` becomes the top-level element instead.
 
-Use a child combinator (`>`) to select direct children of the rendered roots, or a descendant combinator (a space) to reach deeper. For example, if `Button` renders `<button><strong>Save</strong></button>`:
+Use a child combinator (`>`) to filter the top-level elements. For example, if `Button` renders `<button><strong>Save</strong></button>`:
 
 ```css
 Button { /* the <button> */ }
-Button > strong { /* the <strong> directly inside the <button> */ }
+Button > * { /* also the <button> */ }
+Button > button { /* the <button>, but not any other top-level elements */ }
+Button > strong { /* no match — the <strong> isn't a top-level element */ }
+Button > * > strong { /* the <strong> directly inside the <button> */ }
 Button strong { /* any <strong> inside the component, at any depth */ }
 ```
 
-`Button > *` selects the children of the top-level elements, not the elements themselves. The same applies to nested rules like `Button { & > strong { ... } }` and `Button { > strong { ... } }`.
+The same applies to nested rules: `Button { & > button { ... } }` and `Button { > button { ... } }` both select top-level buttons.
+
+### Combining component selectors
+
+Component names are local to the template. You can combine them when you pass one component to another:
+
+```svelte
+<script>
+	import SortableList from './SortableList.svelte';
+	import SortableItem from './SortableItem.svelte';
+</script>
+
+<SortableList>
+	<SortableItem />
+</SortableList>
+
+<style>
+	SortableList SortableItem {
+		color: red;
+	}
+</style>
+```
+
+This selects the roots of the `SortableItem` you passed in, provided they're rendered inside `SortableList`. It also works with snippets and with nested CSS (`SortableList { SortableItem { ... } }`). It doesn't select a `SortableItem` that `SortableList.svelte` creates internally, even if both files import the same component. In contrast, `SortableList strong` matches rendered `<strong>` elements regardless of which file created them.
+
+`SortableList > SortableItem` only matches if the item is rendered at the top level of the list. If the list wraps its contents in a `<section>`, use `SortableList SortableItem` instead.
 
 ### Matching props and element state
 
-Class, ID and attribute selectors on a component match **props passed to it**, not attributes on the elements it renders. The prop doesn't have to be forwarded to an element. Only props referenced by selectors are mirrored on the wrapper, using `data-*` attributes. Their values are visible in the DOM and in server-rendered HTML.
+Class, ID and attribute selectors on a component match **props passed to it**, not attributes on the elements it renders. The prop doesn't have to be forwarded to an element. Svelte records whether each selector matches using empty `data-*` attributes on the wrapper. The markers reveal the result of the test, not the raw prop value.
 
 | Selector | Matches |
 | --- | --- |
@@ -87,21 +115,26 @@ Class, ID and attribute selectors on a component match **props passed to it**, n
 | `Button[variant="primary"]` | A `variant` prop equal to `primary` |
 | `Button[disabled]` | A non-nullish `disabled` prop, including `false` |
 | `Button[disabled="true"]` | A `disabled` prop whose string value is `true` |
-| `Button:disabled` | Disabled top-level elements, regardless of the props passed to `Button` |
+| `Button > [disabled]` | Top-level elements with a `disabled` attribute |
+| `Button > :disabled` | Disabled top-level elements, regardless of the props passed to `Button` |
 | `Button::before` | The `::before` pseudo-element of each top-level element |
+
+For example, if a library adds a `data-dragging` attribute to its rendered element, use `SortableItem > [data-dragging]`. Without the `>`, `SortableItem[data-dragging]` checks the prop instead. With just a space, `SortableItem [data-dragging]` also matches deeper descendants.
+
+State pseudo-classes on a component are shorthand for testing the rendered roots. `Button:disabled` is equivalent to `Button > :disabled`. This matters when chaining selectors: `Button:hover > strong` means `Button > :hover > strong`, whereas `Button > strong:hover` selects a hovered top-level `<strong>`.
 
 You can use `:is(...)`, `:where(...)` and `:not(...)` to test either the component (its props and position) or its rendered elements, but not both inside the same pseudo-class. For example, `Button:not(.large)` checks the `class` prop, while `Button:not(:disabled)` checks the rendered elements.
 
 - To require **both** conditions, use `Button.large:disabled`.
 - To match **either** condition, use `Button.large, Button:disabled`. Writing `Button:is(.large, :disabled)` is a compile error.
 
-Component names are case-sensitive and local to the template. If you import `Button` as `SaveButton`, use `SaveButton` in your CSS. For a component like `<Dialog.Trigger>`, escape the dot (`Dialog\.Trigger`). Without the escape, `Dialog.Trigger` matches a `<Dialog>` with a `Trigger` class.
+Component names are case-sensitive. If you import `Button` as `SaveButton`, use `SaveButton` in your CSS. For a component like `<Dialog.Trigger>`, escape the dot (`Dialog\.Trigger`). Without the escape, `Dialog.Trigger` matches a `<Dialog>` with a `Trigger` class.
 
 ### Wrappers and the cascade
 
 Svelte wraps matching component instances in a `<svelte-css-wrapper style="display: contents">` element, or a `<g>` in SVG. If you also pass custom properties, the two features share a single wrapper. An ordinary `<g>` in your markup is still a real element.
 
-The wrapper is part of the DOM even though it doesn't create a layout box. You can use `Button + Button` to select adjacent component instances, but selectors like `.toolbar > button` won't match a button behind a wrapper. Avoid introducing wrappers where HTML requires specific children, such as directly inside a `<table>`, since browsers may move them and break hydration.
+The wrapper is part of the DOM even though it doesn't create a layout box. Adding a component selector can therefore change what JavaScript sees: for example, `parent.firstElementChild` may now be the wrapper rather than the element rendered by the child. You can use `Button + Button` to select adjacent component instances, but selectors like `.toolbar > button` won't match a button behind a wrapper. Avoid introducing wrappers where HTML requires specific children, such as directly inside a `<table>`, since browsers may move them and break hydration.
 
 `:first-child`, `:last-child`, `:only-child`, `:nth-child(...)` and `:nth-last-child(...)` test the **wrapper's position among its element siblings**. For example, if you render three `<Button>` instances in an otherwise empty container, `Button:nth-child(2)` styles all the roots of the second instance. Other elements in the container count too.
 
