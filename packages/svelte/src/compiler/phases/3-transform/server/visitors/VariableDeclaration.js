@@ -6,6 +6,7 @@
 import { build_fallback, extract_paths } from '../../../../utils/ast.js';
 import * as b from '#compiler/builders';
 import { get_rune } from '../../../scope.js';
+import { async_arrow } from '../../shared/transform-async.js';
 import { walk } from 'zimmerframe';
 
 /**
@@ -24,7 +25,6 @@ export function VariableDeclaration(node, context) {
 				!rune ||
 				rune === '$effect.tracking' ||
 				rune === '$effect.pending' ||
-				rune === '$inspect' ||
 				rune === '$effect.root'
 			) {
 				declarations.push(/** @type {VariableDeclarator} */ (context.visit(declarator)));
@@ -98,7 +98,7 @@ export function VariableDeclaration(node, context) {
 					);
 
 				let init = is_async
-					? b.await(b.call('$.async_derived', b.thunk(value, true)))
+					? b.await(b.call('$.async_derived', async_arrow(value)))
 					: b.call('$.derived', rune === '$derived' ? b.thunk(value) : value);
 
 				if (declarator.id.type === 'Identifier') {
