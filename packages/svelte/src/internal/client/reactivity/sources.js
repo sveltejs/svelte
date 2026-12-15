@@ -152,12 +152,15 @@ export function mutate(source, value) {
  * @param {Value} source
  */
 export function check_mutation(source) {
+	if (active_reaction === null) return;
+
+	// A fallback tracks dependencies on the reader, but has the same mutation
+	// restrictions as the original eager effect, even inside untrack.
+	var flags =
+		eager_fallback && active_reaction === eager_fallback ? EAGER_EFFECT : active_reaction.f;
 	if (
-		active_reaction !== null &&
-		// $inspect and $state.eager forbid mutations even inside untrack.
-		((!untracking && (active_reaction.f & (DERIVED | BLOCK_EFFECT | ASYNC)) !== 0) ||
-			(active_reaction.f & EAGER_EFFECT) !== 0 ||
-			active_reaction === eager_fallback) &&
+		((flags & EAGER_EFFECT) !== 0 ||
+			(!untracking && (flags & (DERIVED | BLOCK_EFFECT | ASYNC)) !== 0)) &&
 		is_runes() &&
 		(current_sources === null || !current_sources.has(source))
 	) {

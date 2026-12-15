@@ -932,7 +932,7 @@ function update_dependencies(reaction, flags, value, error) {
  * @param {boolean} error
  */
 function set_derived_value(derived, value, error) {
-	if (error && speculating) {
+	if (speculating && error) {
 		// Keep the edges from the failed attempt, but don't publish the error
 		// or let another view reuse this run. A normal read must try again.
 		derived.dv = null;

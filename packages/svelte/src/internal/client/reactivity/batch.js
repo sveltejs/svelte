@@ -2140,6 +2140,8 @@ function speculate(fn) {
 
 function eager_flush() {
 	flushSync(() => {
+		// Take this snapshot before incrementing any versions creates a new batch.
+		const pending = async_mode_flag && first_batch !== null;
 		const updates = eager_updates;
 		eager_updates = new Map();
 
@@ -2155,16 +2157,13 @@ function eager_flush() {
 				continue;
 			}
 
-			if ((effect.f & INERT) === 0) {
+			if ((effect.f & (INERT | DIRTY)) === 0) {
 				// reset_branch may have cleared the flag while the reader is still onscreen.
 				if ((effect.f & CLEAN) !== 0) set_signal_status(effect, MAYBE_DIRTY);
 
-				// A dirty check can itself evaluate a derived. If it throws, let the
-				// reader retry the expression in its own view, just like a direct read.
-				const dirty =
-					async_mode_flag && first_batch !== null
-						? speculate(() => is_dirty(effect))
-						: is_dirty(effect);
+				// Checking a derived can throw. Only skip the reader if we know
+				// its dependencies haven't changed — otherwise let it retry.
+				const dirty = pending ? speculate(() => is_dirty(effect)) : is_dirty(effect);
 				if (dirty === false) continue;
 			}
 
