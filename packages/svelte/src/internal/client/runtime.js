@@ -55,6 +55,7 @@ import {
 	first_batch,
 	flushSync,
 	is_eager,
+	speculating,
 	push_teardown_context,
 	teardown_context,
 	view_batch,
@@ -764,6 +765,7 @@ export function update_reaction(reaction) {
 		var value = error;
 
 		try {
+			if (speculating && (flags & DERIVED) !== 0) throw error;
 			value = handle_error(error);
 		} finally {
 			// Still commit the deps read before the throw, otherwise deriveds connected by this run keep no reader
@@ -930,6 +932,14 @@ function update_dependencies(reaction, flags, value, error) {
  * @param {boolean} error
  */
 function set_derived_value(derived, value, error) {
+	if (error && speculating) {
+		// Keep the edges from the failed attempt, but don't publish the error
+		// or let another view reuse this run. A normal read must try again.
+		derived.dv = null;
+		set_signal_status(derived, DIRTY);
+		return;
+	}
+
 	// a run replaces a value that was assigned to the derived
 	var flags = derived.f & ~ASSIGNED;
 

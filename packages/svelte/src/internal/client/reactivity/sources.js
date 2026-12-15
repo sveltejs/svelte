@@ -35,6 +35,7 @@ import { component_context, is_runes } from '../context.js';
 import {
 	Batch,
 	batch_values,
+	eager_fallback,
 	legacy_updates,
 	in_real_world,
 	teardown_write,
@@ -153,11 +154,11 @@ export function mutate(source, value) {
 export function check_mutation(source) {
 	if (
 		active_reaction !== null &&
-		// since we are untracking the function inside `$inspect.with` we need to add this check
-		// to ensure we error if state is set inside an inspect effect
-		(!untracking || (active_reaction.f & EAGER_EFFECT) !== 0) &&
+		// $inspect and $state.eager forbid mutations even inside untrack.
+		((!untracking && (active_reaction.f & (DERIVED | BLOCK_EFFECT | ASYNC)) !== 0) ||
+			(active_reaction.f & EAGER_EFFECT) !== 0 ||
+			active_reaction === eager_fallback) &&
 		is_runes() &&
-		(active_reaction.f & (DERIVED | BLOCK_EFFECT | ASYNC | EAGER_EFFECT)) !== 0 &&
 		(current_sources === null || !current_sources.has(source))
 	) {
 		e.state_unsafe_mutation();
