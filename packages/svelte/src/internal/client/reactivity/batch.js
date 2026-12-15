@@ -1229,7 +1229,9 @@ export class Batch {
 			this.mark(source, DIRTY, updated_during_traversal);
 			seen = null;
 
-			if (eager_effects_used && eager_effects.size > 0 && eager_effects_deferred === 0) {
+			// Only $inspect flushes synchronously, to preserve the stack trace.
+			// $state.eager waits until the next microtask (see `eager_flush`).
+			if (DEV && eager_effects_used && eager_effects.size > 0 && eager_effects_deferred === 0) {
 				flush_eager_effects();
 			}
 		}
@@ -1603,10 +1605,18 @@ export class Batch {
 						set_signal_status(reaction, status);
 					}
 
-					// Eager effects need to run immediately:
-					// - for $inspect so that the stack trace makes sense
-					// - for $state.eager because they might be without an effect parent
-					eager_effects.add(/** @type {Effect} */ (reaction));
+					var eager = /** @type {Effect} */ (reaction);
+
+					// Only $inspect keeps its function. $state.eager clears `fn` after
+					// the initial read because the reader recreates the effect instead.
+					if (DEV && eager.fn !== null) {
+						eager_effects.add(eager);
+					} else {
+						// Don't check $state.eager dependencies until the parent has had a
+						// chance to remove the branch (e.g. when switching components)
+						if (eager_updates.size === 0) queue_micro_task(eager_flush);
+						eager_updates.add(eager);
+					}
 				}
 			} else if ((flags & DERIVED) !== 0) {
 				// don't set a DIRTY reaction to MAYBE_DIRTY
@@ -2103,20 +2113,25 @@ function apply(source, entry) {
 	}
 }
 
-/** @type {Source<number>[]} */
-let eager_versions = [];
+/** @type {Set<Effect>} */
+let eager_updates = new Set();
 
 function eager_flush() {
 	flushSync(() => {
-		const eager = eager_versions;
-		eager_versions = [];
-		for (const version of eager) {
-			increment(version);
+		const updates = eager_updates;
+		eager_updates = new Set();
+
+		for (const effect of updates) {
+			// Never read dependencies of a discarded branch. A pending batch may
+			// have recreated the eager effect, so still bump the shared version.
+			if ((effect.f & (DESTROYED | INERT)) !== 0 || is_dirty(effect)) {
+				increment(/** @type {Source<number>} */ (version_map.get(effect)));
+			}
 		}
 	});
 }
 
-// Keep versions stable across reruns without retaining the reactions that read them.
+// A reaction and the eager effects it creates share a version across reruns.
 /** @type {WeakMap<Reaction, Source<number>>} */
 var version_map = new WeakMap();
 
@@ -2156,31 +2171,17 @@ export function eager(fn) {
 
 	get(version);
 
-	// evaluate in the real world — including recording the versions of the dependencies,
-	// so that the eager effect is dirty-checked correctly later (see `flush_eager_effects`)
+	// Record the real-world versions of the dependencies for `eager_flush`.
 	return in_real_world(() => {
-		var initial = true;
 		var value = /** @type {T} */ (undefined);
-
-		eager_effect(() => {
-			if (initial) {
-				// the first time this runs, we create an eager effect
-				// that will run eagerly whenever the expression changes
-				value = fn();
-				return;
-			}
-
-			// the second time this effect runs, it's to schedule a
-			// `version` update. since this will recreate the effect,
-			// we don't need to evaluate the expression here
-			if (eager_versions.length === 0) {
-				queue_micro_task(eager_flush);
-			}
-
-			eager_versions.push(version);
+		var effect = eager_effect(() => {
+			value = fn();
 		});
 
-		initial = false;
+		// Unlike $inspect, this effect never reruns. Bumping the version
+		// causes the reader to recreate it instead.
+		effect.fn = null;
+		version_map.set(effect, version);
 		return value;
 	});
 }
@@ -2320,7 +2321,7 @@ export function fork(fn) {
 				}
 			}
 
-			if (eager_effects.size > 0) {
+			if (DEV && eager_effects.size > 0) {
 				flush_eager_effects();
 			}
 
