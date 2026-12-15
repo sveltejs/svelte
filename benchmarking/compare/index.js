@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { execFileSync, execSync, fork } from 'node:child_process';
+import { execFileSync, execSync, fork, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { safe } from '../utils.js';
 import { generate_report } from './generate-report.js';
@@ -46,12 +46,25 @@ if (
 	requested_branches.push('main');
 }
 
+const remotes = execFileSync('git', ['remote'])
+	.toString()
+	.trim()
+	.split('\n')
+	.filter(Boolean);
+
 for (const ref of [original_ref, ...requested_branches]) {
-	if (ref.startsWith('-')) {
+	const candidates = [ref, ...remotes.map((remote) => `refs/remotes/${remote}/${ref}`)];
+
+	if (
+		ref.startsWith('-') ||
+		!candidates.some(
+			(candidate) =>
+				spawnSync('git', ['rev-parse', '--verify', '--end-of-options', `${candidate}^{commit}`])
+					.status === 0
+		)
+	) {
 		throw new Error(`Invalid Git reference: ${ref}`);
 	}
-
-	execFileSync('git', ['rev-parse', '--verify', '--end-of-options', `${ref}^{commit}`]);
 }
 
 process.on('exit', () => {
