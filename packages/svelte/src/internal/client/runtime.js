@@ -10,7 +10,6 @@ import {
 import {
 	DIRTY,
 	MAYBE_DIRTY,
-	CLEAN,
 	DERIVED,
 	DESTROYED,
 	BRANCH_EFFECT,
@@ -467,7 +466,7 @@ export function is_dirty(reaction) {
 	if (is_destroyed(owner)) return false;
 
 	if ((flags & CONNECTED) !== 0) {
-		set_signal_status(reaction, CLEAN);
+		set_signal_status(reaction, 0);
 	}
 
 	return false;
@@ -996,7 +995,7 @@ function update_record(reaction, flags, length, value, error) {
 		if (
 			batch_values !== null &&
 			(flags & DERIVED) !== 0 &&
-			(dv[i] !== dep.wv || (dep.f & (DERIVED | CLEAN)) === DERIVED)
+			(dv[i] !== dep.wv || (dep.f & (DIRTY | MAYBE_DIRTY)) !== 0)
 		) {
 			should_record = true;
 		}
@@ -1371,7 +1370,7 @@ export function update_effect(effect) {
 		return;
 	}
 
-	set_signal_status(effect, CLEAN);
+	set_signal_status(effect, 0);
 
 	var previous_effect = active_effect;
 
