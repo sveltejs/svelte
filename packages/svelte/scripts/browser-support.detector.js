@@ -2,10 +2,10 @@ import ts from 'typescript';
 import { features } from 'web-features';
 
 /**
- * Maps compat-key suffixes under `javascript.operators` and
- * `javascript.statements` (and a few other `javascript.*` subtrees) to the
- * `ts.SyntaxKind`s they can match plus a detection predicate. Indexing by
- * `SyntaxKind` avoids running every predicate on every AST node.
+ * Maps JavaScript compat keys or suffixes to the `ts.SyntaxKind`s they can
+ * match plus a detection predicate. A full key uses its own compatibility
+ * status instead of the feature group's status. Indexing by `SyntaxKind`
+ * avoids running every predicate on every AST node.
  *
  * @type {Record<string, { kinds: ts.SyntaxKind[]; predicate: (node: ts.Node) => boolean }>}
  */
@@ -68,9 +68,19 @@ const SYNTAX_PREDICATES = {
 		kinds: [ts.SyntaxKind.ForOfStatement],
 		predicate: (node) => ts.isForOfStatement(node) && node.awaitModifier !== undefined
 	},
-	private_class_fields: {
-		kinds: [ts.SyntaxKind.PrivateIdentifier],
-		predicate: () => true
+	// Note: `javascript.classes.public_class_fields` is intentionally omitted.
+	// Public instance fields work in Safari 14+ and static fields in Safari 14.1+,
+	// but MDN BCD / `web-features` marks full support as Safari 16 (Baseline 2022)
+	// due to an edge-case bug with parenthesized initializers (WebKit bug 236843)
+	// that Svelte's runtime doesn't trigger.
+	'javascript.classes.private_class_fields': {
+		kinds: [ts.SyntaxKind.PropertyDeclaration],
+		predicate: (node) => ts.isPropertyDeclaration(node) && ts.isPrivateIdentifier(node.name)
+	},
+	'javascript.classes.private_class_methods': {
+		kinds: [ts.SyntaxKind.MethodDeclaration, ts.SyntaxKind.GetAccessor, ts.SyntaxKind.SetAccessor],
+		predicate: (node) =>
+			(ts.isMethodDeclaration(node) || ts.isAccessor(node)) && ts.isPrivateIdentifier(node.name)
 	},
 	async_generator_function: {
 		kinds: [
@@ -129,6 +139,8 @@ const SYNTAX_PREDICATES = {
 	}
 };
 
+/** @typedef {Extract<(typeof features)[string], { kind: 'feature' }>['status']} FeatureStatus */
+
 /**
  * Walk `web-features` once and partition every `compat_features` path
  * into the lookup tables the AST walker uses.
@@ -144,6 +156,23 @@ function build_detection_maps() {
 	const syntax_by_kind = new Map();
 	/** @type {Set<string>} */
 	const seen_syntax = new Set();
+	/** @type {Map<string, Pick<FeatureStatus, 'baseline_low_date' | 'support'>>} */
+	const compat_statuses = new Map();
+
+	const add_syntax = (/** @type {string} */ key, /** @type {string} */ id) => {
+		const dedupe_key = `${key}:${id}`;
+		if (seen_syntax.has(dedupe_key)) return;
+		seen_syntax.add(dedupe_key);
+		const { kinds, predicate } = SYNTAX_PREDICATES[key];
+		for (const kind of kinds) {
+			let list = syntax_by_kind.get(kind);
+			if (!list) {
+				list = [];
+				syntax_by_kind.set(kind, list);
+			}
+			list.push({ predicate, feature_id: id });
+		}
+	};
 
 	const add_member = (
 		/** @type {string} */ type,
@@ -196,27 +225,19 @@ function build_detection_maps() {
 				continue;
 			}
 
-			// `javascript.*` syntax: try the second segment first (covers
-			// `javascript.operators.X` and `javascript.statements.X`), then
-			// the last segment (covers `javascript.classes.private_class_fields`
-			// and similar).
+			// `javascript.*` syntax: prefer exact matches, then check the
+			// syntax name and the final segment for shared predicates.
 			if (parts[0] === 'javascript' && parts.length >= 3) {
+				if (Object.hasOwn(SYNTAX_PREDICATES, path)) {
+					compat_statuses.set(path, feature.status.by_compat_key?.[path] ?? feature.status);
+					add_syntax(path, path);
+					continue;
+				}
+
 				const candidates = [parts[2], parts[parts.length - 1]];
 				for (const key of candidates) {
 					if (Object.hasOwn(SYNTAX_PREDICATES, key)) {
-						const dedupe_key = `${key}:${feature_id}`;
-						if (!seen_syntax.has(dedupe_key)) {
-							seen_syntax.add(dedupe_key);
-							const { kinds, predicate } = SYNTAX_PREDICATES[key];
-							for (const kind of kinds) {
-								let list = syntax_by_kind.get(kind);
-								if (!list) {
-									list = [];
-									syntax_by_kind.set(kind, list);
-								}
-								list.push({ predicate, feature_id });
-							}
-						}
+						add_syntax(key, feature_id);
 						break;
 					}
 				}
@@ -225,7 +246,7 @@ function build_detection_maps() {
 		}
 	}
 
-	return { globals, members_by_name, string_literals, syntax_by_kind };
+	return { globals, members_by_name, string_literals, syntax_by_kind, compat_statuses };
 }
 
 const MAPS = build_detection_maps();
@@ -531,7 +552,7 @@ export function create_detector(files) {
 
 /**
  * Detect features used in a set of bundle files on disk. Returns the union of
- * web-features IDs flagged across all files.
+ * web-features IDs and compatibility keys flagged across all files.
  *
  * @param {string[]} bundle_files Absolute paths to JS/TS files.
  * @returns {Set<string>}
@@ -546,6 +567,15 @@ export function detect_features(bundle_files) {
 		walk_source(source, checker, flagged);
 	}
 	return flagged;
+}
+
+/** @param {string} feature_id */
+function status_for_feature(feature_id) {
+	const feature = features[feature_id];
+	return (
+		MAPS.compat_statuses.get(feature_id) ??
+		(feature?.kind === 'feature' ? feature.status : undefined)
+	);
 }
 
 /**
@@ -580,11 +610,9 @@ export function detect_features_in_text(source_text) {
 export function versions_for_feature(feature_id) {
 	const extra = EXTRA_FEATURE_INFO.get(feature_id);
 	if (extra) return extra.versions;
-	const feature = features[feature_id];
-	if (!feature || !('status' in feature)) return null;
-	return /** @type {Record<string, string> | null} */ (
-		/** @type {unknown} */ (feature.status.support)
-	);
+	const status = status_for_feature(feature_id);
+	if (!status) return null;
+	return /** @type {Record<string, string> | null} */ (/** @type {unknown} */ (status.support));
 }
 
 /**
@@ -604,14 +632,8 @@ export function baseline_year_for_feature(feature_id) {
 		return extra.baseline_year;
 	}
 
-	const feature = features[feature_id];
-	if (!feature || !('status' in feature)) {
-		YEAR_CACHE.set(feature_id, null);
-		return null;
-	}
-
-	const status = /** @type {{ baseline_low_date?: string }} */ (feature.status);
-	const year = status.baseline_low_date ? Number(status.baseline_low_date.slice(0, 4)) : null;
+	const status = status_for_feature(feature_id);
+	const year = status?.baseline_low_date ? Number(status.baseline_low_date.slice(0, 4)) : null;
 	YEAR_CACHE.set(feature_id, year);
 	return year;
 }

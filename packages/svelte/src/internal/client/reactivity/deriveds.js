@@ -35,7 +35,9 @@ import {
 	derived_checks_version,
 	get_view_check,
 	set_view_check,
-	derived_checks
+	derived_checks,
+	get_live_effect,
+	is_destroyed
 } from '../runtime.js';
 import { equals, safe_equals } from './equality.js';
 import * as e from '../errors.js';
@@ -510,14 +512,17 @@ export function update_derived(signal) {
 
 	var records = view_batch?.records;
 	var record = records?.get(derived);
-	var committed = committed_runs.get(derived);
+	var committed = async_mode_flag ? committed_runs.get(derived) : undefined;
+	var owner = record === undefined && committed === undefined ? null : get_live_effect(derived);
 
 	if (committed !== undefined) committed_runs.delete(derived);
 
-	if (record !== undefined && is_current(record.deps, record.dv)) {
+	if (record !== undefined && is_current(record.deps, record.dv, owner)) {
+		if (is_destroyed(owner)) return;
 		/** @type {Map<Reaction, BatchRecord>} */ (records).delete(derived);
 		promote_record(derived, record);
-	} else if (committed !== undefined && is_current(committed.deps, committed.dv)) {
+	} else if (committed !== undefined && is_current(committed.deps, committed.dv, owner)) {
+		if (is_destroyed(owner)) return;
 		promote_record(derived, committed);
 	} else {
 		// (the result is stored by `update_dependencies`)
@@ -536,6 +541,8 @@ export function update_derived(signal) {
  * @returns {Derived | DerivedRecord | BatchValue}
  */
 export function get_view(derived) {
+	if (!async_mode_flag) return derived;
+
 	var cache = /** @type {Map<Derived, Derived | DerivedRecord | BatchValue>} */ (view_cache);
 	var entry = cache.get(derived);
 
@@ -548,6 +555,7 @@ export function get_view(derived) {
 	}
 
 	var checks_version = derived_checks_version;
+	var owner = get_live_effect(derived);
 	var batch = /** @type {Batch} */ (view_batch);
 
 	// What the view holds for the derived is a write to it — an assignment (in this batch, or made while it commits),
@@ -562,15 +570,15 @@ export function get_view(derived) {
 	var record = /** @type {DerivedRecord | undefined} */ (batch.get_record(derived));
 	var committed = committed_runs.get(derived);
 
-	if (assigned && !changed_since((record ?? derived).deps, held.wv)) {
+	if (assigned && !changed_since((record ?? derived).deps, held.wv, owner)) {
 		entry = held;
-	} else if (record !== undefined && is_current(record.deps, record.dv)) {
+	} else if (record !== undefined && is_current(record.deps, record.dv, owner)) {
 		entry = record;
 	} else if (
 		written === undefined &&
 		!assigned &&
 		derived.dv !== null &&
-		is_current(derived.deps, derived.dv)
+		is_current(derived.deps, derived.dv, owner)
 	) {
 		entry = derived;
 	} else if (
@@ -578,7 +586,7 @@ export function get_view(derived) {
 		committed !== undefined &&
 		written === undefined &&
 		!assigned &&
-		is_current(committed.deps, committed.dv)
+		is_current(committed.deps, committed.dv, owner)
 	) {
 		entry = committed;
 	} else {
@@ -587,6 +595,8 @@ export function get_view(derived) {
 		// the run is stored in the batch, unless it is the real-world value (see `update_record`)
 		entry = /** @type {DerivedRecord | undefined} */ (batch.records?.get(derived)) ?? derived;
 	}
+
+	if (is_destroyed(owner)) return entry;
 
 	if ((derived.f & CONNECTED) !== 0) {
 		cache.set(derived, entry);
