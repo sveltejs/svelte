@@ -53,7 +53,7 @@ export const EFFECT_PRESERVED = 1 << 19;
  * select it can update it. Unlike a newly created branch, a retained branch
  * can also be `PAUSED` while it waits to play its intros.
  */
-export const EFFECT_OFFSCREEN = 1 << 25;
+export const EFFECT_OFFSCREEN = 1 << 28;
 /**
  * A render effect that must run after block commit callbacks, including in synchronous mode.
  * @deprecated Remove in Svelte 6 when async mode is unconditional.
