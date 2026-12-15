@@ -67,13 +67,37 @@ export function flip(node, { from, to }, params = {}) {
 		if (scale_parts[2] !== undefined) base_sz = ` ${scale_parts[2]}`;
 	}
 
+	var cx = 0;
+	var cy = 0;
+
+	// Individual scale also scales translations in `transform`. Compensate for
+	// that displacement so resizing preserves the transformed starting position.
+	if (has_scale && style.transform && style.transform !== 'none') {
+		var matrix = new DOMMatrix(style.transform);
+		cx = (1 - dsx) * base_sx * matrix.m41;
+		cy = (1 - dsy) * base_sy * matrix.m42;
+
+		if (style.rotate && style.rotate !== 'none') {
+			var parts = style.rotate.split(' ');
+			var rotate =
+				parts.length === 1
+					? `rotate(${parts[0]})`
+					: parts.length === 2
+						? `rotate${parts[0].toUpperCase()}(${parts[1]})`
+						: `rotate3d(${parts.join(',')})`;
+			var point = new DOMMatrix(rotate).transformPoint({ x: cx, y: cy });
+			cx = point.x;
+			cy = point.y;
+		}
+	}
+
 	return {
 		delay,
 		duration: typeof duration === 'function' ? duration(Math.sqrt(dx * dx + dy * dy)) : duration,
 		easing,
 		css: (t, u) => {
-			var x = u * dx;
-			var y = u * dy;
+			var x = u * (dx + cx);
+			var y = u * (dy + cy);
 
 			var translate = has_translate
 				? `calc(${base_tx} + ${x}px) calc(${base_ty} + ${y}px)${tz}`
