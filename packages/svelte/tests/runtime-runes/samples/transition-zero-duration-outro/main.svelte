@@ -9,9 +9,9 @@
 		};
 	}
 
-	function instant_tick(node: HTMLElement) {
+	function instant_tick(node: HTMLElement, { duration = 0 } = {}) {
 		return {
-			duration: 0,
+			duration,
 			tick: (t: number) => {
 				node.dataset.t = String(t);
 			}
@@ -27,5 +27,8 @@
 		<p out:fade={{ duration: 0 }}>should disappear immediately</p>
 		<p out:fade={{ delay: 100, duration: 0 }}>should disappear after delay</p>
 		<p out:instant_tick>should tick immediately</p>
+		<p out:fade={{ duration: NaN }}>NaN should disappear immediately</p>
+		<p out:fade={{ delay: 100, duration: NaN }}>NaN should disappear after delay</p>
+		<p out:instant_tick={{ duration: NaN }}>NaN should tick immediately</p>
 	{/if}
 </output>

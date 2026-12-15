@@ -23,7 +23,7 @@ import {
 } from '../../utils.js';
 import { Renderer } from './renderer.js';
 import * as e from './errors.js';
-import { ssr_context } from './context.js';
+import { ssr_context, with_ssr_context } from './context.js';
 
 // https://html.spec.whatwg.org/multipage/syntax.html#attributes-2
 // https://infra.spec.whatwg.org/#noncharacter
@@ -470,7 +470,7 @@ export { attr, clsx };
 
 export { html } from './blocks/html.js';
 
-export { save } from './context.js';
+export { save, unsave } from './context.js';
 
 export { push_element, pop_element, validate_snippet_args } from './dev.js';
 
@@ -482,7 +482,8 @@ export {
 	invalid_default_snippet,
 	validate_dynamic_element_tag,
 	validate_void_dynamic_element,
-	prevent_snippet_stringification
+	prevent_snippet_stringification,
+	validate_snippet
 } from '../shared/validate.js';
 
 export { escape_html as escape };
@@ -544,7 +545,7 @@ export function update_derived_pre(derived, d = 1) {
  * @param {()=>T} fn
  */
 export function async_derived(fn) {
-	return Promise.resolve(fn()).then((value) => {
+	return Promise.resolve(with_ssr_context(ssr_context, fn)).then((value) => {
 		return () => value;
 	});
 }

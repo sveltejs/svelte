@@ -158,7 +158,16 @@ export function migrate(source, { filename, use_ts } = {}) {
 		const analysis = analyze_component(parsed, source, combined_options);
 		const indent = guess_indent(source);
 
-		str.replaceAll(/(<svelte:options\s.*?\s?)accessors\s?/g, (_, $1) => $1);
+		const accessors = parsed.options?.attributes.find(
+			(attribute) => attribute.type === 'Attribute' && attribute.name === 'accessors'
+		);
+
+		if (accessors) {
+			// remove the whole attribute, including a value like `accessors={true}`
+			let start = accessors.start;
+			while (start > 0 && /\s/.test(source[start - 1])) start--;
+			str.remove(start, accessors.end);
+		}
 
 		for (const content of style_contents) {
 			str.overwrite(content[0], content[0] + style_placeholder.length, content[1]);
@@ -1219,9 +1228,10 @@ const template = {
 			state.str.overwrite(node.end - node.name.length - 1, node.end - 1, expression);
 		}
 		let this_pos = state.str.original.lastIndexOf('this', node.expression.start);
-		while (!state.str.original.charAt(this_pos - 1).trim()) this_pos--;
-		const end_pos = state.str.original.indexOf('}', node.expression.end) + 1;
-		state.str.remove(this_pos, end_pos);
+		let end_pos = state.str.original.indexOf('}', node.expression.end) + 1;
+		// remove the closing quote of a quoted value, like `this="{Component}"`
+		if (/['"]/.test(state.str.original[end_pos])) end_pos++;
+		remove_attribute(state, node, this_pos, end_pos);
 	},
 	SvelteFragment(node, { state, path, next }) {
 		migrate_slot_usage(node, path, state);
@@ -1243,7 +1253,7 @@ const template = {
 		migrate_slot_usage(node, path, state);
 
 		if (state.analysis.custom_element) return;
-		let name = 'children';
+		let name;
 		let slot_name = 'default';
 		let slot_props = '{ ';
 		let aliased_slot_name;
@@ -1321,12 +1331,13 @@ const template = {
 		const existing_prop = state.props.find((prop) => prop.slot_name === slot_name);
 		if (existing_prop) {
 			name = existing_prop.local;
-		} else if (slot_name !== 'default') {
-			name = state.scope.generate(slot_name);
-			if (name !== slot_name) {
-				throw new MigrationError(
-					`This migration would change the name of a slot (${slot_name} to ${name}) making the component unusable`
-				);
+		} else {
+			// the default slot becomes the `children` prop
+			const prop_name = slot_name === 'default' ? 'children' : slot_name;
+			name = state.scope.generate(prop_name);
+			if (name !== prop_name) {
+				const subject = slot_name === 'default' ? '<slot>' : `<slot name="${slot_name}">`;
+				throw_slot_error(subject, prop_name, state);
 			}
 		}
 
@@ -1427,6 +1438,32 @@ const template = {
 };
 
 /**
+ * @param {State} state
+ * @param {AST.ElementLike} node
+ * @param {number} start
+ * @param {number} end
+ */
+function remove_attribute(state, node, start, end) {
+	const original_start = start;
+	const source = state.str.original;
+	const suffix = state.str.slice(end, node.fragment.nodes[0]?.start ?? node.end);
+
+	// Check the current suffix, since another transform may already have removed attributes.
+	// Keep a separator if the next token doesn't provide one of its own.
+	if (/[\s>]/.test(suffix[0]) || suffix.startsWith('/>')) {
+		while (start > 0 && /\s/.test(source[start - 1])) start--;
+
+		// A newline after a line comment is significant, even inside a tag.
+		const comment = state.analysis.comments.find(
+			(comment) => comment.type === 'Line' && comment.end >= start && comment.end < original_start
+		);
+		if (comment) start = comment.end + 1;
+	}
+
+	state.str.remove(start, end);
+}
+
+/**
  * @param {AST.RegularElement | AST.SvelteElement | AST.SvelteComponent | AST.Component | AST.SlotElement | AST.SvelteFragment} node
  * @param {AST.SvelteNode[]} path
  * @param {State} state
@@ -1448,7 +1485,8 @@ function migrate_slot_usage(node, path, state) {
 
 	// if we stop the transform because the name is not correct we don't want to
 	// remove the let directive and they could come before the name
-	let removal_queue = [];
+	/** @type {Array<AST.Attribute | AST.LetDirective>} */
+	let attributes_to_remove = [];
 
 	for (let attribute of node.attributes) {
 		if (
@@ -1482,11 +1520,7 @@ function migrate_slot_usage(node, path, state) {
 					}
 				}
 			}
-			// flush the queue after we found the name
-			for (let remove_let of removal_queue) {
-				remove_let();
-			}
-			state.str.remove(attribute.start, attribute.end);
+			attributes_to_remove.push(attribute);
 		}
 		if (attribute.type === 'LetDirective') {
 			snippet_props.push(
@@ -1495,15 +1529,20 @@ function migrate_slot_usage(node, path, state) {
 						? `: ${state.str.original.substring(/** @type {number} */ (attribute.expression.start), /** @type {number} */ (attribute.expression.end))}`
 						: '')
 			);
-			// we just add to the queue to remove them after we found if we need to migrate or we bail
-			removal_queue.push(() => state.str.remove(attribute.start, attribute.end));
+			attributes_to_remove.push(attribute);
 		}
 	}
 
-	if (removal_queue.length > 0) {
-		for (let remove_let of removal_queue) {
-			remove_let();
+	for (let i = 0; i < attributes_to_remove.length; i++) {
+		let start = attributes_to_remove[i].start;
+		let end = attributes_to_remove[i].end;
+
+		while (i + 1 < attributes_to_remove.length && attributes_to_remove[i + 1].start === end) {
+			i++;
+			end = attributes_to_remove[i].end;
 		}
+
+		remove_attribute(state, node, start, end);
 	}
 
 	if (node.type === 'SvelteFragment' && node.fragment.nodes.length > 0) {
@@ -1548,6 +1587,9 @@ function migrate_slot_usage(node, path, state) {
 				state.str.move(inner.start, inner.end, inner_end - 1);
 			}
 		}
+
+		// `let:` only applies to the default slot, so without default slot content there's nothing to wrap
+		if (!inner_start) return;
 
 		if (!inner_end) {
 			inner_end = node.fragment.nodes[node.fragment.nodes.length - 1].end;
@@ -1899,12 +1941,12 @@ function handle_identifier(node, state, path) {
 			const existing_prop = state.props.find((prop) => prop.slot_name === name);
 			if (existing_prop) {
 				name = existing_prop.local;
-			} else if (name !== 'default') {
-				let new_name = state.scope.generate(name);
-				if (new_name !== name) {
-					throw new MigrationError(
-						`This migration would change the name of a slot (${name} to ${new_name}) making the component unusable`
-					);
+			} else {
+				const prop_name = name === 'default' ? 'children' : name;
+				let new_name = state.scope.generate(prop_name);
+				if (new_name !== prop_name) {
+					const subject = state.str.original.slice(parent.start, parent.end);
+					throw_slot_error(subject, prop_name, state);
 				}
 			}
 
@@ -1985,6 +2027,29 @@ function handle_identifier(node, state, path) {
 			}
 		}
 	}
+}
+
+/**
+ * @param {string} subject
+ * @param {string} prop_name
+ * @param {State} state
+ * @returns {never}
+ */
+function throw_slot_error(subject, prop_name, state) {
+	if (!regex_is_valid_identifier.test(prop_name) || is_reserved(prop_name)) {
+		throw new MigrationError(`\`${subject}\` cannot be converted to a prop`);
+	}
+
+	const binding = state.scope.get(prop_name);
+	if (binding) {
+		const kind =
+			binding.kind === 'prop' || binding.kind === 'bindable_prop' || binding.kind === 'rest_prop'
+				? 'prop'
+				: 'declaration';
+		throw new MigrationError(`\`${subject}\` conflicts with the \`${prop_name}\` ${kind}`);
+	}
+
+	throw new MigrationError(`\`${subject}\` cannot be converted to a prop`);
 }
 
 /** @param {string} content */
