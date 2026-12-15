@@ -157,13 +157,10 @@ export function save_context() {
 /**
  * Unset `ssr_context` if a `save` thunk restored it in the current synchronous segment,
  * so that a concurrent render or foreign microtask can never observe another render's context.
- * @template T
- * @param {T} [value] The iterable, when suspending before a `for await` loop
  */
-export function unsave(value) {
+export function unsave() {
 	if (restored) {
 		restored = false;
 		ssr_context = null;
 	}
-	return value;
 }

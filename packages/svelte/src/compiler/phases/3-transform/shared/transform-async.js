@@ -253,15 +253,16 @@ export function async_arrow(body, params = []) {
 				const loop = /** @type {ESTree.ForOfStatement} */ (context.next() ?? node);
 				if (!node.await) return loop;
 
-				// Let JS handle next() and return(), but clear context before either can
-				// suspend. Restore it on entry to each iteration and on every exit path.
+				// Iterator methods and the loop body each run with context, but the
+				// implicit awaits between them must not leak it to other microtasks.
 				const { left, right, body } = loop;
 				const statements = [
 					b.stmt(b.call('$$restore')),
 					...(body.type === 'BlockStatement' ? body.body : [body])
 				];
 				const iteration = try_finally(b.block(statements), '$.unsave');
-				const transformed = b.for_of(left, b.call('$.unsave', right), b.block([iteration]), true);
+				const iterable = b.call('$.for_await', right, b.id('$$restore'), b.id('$.unsave'));
+				const transformed = b.for_of(left, iterable, b.block([iteration]), true);
 				return node === standalone ? transformed : try_finally(b.block([transformed]), '$$restore');
 			},
 

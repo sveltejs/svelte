@@ -108,6 +108,7 @@ export {
 	props_id,
 	with_script
 } from './dom/template.js';
+export { for_await } from '../shared/context.js';
 export {
 	for_await_track_reactivity_loss,
 	run,

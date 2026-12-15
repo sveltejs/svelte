@@ -126,11 +126,26 @@ describe('concurrent SSR context isolation', () => {
 
 		function iterable() {
 			check();
-			return [1, 2];
+			return {
+				[Symbol.asyncIterator]() {
+					check();
+					let value = 0;
+					return {
+						async next() {
+							check();
+							return { done: false, value: ++value };
+						},
+						async return() {
+							check();
+							return { done: true };
+						}
+					};
+				}
+			};
 		}
 
 		await render(Component, { props: { iterable, check }, context: new Map([['key', 'ok']]) });
-		expect(reads).toHaveLength(3);
+		expect(reads).toHaveLength(7);
 		for (const read of reads) {
 			await expect(read).rejects.toThrow('lifecycle_outside_component');
 		}

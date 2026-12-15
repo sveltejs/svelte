@@ -1,7 +1,13 @@
 /** @import { AssignmentExpression, AssignmentOperator, Expression, ForOfStatement, Node, Pattern, Statement } from 'estree' */
 /** @import { Context as ClientContext } from '../client/types.js' */
 /** @import { Context as ServerContext } from '../server/types.js' */
-import { extract_paths, is_expression_async } from '../../../utils/ast.js';
+import { walk } from 'zimmerframe';
+import {
+	extract_identifiers,
+	extract_paths,
+	has_await_expression,
+	is_expression_async
+} from '../../../utils/ast.js';
 import * as b from '#compiler/builders';
 
 /**
@@ -99,21 +105,43 @@ export function visit_assignment_expression(node, context, build_assignment) {
  */
 export function visit_for_of_statement(node, context) {
 	const { left } = node;
+	const target = left.type === 'VariableDeclaration' ? left.declarations[0].id : left;
+	const lexical = left.type === 'VariableDeclaration' && left.kind !== 'var';
 	if (
 		!node.await ||
 		!context.state.is_instance ||
 		context.state.scope.function_depth !== 1 ||
-		(left.type === 'VariableDeclaration' && left.declarations[0].id.type === 'Identifier')
+		(lexical && target.type === 'Identifier')
 	) {
 		context.next();
 		return;
 	}
 
 	const value = b.id('$$value');
-	const init =
-		left.type === 'VariableDeclaration'
-			? b.declaration(left.kind, [b.declarator(left.declarations[0].id, value)])
-			: b.stmt(b.assignment('=', left, value));
+	/** @type {Statement} */
+	let init;
+	if (lexical) {
+		init = b.declaration(left.kind, [b.declarator(target, value)]);
+	} else if (
+		(target.type === 'ArrayPattern' || target.type === 'ObjectPattern') &&
+		has_await_expression(target)
+	) {
+		// Keep awaited defaults in the loop's async scope. The normal destructuring
+		// transform can move them into a separate async function. Use setters so
+		// native destructuring still writes reactive bindings in evaluation order.
+		const ids = new Set(extract_identifiers(target));
+		const pattern = walk(/** @type {Node} */ (target), null, {
+			Identifier(node) {
+				if (ids.has(node) && context.state.scope.get(node.name)?.kind !== 'normal') {
+					const setter = b.set('value', [b.stmt(b.assignment('=', node, b.id('$$value')))]);
+					return b.member(b.object([setter]), 'value');
+				}
+			}
+		});
+		init = b.stmt(b.assignment('=', /** @type {Pattern} */ (pattern), value));
+	} else {
+		init = b.stmt(b.assignment('=', target, value));
+	}
 	return b.for_of(
 		b.const(value, null),
 		/** @type {Expression} */ (context.visit(node.right)),
