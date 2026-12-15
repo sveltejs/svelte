@@ -26,6 +26,7 @@ import {
 	skipped_deps,
 	new_deps,
 	is_current,
+	is_global_version,
 	promote_record,
 	changed_since,
 	is_dirty,
@@ -75,29 +76,40 @@ export const recent_async_deriveds = new Set();
  */
 /*#__NO_SIDE_EFFECTS__*/
 export function derived(fn) {
-	var flags = DERIVED | DIRTY;
-
 	if (active_effect !== null) {
 		// Since deriveds are evaluated lazily, any effects created inside them are
 		// created too late to ensure that the parent effect is added to the tree
 		active_effect.f |= EFFECT_PRESERVED;
 	}
 
+	var signal = unowned_derived(fn);
+	signal.ctx = component_context;
+	signal.parent = active_effect;
+	return signal;
+}
+
+/**
+ * @template V
+ * @param {() => V} fn
+ * @returns {Derived<V>}
+ */
+/*#__NO_SIDE_EFFECTS__*/
+export function unowned_derived(fn) {
 	/** @type {Derived<V>} */
 	const signal = {
-		ctx: component_context,
+		ctx: null,
 		deps: null,
 		dv: null,
 		edges: null,
 		effects: null,
 		equals,
-		f: flags,
+		f: DERIVED | DIRTY,
 		fn,
 		reactions: null,
 		rv: 0,
 		v: /** @type {V} */ (UNINITIALIZED),
 		wv: 0,
-		parent: active_effect,
+		parent: null,
 		ac: null
 	};
 
@@ -550,12 +562,26 @@ export function get_view(derived) {
 	var written = /** @type {Map<Value, BatchValue>} */ (batch_values).get(derived);
 	var held = written ?? derived;
 	var assigned = written === undefined ? (derived.f & ASSIGNED) !== 0 : written.assigned;
-	var record = /** @type {DerivedRecord | undefined} */ (batch.get_record(derived));
+	const record = /** @type {DerivedRecord | undefined} */ (batch.get_record(derived));
 
 	if (assigned && !changed_since((record ?? derived).deps, held.wv, owner)) {
 		entry = held;
 	} else if (record !== undefined && is_current(record.deps, record.dv, owner)) {
-		entry = record;
+		// Committing a fork can make this run global even when another batch is pending.
+		// Promote it before the record is dropped so its subscriptions stay connected.
+		if (
+			!batch.is_fork &&
+			written === undefined &&
+			!is_destroyed(owner) &&
+			batch.records?.get(derived) === record &&
+			!record.deps?.some((dep, i) => !is_global_version(dep, record.dv[i]))
+		) {
+			batch.records.delete(derived);
+			promote_record(derived, record);
+			entry = derived;
+		} else {
+			entry = record;
+		}
 	} else if (
 		written === undefined &&
 		!assigned &&

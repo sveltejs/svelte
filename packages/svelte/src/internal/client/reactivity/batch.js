@@ -1710,12 +1710,11 @@ export class Batch {
 		// Release ownership before pruning. Merged runs are retained by the receiving batch
 		this.records = null;
 		for (const [reaction, record] of records) {
-			// A derived's record is a run in this batch's view: it is only the real-world value if its
-			// dependencies still hold what it read, which is checked where a record is promoted on read
-			// (see `update_derived`) and cannot be checked here. So it is dropped rather than promoted,
-			// and its edges are left for its next global run to prune (see `prune_edges`). A destroyed
-			// reaction has nothing left to update either
-			if ((reaction.f & (DERIVED | DESTROYED)) === 0) {
+			if ((reaction.f & DERIVED) !== 0) {
+				// A derived is promoted on read (see `update_derived`), not here. Its edges may
+				// still be needed to notify readers of a committed result, but not a discarded fork's.
+				if (this.is_fork) prune_edges(reaction);
+			} else if ((reaction.f & DESTROYED) === 0) {
 				// Keep a newer committed async run instead of promoting an outdated record.
 				// Otherwise, the effect would rerun and restart its async work in every batch.
 				var replaced = async_mode_flag
