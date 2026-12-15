@@ -7,11 +7,15 @@ import type {
 	TransitionManager
 } from '#client';
 import type { Boundary } from '../dom/blocks/boundary';
+import type { Renderer } from '../custom-renderer/types';
 
 export interface Signal {
 	/** Flags bitmask */
 	f: number;
-	/** Write version */
+	/**
+	 * Write version.
+	 * For branch/root effects this is instead a traversal stamp (they don't need that field and to avoid more object fields we're repurposing it).
+	 */
 	wv: number;
 }
 
@@ -147,6 +151,8 @@ export interface Effect extends Reaction {
 	parent: Effect | null;
 	/** The boundary this effect belongs to */
 	b: Boundary | null;
+	/** The renderer this effect was created with */
+	r: Renderer | null;
 	/** Dev only */
 	component_function?: any;
 	/** Dev only. Only set for certain block effects. Contains a reference to the stack that represents the render tree */
@@ -156,9 +162,3 @@ export interface Effect extends Reaction {
 export type Source<V = unknown> = Value<V>;
 
 export type MaybeSource<T = unknown> = T | Source<T>;
-
-export interface Blocker {
-	promise: Promise<any>;
-	settled: boolean;
-	failed: boolean;
-}

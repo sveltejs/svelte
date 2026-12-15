@@ -4,10 +4,10 @@
 /** @import { MaybePromise } from '#shared' */
 import { async_mode_flag } from '../flags/index.js';
 import { STALE_REACTION } from '../client/constants.js';
-import { pop, push, set_ssr_context, ssr_context } from './context.js';
+import { pop, push, set_ssr_context, ssr_context, with_ssr_context } from './context.js';
 import * as e from './errors.js';
 import * as w from './warnings.js';
-import { BLOCK_CLOSE, BLOCK_OPEN } from './hydration.js';
+import { BLOCK_CLOSE, BLOCK_OPEN, EMPTY_COMMENT } from './hydration.js';
 import { HYDRATION_START_FAILED } from '../../constants.js';
 import { attributes } from './index.js';
 import { get_render_context, with_render_context, init_render_context } from './render-context.js';
@@ -221,16 +221,7 @@ export class Renderer {
 			const context = ssr_context;
 
 			callback = (renderer) => {
-				return Promise.all(blockers).then(() => {
-					const previous_context = ssr_context;
-
-					try {
-						set_ssr_context(context);
-						return fn(renderer);
-					} finally {
-						set_ssr_context(previous_context);
-					}
-				});
+				return Promise.all(blockers).then(() => with_ssr_context(context, () => fn(renderer)));
 			};
 		}
 
@@ -243,25 +234,19 @@ export class Renderer {
 	run(thunks) {
 		const context = ssr_context;
 
-		let promise = Promise.resolve(thunks[0]());
+		let promise = Promise.resolve(with_ssr_context(context, thunks[0]));
 		const promises = [promise];
 
-		if (context !== null && thunks.length > 1) {
-			// the remaining thunks run after an `await`, by which point it is too late to set context
+		if (
+			context !== null &&
+			(thunks.length > 1 || (context.r === this && this.#is_component_body))
+		) {
+			// Later thunks and continuations within the first thunk run after initialization.
 			context.i = true;
 		}
 
 		for (const fn of thunks.slice(1)) {
-			promise = promise.then(() => {
-				const previous_context = ssr_context;
-				set_ssr_context(context);
-
-				try {
-					return fn();
-				} finally {
-					set_ssr_context(previous_context);
-				}
-			});
+			promise = promise.then(() => with_ssr_context(context, fn));
 
 			promises.push(promise);
 		}
@@ -294,22 +279,20 @@ export class Renderer {
 
 		const parent = ssr_context;
 
-		set_ssr_context({
-			...ssr_context,
-			p: parent,
-			c: null,
-			r: child,
-			i: ssr_context?.i ?? false
-		});
-
-		const result = fn(child);
-
-		set_ssr_context(parent);
+		const result = with_ssr_context(
+			{
+				...ssr_context,
+				p: parent,
+				c: null,
+				r: child,
+				i: ssr_context?.i ?? false
+			},
+			() => fn(child)
+		);
 
 		if (result instanceof Promise) {
 			// catch to avoid unhandled promise rejections - we'll end up throwing in `collect_async` if something fails
 			result.catch(noop);
-			result.finally(() => set_ssr_context(null)).catch(noop);
 
 			if (child.global.mode === 'sync') {
 				e.await_invalid();
@@ -346,18 +329,17 @@ export class Renderer {
 			};
 		}
 
-		set_ssr_context({
-			...ssr_context,
-			p: parent_context,
-			c: null,
-			r: child,
-			i: ssr_context?.i ?? false
-		});
-
 		try {
-			const result = children_fn(child);
-
-			set_ssr_context(parent_context);
+			const result = with_ssr_context(
+				{
+					...ssr_context,
+					p: parent_context,
+					c: null,
+					r: child,
+					i: ssr_context?.i ?? false
+				},
+				() => children_fn(child)
+			);
 
 			if (result instanceof Promise) {
 				if (child.global.mode === 'sync') {
@@ -368,13 +350,11 @@ export class Renderer {
 			}
 		} catch (error) {
 			// synchronous errors are handled here, async errors will be handled in #collect_content_async
-			set_ssr_context(parent_context);
-
 			const failed_snippet = props.failed;
 
 			if (!failed_snippet) throw error;
 
-			const result = this.global.transformError(error);
+			const result = with_ssr_context(parent_context, () => this.global.transformError(error));
 
 			child.#out.length = 0;
 			child.#boundary = null;
@@ -386,17 +366,20 @@ export class Renderer {
 
 				child.promise = child.global.track(
 					/** @type {Promise<unknown>} */ (result).then((transformed) => {
-						set_ssr_context(parent_context);
-						child.#out.push(Renderer.#serialize_failed_boundary(transformed));
-						failed_snippet(child, transformed, noop);
-						child.#out.push(BLOCK_CLOSE);
+						with_ssr_context(parent_context, () => {
+							child.#out.push(Renderer.#serialize_failed_boundary(transformed));
+							failed_snippet(child, transformed, noop);
+							child.#out.push(BLOCK_CLOSE);
+						});
 					})
 				);
 				child.promise.catch(noop);
 			} else {
-				child.#out.push(Renderer.#serialize_failed_boundary(result));
-				failed_snippet(child, result, noop);
-				child.#out.push(BLOCK_CLOSE);
+				with_ssr_context(parent_context, () => {
+					child.#out.push(Renderer.#serialize_failed_boundary(result));
+					failed_snippet(child, result, noop);
+					child.#out.push(BLOCK_CLOSE);
+				});
 			}
 		}
 	}
@@ -438,7 +421,7 @@ export class Renderer {
 			renderer.local.multiple = !!select_attrs.multiple;
 			fn(renderer);
 		});
-		this.push(`${is_rich ? '<!>' : ''}</select>`);
+		this.push(`${is_rich ? EMPTY_COMMENT : ''}</select>`);
 	}
 
 	/**
@@ -475,7 +458,7 @@ export class Renderer {
 				renderer.#out.push(' selected=""');
 			}
 
-			renderer.#out.push(`>${body}${is_rich ? '<!>' : ''}</option>`);
+			renderer.#out.push(`>${body}${is_rich ? EMPTY_COMMENT : ''}</option>`);
 
 			// super edge case, but may as well handle it
 			if (head) {
@@ -801,20 +784,17 @@ export class Renderer {
 
 						const { context, failed, transformError } = item.#boundary;
 
-						set_ssr_context(context);
-
-						let promise = transformError(error);
-						set_ssr_context(null);
-
+						let promise = with_ssr_context(context, () => transformError(error));
 						let transformed = await promise;
-						set_ssr_context(context);
 
 						// Render the failed snippet instead of the partial children content
 						const failed_renderer = new Renderer(item.global, item);
 						failed_renderer.type = item.type;
-						failed_renderer.#out.push(Renderer.#serialize_failed_boundary(transformed));
-						failed(failed_renderer, transformed, noop);
-						failed_renderer.#out.push(BLOCK_CLOSE);
+						with_ssr_context(context, () => {
+							failed_renderer.#out.push(Renderer.#serialize_failed_boundary(transformed));
+							failed(failed_renderer, transformed, noop);
+							failed_renderer.#out.push(BLOCK_CLOSE);
+						});
 						await failed_renderer.#collect_content_async(content);
 					}
 				} else {
