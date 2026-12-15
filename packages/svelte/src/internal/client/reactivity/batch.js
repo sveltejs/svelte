@@ -444,6 +444,25 @@ export class Batch {
 	}
 
 	/**
+	 * A batch that is removing an ancestor of `effect`. Unlike `is_skipped`,
+	 * don't count branches that merely exist offscreen for another batch.
+	 * @param {Effect} effect
+	 */
+	static pending_removal(effect) {
+		if (!async_mode_flag) return null;
+
+		for (var batch = last_batch; batch !== null; batch = batch.prev) {
+			if (batch.is_fork || batch.current.size === 0 || batch.#skipped_branches.size === 0) continue;
+
+			for (var e = /** @type {Effect | null} */ (effect); e !== null; e = e.parent) {
+				if (batch.#skipped_branches.has(e)) return batch;
+			}
+		}
+
+		return null;
+	}
+
+	/**
 	 * Whether async work in `effect` holds up this batch — or, with `root`, the boundary whose content `root` is.
 	 * It doesn't if the effect is inside a branch that this batch skips (the branch is going to be destroyed),
 	 * or inside a boundary that is pending (which shows its pending snippet in the meantime).
@@ -1613,7 +1632,7 @@ export class Batch {
 						// Don't check $state.eager dependencies until the parent has had a
 						// chance to remove the branch (e.g. when switching components)
 						if (eager_updates.size === 0) queue_micro_task(eager_flush);
-						eager_updates.add(eager);
+						eager_updates.set(eager, this);
 					}
 				}
 			} else if ((flags & DERIVED) !== 0) {
@@ -2111,19 +2130,34 @@ function apply(source, entry) {
 	}
 }
 
-/** @type {Set<Effect>} */
-let eager_updates = new Set();
+/** @type {Map<Effect, Batch>} */
+let eager_updates = new Map();
 
 function eager_flush() {
 	flushSync(() => {
 		const updates = eager_updates;
-		eager_updates = new Set();
+		eager_updates = new Map();
 
-		for (const effect of updates) {
-			// Never read dependencies of a discarded branch. A pending batch may
-			// have recreated the eager effect, so still bump the shared version.
-			if ((effect.f & (DESTROYED | INERT)) !== 0 || is_dirty(effect)) {
-				increment(/** @type {Source<number>} */ (version_map.get(effect)));
+		for (const [effect, origin] of updates) {
+			const version = /** @type {Source<number>} */ (version_map.get(effect));
+
+			if ((effect.f & DESTROYED) !== 0) {
+				// A committed rerun already read the latest value. If the writes are
+				// still pending, the new eager effect may only exist in that batch's
+				// view, so the committed reader still needs the version bump.
+				const batch = async_mode_flag && merge_target(origin);
+				if (batch && batch.linked && batch.current.size > 0) increment(version);
+				continue;
+			}
+
+			// A branch waiting for its replacement is still live, but its deriveds
+			// may no longer be safe to read. Invalidate the reader in the batch
+			// removing it, so it updates only if the branch is selected again.
+			const batch = Batch.pending_removal(effect);
+			if (batch) {
+				batch.capture(version, version.v + 1, false);
+			} else if ((effect.f & INERT) !== 0 || is_dirty(effect)) {
+				increment(version);
 			}
 		}
 	});

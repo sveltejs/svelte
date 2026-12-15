@@ -5,6 +5,10 @@
 	$effect(() => {
 		console.log($state.eager(parity));
 	});
+
+	$effect(() => {
+		console.log(`${count}:${$state.eager(parity)}`);
+	});
 </script>
 
 <button onclick={() => (count += 2)}>add two</button>
