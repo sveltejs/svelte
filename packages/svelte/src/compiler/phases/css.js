@@ -13,14 +13,20 @@ export function remove_css_prefix(name) {
 /** @param {AST.CSS.Atrule} node */
 export const is_keyframes_node = (node) => remove_css_prefix(node.name) === 'keyframes';
 
-/** @param {AST.CSS.PseudoClassSelector} selector */
-export function is_logical_pseudo(selector) {
-	const name = selector.name.toLowerCase();
-	return name === 'is' || name === 'where' || name === 'not';
-}
-
 /** @param {AST.CSS.RelativeSelector | undefined} relative */
 export function is_sibling(relative) {
 	const name = relative?.combinator?.name;
 	return name === '+' || name === '~';
+}
+
+/**
+ * @param {AST.CSS.SimpleSelector} selector
+ * @returns {selector is AST.CSS.PseudoClassSelector & { args: AST.CSS.SelectorList }}
+ */
+export function is_alternative(selector) {
+	return (
+		selector.type === 'PseudoClassSelector' &&
+		selector.args !== null &&
+		(selector.name === 'is' || selector.name === 'where')
+	);
 }
