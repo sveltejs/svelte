@@ -462,15 +462,7 @@ export function prepare_element_spread(
 
 	if (style_directives.length > 0) {
 		const properties = style_directives.map((directive) =>
-			b.init(
-				directive.name,
-				directive.value === true
-					? transform(
-							build_getter(b.id(directive.name), context.state),
-							directive.metadata.expression
-						)
-					: build_attribute_value(directive.value, context, transform, true)
-			)
+			b.init(directive.name, build_style_directive_value(directive, context, transform))
 		);
 		styles = b.object(properties);
 	}
@@ -533,10 +525,20 @@ function build_attr_class(class_directives, expression, context, hash, transform
 }
 
 /**
- *
+ * @param {AST.StyleDirective} directive
+ * @param {ComponentContext} context
+ * @param {(expression: Expression, metadata: ExpressionMetadata) => Expression} transform
+ */
+function build_style_directive_value(directive, context, transform) {
+	return directive.value === true
+		? transform(build_getter(b.id(directive.name), context.state), directive.metadata.expression)
+		: build_attribute_value(directive.value, context, transform, true);
+}
+
+/**
  * @param {AST.StyleDirective[]} style_directives
  * @param {Expression} expression
- * @param {ComponentContext} context,
+ * @param {ComponentContext} context
  * @param {(expression: Expression, metadata: ExpressionMetadata) => Expression} transform
  */
 function build_attr_style(style_directives, expression, context, transform) {
@@ -548,13 +550,7 @@ function build_attr_style(style_directives, expression, context, transform) {
 		let important_properties = [];
 
 		for (const directive of style_directives) {
-			const expression =
-				directive.value === true
-					? transform(
-							build_getter(b.id(directive.name), context.state),
-							directive.metadata.expression
-						)
-					: build_attribute_value(directive.value, context, transform, true);
+			const expression = build_style_directive_value(directive, context, transform);
 
 			let name = directive.name;
 			if (name[0] !== '-' || name[1] !== '-') {
