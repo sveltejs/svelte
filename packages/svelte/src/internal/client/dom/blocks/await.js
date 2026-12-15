@@ -168,22 +168,17 @@ export function await_block(node, get_input, pending_fn, then_fn, catch_fn) {
 
 				resolved = true;
 
-				const target = owner(batch);
-
-				/**
-				 * @param {Source} source
-				 * @param {any} v
-				 */
-				function set(source, v) {
-					if (target === null) internal_set(source, v, null, false);
-					else target.capture(source, v, source.equals(v), false);
-				}
+				var target = owner(batch);
 
 				// A synchronous thenable settles inside the running block, not in a continuation.
 				// Keep its context and batch intact for the rest of the branch being created.
 				if (sync) {
 					try {
-						fn(set);
+						fn(
+							target === null
+								? internal_set
+								: (source, v) => /** @type {Batch} */ (target).capture(source, v, source.equals(v))
+						);
 					} catch (error) {
 						invoke_error_boundary(error, effect);
 					}
@@ -196,7 +191,7 @@ export function await_block(node, get_input, pending_fn, then_fn, catch_fn) {
 					restore(target);
 
 					try {
-						fn(set);
+						fn((source, v) => /** @type {Batch} */ (target).capture(source, v, source.equals(v)));
 					} catch (error) {
 						invoke_error_boundary(error, effect);
 					} finally {
@@ -223,7 +218,7 @@ export function await_block(node, get_input, pending_fn, then_fn, catch_fn) {
 				Batch.ensure();
 
 				try {
-					fn(set);
+					fn(internal_set);
 				} catch (error) {
 					invoke_error_boundary(error, effect);
 				} finally {
@@ -271,11 +266,8 @@ export function await_block(node, get_input, pending_fn, then_fn, catch_fn) {
 				});
 			}
 		} else {
-			if (owner(batch) === batch) {
-				batch.capture(value, input, value.equals(input), false);
-			} else {
-				internal_set(value, input, null, false);
-			}
+			if (owner(batch) === batch) batch.capture(value, input, value.equals(input));
+			else internal_set(value, input);
 
 			branches.ensure(THEN, then_fn && ((target) => then_fn(target, value)));
 		}

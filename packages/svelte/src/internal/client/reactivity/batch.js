@@ -1129,11 +1129,11 @@ export class Batch {
 	 * @param {any} value
 	 * @param {boolean} same whether the value equals the real one (it can, if this batch sees another one, see
 	 * `internal_set`) — in which case it keeps its version, even if its assignment status changes
-	 * @param {boolean} assigned whether this is an assignment rather than a computed result
 	 * @param {boolean} [error] whether the value is an error (thrown when read, see `runtime.js#get`)
 	 * @param {Effect[] | null} [updated_during_traversal]
+	 * @param {boolean} [assigned] whether this is an assignment rather than a computed result
 	 */
-	capture(source, value, same, assigned, error = false, updated_during_traversal = null) {
+	capture(source, value, same, error = false, updated_during_traversal = null, assigned = false) {
 		var previous = this.previous.get(source);
 		var later = later_writer(this, source);
 
@@ -1181,7 +1181,7 @@ export class Batch {
 			(captured_writes ??= new Set()).add(source);
 		}
 
-		var visible = batch_values?.get(source);
+		var visible = same ? batch_values?.get(source) : undefined;
 
 		// The active view of the world sees writes made while it's active, even if they don't belong to the batch whose
 		// view it is — e.g. those of effects that run while a batch commits, which go to a new batch. (Async results
@@ -1194,14 +1194,11 @@ export class Batch {
 		// an assignment replaces the value of a derived that the active view of the world holds
 		view_cache?.delete(/** @type {Derived} */ (source));
 
-		// in order, this batch's change comes before that of the later batch, which replaces it (this happens when a
-		// result arrives in a batch that committed while it was pending, see `#move_to_front`)
-		if (!this.is_fork && later !== null) later.previous.set(source, entry);
-
-		if (!this.is_fork && later === null) {
-			// Even an equal value can replace an assignment with a computed result, or vice versa.
-			// Apply its provenance without changing its version or rerunning value consumers.
-			apply(source, entry);
+		if (!this.is_fork) {
+			// A later writer keeps its value and reverts to this one (see `#move_to_front`).
+			// Otherwise apply even an equal value, as its assignment status may have changed.
+			if (later !== null) later.previous.set(source, entry);
+			else apply(source, entry);
 		}
 
 		// An each block can write a value equal to the real one but different from its snapshot.
@@ -1366,6 +1363,8 @@ export class Batch {
 	 * @param {Batch | null} first the first batch after the write's new position
 	 */
 	#rebase_computed(first) {
+		if (first === null) return;
+
 		/** @type {Source[] | undefined} */
 		var changed;
 
@@ -1374,7 +1373,7 @@ export class Batch {
 
 			var previous = entry;
 
-			for (let batch = first; batch !== null; batch = batch.next) {
+			for (let batch = /** @type {Batch | null} */ (first); batch !== null; batch = batch.next) {
 				if (batch === this) continue;
 
 				const own = batch.current.get(source);
@@ -1574,8 +1573,8 @@ export class Batch {
 						!batch_values.has(source) &&
 						((source.f & (DERIVED | ASSIGNED)) !== ASSIGNED ||
 							!previous.assigned ||
-							!batch.current.get(source)?.assigned ||
-							!source.equals(previous.v))
+							!source.equals(previous.v) ||
+							!batch.current.get(source)?.assigned)
 					) {
 						batch_values.set(source, previous);
 					}

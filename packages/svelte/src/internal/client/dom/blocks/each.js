@@ -440,8 +440,8 @@ export function each(node, flags, get_collection, get_key, render_fn, fallback_f
 
 			if (item) {
 				// update before reconciliation, to trigger any async updates
-				if (item.v) internal_set(item.v, value, null, false);
-				if (item.i) internal_set(item.i, index, null, false);
+				if (item.v) internal_set(item.v, value);
+				if (item.i) internal_set(item.i, index);
 
 				if (defer) {
 					batch.unskip_effect(item.e);

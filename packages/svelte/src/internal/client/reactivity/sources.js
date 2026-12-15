@@ -241,7 +241,7 @@ export function internal_set(source, value, updated_during_traversal = null, ass
 			execute_derived(/** @type {Derived} */ (source));
 		}
 
-		batch.capture(source, value, same, assigned, false, updated_during_traversal);
+		batch.capture(source, value, same, false, updated_during_traversal, assigned);
 
 		if (DEV) {
 			if (tracing_mode_flag || active_effect !== null) {

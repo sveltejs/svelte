@@ -280,7 +280,7 @@ export function async_expression(fn, label, location, onready) {
 			}
 
 			var same = signal.equals(value) && !error && (signal.f & ERROR_VALUE) === 0;
-			merge_target(batch).capture(signal, error ?? value, same, false, !!error);
+			merge_target(batch).capture(signal, error ?? value, same, !!error);
 
 			if (runner !== null) {
 				// Let the script consume the first value in this batch's view before releasing buffered results.
