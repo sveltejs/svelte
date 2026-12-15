@@ -48,8 +48,8 @@ const { test, run } = suite<ValidatorTest>(async (config, cwd) => {
 			warnings.map((w) => ({
 				code: w.code,
 				message: strip_link(w.message),
-				start: { line: w.start?.line, column: w.start?.column },
-				end: { line: w.end?.line, column: w.end?.column }
+				start: w.start ? { line: w.start.line, column: w.start.column } : null,
+				end: w.end ? { line: w.end.line, column: w.end.column } : null
 			})),
 			expected_warnings
 		);
@@ -84,6 +84,42 @@ const { test, run } = suite<ValidatorTest>(async (config, cwd) => {
 export { test };
 
 await run(__dirname);
+
+it.each([
+	[
+		'<script>let x = 0; export let y; $: z = y;</script><button onclick={() => x++}>{x}{z}</button>',
+		'export let y;'
+	],
+	['<script>$: x = 1; export let y;</script>{x}{y}', '$: x = 1;'],
+	['<script>let x; export { x as y };</script>{x}', 'export { x as y };'],
+	['<script>export var x;</script>{x}', 'export var x;'],
+	['<div {...$$props} {...$$restProps}></div>', '$$props'],
+	['<script>const rest = $$restProps; export let x;</script>{x}{rest}', '$$restProps'],
+	['<script>let n = 0;</script><button onclick={() => n++}>{n}</button>', 'n'],
+	['<script>let obj = { n: 0 };</script><button onclick={() => obj.n++}>{obj.n}</button>', 'obj'],
+	['<svelte:options runes={false} />', 'runes={false}']
+])('warns once about legacy mode at the first relevant syntax: %s', (source, expected) => {
+	const { warnings } = compile(source, { generate: false });
+	assert.deepEqual(
+		warnings.map((w) => w.code),
+		['legacy_mode_deprecated']
+	);
+	assert.equal(source.slice(warnings[0].start?.character, warnings[0].end?.character), expected);
+});
+
+it.each([
+	'<p>Hello</p>',
+	'<script>import { counter } from "./state.svelte.js";</script>{counter.value}',
+	'<script>import { count } from "./stores.js";</script>{$count}',
+	'<script>import { beforeUpdate, afterUpdate } from "svelte";</script>',
+	'<script>let n = 0;</script><button onclick={() => n++}>click</button>',
+	'<script>let element;</script><div bind:this={element}></div>',
+	'<script>label: for (;;) break label;</script>',
+	'<script>let n = $state(0);</script><button onclick={() => n++}>{n}</button>',
+	'<script>// svelte-ignore legacy_mode_deprecated\nexport let x; $: y = x;</script>{y}'
+])('does not warn about legacy mode: %s', (source) => {
+	assert.deepEqual(compile(source, { generate: false }).warnings, []);
+});
 
 it.skip('errors if options.name is illegal', () => {
 	assert.throws(() => {
