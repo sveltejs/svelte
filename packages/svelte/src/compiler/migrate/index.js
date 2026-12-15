@@ -1466,9 +1466,6 @@ function migrate_each_item_assignments(node, state) {
 	/** @type {Binding['references']} */
 	const reads = [];
 
-	/** Functions that assign to the item, which must not read a stale value after doing so */
-	const functions = new Set();
-
 	let can_rewrite = node.context.type === 'Identifier';
 
 	for (const id of extract_identifiers(node.context)) {
@@ -1495,14 +1492,6 @@ function migrate_each_item_assignments(node, state) {
 				(parent?.type === 'UpdateExpression' && parent.argument === reference.node)
 			) {
 				targets.push({ node: reference.node, prefix: '', suffix: '' });
-
-				const fn = reference.path.findLast(
-					(node) =>
-						node.type === 'ArrowFunctionExpression' ||
-						node.type === 'FunctionExpression' ||
-						node.type === 'FunctionDeclaration'
-				);
-				if (fn) functions.add(fn);
 			} else if (
 				parent?.type === 'ArrayPattern' ||
 				parent?.type === 'RestElement' ||
@@ -1541,9 +1530,17 @@ function migrate_each_item_assignments(node, state) {
 		return;
 	}
 
-	// in a function that assigns to the item, `item` would still be the old value afterwards
+	// a function can run right after the item is assigned or bound (in the same event, say),
+	// before `item` is updated, so reads inside functions need to go through the array too
 	for (const reference of reads) {
-		if (reference.path.some((node) => functions.has(node))) {
+		if (
+			reference.path.some(
+				(node) =>
+					node.type === 'ArrowFunctionExpression' ||
+					node.type === 'FunctionExpression' ||
+					node.type === 'FunctionDeclaration'
+			)
+		) {
 			const parent = reference.path.at(-1);
 			const shorthand = parent?.type === 'Property' && parent.shorthand;
 

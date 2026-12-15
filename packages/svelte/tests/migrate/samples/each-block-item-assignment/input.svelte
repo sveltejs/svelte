@@ -43,3 +43,12 @@
 		console.log({ number });
 	}}>{number}</button>
 {/each}
+
+{#each items as item}
+	<input bind:value={item} oninput={() => console.log(item)} />
+	<button onclick={() => {
+		const reset = () => (item = '');
+		reset();
+		console.log(item);
+	}}>{item}</button>
+{/each}
