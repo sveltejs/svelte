@@ -2,7 +2,7 @@
 import * as e from '../../../errors.js';
 import { scoped_component_styles } from '../../../state.js';
 import { regex_valid_component_name } from '../../1-parse/state/element.js';
-import { first_root_pseudo, is_logical_pseudo, is_sibling } from '../../css.js';
+import { is_logical_pseudo, is_sibling } from '../../css.js';
 import { walk } from 'zimmerframe';
 import {
 	get_parent_rules,
@@ -154,8 +154,8 @@ export function prune(stylesheet, elements, components) {
 	function prepare_component(relative, name) {
 		/** @type {Map<Compiler.AST.CSS.SimpleSelector, string>} */
 		const props = new Map();
-		/** @type {Set<Compiler.AST.CSS.SimpleSelector>} */
-		const wrapper = new Set();
+		/** @type {Compiler.AST.CSS.PseudoClassSelector[]} */
+		const has = [];
 
 		// A logical pseudo must test a single DOM node. Never silently turn a
 		// prop test into a class/attribute test on the rendered element.
@@ -166,6 +166,10 @@ export function prune(stylesheet, elements, components) {
 		function collect(selector) {
 			if (selector.type === 'PseudoClassSelector') {
 				const name = selector.name.toLowerCase();
+				if (name === 'has' && selector.args) {
+					has.push(selector);
+					return true;
+				}
 				if (is_logical_pseudo(selector) && selector.args) {
 					let on_wrapper = false;
 					let on_element = false;
@@ -210,9 +214,21 @@ export function prune(stylesheet, elements, components) {
 			return true;
 		}
 		for (const selector of relative.selectors) {
-			if (collect(selector)) wrapper.add(selector);
+			if (collect(selector)) continue;
+			if (selector.type === 'PseudoClassSelector' || selector.type === 'PseudoElementSelector') {
+				const text = stylesheet.content.styles.slice(
+					selector.start - stylesheet.content.start,
+					selector.end - stylesheet.content.start
+				);
+				e.css_component_root_selector(
+					selector,
+					text,
+					relative.selectors[0].type === 'NestingSelector' ? '&' : name.replaceAll('.', '\\.')
+				);
+			}
 		}
-		relative.metadata.component = { name, props, wrapper, instances: new Set() };
+		relative.metadata.component = { name, props, has, instances: new Set() };
+		return has;
 	}
 
 	// Resolve component names before matching, including selectors inside
@@ -228,16 +244,30 @@ export function prune(stylesheet, elements, components) {
 				if (type.type === 'TypeSelector' && type.namespace === undefined) {
 					const name = type.name.replaceAll('\\.', '.');
 					if (by_name.has(name)) {
-						prepare_component(relative, name);
+						// :has() describes descendants, unlike prop and position tests.
+						for (const pseudo of prepare_component(relative, name)) context.visit(pseudo);
 						return;
 					}
 				}
 				context.next();
 			},
 			PseudoClassSelector(node, context) {
-				if (node.name === 'is' || node.name === 'where' || node.name === 'has') context.next();
+				if (is_logical_pseudo(node) || node.name.toLowerCase() === 'has') context.next();
 			}
 		});
+	}
+
+	/**
+	 * @param {Compiler.AST.CSS.SelectorList} args
+	 * @param {Set<Compiler.AST.Component>} parents
+	 */
+	function match_alternatives(args, parents) {
+		let matched = false;
+		for (const arg of args.children) {
+			arg.metadata.used = match_descendants(arg.children, parents);
+			matched ||= arg.metadata.used;
+		}
+		return matched;
 	}
 
 	// Beyond a component boundary, DOM selectors are unscoped, but component
@@ -245,6 +275,7 @@ export function prune(stylesheet, elements, components) {
 	/**
 	 * @param {Compiler.AST.CSS.RelativeSelector[]} relatives
 	 * @param {Set<Compiler.AST.Component>} parents
+	 * @returns {boolean}
 	 */
 	function match_descendants(relatives, parents) {
 		const outer = parents;
@@ -252,6 +283,15 @@ export function prune(stylesheet, elements, components) {
 			const component = relative.metadata.component;
 			const type = relative.selectors[0];
 			if (!component) {
+				for (const s of relative.selectors) {
+					if (
+						s.type !== 'PseudoClassSelector' ||
+						!s.args ||
+						(s.name !== 'is' && s.name !== 'where')
+					)
+						continue;
+					if (!match_alternatives(s.args, parents)) return false;
+				}
 				// A component name is never a request to style another file's imports.
 				if (
 					type.type === 'TypeSelector' &&
@@ -263,13 +303,33 @@ export function prune(stylesheet, elements, components) {
 				continue;
 			}
 			if (type.type === 'NestingSelector') continue;
-			if (is_sibling(relative)) parents = outer;
-			for (const instance of by_name.get(component.name) ?? []) {
-				if (
-					relative.selectors.every((s) => matches_component_prop(s, instance)) &&
-					inside_component(instance, parents)
-				) {
-					register_component(relative, instance);
+			if (relative === relatives[0] && is_sibling(relative)) {
+				// :has(+ Item) and :has(~ Item) look outside the wrapper.
+				for (const parent of parents) {
+					const siblings = get_possible_element_siblings(
+						parent,
+						FORWARD,
+						relative.combinator?.name === '+'
+					);
+					for (const sibling of siblings.keys()) {
+						if (
+							sibling.type === 'Component' &&
+							sibling.name === component.name &&
+							relative.selectors.every((s) => matches_component_prop(s, sibling))
+						) {
+							register_component(relative, sibling);
+						}
+					}
+				}
+			} else {
+				if (is_sibling(relative)) parents = outer;
+				for (const instance of by_name.get(component.name) ?? []) {
+					if (
+						relative.selectors.every((s) => matches_component_prop(s, instance)) &&
+						inside_component(instance, parents)
+					) {
+						register_component(relative, instance);
+					}
 				}
 			}
 			if (!component.instances.size) return false;
@@ -285,7 +345,28 @@ export function prune(stylesheet, elements, components) {
 			Rule(node, context) {
 				context.visit(node.prelude);
 				if (node.metadata.is_global_block) return;
-				if (!by_name.size || !node.block.children.some((child) => child.type !== 'Declaration')) {
+				if (!by_name.size) {
+					context.visit(node.block);
+					return;
+				}
+				for (const selector of node.prelude.children) {
+					if (!selector.metadata.used) continue;
+					for (const relative of selector.children) {
+						const component = relative.metadata.component;
+						if (!component?.instances.size) continue;
+						for (const pseudo of component.has) {
+							// A failed :has() under :not() or :is() doesn't rule out the whole selector.
+							if (
+								pseudo.args &&
+								!match_alternatives(pseudo.args, component.instances) &&
+								relative.selectors.includes(pseudo)
+							) {
+								selector.metadata.used = false;
+							}
+						}
+					}
+				}
+				if (!node.block.children.some((child) => child.type !== 'Declaration')) {
 					context.visit(node.block);
 					return;
 				}
@@ -308,8 +389,7 @@ export function prune(stylesheet, elements, components) {
 						for (const outer of parent.prelude.children) {
 							const last = outer.children[outer.children.length - 1];
 							const component = last.metadata.component;
-							// Button:hover already selects the roots, so & refers to them directly.
-							if (!component?.instances.size || first_root_pseudo(last)) continue;
+							if (!component?.instances.size) continue;
 							if (!relative.metadata.component) prepare_component(relative, component.name);
 							for (const instance of component.instances) register_component(relative, instance);
 						}
@@ -319,7 +399,8 @@ export function prune(stylesheet, elements, components) {
 						!relative.metadata.component ||
 						!is_sibling(node.children[1])
 					) {
-						if (match_descendants(node.children, context.state.parents)) mark_used(node);
+						mark_used(node);
+						node.metadata.used = match_descendants(node.children, context.state.parents);
 						return;
 					}
 				}
@@ -338,11 +419,8 @@ export function prune(stylesheet, elements, components) {
 					}
 					if (node.metadata.used && last.start < node.children[node.children.length - 1].start) {
 						const tail = node.children.filter((s) => s.start > last.start);
-						if (component && !match_descendants(tail, component.instances)) {
-							node.metadata.used = false;
-						} else {
-							for (const relative of tail) mark_used(relative);
-						}
+						for (const relative of tail) mark_used(relative);
+						if (component) node.metadata.used = match_descendants(tail, component.instances);
 					}
 					if (component) return;
 				}

@@ -596,6 +596,17 @@ export function css_component_mixed_selector(node, name) {
 }
 
 /**
+ * `%selector%` cannot be applied directly to a component. Use `%component% > %selector%` to target its rendered roots
+ * @param {null | number | NodeLike} node
+ * @param {string} selector
+ * @param {string} component
+ * @returns {never}
+ */
+export function css_component_root_selector(node, selector, component) {
+	e(node, 'css_component_root_selector', `\`${selector}\` cannot be applied directly to a component. Use \`${component} > ${selector}\` to target its rendered roots\nhttps://svelte.dev/e/css_component_root_selector`);
+}
+
+/**
  * Declaration cannot be empty
  * @param {null | number | NodeLike} node
  * @returns {never}

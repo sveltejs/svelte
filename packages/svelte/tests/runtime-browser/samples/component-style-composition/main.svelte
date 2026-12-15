@@ -11,18 +11,18 @@
 
 <style>
 	Primary { padding: 11px; }
-	Primary:disabled { opacity: 0.5; }
-	Primary:disabled::before { content: "disabled"; }
-	Primary:disabled span { letter-spacing: 3px; }
+	Primary > :disabled { opacity: 0.5; }
+	Primary > :disabled::before { content: "disabled"; }
+	Primary > :disabled span { letter-spacing: 3px; }
 	Primary > strong { outline-offset: 23px; }
 	Primary > * { flex-grow: 4; }
 	Primary > [data-dragging] { padding-left: 4px; }
 	Primary > :disabled > strong { margin-bottom: 8px; }
 	Primary > * > span { padding-left: 6px; }
-	Primary:disabled { & > span { margin-top: 12px; } }
+	Primary > :disabled { & > span { margin-top: 12px; } }
 	Primary:first-child { margin-right: 9px; }
 	Primary:last-child { margin-right: 15px; }
-	Primary:disabled:nth-child(even) { margin-bottom: 27px; }
+	Primary:nth-child(even) > :disabled { margin-bottom: 27px; }
 	Primary:not(:first-child) { border-top-width: 6px; }
 	Primary:only-child { opacity: 0.1; }
 	section {

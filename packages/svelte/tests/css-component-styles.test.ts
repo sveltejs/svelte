@@ -49,14 +49,44 @@ describe('component root filters', () => {
 				cssHash: () => 'svelte-xyz'
 			}).css!.code;
 		assert.equal(css('Button > *'), css('Button'));
-		assert.equal(css('Button > :disabled'), css('Button:disabled'));
-		assert.equal(css('Button > :hover > strong'), css('Button:hover > strong'));
+		assert.include(css('Button > :disabled'), ':disabled');
+		assert.include(css('Button > :hover > strong'), ':hover > strong');
 		assert.equal(css('Button>[data-active]'), css('Button > [data-active]'));
 	});
 });
 
+describe('component pseudo selectors', () => {
+	for (const pseudo of [
+		':disabled',
+		':hover',
+		':focus-visible',
+		'::before',
+		':not(:disabled)',
+		':is(:hover, :focus)'
+	]) {
+		it(`requires > before ${pseudo}`, () => {
+			for (const selector of ['Button', '&']) {
+				const rule = `${selector}${pseudo} { color: red }`;
+				const css = selector === '&' ? `Button { ${rule} }` : rule;
+				expect(() => compile(`<Button /><style>${css}</style>`, options)).toThrowError(
+					expect.objectContaining({
+						code: 'css_component_root_selector',
+						message: expect.stringContaining(`${selector} > ${pseudo}`)
+					})
+				);
+			}
+		});
+	}
+});
+
 describe('component descendants', () => {
-	for (const selector of ['List Item', 'List Missing', 'List { Item { color: red } }']) {
+	for (const selector of [
+		'List Item',
+		'List Missing',
+		'List:has(Item)',
+		'List:has(> Missing)',
+		'List { Item { color: red } }'
+	]) {
 		it(`warns without wrapping unrelated components for ${selector}`, () => {
 			const rule = selector.includes('{') ? selector : `${selector} { color: red }`;
 			const { warnings, js } = compile(`<List /><Item /><style>${rule}</style>`, options);

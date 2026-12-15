@@ -16,7 +16,7 @@
 <style>
 	Button + Button { margin-left: 10px; }
 	Button ~ Link { margin-right: 20px; }
-	Button:enabled + Link { margin-bottom: 18px; }
+	Button:has(> :enabled) + Link { margin-bottom: 18px; }
 	Link + p { margin-top: 30px; }
 	Button {
 		&.big { padding-left: 12px; }

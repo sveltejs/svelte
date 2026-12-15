@@ -287,7 +287,15 @@ Component wrappers share a tag name, so `:first-of-type`, `:last-of-type`, `:onl
 `:%name%(...)` cannot mix component props or positions with rendered element selectors
 ```
 
-For example, `Button:is(.large, :disabled)` would have to check the `class` prop on the component and the disabled state of each rendered element. Write `Button.large, Button:disabled` instead. For an intersection, use `Button.large:disabled`.
+For example, `Button:is(.large, :disabled)` would have to check the `class` prop on the component and the disabled state of each rendered element. Write `Button.large, Button > :disabled` instead. For an intersection, use `Button.large > :disabled`.
+
+### css_component_root_selector
+
+```
+`%selector%` cannot be applied directly to a component. Use `%component% > %selector%` to target its rendered roots
+```
+
+For example, `Button > :hover` selects hovered top-level elements rendered by `Button`, and `Button > ::before` selects their `::before` pseudo-elements. To style all the roots when any one of them is hovered, use `Button:has(> :hover)`.
 
 ### css_empty_declaration
 

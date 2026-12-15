@@ -14,12 +14,12 @@
 	.bar > Thing[disabled="true"] {
 		color: blue;
 		strong { font-weight: bold; }
-		&:disabled { opacity: 0.5; }
+		& > :disabled { opacity: 0.5; }
 	}
 
 	Thing { padding: 1em; }
-	Thing:disabled.big::before { content: "disabled"; }
-	Thing:not(:disabled) strong { color: purple; }
+	Thing.big > :disabled::before { content: "disabled"; }
+	Thing > :not(:disabled) strong { color: purple; }
 	Thing strong { color: green; }
 	Thing { margin: 0; }
 </style>

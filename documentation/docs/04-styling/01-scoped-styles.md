@@ -51,7 +51,7 @@ You can use the name of a child component in a selector. For example, if `Button
 			font-size: 1.5rem;
 		}
 
-		&:disabled {
+		> :disabled {
 			opacity: 0.5;
 		}
 	}
@@ -104,6 +104,8 @@ This selects the roots of the `SortableItem` you passed in, provided they're ren
 
 `SortableList > SortableItem` only matches if the item is rendered at the top level of the list. If the list wraps its contents in a `<section>`, use `SortableList SortableItem` instead.
 
+Component names are case-sensitive. If you import `Button` as `SaveButton`, use `SaveButton` in your CSS. For a component like `<Dialog.Trigger>`, escape the dot (`Dialog\.Trigger`). Without the escape, `Dialog.Trigger` matches a `<Dialog>` with a `Trigger` class.
+
 ### Matching props and element state
 
 Class, ID and attribute selectors on a component match **props passed to it**, not attributes on the elements it renders. The prop doesn't have to be forwarded to an element. Svelte records whether each selector matches using empty `data-*` attributes on the wrapper. The markers reveal the result of the test, not the raw prop value.
@@ -117,18 +119,29 @@ Class, ID and attribute selectors on a component match **props passed to it**, n
 | `Button[disabled="true"]` | A `disabled` prop whose string value is `true` |
 | `Button > [disabled]` | Top-level elements with a `disabled` attribute |
 | `Button > :disabled` | Disabled top-level elements, regardless of the props passed to `Button` |
-| `Button::before` | The `::before` pseudo-element of each top-level element |
+| `Button > ::before` | The `::before` pseudo-element of each top-level element |
 
 For example, if a library adds a `data-dragging` attribute to its rendered element, use `SortableItem > [data-dragging]`. Without the `>`, `SortableItem[data-dragging]` checks the prop instead. With just a space, `SortableItem [data-dragging]` also matches deeper descendants.
 
-State pseudo-classes on a component are shorthand for testing the rendered roots. `Button:disabled` is equivalent to `Button > :disabled`. This matters when chaining selectors: `Button:hover > strong` means `Button > :hover > strong`, whereas `Button > strong:hover` selects a hovered top-level `<strong>`.
+State pseudo-classes and pseudo-elements belong to rendered elements. Use `Button > :hover` and `Button > ::before`, not `Button:hover` or `Button::before`. In a nested rule, write `> :hover` or `& > :hover`.
 
-You can use `:is(...)`, `:where(...)` and `:not(...)` to test either the component (its props and position) or its rendered elements, but not both inside the same pseudo-class. For example, `Button:not(.large)` checks the `class` prop, while `Button:not(:disabled)` checks the rendered elements.
+You can use `:is(...)`, `:where(...)` and `:not(...)` on either side of `>`. For example, `Button:not(.large)` checks the `class` prop, while `Button > :not(.large)` checks the classes of each rendered root.
 
-- To require **both** conditions, use `Button.large:disabled`.
-- To match **either** condition, use `Button.large, Button:disabled`. Writing `Button:is(.large, :disabled)` is a compile error.
+- To require **both** a `large` class prop and a disabled root, use `Button.large > :disabled`.
+- To match **either** condition, use `Button.large, Button > :disabled`. Writing `Button:is(.large, :disabled)` is a compile error.
 
-Component names are case-sensitive. If you import `Button` as `SaveButton`, use `SaveButton` in your CSS. For a component like `<Dialog.Trigger>`, escape the dot (`Dialog\.Trigger`). Without the escape, `Dialog.Trigger` matches a `<Dialog>` with a `Trigger` class.
+### Testing what a component contains
+
+Use `:has(...)` on the component to style **all** its roots when any of its contents match. Use `> :has(...)` to style only the individual roots that contain a match:
+
+```css
+SortableList:has(SortableItem) { /* the list contains a locally declared item */ }
+SortableList:has(> SortableItem) { /* the item is at the top level */ }
+SortableList:has([data-dragging]) { /* any element in the list is being dragged */ }
+SortableList > :has([data-dragging]) { /* only roots with a dragged descendant */ }
+```
+
+You can also test one component to style a sibling. For example, `Button:has(> :enabled) + Link` styles an adjacent `Link` if at least one of the `Button` roots is enabled. An enabled control nested inside a real element doesn't count.
 
 ### Wrappers and the cascade
 

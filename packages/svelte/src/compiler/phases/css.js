@@ -24,12 +24,3 @@ export function is_sibling(relative) {
 	const name = relative?.combinator?.name;
 	return name === '+' || name === '~';
 }
-
-/** @param {AST.CSS.RelativeSelector} relative */
-export function first_root_pseudo(relative) {
-	return relative.selectors.find(
-		(s) =>
-			(s.type === 'PseudoClassSelector' && !relative.metadata.component?.wrapper.has(s)) ||
-			s.type === 'PseudoElementSelector'
-	);
-}

@@ -118,7 +118,7 @@ export namespace _CSS {
 			component?: {
 				name: string;
 				props: Map<SimpleSelector, string>;
-				wrapper: Set<SimpleSelector>;
+				has: PseudoClassSelector[];
 				instances: Set<AST.Component>;
 			};
 		};

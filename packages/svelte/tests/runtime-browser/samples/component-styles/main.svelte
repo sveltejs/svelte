@@ -18,6 +18,6 @@
 	}
 
 	Thing { font-size: 2em; }
-	Thing:disabled { opacity: 0.5; }
-	Thing.big:disabled::before { content: "unavailable"; }
+	Thing > :disabled { opacity: 0.5; }
+	Thing.big > :disabled::before { content: "unavailable"; }
 </style>
