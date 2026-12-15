@@ -272,7 +272,9 @@ export class Batch {
 	current = new Map();
 
 	/**
-	 * The values (and their versions) of any sources that are updated in this batch _before_ those updates took place.
+	 * The values (and their versions) to restore when undoing this batch's writes: the preceding writes in batch
+	 * order, or the committed values if there is no earlier writer. Independent commits of computed sources
+	 * advance this baseline (see `#commit`).
 	 * For a derived, `assigned` says whether its value before was assigned, too (otherwise it was computed).
 	 * A source that this batch gave its first value (e.g. an async expression that resolved for the first time) has
 	 * no entry: there's no value from before it, so other views can't undo the write, and teardowns don't revert it.
@@ -903,37 +905,10 @@ export class Batch {
 	#revalidate(sources) {
 		if (!async_mode_flag) return;
 
-		// deriveds added during iteration are visited too, so this doubles as a worklist
-		/** @type {Set<Value>} */
-		var values = new Set(sources);
-
-		/** @type {Set<Effect>} */
-		var effects = new Set();
-
-		for (const value of values) {
-			var reactions = value.reactions;
-			if (reactions === null) continue;
-
-			for (const reaction of reactions) {
-				var flags = reaction.f;
-
-				if ((flags & DERIVED) !== 0) {
-					if ((flags & CLEAN) !== 0) set_signal_status(reaction, MAYBE_DIRTY);
-					values.add(/** @type {Derived} */ (reaction));
-					continue;
-				}
-
-				var effect = /** @type {Effect} */ (reaction);
-				if (effects.has(effect)) continue;
-				effects.add(effect);
-
-				if (
-					(flags & (EAGER_EFFECT | INERT | DESTROYED)) === 0 &&
-					// branches that this batch skips don't exist in its view of the world
-					!this.is_skipped(effect)
-				) {
-					this.schedule(effect, MAYBE_DIRTY);
-				}
+		for (const effect of collect_affected_effects(sources, EAGER_EFFECT | INERT | DESTROYED, 0)) {
+			// Branches that this batch skips don't exist in its view of the world.
+			if (!this.is_skipped(effect)) {
+				this.schedule(effect, MAYBE_DIRTY);
 			}
 		}
 	}
@@ -1016,8 +991,11 @@ export class Batch {
 
 	/** @param {Batch} batch */
 	#intersects(batch) {
-		for (const source of this.current.keys()) {
-			if (batch.current.has(source)) return true;
+		for (const [source, entry] of this.current) {
+			const other = batch.current.get(source);
+			// Computed results don't intersect each other, but an explicit write establishes ordering.
+			// Use the writes' provenance, not the source's flags, which may belong to another view.
+			if (other !== undefined && (entry.assigned || other.assigned)) return true;
 		}
 
 		return false;
@@ -1039,8 +1017,11 @@ export class Batch {
 		batch.merge_requests.clear();
 
 		for (const [source, entry] of batch.current) {
-			if (!this.previous.has(source)) {
-				const previous = batch.previous.get(source);
+			if (!this.current.has(source)) {
+				// A computed write can move past an independent writer. Undoing it must
+				// restore the value from before that writer, not the writer's result.
+				const writer = entry.assigned ? batch : (later_writer(this, source) ?? batch);
+				const previous = writer.previous.get(source);
 				if (previous) this.previous.set(source, previous);
 			}
 
@@ -1107,6 +1088,7 @@ export class Batch {
 		this.ondiscard(discard);
 		batch.merged = this;
 		batch.#unlink();
+		batch.#rebase_computed(this.next);
 	}
 
 	/**
@@ -1146,11 +1128,12 @@ export class Batch {
 	 * @param {Value} source
 	 * @param {any} value
 	 * @param {boolean} same whether the value equals the real one (it can, if this batch sees another one, see
-	 * `internal_set`) — in which case the source isn't updated, and the value gets the same version
+	 * `internal_set`) — in which case it keeps its version, even if its assignment status changes
 	 * @param {boolean} [error] whether the value is an error (thrown when read, see `runtime.js#get`)
 	 * @param {Effect[] | null} [updated_during_traversal]
+	 * @param {boolean} [assigned] whether this is an assignment rather than a computed result
 	 */
-	capture(source, value, same, error = false, updated_during_traversal = null) {
+	capture(source, value, same, error = false, updated_during_traversal = null, assigned = false) {
 		var previous = this.previous.get(source);
 		var later = later_writer(this, source);
 
@@ -1189,9 +1172,7 @@ export class Batch {
 			v: value,
 			wv: same ? source.wv : increment_write_version(),
 			e: error,
-			// a write to a derived is an assignment
-			assigned: (source.f & DERIVED) !== 0,
-			async: (source.f & ASYNC) !== 0
+			assigned
 		};
 
 		this.current.set(source, entry);
@@ -1199,6 +1180,8 @@ export class Batch {
 		if (is_flushing_effects) {
 			(captured_writes ??= new Set()).add(source);
 		}
+
+		var visible = same ? batch_values?.get(source) : undefined;
 
 		// The active view of the world sees writes made while it's active, even if they don't belong to the batch whose
 		// view it is — e.g. those of effects that run while a batch commits, which go to a new batch. (Async results
@@ -1211,25 +1194,34 @@ export class Batch {
 		// an assignment replaces the value of a derived that the active view of the world holds
 		view_cache?.delete(/** @type {Derived} */ (source));
 
-		// in order, this batch's change comes before that of the later batch, which replaces it (this happens when a
-		// result arrives in a batch that committed while it was pending, see `#move_to_front`)
-		if (!this.is_fork && later !== null) later.previous.set(source, entry);
-
-		if (!this.is_fork && !same && later === null) {
-			apply(source, entry);
+		if (!this.is_fork) {
+			// A later writer keeps its value and reverts to this one (see `#move_to_front`).
+			// Otherwise apply even an equal value, as its assignment status may have changed.
+			if (later !== null) later.previous.set(source, entry);
+			else apply(source, entry);
 		}
 
-		// A value that equals the real one, with the same version, changes nothing that reactions
-		// could read outside this batch's view — which is revalidated when the batch is processed
-		if (!same) {
+		// An each block can write a value equal to the real one but different from its snapshot.
+		// Its dependents still need updating during this traversal, without invalidating eager
+		// effects that only see the real world (or giving the unchanged real value a new version).
+		if (
+			!same ||
+			(visible !== undefined && (visible.e !== error || !source.equals.call(visible, value)))
+		) {
 			seen = null;
 			count_deps = 0;
-			this.mark(source, DIRTY, updated_during_traversal);
+			this.mark(source, DIRTY, updated_during_traversal, same);
 			seen = null;
 
 			// Only $inspect flushes synchronously, to preserve the stack trace.
 			// $state.eager waits until the next microtask (see `eager_flush`).
-			if (DEV && eager_effects_used && eager_effects.size > 0 && eager_effects_deferred === 0) {
+			if (
+				DEV &&
+				eager_effects_used &&
+				!same &&
+				eager_effects.size > 0 &&
+				eager_effects_deferred === 0
+			) {
 				flush_eager_effects();
 			}
 		}
@@ -1308,12 +1300,16 @@ export class Batch {
 				var own = batch.current.get(source);
 
 				if (own !== undefined) {
-					if (is_earlier && entry.v !== own.v && !own.async) {
+					if (
+						is_earlier &&
+						own.assigned &&
+						(entry.v !== own.v || entry.e !== own.e || entry.assigned !== own.assigned)
+					) {
 						// bring the value up to date
 						batch.current.set(source, entry);
 					} else {
-						// same value, later batch has more recent value, or the batch's own result
-						// of an async expression — no need to re-run these effects
+						// same value, later batch has more recent value, or the batch's own computed
+						// result — no need to re-run these effects
 						continue;
 					}
 				}
@@ -1351,10 +1347,61 @@ export class Batch {
 			}
 		}
 
+		// Discard obsolete batches before rebuilding the write chains.
+		this.#rebase_computed(first_batch);
+
 		// The writes are part of the real world now. A batch that is still linked (because of pending work)
 		// only has writes again once that work resolves, which it then commits
 		this.current.clear();
 		this.previous.clear();
+	}
+
+	/**
+	 * A computed write can move ahead of other writers when it commits independently
+	 * or merges into an earlier batch. Each subsequent writer reverts to the preceding
+	 * result, and the last non-fork writer holds the real-world value.
+	 * @param {Batch | null} first the first batch after the write's new position
+	 */
+	#rebase_computed(first) {
+		if (first === null) return;
+
+		/** @type {Source[] | undefined} */
+		var changed;
+
+		for (const [source, entry] of this.current) {
+			if (entry.assigned) continue;
+
+			var previous = entry;
+
+			for (let batch = /** @type {Batch | null} */ (first); batch !== null; batch = batch.next) {
+				if (batch === this) continue;
+
+				const own = batch.current.get(source);
+				if (own === undefined) continue;
+
+				batch.previous.set(source, previous);
+				if (!batch.is_fork) previous = own;
+			}
+
+			if (source.wv !== previous.wv) (changed ??= []).push(source);
+			apply(source, previous);
+		}
+
+		if (async_mode_flag && changed) {
+			// Only the real-world values changed. Each batch still sees its own results.
+			// Even before the first eager read, dependent deriveds must be invalidated.
+			var effects = collect_affected_effects(changed, EAGER_EFFECT);
+
+			if (eager_effects_used) {
+				for (const effect of effects) {
+					schedule_eager_effect(effect, MAYBE_DIRTY);
+				}
+
+				if (DEV && eager_effects.size > 0 && eager_effects_deferred === 0) {
+					flush_eager_effects();
+				}
+			}
+		}
 	}
 
 	/**
@@ -1511,13 +1558,23 @@ export class Batch {
 			// batches up until this batch.
 			if (batch.id < this.id && batch.#intersects(this)) {
 				this.folded.push(batch);
+
+				// A folded batch's computed sources belong to this view, even if an independent earlier
+				// batch already supplied a reverted value. This batch's own results take precedence.
+				for (const [source, entry] of batch.current) {
+					if (!entry.assigned && !this.current.has(source)) batch_values.set(source, entry);
+				}
 			} else {
 				for (const [source, previous] of batch.previous) {
-					// (where the views agree on the value, the real one — and its version — applies. Not for an
-					// assigned derived: its value before may have been computed in another view, see `get_view`)
+					// Where the views agree, the real value and version apply. Not for an assigned derived
+					// (its value may have been computed in another view, see `get_view`), or a computed source:
+					// keep its earliest rollback even if equal, so a later writer's previous can't replace it.
 					if (
 						!batch_values.has(source) &&
-						((source.f & DERIVED) !== 0 || !source.equals(previous.v))
+						((source.f & (DERIVED | ASSIGNED)) !== ASSIGNED ||
+							!previous.assigned ||
+							!source.equals(previous.v) ||
+							!batch.current.get(source)?.assigned)
 					) {
 						batch_values.set(source, previous);
 					}
@@ -1566,9 +1623,10 @@ export class Batch {
 	 * @param {Value} signal
 	 * @param {number} status should be DIRTY or MAYBE_DIRTY
 	 * @param {Effect[] | null} [updated_during_traversal]
+	 * @param {boolean} [local] whether only the active view changed, leaving real-world eager effects unaffected
 	 * @returns {void}
 	 */
-	mark(signal, status, updated_during_traversal = null) {
+	mark(signal, status, updated_during_traversal = null, local = false) {
 		var reactions = signal.reactions;
 		if (reactions === null) return;
 
@@ -1597,24 +1655,8 @@ export class Batch {
 			var not_dirty = (flags & DIRTY) === 0;
 
 			if (eager_effects_used && (flags & EAGER_EFFECT) !== 0) {
-				if (!this.is_fork) {
-					// don't set a DIRTY reaction to MAYBE_DIRTY
-					if (not_dirty) {
-						set_signal_status(reaction, status);
-					}
-
-					var eager = /** @type {Effect} */ (reaction);
-
-					// Only $inspect keeps its function. $state.eager clears `fn` after
-					// the initial read because the reader recreates the effect instead.
-					if (DEV && eager.fn !== null) {
-						eager_effects.add(eager);
-					} else {
-						// Don't check $state.eager dependencies until the parent has had a
-						// chance to remove the branch (e.g. when switching components)
-						if (eager_updates.size === 0) queue_micro_task(eager_flush);
-						eager_updates.add(eager);
-					}
+				if (!local && !this.is_fork) {
+					schedule_eager_effect(/** @type {Effect} */ (reaction), status);
 				}
 			} else if ((flags & DERIVED) !== 0) {
 				// don't set a DIRTY reaction to MAYBE_DIRTY
@@ -1625,7 +1667,7 @@ export class Batch {
 				var derived = /** @type {Derived} */ (reaction);
 
 				view_cache?.delete(derived);
-				this.mark(derived, MAYBE_DIRTY, updated_during_traversal);
+				this.mark(derived, MAYBE_DIRTY, updated_during_traversal, local);
 			} else if (not_dirty) {
 				var effect = /** @type {Effect} */ (reaction);
 
@@ -2077,6 +2119,40 @@ function flush_queued_effects(effects, earlier_writes = null) {
 }
 
 /**
+ * Mark dependent deriveds MAYBE_DIRTY and collect matching effects that depend
+ * on these sources, directly or through deriveds.
+ * @param {Iterable<Source>} sources
+ * @param {number} mask effect flags to check
+ * @param {number} [expected] required value of the masked flags
+ */
+function collect_affected_effects(sources, mask, expected = mask) {
+	// Deriveds added during iteration are visited too, so this doubles as a worklist.
+	/** @type {Set<Value>} */
+	var values = new Set(sources);
+
+	/** @type {Set<Effect>} */
+	var effects = new Set();
+
+	for (const value of values) {
+		var reactions = value.reactions;
+		if (reactions === null) continue;
+
+		for (const reaction of reactions) {
+			var flags = reaction.f;
+
+			if ((flags & DERIVED) !== 0) {
+				if ((flags & CLEAN) !== 0) set_signal_status(reaction, MAYBE_DIRTY);
+				values.add(/** @type {Derived} */ (reaction));
+			} else if ((flags & mask) === expected) {
+				effects.add(/** @type {Effect} */ (reaction));
+			}
+		}
+	}
+
+	return effects;
+}
+
+/**
  * The next batch after `batch` that wrote `source`, if any. Its write comes after one of `batch` in order, so
  * that one isn't the real-world value. Forks are skipped: their writes only exist in their own view of the world
  * @param {Batch} batch
@@ -2104,15 +2180,35 @@ function apply(source, entry) {
 	source.v = entry.v;
 	source.wv = entry.wv;
 	source.f = entry.e ? source.f | ERROR_VALUE : source.f & ~ERROR_VALUE;
+	source.f = entry.assigned ? source.f | ASSIGNED : source.f & ~ASSIGNED;
 
 	if ((source.f & DERIVED) !== 0) {
-		source.f |= ASSIGNED;
 		update_derived_status(/** @type {Derived} */ (source));
 	}
 }
 
 /** @type {Set<Effect>} */
 let eager_updates = new Set();
+
+/**
+ * @param {Effect} effect
+ * @param {number} status DIRTY for a direct write, MAYBE_DIRTY for revalidation
+ */
+function schedule_eager_effect(effect, status) {
+	// Don't downgrade a DIRTY effect to MAYBE_DIRTY.
+	if ((effect.f & DIRTY) === 0) set_signal_status(effect, status);
+
+	// Only $inspect keeps its function. $state.eager clears `fn` after
+	// the initial read because the reader recreates the effect instead.
+	if (DEV && effect.fn !== null) {
+		eager_effects.add(effect);
+	} else {
+		// Wait until the parent has had a chance to remove the branch
+		// (e.g. when switching components) before checking dependencies.
+		if (eager_updates.size === 0) queue_micro_task(eager_flush);
+		eager_updates.add(effect);
+	}
+}
 
 function eager_flush() {
 	flushSync(() => {
@@ -2207,7 +2303,7 @@ export function in_real_world(fn) {
 }
 
 /**
- * Mark all the effects inside a skipped branch CLEAN, so that they can be correctly
+ * Mark non-eager effects inside a skipped branch CLEAN, so that they can be correctly
  * rescheduled later (if the branch survives, its effects are re-validated, see `unskip_effect`)
  * @param {Effect} effect
  * @param {number} min_version skip branches whose traversal stamp is below this (`0` to reset unconditionally)
@@ -2218,7 +2314,9 @@ function reset_branch(effect, min_version) {
 		return;
 	}
 
-	set_signal_status(effect, CLEAN);
+	// Eager effects run outside the batch. Skipping this branch in one view
+	// must not clear a pending update for the still-visible branch.
+	if ((effect.f & EAGER_EFFECT) === 0) set_signal_status(effect, CLEAN);
 
 	var e = effect.first;
 	while (e !== null) {

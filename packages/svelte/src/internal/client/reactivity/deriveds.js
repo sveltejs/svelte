@@ -121,7 +121,7 @@ export const OBSOLETE = Symbol('obsolete');
 /*#__NO_SIDE_EFFECTS__*/
 export function async_expression(fn, label, location, onready) {
 	var signal = source(/** @type {V} */ (UNINITIALIZED));
-	signal.f |= ASYNC;
+	signal.f = ASYNC;
 
 	if (DEV) signal.label = label ?? stringify_derived(fn);
 
