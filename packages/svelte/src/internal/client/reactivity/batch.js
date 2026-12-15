@@ -901,49 +901,14 @@ export class Batch {
 	 * They are marked MAYBE_DIRTY, which means that they are only re-run if the exact versions
 	 * of their dependencies differ from the ones they last saw (in this batch's view of the world)
 	 * @param {Iterable<Source>} sources
-	 * @param {boolean} [eager_only] only the real-world value changed, not any batch's view
 	 */
-	#revalidate(sources, eager_only = false) {
+	#revalidate(sources) {
 		if (!async_mode_flag) return;
 
-		// deriveds added during iteration are visited too, so this doubles as a worklist
-		/** @type {Set<Value>} */
-		var values = new Set(sources);
-
-		/** @type {Set<Effect>} */
-		var effects = new Set();
-
-		for (const value of values) {
-			var reactions = value.reactions;
-			if (reactions === null) continue;
-
-			for (const reaction of reactions) {
-				var flags = reaction.f;
-
-				if ((flags & DERIVED) !== 0) {
-					if ((flags & CLEAN) !== 0) set_signal_status(reaction, MAYBE_DIRTY);
-					values.add(/** @type {Derived} */ (reaction));
-					continue;
-				}
-
-				var effect = /** @type {Effect} */ (reaction);
-				if (eager_only) {
-					if (eager_effects_used && (flags & EAGER_EFFECT) !== 0) {
-						schedule_eager_effect(effect, MAYBE_DIRTY);
-					}
-					continue;
-				}
-
-				if (effects.has(effect)) continue;
-				effects.add(effect);
-
-				if (
-					(flags & (EAGER_EFFECT | INERT | DESTROYED)) === 0 &&
-					// branches that this batch skips don't exist in its view of the world
-					!this.is_skipped(effect)
-				) {
-					this.schedule(effect, MAYBE_DIRTY);
-				}
+		for (const effect of collect_affected_effects(sources, EAGER_EFFECT | INERT | DESTROYED, 0)) {
+			// Branches that this batch skips don't exist in its view of the world.
+			if (!this.is_skipped(effect)) {
+				this.schedule(effect, MAYBE_DIRTY);
 			}
 		}
 	}
@@ -1423,10 +1388,19 @@ export class Batch {
 			apply(source, previous);
 		}
 
-		if (changed) {
-			this.#revalidate(changed, true);
-			if (DEV && eager_effects_used && eager_effects.size > 0 && eager_effects_deferred === 0) {
-				flush_eager_effects();
+		if (async_mode_flag && changed) {
+			// Only the real-world values changed. Each batch still sees its own results.
+			// Even before the first eager read, dependent deriveds must be invalidated.
+			var effects = collect_affected_effects(changed, EAGER_EFFECT);
+
+			if (eager_effects_used) {
+				for (const effect of effects) {
+					schedule_eager_effect(effect, MAYBE_DIRTY);
+				}
+
+				if (DEV && eager_effects.size > 0 && eager_effects_deferred === 0) {
+					flush_eager_effects();
+				}
 			}
 		}
 	}
@@ -2143,6 +2117,40 @@ function flush_queued_effects(effects, earlier_writes = null) {
 
 	eager_block_effects = null;
 	return earlier_writes;
+}
+
+/**
+ * Mark dependent deriveds MAYBE_DIRTY and collect matching effects that depend
+ * on these sources, directly or through deriveds.
+ * @param {Iterable<Source>} sources
+ * @param {number} mask effect flags to check
+ * @param {number} [expected] required value of the masked flags
+ */
+function collect_affected_effects(sources, mask, expected = mask) {
+	// Deriveds added during iteration are visited too, so this doubles as a worklist.
+	/** @type {Set<Value>} */
+	var values = new Set(sources);
+
+	/** @type {Set<Effect>} */
+	var effects = new Set();
+
+	for (const value of values) {
+		var reactions = value.reactions;
+		if (reactions === null) continue;
+
+		for (const reaction of reactions) {
+			var flags = reaction.f;
+
+			if ((flags & DERIVED) !== 0) {
+				if ((flags & CLEAN) !== 0) set_signal_status(reaction, MAYBE_DIRTY);
+				values.add(/** @type {Derived} */ (reaction));
+			} else if ((flags & mask) === expected) {
+				effects.add(/** @type {Effect} */ (reaction));
+			}
+		}
+	}
+
+	return effects;
 }
 
 /**
