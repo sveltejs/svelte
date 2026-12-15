@@ -12,7 +12,10 @@ import type { Renderer } from '../custom-renderer/types';
 export interface Signal {
 	/** Flags bitmask */
 	f: number;
-	/** Write version */
+	/**
+	 * Write version.
+	 * For branch/root effects this is instead a traversal stamp (they don't need that field and to avoid more object fields we're repurposing it).
+	 */
 	wv: number;
 }
 

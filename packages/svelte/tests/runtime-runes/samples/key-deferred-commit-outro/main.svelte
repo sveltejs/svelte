@@ -1,23 +1,32 @@
 <script lang="ts">
 	import { fade } from 'svelte/transition';
-	import Child from './Child.svelte';
 
-	let item = $state<{ id: number; side: number } | null>({ id: 1, side: 1 });
-	let go = $state(false);
+	let item = $state<{ duration: number } | null>({ duration: 100 });
+	let hide = $state(false);
+	let changed = $state(false);
 
+	// Queue both nested blocks, then start their parent's outro in the same flush.
 	$effect(() => {
-		if (go) item = { id: 1, side: 2 };
+		if (hide) {
+			item = { duration: 100 };
+			changed = true;
+		}
 	});
+
 	$effect(() => {
-		if (go) item = null;
+		if (hide) item = null;
 	});
 </script>
 
-<button onclick={() => (go = true)}>hide</button>
+<button onclick={() => (hide = true)}>hide</button>
+<button onclick={() => (item = { duration: 100 })}>show</button>
+
 <output>
 	{#if item}
-		<div out:fade={{ duration: 300 }}>
-			<Child id={item.id} side={item.side} />
+		<div out:fade>
+			{#key item.duration}
+				<p in:fade={{ duration: item.duration }}>{#if changed}new{:else}old{/if}</p>
+			{/key}
 		</div>
 	{/if}
 </output>

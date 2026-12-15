@@ -1,25 +1,21 @@
-import { tick } from 'svelte';
+import { flushSync } from 'svelte';
 import { test } from '../../test';
 
 export default test({
-	async test({ assert, target, raf }) {
-		const [button] = target.querySelectorAll('button');
+	test({ assert, target, raf }) {
+		const [hide, show] = target.querySelectorAll('button');
 		const [output] = target.querySelectorAll('output');
-		raf.tick(150);
-		const paragraphs = [...output.querySelectorAll('p')];
+		const [p] = output.querySelectorAll('p');
+		raf.tick(100);
 
-		button.click();
-		await tick();
-		// Neither replay an intro nor append the eagerly created replacement during the outro.
-		const remaining = [...output.querySelectorAll('p')];
-		assert.equal(remaining.length, paragraphs.length);
-		remaining.forEach((p, i) => assert.equal(p, paragraphs[i]));
-		assert.equal(
-			output.textContent?.trim().replace(/\s+/g, ' '),
-			'same key 1 changed key 1 global 1'
-		);
+		// Don't replay the intro (item is null) or insert the new branch during the outro.
+		flushSync(() => hide.click());
+		assert.equal(output.textContent, 'old');
 
+		// Reversing the outro must apply the change without another write to `changed`.
+		flushSync(() => show.click());
 		raf.tick(500);
-		assert.htmlEqual(output.innerHTML, '');
+		assert.equal(output.querySelector('p'), p);
+		assert.equal(output.textContent, 'new');
 	}
 });
