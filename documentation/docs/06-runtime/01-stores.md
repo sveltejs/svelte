@@ -335,4 +335,6 @@ You can create your own stores without relying on [`svelte/store`](../svelte-sto
 2. The `.subscribe` method must return an unsubscribe function. Calling an unsubscribe function must stop its subscription, and its corresponding subscription function must not be called again by the store.
 3. A store may _optionally_ contain a `.set` method, which must accept as its argument a new value for the store, and which synchronously calls all of the store's active subscription functions. Such a store is called a _writable store_.
 
+> [!NOTE] Svelte's `writable` stores share a queue for subscriber notifications. Suppose you call `a.set(1)` and one of the subscribers to `a` calls `b.set(2)`. The subscribers to `b` run after the remaining subscribers to `a`, but still before the original `a.set(1)` returns.
+
 For interoperability with RxJS Observables, the `.subscribe` method is also allowed to return an object with an `.unsubscribe` method, rather than return the unsubscription function directly. Note however that unless `.subscribe` synchronously calls the subscription (which is not required by the Observable spec), Svelte will see the value of the store as `undefined` until it does.
