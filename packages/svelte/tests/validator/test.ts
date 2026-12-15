@@ -97,6 +97,7 @@ it.each([
 	['<script>const rest = $$restProps; export let x;</script>{x}{rest}', '$$restProps'],
 	['<script>let n = 0;</script><button onclick={() => n++}>{n}</button>', 'n'],
 	['<script>let obj = { n: 0 };</script><button onclick={() => obj.n++}>{obj.n}</button>', 'obj'],
+	['<script>let n = 0;</script><input bind:value={() => n, v => n = v}>', 'n'],
 	['<svelte:options runes={false} />', 'runes={false}']
 ])('warns once about legacy mode at the first relevant syntax: %s', (source, expected) => {
 	const { warnings } = compile(source, { generate: false });

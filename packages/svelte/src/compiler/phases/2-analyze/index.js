@@ -796,7 +796,7 @@ export function analyze_component(root, source, options) {
 		}
 
 		for (const [name, binding] of instance.scope.declarations) {
-			if (!legacy_node && binding.kind === 'state' && is_referenced_in_template(binding)) {
+			if (!legacy_node && binding.kind === 'state' && is_referenced_in_template(binding, true)) {
 				legacy_node = binding.node;
 			}
 
@@ -975,8 +975,9 @@ export function analyze_component(root, source, options) {
  * Whether the template depends on this binding, rather than just referencing it
  * inside a callback or assigning to it with `bind:this`.
  * @param {Binding} binding
+ * @param {boolean} [include_binding_getters]
  */
-function is_referenced_in_template(binding) {
+function is_referenced_in_template(binding, include_binding_getters = false) {
 	return binding.references.some(({ path }) => {
 		if (path[0].type !== 'Fragment') return false;
 
@@ -987,6 +988,15 @@ function is_referenced_in_template(binding) {
 				node.type === 'FunctionExpression' ||
 				node.type === 'ArrowFunctionExpression'
 			) {
+				const binding = path.find((node) => node.type === 'BindDirective');
+				if (
+					include_binding_getters &&
+					binding?.type === 'BindDirective' &&
+					binding.expression.type === 'SequenceExpression' &&
+					node === binding.expression.expressions[0]
+				) {
+					continue;
+				}
 				return false;
 			}
 
