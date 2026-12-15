@@ -9,6 +9,7 @@ import {
 	is_expression_async
 } from '../../../utils/ast.js';
 import * as b from '#compiler/builders';
+import { async_arrow } from './transform-async.js';
 
 /**
  * @template {ClientContext | ServerContext} Context
@@ -74,7 +75,10 @@ export function visit_assignment_expression(node, context, build_assignment) {
 				is_expression_async(value) ||
 				assignments.some((assignment) => is_expression_async(assignment));
 
-			const iife = b.arrow([rhs], b.block(statements), async);
+			const iife =
+			async && context.state.is_instance && context.state.scope.function_depth === 1
+				? async_arrow(b.block(statements), [rhs])
+				: b.arrow([rhs], b.block(statements), async);
 			const call = b.call(iife, value);
 
 			return async ? b.await(call) : call;
