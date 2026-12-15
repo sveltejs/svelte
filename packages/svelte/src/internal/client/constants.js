@@ -54,6 +54,11 @@ export const EFFECT_PRESERVED = 1 << 19;
  * can also be `PAUSED` while it waits to play its intros.
  */
 export const EFFECT_OFFSCREEN = 1 << 25;
+/**
+ * A render effect that must run after block commit callbacks, including in synchronous mode.
+ * @deprecated Remove in Svelte 6 when async mode is unconditional.
+ */
+export const EFFECT_POST_COMMIT = 1 << 20;
 
 // Flags used for async
 export const REACTION_IS_UPDATING = 1 << 21;
