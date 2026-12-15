@@ -13,3 +13,6 @@
 
 {await (a && gate.promise) || ''}
 <output>{a}/{b}/{d}</output>
+{#if b === 10 && d === 10}
+	<output>{d}/{$state.eager(d)}</output>
+{/if}

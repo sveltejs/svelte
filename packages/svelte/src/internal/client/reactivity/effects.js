@@ -19,7 +19,6 @@ import {
 import {
 	DIRTY,
 	BRANCH_EFFECT,
-	RENDER_EFFECT,
 	EFFECT,
 	DESTROYED,
 	INERT,
@@ -203,7 +202,7 @@ export function effect_tracking() {
  * @param {() => void} fn
  */
 export function teardown(fn) {
-	const effect = create_effect(RENDER_EFFECT, null);
+	const effect = create_effect(0, null);
 	set_signal_status(effect, CLEAN);
 	effect.teardown = fn;
 	return effect;
@@ -260,7 +259,7 @@ export function user_pre_effect(fn) {
 			value: '$effect.pre'
 		});
 	}
-	return create_effect(RENDER_EFFECT, fn);
+	return create_effect(0, fn);
 }
 
 /**
@@ -399,7 +398,7 @@ export function async_effect(fn) {
  * @returns {Effect}
  */
 export function render_effect(fn, flags = 0) {
-	return create_effect(RENDER_EFFECT | flags, fn);
+	return create_effect(flags, fn);
 }
 
 /**
@@ -410,7 +409,7 @@ export function render_effect(fn, flags = 0) {
  */
 export function template_effect(fn, sync = [], async = [], blockers = []) {
 	flatten(blockers, sync, async, (values) => {
-		create_effect(RENDER_EFFECT, () => {
+		create_effect(0, () => {
 			fn(...values.map(get));
 		});
 	});
