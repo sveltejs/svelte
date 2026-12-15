@@ -10,13 +10,7 @@ import {
 import { get_descriptor, is_function } from '../../shared/utils.js';
 import { set, source, update } from './sources.js';
 import { derived, derived_safe_equal } from './deriveds.js';
-import {
-	active_effect,
-	get,
-	is_destroying_effect,
-	set_active_effect,
-	untrack
-} from '../runtime.js';
+import { active_effect, get, set_active_effect, untrack } from '../runtime.js';
 import * as e from '../errors.js';
 import { DESTROYED, LEGACY_PROPS, STATE_SYMBOL } from '#client/constants';
 import { proxy } from '../proxy.js';
@@ -388,12 +382,7 @@ export function prop(props, key, flags, fallback) {
 	// create a derived that we can write to locally.
 	// Or we are in legacy mode where we always create a derived to replicate that
 	// Svelte 4 did not trigger updates when a primitive value was updated to the same value.
-	var overridden = false;
-
-	var d = ((flags & PROPS_IS_IMMUTABLE) !== 0 ? derived : derived_safe_equal)(() => {
-		overridden = false;
-		return getter();
-	});
+	var d = ((flags & PROPS_IS_IMMUTABLE) !== 0 ? derived : derived_safe_equal)(getter);
 
 	if (DEV) {
 		d.label = key;
@@ -410,7 +399,6 @@ export function prop(props, key, flags, fallback) {
 				const new_value = mutation ? get(d) : runes && bindable ? proxy(value) : value;
 
 				set(d, new_value);
-				overridden = true;
 
 				if (fallback_value !== undefined) {
 					fallback_value = new_value;
@@ -419,10 +407,9 @@ export function prop(props, key, flags, fallback) {
 				return value;
 			}
 
-			// special case — avoid recalculating the derived if we're in a
-			// teardown function and the prop was overridden locally, or the
-			// component was already destroyed (people could access props in a timeout)
-			if ((is_destroying_effect && overridden) || (parent_effect.f & DESTROYED) !== 0) {
+			// Avoid recalculating the derived if the component was already destroyed
+			// (people could access props in a timeout).
+			if ((parent_effect.f & DESTROYED) !== 0) {
 				return d.v;
 			}
 

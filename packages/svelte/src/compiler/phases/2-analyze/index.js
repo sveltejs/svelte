@@ -3,6 +3,7 @@
 /** @import { AnalysisState, Visitors } from './types' */
 /** @import { Analysis, ComponentAnalysis, Js, ReactiveStatement, Template } from '../types' */
 /** @import { Scope } from '../scope.js' */
+/** @import { RuneName } from '../../../utils.js' */
 import { walk } from 'zimmerframe';
 import { parse } from '../1-parse/acorn.js';
 import * as e from '../../errors.js';
@@ -286,10 +287,9 @@ export function analyze_module(source, options) {
 		runes: true,
 		immutable: true,
 		tracing: false,
-		async_deriveds: new Map(),
+		async_deriveds: new Set(),
 		comments,
-		classes: new Map(),
-		pickled_awaits: new Set()
+		classes: new Map()
 	};
 
 	state.adjust({
@@ -316,8 +316,8 @@ export function analyze_module(source, options) {
 			fragment: null,
 			parent_element: null,
 			in_declaration_tag: false,
-			reactive_statement: null,
-			derived_function_depth: -1
+			declaration_tag_function_depth: -1,
+			reactive_statement: null
 		},
 		visitors
 	);
@@ -360,7 +360,18 @@ export function analyze_component(root, source, options) {
 
 		const store_name = name.slice(1);
 		const declaration = instance.scope.get(store_name);
-		const init = /** @type {ESTree.Node | undefined} */ (declaration?.initial);
+
+		/** @type {RuneName | null} */
+		let rune = null;
+
+		if (declaration !== null && is_rune(name)) {
+			for (const [declarator, bindings] of declaration.scope.declarators) {
+				if (declarator.type === 'VariableDeclarator' && bindings.includes(declaration)) {
+					rune = get_rune(declarator.init, instance.scope);
+					break;
+				}
+			}
+		}
 
 		// If we're not in legacy mode through the compiler option, assume the user
 		// is referencing a rune and not a global store.
@@ -369,9 +380,9 @@ export function analyze_component(root, source, options) {
 			!is_rune(name) ||
 			(declaration !== null &&
 				// const state = $state(0) is valid
-				(get_rune(init, instance.scope) === null ||
+				(rune === null ||
 					// rune-line names received as props are valid too (but we have to protect against $props as store)
-					(store_name !== 'props' && get_rune(init, instance.scope) === '$props')) &&
+					(store_name !== 'props' && rune === '$props')) &&
 				// allow `import { derived } from 'svelte/store'` in the same file as `const x = $derived(..)` because one is not a subscription to the other
 				!(
 					name === '$derived' &&
@@ -471,16 +482,36 @@ export function analyze_component(root, source, options) {
 
 	const custom_element_from_option = options.customElement({ filename: options.filename });
 	const css = options.css({ filename: options.filename });
+	const custom_renderer = options.experimental.customRenderer({ filename: options.filename });
+
+	// Injected styles are added to the document, which doesn't apply to components that use a
+	// custom renderer (an actual renderer module, i.e. a string — `null` means the DOM): they are
+	// never server-rendered and their nodes aren't in the document. An inherited `css: 'injected'`
+	// (from the compiler options, which tools like vite-plugin-svelte set) is therefore ignored and
+	// the CSS is returned as with `css: 'external'`; only an explicit `<svelte:options css="injected" />`
+	// in such a component is an error
+	const has_custom_renderer = typeof custom_renderer === 'string';
+
+	if (has_custom_renderer) {
+		const css_attribute = root.options?.attributes.find((attribute) => attribute.name === 'css');
+
+		if (css_attribute) {
+			e.incompatible_with_custom_renderer(css_attribute, "`css: 'injected'`");
+		}
+	}
+
 	const custom_element = options.customElementOptions ?? custom_element_from_option;
 	const is_custom_element = !!options.customElementOptions || custom_element_from_option;
 
-	const name = module.scope.generate(options.name ?? component_name);
+	// `$`-prefixed names are reserved for internal bindings like `$`, `$$props` and `$$css`
+	const name = module.scope.generate((options.name ?? component_name).replace(/^\$/, '_$'));
 
 	state.adjust({
 		component_name: name,
 		dev: options.dev,
 		rootDir: options.rootDir,
-		runes
+		runes,
+		custom_renderer: custom_renderer
 	});
 
 	// TODO remove all the ?? stuff, we don't need it now that we're validating the config
@@ -533,7 +564,7 @@ export function analyze_component(root, source, options) {
 		event_directive_node: null,
 		uses_event_attributes: false,
 		custom_element,
-		inject_styles: css === 'injected' || is_custom_element,
+		inject_styles: (css === 'injected' && !has_custom_renderer) || is_custom_element,
 		accessors:
 			is_custom_element ||
 			(runes ? false : !!options.accessors) ||
@@ -558,8 +589,7 @@ export function analyze_component(root, source, options) {
 		source,
 		snippet_renderers: new Map(),
 		snippets: new Set(),
-		async_deriveds: new Map(),
-		pickled_awaits: new Set(),
+		async_deriveds: new Set(),
 		instance_body: {
 			sync: [],
 			async: [],
@@ -723,13 +753,13 @@ export function analyze_component(root, source, options) {
 				fragment: ast === template.ast ? ast : null,
 				parent_element: null,
 				in_declaration_tag: false,
+				declaration_tag_function_depth: -1,
 				has_props_rune: false,
 				component_slots: new Set(),
 				expression: null,
 				state_fields: new Map(),
 				function_depth: scope.function_depth,
-				reactive_statement: null,
-				derived_function_depth: -1
+				reactive_statement: null
 			};
 
 			walk(/** @type {AST.SvelteNode} */ (ast), state, visitors);
@@ -791,14 +821,14 @@ export function analyze_component(root, source, options) {
 				fragment: ast === template.ast ? ast : null,
 				parent_element: null,
 				in_declaration_tag: false,
+				declaration_tag_function_depth: -1,
 				has_props_rune: false,
 				ast_type: ast === instance.ast ? 'instance' : ast === template.ast ? 'template' : 'module',
 				reactive_statement: null,
 				component_slots: new Set(),
 				expression: null,
 				state_fields: new Map(),
-				function_depth: scope.function_depth,
-				derived_function_depth: -1
+				function_depth: scope.function_depth
 			};
 
 			walk(/** @type {AST.SvelteNode} */ (ast), state, visitors);
@@ -988,8 +1018,8 @@ function calculate_blockers(instance, analysis) {
 						if (binding) {
 							touched.add(binding);
 
-							for (const assignment of binding.assignments) {
-								touch(assignment.value, assignment.scope, touched, seen);
+							for (const { value, scope } of binding.touches) {
+								touch(value, scope, touched, seen);
 							}
 						}
 					}
