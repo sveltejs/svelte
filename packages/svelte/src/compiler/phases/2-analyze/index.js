@@ -1110,10 +1110,46 @@ function calculate_blockers(instance, analysis) {
 	}
 
 	/**
-	 * Analysis of blockers for functions is deferred until we know which statements are async/blockers
+	 * @param {ESTree.Statement | ESTree.VariableDeclarator} node
+	 * @param {boolean} has_await
+	 */
+	function add_async_node(node, has_await) {
+		/** @type {Set<Binding>} */
+		const writes = new Set();
+		trace_references(node, new Set(), writes, instance.scope);
+
+		// Needs to happen before blocker computation
+		if (has_await) flush_sync_group();
+
+		const blocker = /** @type {NonNullable<Binding['blocker']>} */ (
+			b.member(promises, b.literal(analysis.instance_body.async.length), true)
+		);
+
+		for (const binding of writes) {
+			binding.blocker = blocker;
+		}
+
+		if (node.type === 'VariableDeclarator') {
+			for (const id of extract_identifiers(node.id)) {
+				push_declaration(id, blocker);
+			}
+		} else if (node.type === 'ClassDeclaration') {
+			push_declaration(node.id, blocker);
+		}
+
+		if (has_await) {
+			analysis.instance_body.async.push({ nodes: [node], has_await: true });
+		} else {
+			sync_group.push(node);
+		}
+	}
+
+	/**
+	 * Functions and synchronous deriveds can read bindings declared later. Trace them
+	 * once we know which statements block those bindings.
 	 * @type {Array<ESTree.FunctionDeclaration | ESTree.VariableDeclarator>}
 	 */
-	const functions = [];
+	const deferred = [];
 
 	for (let node of instance.ast.body) {
 		if (node.type === 'ImportDeclaration') {
@@ -1134,132 +1170,76 @@ function calculate_blockers(instance, analysis) {
 			}
 		}
 
-		const has_await = has_await_expression(node);
-		awaited ||= has_await;
-
 		if (node.type === 'FunctionDeclaration') {
 			analysis.instance_body.sync.push(node);
-			functions.push(node);
+			deferred.push(node);
 		} else if (node.type === 'VariableDeclaration') {
 			for (const declarator of node.declarations) {
-				if (get_rune(declarator.init, instance.scope) === '$props.id') {
-					// special case
-					continue;
-				}
+				const rune = get_rune(declarator.init, instance.scope);
+				if (rune === '$props.id') continue;
 
-				if (
+				const has_await = has_await_expression(declarator);
+				awaited ||= has_await;
+
+				const is_function =
 					declarator.init?.type === 'ArrowFunctionExpression' ||
-					declarator.init?.type === 'FunctionExpression'
-				) {
-					// One declarator per declaration, makes things simpler. The ternary ensures more accurate source maps in the common case
-					analysis.instance_body.sync.push(
-						node.declarations.length === 1 ? node : b.declaration(node.kind, [declarator])
-					);
-					functions.push(declarator);
-				} else if (!awaited) {
-					// One declarator per declaration, makes things simpler. The ternary ensures more accurate source maps in the common case
-					analysis.instance_body.sync.push(
-						node.declarations.length === 1 ? node : b.declaration(node.kind, [declarator])
-					);
-					// can still read async bindings through functions, so it needs a blocker too
-					functions.push(declarator);
-				} else {
-					/** @type {Set<Binding>} */
-					const reads = new Set(); // TODO we're not actually using this yet
+					declarator.init?.type === 'FunctionExpression';
 
-					/** @type {Set<Binding>} */
-					const writes = new Set();
-
-					trace_references(declarator, reads, writes, instance.scope);
-
-					// Needs to happen before blocker computation
-					if (has_await) flush_sync_group();
-
-					const blocker = /** @type {NonNullable<Binding['blocker']>} */ (
-						b.member(promises, b.literal(analysis.instance_body.async.length), true)
-					);
-
-					for (const binding of writes) {
-						binding.blocker = blocker;
-					}
-
-					for (const id of extract_identifiers(declarator.id)) {
-						push_declaration(id, blocker);
-					}
-
-					if (has_await) {
-						// one declarator per declaration, makes things simpler
-						analysis.instance_body.async.push({ nodes: [declarator], has_await: true });
-					} else {
-						sync_group.push(declarator);
-						// same as above, it can read an async binding that is declared further down
-						functions.push(declarator);
-					}
+				if (is_function || (!has_await && (rune === '$derived' || rune === '$derived.by'))) {
+					deferred.push(declarator);
 				}
-			}
-		} else if (awaited) {
-			/** @type {Set<Binding>} */
-			const reads = new Set(); // TODO we're not actually using this yet
 
-			/** @type {Set<Binding>} */
-			const writes = new Set();
-
-			trace_references(node, reads, writes, instance.scope);
-
-			// Needs to happen before blocker computation
-			if (has_await) flush_sync_group();
-
-			const blocker = /** @type {NonNullable<Binding['blocker']>} */ (
-				b.member(promises, b.literal(analysis.instance_body.async.length), true)
-			);
-
-			for (const binding of writes) {
-				binding.blocker = blocker;
-			}
-
-			if (node.type === 'ClassDeclaration') {
-				push_declaration(node.id, blocker);
-			}
-
-			if (has_await) {
-				analysis.instance_body.async.push({ nodes: [node], has_await: true });
-			} else {
-				sync_group.push(node);
+				if (is_function || !awaited) {
+					// Keep the original declaration when possible for more accurate source maps
+					analysis.instance_body.sync.push(
+						node.declarations.length === 1 ? node : b.declaration(node.kind, [declarator])
+					);
+				} else {
+					add_async_node(declarator, has_await);
+				}
 			}
 		} else {
-			analysis.instance_body.sync.push(node);
+			const has_await = has_await_expression(node);
+			awaited ||= has_await;
+
+			if (awaited) {
+				add_async_node(node, has_await);
+			} else {
+				analysis.instance_body.sync.push(node);
+			}
 		}
 	}
 
-	// With no top-level await, no binding can have a blocker and function tracing
-	// cannot affect the output.
+	// With no top-level await, no binding can have a blocker.
 	if (!awaited) return;
 
 	flush_sync_group();
 
-	// a store subscription must wait on whatever blocks the store itself; this must happen
-	// before function tracing so that functions reading `$store` inherit the blocker
+	/**
+	 * @param {Binding['blocker']} a
+	 * @param {Binding['blocker']} b
+	 */
+	function latest(a, b) {
+		if (!a || !b) return a ?? b;
+
+		const left = /** @type {ESTree.SimpleLiteral & { value: number }} */ (a.property);
+		const right = /** @type {ESTree.SimpleLiteral & { value: number }} */ (b.property);
+		return left.value >= right.value ? a : b;
+	}
+
+	// Trace store subscriptions first so functions and deriveds reading `$store`
+	// inherit the store's blocker.
 	for (const [name, binding] of instance.scope.declarations) {
 		if (binding.kind !== 'store_sub') continue;
 
 		const store_blocker = instance.scope.get(name.slice(1))?.blocker;
-		if (!store_blocker) continue;
-
-		if (
-			!binding.blocker ||
-			/** @type {ESTree.SimpleLiteral & { value: number }} */ (binding.blocker.property).value <
-				/** @type {ESTree.SimpleLiteral & { value: number }} */ (store_blocker.property).value
-		) {
-			binding.blocker = store_blocker;
-		}
+		if (store_blocker) binding.blocker = latest(binding.blocker, store_blocker);
 	}
 
-	// Early declarators are traced like functions. `touch` already follows assignments transitively,
-	// so the order in which they are processed doesn't matter
-	for (const fn of functions) {
+	for (const node of deferred) {
 		/** @type {Set<Binding>} */
 		const reads_writes = new Set();
-		const init = fn.type === 'VariableDeclarator' ? fn.init : fn;
+		const init = node.type === 'VariableDeclarator' ? node.init : node;
 
 		if (
 			init?.type === 'FunctionDeclaration' ||
@@ -1276,35 +1256,19 @@ function calculate_blockers(instance, analysis) {
 				touch(init.body, fn_scope, reads_writes, new Set());
 			}
 		} else {
-			trace_references(fn, reads_writes, reads_writes, instance.scope);
+			trace_references(node, reads_writes, reads_writes, instance.scope);
 		}
 
-		const max = [...reads_writes].reduce((max, binding) => {
-			if (binding.blocker) {
-				let property = /** @type {ESTree.SimpleLiteral & { value: number }} */ (
-					binding.blocker.property
-				);
+		let blocker = null;
+		for (const binding of reads_writes) {
+			blocker = latest(blocker, binding.blocker);
+		}
 
-				return Math.max(property.value, max);
-			}
+		if (!blocker) continue;
 
-			return max;
-		}, -1);
-
-		if (max === -1) continue;
-
-		const ids = fn.type === 'FunctionDeclaration' ? [fn.id] : extract_identifiers(fn.id);
-		const blocker = b.member(promises, b.literal(max), true);
-
-		for (const id of ids) {
+		for (const id of extract_identifiers(node.id)) {
 			const binding = /** @type {Binding} */ (instance.scope.get(id.name));
-			const current = /** @type {(ESTree.SimpleLiteral & { value: number }) | undefined} */ (
-				binding.blocker?.property
-			);
-
-			if (current && current.value >= max) continue;
-
-			binding.blocker = /** @type {typeof binding['blocker']} */ (blocker);
+			binding.blocker = latest(binding.blocker, blocker);
 		}
 	}
 }
