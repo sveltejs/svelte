@@ -20,21 +20,7 @@ export function VariableDeclaration(node, context) {
 
 	if (context.state.analysis.runes) {
 		for (const declarator of node.declarations) {
-			const init = /** @type {Expression} */ (declarator.init);
-			const rune = get_rune(init, context.state.scope);
-
-			if (
-				!rune ||
-				rune === '$effect.tracking' ||
-				rune === '$effect.root' ||
-				rune === '$inspect.trace' ||
-				rune === '$state.snapshot' ||
-				rune === '$state.eager' ||
-				rune === '$host'
-			) {
-				declarations.push(/** @type {VariableDeclarator} */ (context.visit(declarator)));
-				continue;
-			}
+			const rune = get_rune(declarator.init, context.state.scope);
 
 			if (rune === '$props.id') {
 				// skip
@@ -119,14 +105,13 @@ export function VariableDeclaration(node, context) {
 					}
 				}
 
-				// TODO
 				continue;
 			}
 
-			const args = /** @type {CallExpression} */ (init).arguments;
-			const value = /** @type {Expression} */ (args[0]) ?? b.void0; // TODO do we need the void 0? can we just omit it altogether?
-
 			if (rune === '$state' || rune === '$state.raw') {
+				const init = /** @type {CallExpression} */ (declarator.init);
+				const value = /** @type {Expression} */ (init.arguments[0]) ?? b.void0;
+
 				/**
 				 * @param {Identifier} id
 				 * @param {Expression} value
@@ -147,7 +132,7 @@ export function VariableDeclaration(node, context) {
 					}
 
 					if (is_state) {
-						const callee = b.id('$.state', /** @type {CallExpression} */ (init).callee.loc);
+						const callee = b.id('$.state', init.callee.loc);
 						value = b.call(callee, value);
 
 						if (dev) {
@@ -201,9 +186,9 @@ export function VariableDeclaration(node, context) {
 			}
 
 			if (rune === '$derived' || rune === '$derived.by') {
-				const is_async = context.state.analysis.async_deriveds.has(
-					/** @type {CallExpression} */ (init)
-				);
+				const init = /** @type {CallExpression} */ (declarator.init);
+				const value = /** @type {Expression} */ (init.arguments[0]);
+				const is_async = context.state.analysis.async_deriveds.has(init);
 				const child_state =
 					rune === '$derived' ? { ...context.state, in_async: false } : context.state;
 
@@ -231,12 +216,10 @@ export function VariableDeclaration(node, context) {
 						declarations.push(b.declarator(declarator.id, call));
 					}
 				} else {
-					const init = /** @type {CallExpression} */ (declarator.init);
-					let expression = /** @type {Expression} */ (context.visit(value, child_state));
-
 					let rhs = value;
 
-					if (rune !== '$derived' || init.arguments[0].type !== 'Identifier') {
+					if (rune === '$derived.by' || value.type !== 'Identifier') {
+						const expression = /** @type {Expression} */ (context.visit(value, child_state));
 						const id = b.id(context.state.scope.generate('$$d'));
 
 						/** @type {Expression} */
@@ -296,6 +279,8 @@ export function VariableDeclaration(node, context) {
 
 				continue;
 			}
+
+			declarations.push(/** @type {VariableDeclarator} */ (context.visit(declarator)));
 		}
 	} else {
 		for (const declarator of node.declarations) {
