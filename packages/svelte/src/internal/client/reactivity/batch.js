@@ -903,8 +903,9 @@ export class Batch {
 	 * They are marked MAYBE_DIRTY, which means that they are only re-run if the exact versions
 	 * of their dependencies differ from the ones they last saw (in this batch's view of the world)
 	 * @param {Iterable<Source>} sources
+	 * @param {boolean} [eager_only] only the real-world value changed, not any batch's view
 	 */
-	#revalidate(sources) {
+	#revalidate(sources, eager_only = false) {
 		if (!async_mode_flag) return;
 
 		// deriveds added during iteration are visited too, so this doubles as a worklist
@@ -928,6 +929,11 @@ export class Batch {
 				}
 
 				var effect = /** @type {Effect} */ (reaction);
+				if (eager_only) {
+					if (eager_effects_used && (flags & EAGER_EFFECT) !== 0) eager_effects.add(effect);
+					continue;
+				}
+
 				if (effects.has(effect)) continue;
 				effects.add(effect);
 
@@ -1046,8 +1052,11 @@ export class Batch {
 		batch.merge_requests.clear();
 
 		for (const [source, entry] of batch.current) {
-			if (!this.previous.has(source)) {
-				const previous = batch.previous.get(source);
+			if (!this.current.has(source)) {
+				// A computed write can move past an independent writer. Undoing it must
+				// restore the value from before that writer, not the writer's result.
+				const writer = entry.assigned ? batch : (later_writer(this, source) ?? batch);
+				const previous = writer.previous.get(source);
 				if (previous) this.previous.set(source, previous);
 			}
 
@@ -1112,6 +1121,7 @@ export class Batch {
 		this.ondiscard(discard);
 		batch.merged = this;
 		batch.#unlink();
+		batch.#rebase_computed(this.next);
 	}
 
 	/**
@@ -1152,18 +1162,11 @@ export class Batch {
 	 * @param {any} value
 	 * @param {boolean} same whether the value equals the real one (it can, if this batch sees another one, see
 	 * `internal_set`) — in which case it keeps its version, even if its assignment status changes
+	 * @param {boolean} assigned whether this is an assignment rather than a computed result
 	 * @param {boolean} [error] whether the value is an error (thrown when read, see `runtime.js#get`)
 	 * @param {Effect[] | null} [updated_during_traversal]
-	 * @param {boolean} [assigned] whether this is an assignment rather than a computed result
 	 */
-	capture(
-		source,
-		value,
-		same,
-		error = false,
-		updated_during_traversal = null,
-		assigned = (source.f & (DERIVED | ASSIGNED)) !== 0
-	) {
+	capture(source, value, same, assigned, error = false, updated_during_traversal = null) {
 		var previous = this.previous.get(source);
 		var later = later_writer(this, source);
 
@@ -1370,16 +1373,31 @@ export class Batch {
 			}
 		}
 
-		// Computed sources can be shared by batches that commit independently. Rebuild their write chains
-		// around the newly committed value: the first remaining writer reverts to it, subsequent writers
-		// revert to the preceding writer's result, and the source holds the last writer's result.
-		// Do this after discarding obsolete batches, so their results aren't kept in the chain.
+		// Discard obsolete batches before rebuilding the write chains.
+		this.#rebase_computed(first_batch);
+
+		// The writes are part of the real world now. A batch that is still linked (because of pending work)
+		// only has writes again once that work resolves, which it then commits
+		this.current.clear();
+		this.previous.clear();
+	}
+
+	/**
+	 * A computed write can move ahead of other writers when it commits independently
+	 * or merges into an earlier batch. Each subsequent writer reverts to the preceding
+	 * result, and the last non-fork writer holds the real-world value.
+	 * @param {Batch | null} first the first batch after the write's new position
+	 */
+	#rebase_computed(first) {
+		/** @type {Source[] | undefined} */
+		var changed;
+
 		for (const [source, entry] of this.current) {
 			if (entry.assigned) continue;
 
 			var previous = entry;
 
-			for (let batch = first_batch; batch !== null; batch = batch.next) {
+			for (let batch = first; batch !== null; batch = batch.next) {
 				if (batch === this) continue;
 
 				const own = batch.current.get(source);
@@ -1389,13 +1407,16 @@ export class Batch {
 				if (!batch.is_fork) previous = own;
 			}
 
+			if (source.wv !== previous.wv) (changed ??= []).push(source);
 			apply(source, previous);
 		}
 
-		// The writes are part of the real world now. A batch that is still linked (because of pending work)
-		// only has writes again once that work resolves, which it then commits
-		this.current.clear();
-		this.previous.clear();
+		if (changed) {
+			this.#revalidate(changed, true);
+			if (eager_effects_used && eager_effects.size > 0 && eager_effects_deferred === 0) {
+				flush_eager_effects();
+			}
+		}
 	}
 
 	/**

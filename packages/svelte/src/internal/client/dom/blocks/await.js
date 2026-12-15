@@ -161,25 +161,22 @@ export function await_block(node, get_input, pending_fn, then_fn, catch_fn) {
 
 				resolved = true;
 
-				var target = owner(batch);
+				const target = owner(batch);
+
+				/**
+				 * @param {Source} source
+				 * @param {any} v
+				 */
+				function set(source, v) {
+					if (target === null) internal_set(source, v, null, false);
+					else target.capture(source, v, source.equals(v), false);
+				}
 
 				// A synchronous thenable settles inside the running block, not in a continuation.
 				// Keep its context and batch intact for the rest of the branch being created.
 				if (sync) {
 					try {
-						fn(
-							target === null
-								? (source, v) => internal_set(source, v, null, false)
-								: (source, v) =>
-										/** @type {Batch} */ (target).capture(
-											source,
-											v,
-											source.equals(v),
-											false,
-											null,
-											false
-										)
-						);
+						fn(set);
 					} catch (error) {
 						invoke_error_boundary(error, effect);
 					}
@@ -192,9 +189,7 @@ export function await_block(node, get_input, pending_fn, then_fn, catch_fn) {
 					restore(target);
 
 					try {
-						fn((source, v) =>
-							/** @type {Batch} */ (target).capture(source, v, source.equals(v), false, null, false)
-						);
+						fn(set);
 					} catch (error) {
 						invoke_error_boundary(error, effect);
 					} finally {
@@ -221,7 +216,7 @@ export function await_block(node, get_input, pending_fn, then_fn, catch_fn) {
 				Batch.ensure();
 
 				try {
-					fn((source, value) => internal_set(source, value, null, false));
+					fn(set);
 				} catch (error) {
 					invoke_error_boundary(error, effect);
 				} finally {
@@ -270,7 +265,7 @@ export function await_block(node, get_input, pending_fn, then_fn, catch_fn) {
 			}
 		} else {
 			if (owner(batch) === batch) {
-				batch.capture(value, input, value.equals(input), false, null, false);
+				batch.capture(value, input, value.equals(input), false);
 			} else {
 				internal_set(value, input, null, false);
 			}

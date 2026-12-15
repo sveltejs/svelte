@@ -221,15 +221,10 @@ function set_number(source, value) {
  * @param {boolean} [assigned] whether this is an assignment rather than a computed result
  * @returns {V}
  */
-export function internal_set(
-	source,
-	value,
-	updated_during_traversal = null,
-	assigned = (source.f & DERIVED) !== 0 ||
-		(batch_values?.get(source)?.assigned ?? (source.f & ASSIGNED) !== 0)
-) {
+export function internal_set(source, value, updated_during_traversal = null, assigned) {
 	var same = source.equals(value) && (source.f & ERROR_VALUE) === 0;
 	var entry = batch_values?.get(source);
+	assigned ??= (source.f & DERIVED) !== 0 || (entry?.assigned ?? (source.f & ASSIGNED) !== 0);
 
 	// A value that equals the real one may still overwrite a different value or assignment in the active view.
 	if (
@@ -247,7 +242,7 @@ export function internal_set(
 			execute_derived(/** @type {Derived} */ (source));
 		}
 
-		batch.capture(source, value, same, false, updated_during_traversal, assigned);
+		batch.capture(source, value, same, assigned, false, updated_during_traversal);
 
 		if (DEV) {
 			if (tracing_mode_flag || active_effect !== null) {
