@@ -23,7 +23,7 @@ import {
 	is_destroying_effect,
 	update_effect,
 	remove_reactions,
-	skipped_deps,
+	get_skipped_deps,
 	new_deps,
 	is_current,
 	promote_record,
@@ -205,6 +205,7 @@ export function async_expression(fn, label, location, onready) {
 				// We deliberately only track direct dependencies of the async expression to encourage
 				// dependencies being directly visible at the point of the expression
 				if (effect.deps !== null) {
+					const skipped_deps = get_skipped_deps();
 					for (let i = 0; i < skipped_deps; i += 1) {
 						reactivity_loss_tracker.effect_deps.add(effect.deps[i]);
 					}

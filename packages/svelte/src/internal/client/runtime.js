@@ -131,12 +131,10 @@ export function push_reaction_value(value) {
 /**
  * The dependencies of the reaction that is currently being executed. In many cases,
  * the dependencies are unchanged between runs, and so this will be `null` unless
- * and until a new dependency is accessed — we track this via `skipped_deps`
+ * and until a new dependency is accessed (see `get_skipped_deps`)
  * @type {null | Value[]}
  */
 export let new_deps = null;
-
-export let skipped_deps = 0;
 
 /**
  * In a batch view, record derived versions at read time — a write may evict or replace the
@@ -174,6 +172,11 @@ export let write_version = 1;
 const read_stack = [0];
 let read_start = 1;
 let read_end = 1;
+
+/** The run's reads consist of a reused prefix of `reaction.deps` followed by `new_deps`. */
+export function get_skipped_deps() {
+	return read_end - read_start - (new_deps === null ? 0 : new_deps.length);
+}
 
 let update_id = 0;
 export let update_version = 0;
@@ -685,7 +688,6 @@ export function update_reaction(reaction) {
 	const batch = current_batch;
 	var previous_deps = new_deps;
 	var previous_read_start = read_start;
-	var previous_skipped_deps = skipped_deps;
 	var previous_view_read_versions = view_read_versions;
 	var previous_untracked_writes = untracked_writes;
 	var previous_reaction = active_reaction;
@@ -699,7 +701,6 @@ export function update_reaction(reaction) {
 
 	read_start = read_end;
 	new_deps = /** @type {null | Value[]} */ (null);
-	skipped_deps = 0;
 	view_read_versions = null;
 	untracked_writes = null;
 	active_reaction = (flags & (BRANCH_EFFECT | ROOT_EFFECT)) === 0 ? reaction : null;
@@ -727,11 +728,11 @@ export function update_reaction(reaction) {
 		// ensure that if any of those untracked writes result in re-invalidation
 		// of the current effect, then that happens accordingly
 		if (
-			is_runes() &&
 			untracked_writes !== null &&
+			is_runes() &&
 			!untracking &&
 			// bail out if the effect didn't read anything
-			(new_deps !== null || skipped_deps > 0) &&
+			read_end > read_start &&
 			(reaction.f & (DERIVED | MAYBE_DIRTY | DIRTY)) === 0
 		) {
 			for (var i = 0; i < /** @type {Source[]} */ (untracked_writes).length; i++) {
@@ -742,7 +743,7 @@ export function update_reaction(reaction) {
 			}
 		}
 
-		if (previous_reaction !== null && previous_reaction !== reaction && untracked_writes !== null) {
+		if (untracked_writes !== null && previous_reaction !== null && previous_reaction !== reaction) {
 			if (previous_untracked_writes === null) {
 				previous_untracked_writes = untracked_writes;
 			} else {
@@ -786,13 +787,12 @@ export function update_reaction(reaction) {
 			for (let i = new_deps.length - 1; i >= 0; i--) new_deps[i].rv = read_stack[--read_end];
 		}
 		if (deps !== null) {
-			for (let i = skipped_deps - 1; i >= 0; i--) deps[i].rv = read_stack[--read_end];
+			for (let i = read_end - read_start - 1; i >= 0; i--) deps[i].rv = read_stack[--read_end];
 		}
 
 		reaction.f ^= REACTION_IS_UPDATING;
 		read_start = previous_read_start;
 		new_deps = previous_deps;
-		skipped_deps = previous_skipped_deps;
 		view_read_versions = previous_view_read_versions;
 		untracked_writes = previous_untracked_writes;
 		active_reaction = previous_reaction;
@@ -824,7 +824,7 @@ export function update_reaction(reaction) {
  */
 function update_dependencies(reaction, flags, value, error) {
 	var deps = reaction.deps;
-	var length = skipped_deps + (new_deps === null ? 0 : new_deps.length);
+	var length = read_end - read_start;
 	var dv = reaction.dv;
 
 	// an effect can be destroyed while it runs, e.g. by an error boundary
@@ -845,27 +845,7 @@ function update_dependencies(reaction, flags, value, error) {
 	}
 
 	if ((flags & DERIVED) !== 0 && is_destroying_effect && !is_eager) {
-		// The run belongs to the teardown's view of the world (see `teardown_view`).
-		// Its value can't be more recent than what it read
-		var wv = 0;
-
-		for (var j = 0; j < length; j++) {
-			var dep =
-				j < skipped_deps
-					? /** @type {Value[]} */ (deps)[j]
-					: /** @type {Value[]} */ (new_deps)[j - skipped_deps];
-
-			wv = Math.max(wv, teardown_version_of(dep));
-		}
-
-		// TODO: the run's signal (if any) is never aborted — should we abort when the teardown's view of the
-		// world is done with the run?
-		teardown_run = {
-			v: value,
-			wv,
-			e: error,
-			assigned: (flags & ASSIGNED) !== 0
-		};
+		store_teardown_run(deps, length, flags, value, error);
 		return;
 	}
 
@@ -955,6 +935,7 @@ function update_record(reaction, flags, length, value, error) {
 
 	var deps = reaction.deps;
 	var read = deps;
+	var skipped_deps = get_skipped_deps();
 	if (new_deps !== null || skipped_deps !== deps?.length) {
 		read =
 			skipped_deps === 0
@@ -1461,15 +1442,11 @@ export function get(signal) {
 					read_stack[read_end] = signal.rv;
 					signal.rv = read_end++;
 
-					// If the signal is accessing the same dependencies in the same
-					// order as it did last time, increment `skipped_deps`
-					// rather than updating `new_deps`, which creates GC cost
-					if (new_deps === null && deps !== null && deps[skipped_deps] === signal) {
-						skipped_deps++;
-					} else if (new_deps === null) {
-						new_deps = [signal];
-					} else {
+					// Reuse the prefix we read in the same order as the last run.
+					if (new_deps !== null) {
 						new_deps.push(signal);
+					} else if (deps === null || deps[signal.rv - read_start] !== signal) {
+						new_deps = [signal];
 					}
 				}
 
@@ -1666,6 +1643,37 @@ function reconnect(derived) {
 			reconnect(/** @type {Derived} */ (dep));
 		}
 	}
+}
+
+/**
+ * Only the teardown sees this run. Its value can't be more recent than what it read.
+ * @param {Value[] | null} deps
+ * @param {number} length
+ * @param {number} flags
+ * @param {any} value
+ * @param {boolean} error
+ */
+function store_teardown_run(deps, length, flags, value, error) {
+	var wv = 0;
+	var skipped_deps = get_skipped_deps();
+
+	for (var i = 0; i < length; i++) {
+		var dep =
+			i < skipped_deps
+				? /** @type {Value[]} */ (deps)[i]
+				: /** @type {Value[]} */ (new_deps)[i - skipped_deps];
+
+		wv = Math.max(wv, teardown_version_of(dep));
+	}
+
+	// TODO: the run's signal (if any) is never aborted — should we abort when the teardown's view of the
+	// world is done with the run?
+	teardown_run = {
+		v: value,
+		wv,
+		e: error,
+		assigned: (flags & ASSIGNED) !== 0
+	};
 }
 
 /**
