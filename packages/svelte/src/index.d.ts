@@ -305,6 +305,7 @@ interface DispatchOptions {
 	cancelable?: boolean;
 }
 
+/** @deprecated Use callback props or `$host()` instead. */
 export interface EventDispatcher<EventMap extends Record<string, any>> {
 	// Implementation notes:
 	// - undefined extends X instead of X extends undefined makes this work better with both strict and nonstrict mode

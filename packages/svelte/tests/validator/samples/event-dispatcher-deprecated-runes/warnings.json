@@ -1,0 +1,8 @@
+[
+	{
+		"code": "event_dispatcher_deprecated",
+		"message": "`createEventDispatcher` is deprecated. Use callback props or `$host()` instead",
+		"start": { "line": 4, "column": 10 },
+		"end": { "line": 4, "column": 31 }
+	}
+]
