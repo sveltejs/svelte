@@ -440,6 +440,13 @@ function open(parser) {
 
 			type_params = parser.template.slice(start + 1, end - 1);
 
+			// `type_params` is kept as source text, comments included, so its comments
+			// must not also be in `root.comments`, or `print` writes them a second time
+			const comments = parser.root.comments;
+			for (let i = comments.length - 1; i >= 0 && comments[i].start > start; i -= 1) {
+				if (comments[i].end < end) comments.splice(i, 1);
+			}
+
 			parser.index = end;
 			parser.allow_whitespace();
 		}
