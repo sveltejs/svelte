@@ -1056,6 +1056,17 @@ function update_record(reaction, flags, length, value, error) {
 	if (should_record) {
 		var batch = /** @type {Batch} */ (view_batch);
 
+		if (error && (flags & BLOCK_EFFECT) !== 0 && !batch.is_fork) {
+			reaction.f |= ERROR_VALUE;
+
+			// Discarding a failed batch doesn't undo its writes. Keep the dependencies
+			// the block read before throwing, so a change to any of them can fix it.
+			if (!batch.is_deferred()) {
+				reaction.deps = read;
+				reaction.dv = dv;
+			}
+		}
+
 		(batch.records ??= new Map()).set(
 			reaction,
 			(flags & DERIVED) !== 0
