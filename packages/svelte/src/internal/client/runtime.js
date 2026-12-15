@@ -1091,6 +1091,7 @@ function keep_global_run(derived, flags) {
 				// All batches that retain this run share one record. (Its versions are copied: the
 				// derived's next global run in the real world updates its own in place)
 				record ??= {
+					historical: true,
 					deps: derived.deps,
 					dv: dv.slice(),
 					v: derived.v,

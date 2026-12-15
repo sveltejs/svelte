@@ -1559,20 +1559,10 @@ export class Batch {
 		// Release ownership before pruning. Merged runs are retained by the receiving batch
 		this.records = null;
 		for (const [reaction, record] of records) {
-			// A derived's record is a run in this batch's view: it is only the real-world value if its
-			// dependencies still hold what it read, which is checked where a record is promoted on read
-			// (see `update_derived`) and cannot be checked here. So it is kept for that read rather than
-			// promoted (see `committed_runs`), and its edges are left for its next global run to prune
-			// (see `prune_edges`). Not a run with an abort signal, which is aborted below. A destroyed
-			// reaction has nothing left to update either
-			if (commit && (reaction.f & (DERIVED | DESTROYED)) === DERIVED && !record.ac) {
-				committed_runs.set(
-					/** @type {Derived} */ (reaction),
-					/** @type {DerivedRecord} */ (record)
-				);
-			}
-
-			if ((reaction.f & (DERIVED | DESTROYED)) === 0) {
+			if ((reaction.f & DERIVED) !== 0) {
+				// Leave edge pruning to the next global run.
+				if (commit) keep_committed_run(/** @type {Derived} */ (reaction), records);
+			} else if ((reaction.f & DESTROYED) === 0) {
 				// Keep a newer committed async run instead of promoting an outdated record.
 				// Otherwise, the effect would rerun and restart its async work in every batch.
 				var replaced = (reaction.f & ASYNC) !== 0 && is_outdated(record) && !is_outdated(reaction);
@@ -1895,6 +1885,37 @@ function flush_queued_effects(effects, earlier_writes = null) {
 
 	eager_block_effects = null;
 	return earlier_writes;
+}
+
+/**
+ * A fork can commit after another batch superseded one of its writes. Don't let a stale
+ * run replace the one that batch committed. Check against the committing view, not a
+ * later batch's pending writes. Deriveds can't be evaluated here, so we still validate
+ * the run on read (see `update_derived` and `get_view`).
+ * @param {Derived} derived
+ * @param {Map<Reaction, BatchRecord>} records
+ */
+function keep_committed_run(derived, records) {
+	var record = /** @type {DerivedRecord | undefined} */ (records.get(derived));
+	// Ignore previous global runs saved by `keep_global_run` and runs about to be aborted.
+	if (!record || record.historical || record.ac || (derived.f & DESTROYED) !== 0) return;
+
+	// Dependencies can appear later in the map if a run was replaced. Consume each run once.
+	records.delete(derived);
+	if (record.deps !== null) {
+		for (var i = 0; i < record.deps.length; i++) {
+			var dep = record.deps[i];
+			var version = record.dv[i];
+			if ((dep.f & DERIVED) !== 0) {
+				var child = /** @type {Derived} */ (dep);
+				keep_committed_run(child, records);
+				if (committed_runs.get(child)?.wv === version) continue;
+			}
+			if ((batch_values?.get(dep) ?? dep).wv !== version) return;
+		}
+	}
+
+	committed_runs.set(derived, record);
 }
 
 /**

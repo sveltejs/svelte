@@ -5,12 +5,68 @@ import {
 	enable_async_mode_flag,
 	enable_legacy_mode_flag
 } from '../../src/internal/flags';
-import { flushSync } from '../../src/internal/client/reactivity/batch';
+import { flushSync, fork } from '../../src/internal/client/reactivity/batch';
+import { committed_runs, derived } from '../../src/internal/client/reactivity/deriveds';
 import { block, effect, effect_root } from '../../src/internal/client/reactivity/effects';
 import { state, set } from '../../src/internal/client/reactivity/sources';
 import { get } from '../../src/internal/client/runtime';
 
 enable_legacy_mode_flag();
+
+it.each([false, true])(
+	'keeps the winning fork’s result when an older fork commits last (nested: %s)',
+	async (nested) => {
+		enable_async_mode_flag();
+		try {
+			const a = state(0);
+			const b = state(0);
+			const input = nested ? derived(() => get(a)) : a;
+			const copy = derived(() => ({ a: get(input) }));
+			get(copy);
+			flushSync();
+
+			const older = fork(() => {
+				set(b, 1); // keep this fork alive even when its write to a is superseded
+				set(a, 2);
+				get(copy);
+			});
+			let expected;
+			const newer = fork(() => {
+				set(a, 3);
+				expected = get(copy);
+			});
+
+			await newer.commit();
+			await older.commit();
+			assert.equal(get(b), 1);
+			assert.strictEqual(get(copy), expected);
+		} finally {
+			disable_async_mode_flag();
+		}
+	}
+);
+
+it('does not retain a previous global run after a fork releases it', async () => {
+	enable_async_mode_flag();
+	try {
+		const a = state(0);
+		const b = state(0);
+		const copy = derived(() => ({ a: get(a) }));
+		get(copy);
+		flushSync();
+
+		const pending = fork(() => set(b, 1));
+		flushSync(() => set(a, 1));
+		// This global run saves the previous one in the pending fork.
+		fork(() => get(copy)).discard();
+		await pending.commit();
+
+		assert.equal(get(copy).a, 1);
+		assert.isFalse(committed_runs.has(copy));
+	} finally {
+		disable_async_mode_flag();
+	}
+});
 
 it.each([
 	{ async: false, runes: false },
