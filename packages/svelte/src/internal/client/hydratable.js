@@ -21,7 +21,10 @@ export function hydratable(key, fn) {
 		if (store?.has(key)) {
 			return /** @type {T} */ (store.get(key));
 		}
+	}
 
+	// After an `await`, client state may have changed the key since the server rendered it.
+	if (hydrating) {
 		if (DEV) {
 			e.hydratable_missing_but_required(key);
 		} else {
