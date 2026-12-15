@@ -3,9 +3,8 @@ import { DEV } from 'esm-env';
 import {
 	active_reaction,
 	active_effect,
-	untracked_writes,
 	get,
-	set_untracked_writes,
+	record_write,
 	untrack,
 	update_effect,
 	current_sources,
@@ -268,21 +267,15 @@ export function internal_set(source, value, updated_during_traversal = null) {
 			}
 		}
 
-		// It's possible that the current reaction might not have up-to-date dependencies
-		// whilst it's actively running. So in the case of ensuring it registers the reaction
-		// properly for itself, we need to ensure the current effect actually gets
-		// scheduled. i.e: `$effect(() => x++)`
+		// Record this write so that once we know all the effect's dependencies,
+		// we can check whether the write should cause the effect to run again.
 		if (
 			is_runes() &&
 			active_effect !== null &&
 			(active_effect.f & CLEAN) !== 0 &&
 			(active_effect.f & (BRANCH_EFFECT | ROOT_EFFECT)) === 0
 		) {
-			if (untracked_writes === null) {
-				set_untracked_writes([source]);
-			} else {
-				untracked_writes.push(source);
-			}
+			record_write(source);
 		}
 	} else if (is_destroying_effect) {
 		// not a change, but the teardown no longer sees a reverted value
