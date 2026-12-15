@@ -852,10 +852,10 @@ export class Batch {
 		}
 
 		// The results of this batch are about to become the real-world state
-		this.#release_records(true);
+		var inert_blocks = this.#release_records(true);
 
 		// append/remove/resume branches
-		this.#run_callbacks(true);
+		this.#run_callbacks(true, inert_blocks);
 
 		var was_flushing_effects = is_flushing_effects;
 		var previous_captured_writes = captured_writes;
@@ -1431,15 +1431,19 @@ export class Batch {
 	 * reverts, the writes of the effects that ran before the one whose writes caused the run are restored.
 	 * Callbacks run untracked, because a batch can commit while an effect runs (e.g. one that calls `flushSync`)
 	 * @param {boolean} commit
+	 * @param {Set<Effect>} [inert_blocks] blocks whose runs were discarded by `#release_records`
 	 */
-	#run_callbacks(commit) {
+	#run_callbacks(commit, inert_blocks) {
 		const callbacks = this.#callbacks;
 		if (callbacks === null || callbacks.size === 0) return;
 
 		untrack(() => {
 			for (const [fn, { discard, effect, writes }] of callbacks) {
 				// A later block run may have deselected (and possibly re-selected) an ancestor.
-				var callback = commit && !this.#is_deselected(effect) ? fn : discard;
+				var callback =
+					!commit || this.#is_deselected(effect) || (effect && inert_blocks?.has(effect))
+						? discard
+						: fn;
 				if (callback === null) continue;
 
 				if (writes === null) {
@@ -1712,6 +1716,9 @@ export class Batch {
 		var records = this.records;
 		if (records === null) return;
 
+		/** @type {Set<Effect> | undefined} */
+		var inert_blocks;
+
 		// Release ownership before pruning. Merged runs are retained by the receiving batch
 		this.records = null;
 		for (const [reaction, record] of records) {
@@ -1730,8 +1737,14 @@ export class Batch {
 				if (
 					commit &&
 					(reaction.f & BLOCK_EFFECT) !== 0 &&
-					this.#is_deselected(/** @type {Effect} */ (reaction))
+					((reaction.f & INERT) !== 0 || this.#is_deselected(/** @type {Effect} */ (reaction)))
 				) {
+					// Another batch may have started an outro since this block ran. Discard
+					// only recorded selections, not e.g. an {#await} settling during the outro.
+					if ((reaction.f & INERT) !== 0) {
+						(inert_blocks ??= new Set()).add(/** @type {Effect} */ (reaction));
+					}
+
 					// The block's selection is discarded. Revalidate against the last committed
 					// run if the branch resumes before its outro finishes (see `resume_children`).
 					if ((reaction.f & CLEAN) !== 0) set_signal_status(reaction, MAYBE_DIRTY);
@@ -1760,6 +1773,8 @@ export class Batch {
 			// abort this run - if it was promoted to global, or another batch holds it, too, this is a noop
 			abort_record(reaction, record);
 		}
+
+		return inert_blocks;
 	}
 
 	/**
