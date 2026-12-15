@@ -9,19 +9,18 @@ import {
 	DIRTY,
 	EFFECT,
 	INERT,
-	RENDER_EFFECT,
 	ROOT_EFFECT,
 	MAYBE_DIRTY,
 	DERIVED,
 	EAGER_EFFECT,
 	ERROR_VALUE,
-	MANAGED_EFFECT,
 	REACTION_RAN,
 	EFFECT_OFFSCREEN,
 	ASSIGNED,
 	ASYNC,
 	REACTION_IS_UPDATING,
-	BOUNDARY_EFFECT
+	BOUNDARY_EFFECT,
+	EFFECT_POST_COMMIT
 } from '#client/constants';
 import { async_mode_flag, custom_renderers_flag } from '../../flags/index.js';
 import { deferred, define_property } from '../../shared/utils.js';
@@ -514,7 +513,7 @@ export class Batch {
 			this.#skipped_branches.delete(effect) ||
 			(!this.#unskipped_branches.has(effect) &&
 				((effect.f & EFFECT_OFFSCREEN) !== 0 ||
-					this.folded.some((batch) => batch.#skipped_branches.has(effect))))
+					(async_mode_flag && this.folded.some((batch) => batch.#skipped_branches.has(effect)))))
 		) {
 			// This batch adopts a branch that it skipped (whose effects may have been reset, see `reset_branch`),
 			// that so far only existed offscreen (possibly for another batch, whose view of the world its
@@ -800,7 +799,7 @@ export class Batch {
 		}
 
 		// if the batch has outstanding pending work, stash effects and bail
-		if (this.#is_deferred()) {
+		if (async_mode_flag && this.#is_deferred()) {
 			this.#defer_effects(render_effects);
 			this.#defer_effects(effects);
 
@@ -976,7 +975,11 @@ export class Batch {
 					}
 				} else if ((flags & EFFECT) !== 0) {
 					effects.push(effect);
-				} else if (async_mode_flag && (flags & (RENDER_EFFECT | MANAGED_EFFECT)) !== 0) {
+				} else if (
+					(async_mode_flag && (flags & (BLOCK_EFFECT | ASYNC)) === 0) ||
+					(flags & EFFECT_POST_COMMIT) !== 0
+				) {
+					// Action updates must observe committed markup even in synchronous mode.
 					render_effects.push(effect);
 				} else if (is_dirty(effect)) {
 					update_effect(effect);
@@ -1044,12 +1047,14 @@ export class Batch {
 			this.current.set(source, entry);
 		}
 
-		for (const [effect, deferred] of batch.async_deriveds) {
-			const d = this.async_deriveds.get(effect);
-			if (d && d !== deferred) deferred.promise.then(d.resolve, d.reject);
-			// The incoming run can still be pending. A subsequent replacement must reach
-			// this deferred too, not just the older waiters to which it forwards its result.
-			this.async_deriveds.set(effect, deferred);
+		if (async_mode_flag) {
+			for (const [effect, deferred] of batch.async_deriveds) {
+				const d = this.async_deriveds.get(effect);
+				if (d && d !== deferred) deferred.promise.then(d.resolve, d.reject);
+				// The incoming run can still be pending. A subsequent replacement must reach
+				// this deferred too, not just the older waiters to which it forwards its result.
+				this.async_deriveds.set(effect, deferred);
+			}
 		}
 
 		for (const [reaction, record] of batch.records ?? []) {
@@ -1067,11 +1072,11 @@ export class Batch {
 
 		// Clear them or else those that are still pending might get rejected on discard (after merged-into batch is done).
 		// This can happen when batch Y merged into X and Y has a pending boundary and therefore still-pending async deriveds inside.
-		batch.async_deriveds.clear();
+		if (async_mode_flag) batch.async_deriveds.clear();
 
 		// That pending work is this batch's from now on: it decrements this batch's counts (see `increment_pending`),
 		// so this batch stays linked until the work is done, and receives the effects that a boundary defers until then
-		if (batch.#pending.size > 0) {
+		if (async_mode_flag && batch.#pending.size > 0) {
 			for (const [effect, count] of batch.#pending) {
 				this.#pending.set(effect, (this.#pending.get(effect) ?? 0) + count);
 			}
@@ -1222,7 +1227,9 @@ export class Batch {
 			this.mark(source, DIRTY, updated_during_traversal);
 			seen = null;
 
-			if (eager_effects_used && eager_effects.size > 0 && eager_effects_deferred === 0) {
+			// Only $inspect flushes synchronously, to preserve the stack trace.
+			// $state.eager waits until the next microtask (see `eager_flush`).
+			if (DEV && eager_effects_used && eager_effects.size > 0 && eager_effects_deferred === 0) {
 				flush_eager_effects();
 			}
 		}
@@ -1240,7 +1247,7 @@ export class Batch {
 			this.#process();
 
 			// (the size check avoids allocating an iterator in the common case)
-			if (rebases.size > 0) {
+			if (async_mode_flag && rebases.size > 0) {
 				for (const batch of rebases) {
 					rebases.delete(batch);
 
@@ -1272,8 +1279,10 @@ export class Batch {
 	discard() {
 		this.#run_callbacks(this.#discard_callbacks);
 
-		for (const deferred of this.async_deriveds.values()) {
-			deferred.reject(OBSOLETE);
+		if (async_mode_flag) {
+			for (const deferred of this.async_deriveds.values()) {
+				deferred.reject(OBSOLETE);
+			}
 		}
 
 		this.#unlink();
@@ -1542,6 +1551,8 @@ export class Batch {
 	 */
 	get_record(reaction) {
 		var record = this.records?.get(reaction);
+		if (!async_mode_flag) return record;
+
 		var i = this.folded.length;
 
 		while (record === undefined && i--) {
@@ -1592,10 +1603,18 @@ export class Batch {
 						set_signal_status(reaction, status);
 					}
 
-					// Eager effects need to run immediately:
-					// - for $inspect so that the stack trace makes sense
-					// - for $state.eager because they might be without an effect parent
-					eager_effects.add(/** @type {Effect} */ (reaction));
+					var eager = /** @type {Effect} */ (reaction);
+
+					// Only $inspect keeps its function. $state.eager clears `fn` after
+					// the initial read because the reader recreates the effect instead.
+					if (DEV && eager.fn !== null) {
+						eager_effects.add(eager);
+					} else {
+						// Don't check $state.eager dependencies until the parent has had a
+						// chance to remove the branch (e.g. when switching components)
+						if (eager_updates.size === 0) queue_micro_task(eager_flush);
+						eager_updates.add(eager);
+					}
 				}
 			} else if ((flags & DERIVED) !== 0) {
 				// don't set a DIRTY reaction to MAYBE_DIRTY
@@ -1699,7 +1718,9 @@ export class Batch {
 			if ((reaction.f & (DERIVED | DESTROYED)) === 0) {
 				// Keep a newer committed async run instead of promoting an outdated record.
 				// Otherwise, the effect would rerun and restart its async work in every batch.
-				var replaced = (reaction.f & ASYNC) !== 0 && is_outdated(record) && !is_outdated(reaction);
+				var replaced = async_mode_flag
+					? (reaction.f & ASYNC) !== 0 && is_outdated(record) && !is_outdated(reaction)
+					: false;
 
 				if (commit && !replaced) {
 					promote_record(reaction, record);
@@ -1711,7 +1732,7 @@ export class Batch {
 					// means "this would re-use the real world result, i.e. the one we just committed, so we can reject this old run".
 					// This can reject runs too early in pending batches. The superseding batch eventually settles them,
 					// but async/if blocks inside pending boundaries should be excluded.
-					if ((reaction.f & ASYNC) !== 0) {
+					if (async_mode_flag && (reaction.f & ASYNC) !== 0) {
 						for (let b = first_batch; b !== null; b = b.next) {
 							if (b !== this && !b.records?.has(reaction)) {
 								b.async_deriveds.get(/** @type {Effect} */ (reaction))?.reject(OBSOLETE);
@@ -2090,20 +2111,25 @@ function apply(source, entry) {
 	}
 }
 
-/** @type {Source<number>[]} */
-let eager_versions = [];
+/** @type {Set<Effect>} */
+let eager_updates = new Set();
 
 function eager_flush() {
 	flushSync(() => {
-		const eager = eager_versions;
-		eager_versions = [];
-		for (const version of eager) {
-			increment(version);
+		const updates = eager_updates;
+		eager_updates = new Set();
+
+		for (const effect of updates) {
+			// Never read dependencies of a discarded branch. A pending batch may
+			// have recreated the eager effect, so still bump the shared version.
+			if ((effect.f & (DESTROYED | INERT)) !== 0 || is_dirty(effect)) {
+				increment(/** @type {Source<number>} */ (version_map.get(effect)));
+			}
 		}
 	});
 }
 
-// Keep versions stable across reruns without retaining the reactions that read them.
+// A reaction and the eager effects it creates share a version across reruns.
 /** @type {WeakMap<Reaction, Source<number>>} */
 var version_map = new WeakMap();
 
@@ -2143,31 +2169,17 @@ export function eager(fn) {
 
 	get(version);
 
-	// evaluate in the real world — including recording the versions of the dependencies,
-	// so that the eager effect is dirty-checked correctly later (see `flush_eager_effects`)
+	// Record the real-world versions of the dependencies for `eager_flush`.
 	return in_real_world(() => {
-		var initial = true;
 		var value = /** @type {T} */ (undefined);
-
-		eager_effect(() => {
-			if (initial) {
-				// the first time this runs, we create an eager effect
-				// that will run eagerly whenever the expression changes
-				value = fn();
-				return;
-			}
-
-			// the second time this effect runs, it's to schedule a
-			// `version` update. since this will recreate the effect,
-			// we don't need to evaluate the expression here
-			if (eager_versions.length === 0) {
-				queue_micro_task(eager_flush);
-			}
-
-			eager_versions.push(version);
+		var effect = eager_effect(() => {
+			value = fn();
 		});
 
-		initial = false;
+		// Unlike $inspect, this effect never reruns. Bumping the version
+		// causes the reader to recreate it instead.
+		effect.fn = null;
+		version_map.set(effect, version);
 		return value;
 	});
 }
@@ -2307,7 +2319,7 @@ export function fork(fn) {
 				}
 			}
 
-			if (eager_effects.size > 0) {
+			if (DEV && eager_effects.size > 0) {
 				flush_eager_effects();
 			}
 

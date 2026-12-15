@@ -10,9 +10,11 @@ import {
 	hydrating,
 	set_hydrate_node,
 	set_hydrating,
+	set_hydrating_data,
 	skip_nodes
 } from '../hydration.js';
-import { assign_nodes } from '../template.js';
+import { get_last_child } from '../operations.js';
+import { append, assign_nodes, comment } from '../template.js';
 
 /**
  * @param {TemplateNode} node
@@ -54,6 +56,13 @@ export function async(node, blockers = [], expressions = [], fn) {
 	if (was_hydrating) {
 		var previous_hydrate_node = hydrate_node;
 		set_hydrate_node(end);
+	} else if (/** @type {Effect} */ (active_effect).nodes === null) {
+		// A standalone async child renders in its own effect. Give its parent a
+		// stable range, and an insertion point that moves with it before it resolves.
+		var fragment = /** @type {DocumentFragment} */ (comment());
+		var anchor = /** @type {TemplateNode} */ (get_last_child(fragment));
+		append(node, fragment);
+		node = anchor;
 	}
 
 	flatten(blockers, [], expressions, (values) => {
@@ -69,6 +78,9 @@ export function async(node, blockers = [], expressions = [], fn) {
 		var parent = /** @type {Effect} */ (active_effect);
 		var last = parent.last;
 
+		// Once DOM hydration resumes, `hydrating` alone determines whether to reuse
+		// server data, so blocks can turn it off when recovering from a mismatch.
+		set_hydrating_data(false);
 		set_hydrating(true);
 		set_hydrate_node(previous_hydrate_node);
 

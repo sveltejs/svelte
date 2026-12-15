@@ -95,6 +95,13 @@ let teardown_run = { v: undefined, wv: 0, e: false, assigned: false };
 /** @type {null | Reaction} */
 export let active_reaction = null;
 
+/**
+ * The reaction whose dependencies are being collected. Unlike `active_reaction`, this
+ * stays set when tracking is temporarily disabled (for example, during a teardown).
+ * @type {null | Reaction}
+ */
+let updating_reaction = null;
+
 export let untracking = false;
 
 /** @param {null | Reaction} reaction */
@@ -148,11 +155,15 @@ let view_read_versions = null;
  * so that the dependency can be added to the effect later on if it then reads it
  * @type {null | Value[]}
  */
-export let untracked_writes = null;
+let untracked_writes = null;
 
-/** @param {null | Value[]} value */
-export function set_untracked_writes(value) {
-	untracked_writes = value;
+/** @param {Value} source */
+export function record_write(source) {
+	// In a teardown or a restored async context, the effect can be active without
+	// an update_reaction call on the stack to consume these writes.
+	if (updating_reaction !== null) {
+		(untracked_writes ??= []).push(source);
+	}
 }
 
 /**
@@ -691,6 +702,7 @@ export function update_reaction(reaction) {
 	var previous_view_read_versions = view_read_versions;
 	var previous_untracked_writes = untracked_writes;
 	var previous_reaction = active_reaction;
+	var previous_updating_reaction = updating_reaction;
 	var previous_sources = current_sources;
 	var previous_component_context = component_context;
 	var previous_untracking = untracking;
@@ -706,6 +718,7 @@ export function update_reaction(reaction) {
 	active_reaction = (flags & (BRANCH_EFFECT | ROOT_EFFECT)) === 0 ? reaction : null;
 
 	current_sources = null;
+	updating_reaction = reaction;
 	set_component_context(reaction.ctx);
 	untracking = false;
 	update_version = ++update_id;
@@ -743,7 +756,12 @@ export function update_reaction(reaction) {
 			}
 		}
 
-		if (untracked_writes !== null && previous_reaction !== null && previous_reaction !== reaction) {
+		if (
+			untracked_writes !== null &&
+			previous_reaction !== null &&
+			previous_reaction === previous_updating_reaction &&
+			previous_reaction !== reaction
+		) {
 			if (previous_untracked_writes === null) {
 				previous_untracked_writes = untracked_writes;
 			} else {
@@ -796,6 +814,7 @@ export function update_reaction(reaction) {
 		view_read_versions = previous_view_read_versions;
 		untracked_writes = previous_untracked_writes;
 		active_reaction = previous_reaction;
+		updating_reaction = previous_updating_reaction;
 		current_sources = previous_sources;
 		set_component_context(previous_component_context);
 		untracking = previous_untracking;
@@ -1134,6 +1153,8 @@ function keep_global_run(derived, flags) {
  * @param {boolean} error
  */
 function derived_version(derived, batch, value, error) {
+	if (!async_mode_flag) return derived.wv;
+
 	if (!error) {
 		var previous = /** @type {DerivedRecord | undefined} */ (batch.get_record(derived));
 		if (previous !== undefined && !previous.e && derived.equals.call(previous, value)) {
