@@ -697,14 +697,6 @@ Using `on:%name%` to listen to the %name% event is deprecated. Use the event att
 
 See [the migration guide](v5-migration-guide#Event-changes) for more info.
 
-### event_dispatcher_deprecated
-
-```
-`createEventDispatcher` is deprecated. Use callback props or `$host()` instead
-```
-
-For [component events](v5-migration-guide#Event-changes-Component-events), accept a callback prop and call it directly instead of dispatching a `CustomEvent`. If you're writing a custom element, use [`$host()`]($host) to dispatch DOM events on the host element.
-
 ### export_let_unused
 
 ```

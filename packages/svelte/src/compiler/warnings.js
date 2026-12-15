@@ -92,7 +92,6 @@ export const codes = [
 	'options_removed_loop_guard_timeout',
 	'options_renamed_ssr_dom',
 	'custom_element_props_identifier',
-	'event_dispatcher_deprecated',
 	'export_let_unused',
 	'legacy_component_creation',
 	'non_reactive_update',
@@ -602,14 +601,6 @@ export function options_renamed_ssr_dom(node) {
  */
 export function custom_element_props_identifier(node) {
 	w(node, 'custom_element_props_identifier', `Using a rest element or a non-destructured declaration with \`$props()\` means that Svelte can't infer what properties to expose when creating a custom element. Consider destructuring all the props or explicitly specifying the \`customElement.props\` option.\nhttps://svelte.dev/e/custom_element_props_identifier`);
-}
-
-/**
- * `createEventDispatcher` is deprecated. Use callback props or `$host()` instead
- * @param {null | NodeLike} node
- */
-export function event_dispatcher_deprecated(node) {
-	w(node, 'event_dispatcher_deprecated', `\`createEventDispatcher\` is deprecated. Use callback props or \`$host()\` instead\nhttps://svelte.dev/e/event_dispatcher_deprecated`);
 }
 
 /**

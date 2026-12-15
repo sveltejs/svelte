@@ -2,12 +2,6 @@
 
 > Using a rest element or a non-destructured declaration with `$props()` means that Svelte can't infer what properties to expose when creating a custom element. Consider destructuring all the props or explicitly specifying the `customElement.props` option.
 
-## event_dispatcher_deprecated
-
-> `createEventDispatcher` is deprecated. Use callback props or `$host()` instead
-
-For [component events](v5-migration-guide#Event-changes-Component-events), accept a callback prop and call it directly instead of dispatching a `CustomEvent`. If you're writing a custom element, use [`$host()`]($host) to dispatch DOM events on the host element.
-
 ## export_let_unused
 
 > Component has unused export property '%name%'. If it is for external reference only, please consider using `export const %name%`
