@@ -49,6 +49,15 @@ export namespace _CSS {
 		/** @internal */
 		metadata: {
 			parent_rule: null | Rule;
+			/** Keep nested selectors on the wrapper, or scope the entire rule. */
+			scope?:
+				| 'wrapper'
+				| {
+						selectors: ComplexSelector[];
+						implicit_child: boolean;
+						bounded: boolean;
+						mixed: boolean;
+				  };
 			has_local_selectors: boolean;
 			/**
 			 * `true` if the rule contains a ComplexSelector whose RelativeSelectors are all global or global-like
@@ -84,6 +93,8 @@ export namespace _CSS {
 		/** @internal */
 		metadata: {
 			rule: null | Rule;
+			/** Scope of the last component selected, after pruning alternatives. */
+			scope?: { targets: number; subject?: RelativeSelector; boundary?: string };
 			is_global: boolean;
 			/** True if this selector applies to an element. For global selectors, this is defined in css-analyze, for others in css-prune while scoping */
 			used: boolean;

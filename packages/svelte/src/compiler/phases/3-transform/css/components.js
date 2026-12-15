@@ -2,7 +2,7 @@
 /** @import { State } from './index.js' */
 /** @import MagicString from 'magic-string' */
 import * as e from '../../../errors.js';
-import { is_alternative, is_sibling } from '../../css.js';
+import { is_alternative, scope_targets, ROOTS } from '../../css.js';
 
 /**
  * Share a scope between adjacent rules without moving rules across other
@@ -79,43 +79,6 @@ function filter_roots(code, start, child, suffix) {
 	}
 }
 
-const ROOTS = 1;
-const DESCENDANTS = 2;
-const OTHER = 4;
-
-/**
- * Determine whether a selector list targets component roots, other elements,
- * or both (e.g. `Button, a` or `:is(Button, a)`). Only the first case can
- * use a scope limit without also cutting off the non-component selectors.
- * @param {AST.CSS.ComplexSelector[]} selectors
- * @returns {number}
- */
-function scope_targets(selectors) {
-	let targets = 0;
-	for (const selector of selectors) {
-		if (!selector.metadata.used) continue;
-		let target = 0;
-		for (let i = 0; i < selector.children.length; i++) {
-			const relative = selector.children[i];
-			const next = selector.children[i + 1];
-			if (relative.metadata.component?.instances.size) {
-				if (!next) target = ROOTS;
-				else if (next.combinator?.name === '>')
-					target = selector.children[i + 2] ? DESCENDANTS : ROOTS;
-			} else {
-				for (const s of relative.selectors) {
-					if (is_alternative(s)) {
-						const inner = scope_targets(s.args.children);
-						target |= next && (inner & ROOTS) !== 0 ? DESCENDANTS | (inner & OTHER) : inner;
-					}
-				}
-			}
-		}
-		targets |= target || OTHER;
-	}
-	return targets;
-}
-
 /**
  * Charge both reading transformed selectors and inserting copies of them. In
  * particular, nested lists can otherwise double an already-expanded parent
@@ -159,15 +122,6 @@ function scope_subject(rule, state, allow_scope = true) {
 		return subject;
 	});
 	return subjects.length === 1 ? subjects[0] : `:is(${subjects.join(',')})`;
-}
-
-/** @param {AST.CSS.Rule} rule */
-function needs_nested_declarations(rule) {
-	return (
-		rule.prelude.children.some((c) => c.children.at(-1)?.metadata.component) &&
-		rule.prelude.children.every((c) => !c.metadata.used || c.children.at(-1)?.metadata.component) &&
-		rule.block.children.some((child) => child.type !== 'Declaration')
-	);
 }
 
 /**
@@ -235,15 +189,9 @@ function nested_scope(node, parent, implicit_child, state) {
  * @param {(state: State) => void} next
  */
 export function scope_rule(node, state, next) {
-	// When a rule contains nested selectors we keep the wrapper as their
-	// parent, scoping only the declarations inside it (including at-rules).
-	const wrapper_rule = needs_nested_declarations(node) ? node : undefined;
-	const { children } = node.prelude;
-	const parent = node.metadata.parent_rule;
-	const implicit_child =
-		!!state.wrapper_rule && children.some((c) => c.children[0].combinator?.name === '>');
-	const targets = implicit_child ? DESCENDANTS : scope_targets(children);
-	if (wrapper_rule || targets === OTHER || !targets) {
+	const plan = node.metadata.scope;
+	if (!plan || plan === 'wrapper') {
+		const wrapper_rule = plan ? node : undefined;
 		next(
 			wrapper_rule || state.wrapper_rule || state.roots
 				? { ...state, wrapper_rule, roots: undefined, subject: undefined }
@@ -252,50 +200,54 @@ export function scope_rule(node, state, next) {
 		return;
 	}
 
-	const bounded =
-		targets === ROOTS && node.block.children.every((child) => child.type === 'Declaration');
-
-	// `List > Item` requires the Item wrapper to be reachable from List
-	// through generated wrappers only, with no intervening real elements.
-	const chain = children.length === 1 ? children[0].children : [];
-	const index = chain.findLastIndex(
-		(s, i) =>
-			s.metadata.component?.instances.size &&
-			!is_sibling(chain[i + 1]) &&
-			s.selectors[0].type === 'TypeSelector'
-	);
-	const inner = chain[index];
-	const outer = chain[index - 1];
-	const direct =
-		inner?.combinator?.name === '>' && (outer?.metadata.component || (implicit_child && !outer));
-	let outer_scope;
-	let nested;
-	if (direct && inner.metadata.component) {
-		if (outer?.selectors[0].type === 'TypeSelector' && outer.metadata.component) {
-			outer_scope = `[data-svelte-component="${state.hash}:${outer.metadata.component.name}"]`;
-		} else if (parent) {
-			outer_scope = '&';
-			const subject = scope_subject(parent, state, false);
-			use_selector_budget(state, node, subject.length);
-			if (implicit_child) state.code.update(node.start, inner.selectors[0].start, `${subject} `);
-			else if (outer) state.code.update(outer.start, outer.selectors[0].end, subject);
+	const { selectors, bounded, implicit_child, mixed } = plan;
+	const parent = node.metadata.parent_rule;
+	const direct = selectors.some((s) => s.metadata.scope?.boundary);
+	const nested = parent && !direct ? nested_scope(node, parent, implicit_child, state) : undefined;
+	if (direct && parent) {
+		for (const selector of selectors) {
+			if (selector.metadata.scope?.boundary !== '&') continue;
+			const first = selector.children[0];
+			const prefix = scope_subject(parent, state, false);
+			use_selector_budget(state, node, prefix.length);
+			if (first.combinator) state.code.update(first.start, first.selectors[0].start, `${prefix} `);
+			else state.code.update(first.start, first.selectors[0].end, prefix);
 		}
-	} else if (parent) {
-		nested = nested_scope(node, parent, implicit_child, state);
 	}
 
 	// For a single component type, put its id in the scope prelude once.
-	const mixed = (targets & OTHER) !== 0;
-	const subject = nested || mixed ? undefined : inner;
+	const subject =
+		!nested && !mixed && selectors.length === 1 ? selectors[0].metadata.scope?.subject : undefined;
 	let start = nested?.start ?? (mixed ? `:root,${generic}` : generic);
 	if (subject?.metadata.component) {
 		start = `[data-svelte-component="${state.hash}:${subject.metadata.component.name}"]`;
 	}
-	if (outer_scope) start = `:scope ${start}:not(${below_root})`;
 	const roots = root_suffix(nested?.typed ?? !!subject, bounded);
-	next({ ...state, wrapper_rule, subject, roots });
-	add_scope(state, node.start, node.end, `@scope (${start})${bounded ? ` ${limit}` : ''}`);
-	if (outer_scope) add_scope(state, node.start, node.end, `@scope (${outer_scope})`);
+	next({ ...state, wrapper_rule: undefined, subject, roots });
+
+	// Adjacent selectors with the same boundary can share a block. When the
+	// boundary changes, replace just the comma with the transformed block.
+	let from = node.start;
+	let block;
+	for (let i = 0; i < selectors.length; i++) {
+		const outer = selectors[i].metadata.scope?.boundary;
+		const next = selectors[i + 1];
+		if (next && outer === next.metadata.scope?.boundary) continue;
+		const end = next ? selectors[i].end : node.end;
+		if (next) {
+			block ??= state.code.slice(node.block.start, node.block.end);
+			use_selector_budget(state, node, block.length);
+			state.code.remove(end, next.start);
+			state.code.appendLeft(end, block);
+		}
+		const anchor = outer ? `:scope ${subject ? start : generic}:not(${below_root})` : start;
+		add_scope(state, from, end, `@scope (${anchor})${bounded ? ` ${limit}` : ''}`);
+		if (outer) {
+			const boundary = outer === '&' ? outer : `[data-svelte-component="${state.hash}:${outer}"]`;
+			add_scope(state, from, end, `@scope (${boundary})`);
+		}
+		if (next) from = next.start;
+	}
 }
 
 /**

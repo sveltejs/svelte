@@ -1,5 +1,6 @@
 /** @import * as Compiler from '#compiler' */
 /** @import { ComponentSelectors } from './css-components.js' */
+import { analyze_scope, analyze_rule_scope } from './css-components.js';
 import { scoped_component_styles } from '../../../state.js';
 import { regex_valid_component_name } from '../../1-parse/state/element.js';
 import { is_alternative, is_sibling } from '../../css.js';
@@ -318,8 +319,15 @@ export function prune(stylesheet, elements, components) {
 				)
 					context.next();
 			},
+			SelectorList(node, context) {
+				context.next();
+				const rule = context.path.at(-1);
+				if (rule?.type === 'Rule') analyze_rule_scope(rule);
+			},
 			ComplexSelector(node, context) {
-				if (node.metadata.used) context.next();
+				if (!node.metadata.used) return;
+				context.next();
+				analyze_scope(node);
 			},
 			RelativeSelector(node, context) {
 				const component = node.metadata.component;

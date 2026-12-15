@@ -30,3 +30,17 @@ export function is_alternative(selector) {
 		(selector.name === 'is' || selector.name === 'where')
 	);
 }
+
+// A selector list may target both component roots and ordinary elements.
+export const ROOTS = 1;
+export const DESCENDANTS = 2;
+export const OTHER = 4;
+
+/** @param {AST.CSS.ComplexSelector[]} selectors */
+export function scope_targets(selectors) {
+	let targets = 0;
+	for (const selector of selectors) {
+		if (selector.metadata.used) targets |= selector.metadata.scope?.targets ?? OTHER;
+	}
+	return targets;
+}

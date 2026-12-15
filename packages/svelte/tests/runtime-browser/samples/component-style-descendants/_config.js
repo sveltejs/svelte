@@ -3,7 +3,26 @@ import { test } from '../../assert';
 export default test({
 	compileOptions: { experimental: { scopedComponentStyles: true } },
 	test({ assert, target, window }) {
-		const [nested, internal, row, outside] = target.querySelectorAll('article');
+		const [nested, deep, internal, row, direct, outside] = target.querySelectorAll('article');
+		const all = [nested, deep, internal, row, direct, outside].map((el) =>
+			window.getComputedStyle(el)
+		);
+		assert.deepEqual(
+			all.map((s) => s.flexGrow),
+			['0', '0', '0', '2', '2', '0']
+		);
+		assert.deepEqual(
+			all.map((s) => s.flexShrink),
+			['3', '1', '1', '3', '1', '1']
+		);
+		assert.deepEqual(
+			all.map((s) => s.order),
+			['0', '4', '0', '0', '4', '0']
+		);
+		assert.deepEqual(
+			all.map((s) => s.outlineOffset),
+			['5px', '0px', '0px', '5px', '5px', '0px']
+		);
 		const items = [nested, row, internal, outside];
 		const styles = items.map((el) => window.getComputedStyle(el));
 		assert.deepEqual(

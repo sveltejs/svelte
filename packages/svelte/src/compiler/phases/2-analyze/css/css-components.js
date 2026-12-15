@@ -1,4 +1,5 @@
 /** @import { AST } from '#compiler' */
+import { is_alternative, is_sibling, scope_targets, ROOTS, DESCENDANTS, OTHER } from '../../css.js';
 import * as e from '../../../errors.js';
 
 /** @typedef {ReturnType<typeof create_component_selectors>} ComponentSelectors */
@@ -101,4 +102,73 @@ export function create_component_selectors(content, all) {
 	}
 
 	return { all, by_name, prepare };
+}
+
+/**
+ * Resolve the scope from left to right, after processing :is/:where arguments.
+ * A grouped component is a new subject too, but can't be represented by a
+ * single component name in the @scope prelude (e.g. `List :is(Item, Other)`).
+ * @param {AST.CSS.ComplexSelector} selector
+ */
+export function analyze_scope(selector) {
+	let targets = 0;
+	let subject;
+	let boundary;
+	const chain = selector.children;
+	for (let i = 0; i < chain.length; i++) {
+		const relative = chain[i];
+		const next = chain[i + 1];
+		if (relative.metadata.component?.instances.size) {
+			if (!is_sibling(next) && relative.selectors[0].type === 'TypeSelector') {
+				subject = relative;
+				boundary = undefined;
+				if (relative.combinator?.name === '>') {
+					const outer = chain[i - 1];
+					if (outer?.metadata.component) {
+						boundary =
+							outer.selectors[0].type === 'NestingSelector' ? '&' : outer.metadata.component.name;
+					} else if (
+						!outer &&
+						selector.metadata.rule?.metadata.parent_rule?.metadata.scope === 'wrapper'
+					) {
+						boundary = '&';
+					}
+				}
+			}
+			if (!next) targets = ROOTS;
+			else if (next.combinator?.name === '>') targets = chain[i + 2] ? DESCENDANTS : ROOTS;
+		} else {
+			for (const s of relative.selectors) {
+				if (!is_alternative(s)) continue;
+				const inner = scope_targets(s.args.children);
+				if (inner & (ROOTS | DESCENDANTS)) subject = boundary = undefined;
+				targets |= next && (inner & ROOTS) !== 0 ? DESCENDANTS | (inner & OTHER) : inner;
+			}
+		}
+	}
+	if (targets & (ROOTS | DESCENDANTS)) selector.metadata.scope = { targets, subject, boundary };
+}
+
+/** @param {AST.CSS.Rule} rule */
+export function analyze_rule_scope(rule) {
+	const selectors = rule.prelude.children.filter((s) => s.metadata.used);
+	if (!selectors.length) return;
+	const flat = rule.block.children.every((child) => child.type === 'Declaration');
+	if (!flat && selectors.every((s) => s.children.at(-1)?.metadata.component)) {
+		// Nested selectors must stay relative to the wrapper, not its roots.
+		rule.metadata.scope = 'wrapper';
+		return;
+	}
+	const implicit_child =
+		rule.metadata.parent_rule?.metadata.scope === 'wrapper' &&
+		selectors.some((s) => s.children[0].combinator?.name === '>');
+	const targets = implicit_child ? DESCENDANTS : scope_targets(selectors);
+	if (targets !== OTHER) {
+		rule.metadata.scope = {
+			selectors,
+			implicit_child,
+			bounded: flat && targets === ROOTS,
+			mixed: (targets & OTHER) !== 0
+		};
+	}
 }
