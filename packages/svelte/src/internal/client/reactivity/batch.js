@@ -1227,6 +1227,8 @@ export class Batch {
 			this.mark(source, DIRTY, updated_during_traversal);
 			seen = null;
 
+			// Only $inspect flushes synchronously, to preserve the stack trace.
+			// $state.eager waits until the next microtask (see `eager_flush`).
 			if (DEV && eager_effects_used && eager_effects.size > 0 && eager_effects_deferred === 0) {
 				flush_eager_effects();
 			}
@@ -1598,8 +1600,10 @@ export class Batch {
 					}
 
 					var eager = /** @type {Effect} */ (reaction);
+
+					// Only $inspect keeps its function. $state.eager clears `fn` after
+					// the initial read because the reader recreates the effect instead.
 					if (DEV && eager.fn !== null) {
-						// $inspect runs synchronously to preserve the stack trace
 						eager_effects.add(eager);
 					} else {
 						// Don't check $state.eager dependencies until the parent has had a
