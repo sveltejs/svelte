@@ -190,7 +190,17 @@ export async function save(value) {
 	// the context restored by an earlier `save` in this expression must not
 	// outlive the synchronous segment that is about to end at this `await`
 	unsave();
-	var resolved = await promise;
+
+	try {
+		var resolved = await promise;
+	} catch (error) {
+		// Restore context in the caller's continuation, before its catch/finally runs.
+		return () => {
+			restore();
+			restored = true;
+			throw error;
+		};
+	}
 
 	return () => {
 		restore();
@@ -204,13 +214,9 @@ export async function save(value) {
  * so that a foreign microtask can never run inside a restored reaction context.
  * Called at every suspension point, and at the end of async expression bodies —
  * `async () => (await $.save(a))().b` becomes `async () => { try { return (await $.save(a))().b; } finally { $.unsave(); } }`
- * @template T
- * @param {T} [value]
- * @returns {T}
  */
-export function unsave(value) {
+export function unsave() {
 	if (restored) unset_context();
-	return /** @type {T} */ (value);
 }
 
 /**

@@ -17,12 +17,12 @@ import {
 	ERROR_VALUE,
 	MANAGED_EFFECT,
 	REACTION_RAN,
-	DESTROYING,
 	EFFECT_OFFSCREEN,
 	ASSIGNED,
 	ASYNC,
 	REACTION_IS_UPDATING,
-	BOUNDARY_EFFECT
+	BOUNDARY_EFFECT,
+	EFFECT_POST_COMMIT
 } from '#client/constants';
 import { async_mode_flag, custom_renderers_flag } from '../../flags/index.js';
 import { deferred, define_property } from '../../shared/utils.js';
@@ -43,6 +43,7 @@ import {
 	abort_record
 } from '../runtime.js';
 import * as e from '../errors.js';
+import * as w from '../warnings.js';
 import { flush_tasks, queue_micro_task } from '../dom/task.js';
 import { DEV } from 'esm-env';
 import { invoke_error_boundary } from '../error-handling.js';
@@ -51,15 +52,15 @@ import {
 	eager_effects_deferred,
 	flush_eager_effects,
 	source,
-	update
+	increment
 } from './sources.js';
-import { eager_effect, eager_effects_used, teardown, unlink_effect } from './effects.js';
+import { eager_effect, eager_effects_used, unlink_effect } from './effects.js';
 import { UNINITIALIZED } from '../../../constants.js';
 import { set_signal_status, update_derived_status } from './status.js';
 import { invariant } from '../../shared/dev.js';
 import { OBSOLETE } from './deriveds.js';
 import { is_runes } from '../context.js';
-import { merge_target } from './async.js';
+import { current_runner, merge_target } from './async.js';
 
 /** @type {Batch | null} */
 export let first_batch = null;
@@ -209,6 +210,43 @@ let uid = 1;
 /** @type {number | null} */
 let last_processed = null;
 
+/**
+ * Monotonically increasing stamp for each `#resolve`/`#traverse` pass. Stored in `effect.wv`
+ * on `BRANCH_EFFECT` and `ROOT_EFFECT` nodes instead of mutating `CLEAN`, so skipped, detached,
+ * inert, or erroring branches can never leak stale markers to subsequent passes.
+ */
+let traversal_version = 0;
+
+/**
+ * Stacks of active `#traverse` passes (`active_version_stack` is strictly increasing),
+ * so a nested `ROOT_EFFECT` detached mid-traversal — including during a re-entrant
+ * `flushSync` — is enqueued onto every enclosing pass that still has pending work in it.
+ *
+ * TODO once non-async mode is removed and `flushSync` is a no-op during traversal,
+ * re-entrant `#traverse` can't happen: replace both stacks and the loop in
+ * `enqueue_detached_root` with a single `active_roots` variable and
+ * `if (active_roots !== null && effect.wv === traversal_version) active_roots.push(effect)`.
+ * @type {Effect[][]}
+ */
+const active_roots_stack = [];
+
+/** @type {number[]} */
+const active_version_stack = [];
+
+/**
+ * If `effect` is a nested `ROOT_EFFECT` that was marked for one or more active traversal
+ * passes, append it to each matching pass's root list so it still gets traversed after
+ * being detached from its parent.
+ * @param {Effect} effect
+ */
+export function enqueue_detached_root(effect) {
+	for (let i = active_version_stack.length - 1; i >= 0; i--) {
+		if (effect.wv >= active_version_stack[i]) {
+			active_roots_stack[i].push(effect);
+		}
+	}
+}
+
 export class Batch {
 	id = uid++;
 
@@ -265,16 +303,16 @@ export class Batch {
 	 * and append new ones by calling the functions added inside (if/each/key/etc) blocks.
 	 * Each callback maps to the writes that apply in the teardowns it causes, if it was added
 	 * while block effects re-ran eagerly (see `eager_block_writes`)
-	 * @type {Map<(batch: Batch) => void, Map<Value, BatchValue> | null>}
+	 * @type {Map<(batch: Batch) => void, Map<Value, BatchValue> | null> | null}
 	 */
-	#commit_callbacks = new Map();
+	#commit_callbacks = null;
 
 	/**
 	 * If a fork is discarded, we need to destroy any effects that are no longer needed
 	 * (see `#commit_callbacks`)
-	 * @type {Map<(batch: Batch) => void, Map<Value, BatchValue> | null>}
+	 * @type {Map<(batch: Batch) => void, Map<Value, BatchValue> | null> | null}
 	 */
-	#discard_callbacks = new Map();
+	#discard_callbacks = null;
 
 	/**
 	 * Async effects that are currently in flight
@@ -308,11 +346,8 @@ export class Batch {
 	/**
 	 * Effects that were scheduled in this batch but not yet 'resolved' into the
 	 * root effects that need to be flushed. Resolving — the upwards traversal that
-	 * marks the path to each effect on the shared effect tree (see #resolve) — is
-	 * deferred until the batch is processed, so that the markers are created and
-	 * consumed within a single traversal. Scheduling into other batches (which can
-	 * happen concurrently, e.g. while a batch is committed) can therefore never
-	 * observe (and be confused by) this batch's markers.
+	 * stamps ancestor branches/roots with the pass's `traversal_version` (see `#resolve`) —
+	 * is deferred until the batch is processed.
 	 * May contain duplicates — deduplication happens during resolving
 	 * @type {Effect[]}
 	 */
@@ -379,14 +414,23 @@ export class Batch {
 	}
 
 	/**
-	 * Whether `effect` is a branch that this batch skips, or that only exists offscreen for other batches
+	 * Whether `effect` is a branch that this batch skips, that only exists offscreen for other batches,
+	 * or that a batch whose writes are part of this batch's view skips (unless this batch selected it)
 	 * @param {Effect} effect
 	 */
 	#skips(effect) {
-		return (
-			this.#skipped_branches.has(effect) ||
-			((effect.f & EFFECT_OFFSCREEN) !== 0 && !this.#unskipped_branches.has(effect))
-		);
+		if (this.#skipped_branches.has(effect)) return true;
+		if (this.#unskipped_branches.has(effect)) return false;
+
+		if ((effect.f & EFFECT_OFFSCREEN) !== 0) return true;
+
+		for (var i = this.folded.length - 1; i >= 0; i--) {
+			var batch = this.folded[i];
+			if (batch.#skipped_branches.has(effect)) return true;
+			if (batch.#unskipped_branches.has(effect)) return false;
+		}
+
+		return false;
 	}
 
 	/**
@@ -484,6 +528,13 @@ export class Batch {
 	}
 
 	/**
+	 * Sync mode only (remove once non-async mode is removed)
+	 */
+	get has_skipped_branches() {
+		return this.#skipped_branches.size > 0;
+	}
+
+	/**
 	 * Like `unskip_effect`, for a branch that was just created offscreen while this batch is processed.
 	 * Its effects ran in this batch's view of the world when they were created, so there's nothing to re-validate
 	 * TODO can we skip revalidation in `unskip_effect` in more cases, by detecting whether things changed
@@ -514,22 +565,24 @@ export class Batch {
 
 	/**
 	 * Convert the effects that were scheduled in this batch into the root effects
-	 * that need to be traversed, marking the path to each effect (by clearing the
-	 * `CLEAN` flag on ancestor branches) so that the traversal can find them.
-	 * This happens right before traversal rather than at scheduling time, so that
-	 * the markers left on the (shared) effect tree are created and consumed within
-	 * a single traversal — scheduling into other batches can never observe them
+	 * that need to be traversed, stamping the path to each effect with `version`
+	 * (in `wv` on ancestor branches/roots) so that the traversal can find them.
+	 * Because stamps are scoped to a single traversal pass, skipped, detached,
+	 * inert, or erroring branches can never leak markers to later passes.
+	 * @param {number} version
 	 * @returns {Effect[]}
 	 */
-	#resolve() {
+	#resolve(version) {
 		/** @type {Effect[]} */
 		var roots = [];
 
 		for (const effect of this.#scheduled) {
-			// skip effects that are destroyed, or that already ran (e.g. because
+			// skip effects that are destroyed, inert, or that already ran (e.g. because
 			// they were reached by the traversal that preceded a drain iteration,
 			// or because they were scheduled twice)
-			if ((effect.f & DESTROYED) !== 0 || (effect.f & (DIRTY | MAYBE_DIRTY)) === 0) continue;
+			if ((effect.f & (DESTROYED | INERT)) !== 0 || (effect.f & (DIRTY | MAYBE_DIRTY)) === 0) {
+				continue;
+			}
 
 			var e = effect;
 			var covered = false;
@@ -539,14 +592,14 @@ export class Batch {
 				var flags = e.f;
 
 				if ((flags & (ROOT_EFFECT | BRANCH_EFFECT)) !== 0) {
-					if ((flags & CLEAN) === 0) {
+					if (e.wv === version) {
 						// the path to the root was already marked, meaning the
 						// root was already collected — nothing left to do
 						covered = true;
 						break;
 					}
 
-					e.f ^= CLEAN;
+					e.wv = version;
 				}
 			}
 
@@ -636,6 +689,8 @@ export class Batch {
 		 */
 		var updates = (legacy_updates = []);
 
+		var first_version = traversal_version + 1;
+
 		// Effects can be scheduled during traversal (e.g. because a parent each/await/etc
 		// block updated an internal source, or because an effect invalidated itself)
 		// hence we loop until there are no more scheduled effects.
@@ -645,27 +700,53 @@ export class Batch {
 				infinite_loop_guard(); // TODO try to reset the tree here?
 			}
 
-			for (const root of this.#resolve()) {
-				try {
-					this.#traverse(root, effects, render_effects);
-				} catch (e) {
-					const is_deferred = this.#is_deferred();
+			var version = ++traversal_version;
+			var roots = this.#resolve(version);
 
-					if (is_deferred) {
-						// Preserve scheduled effects before resetting the root clears their status.
-						this.#defer_effects(this.#scheduled);
-						this.#scheduled = [];
+			active_roots_stack.push(roots);
+			active_version_stack.push(version);
+
+			try {
+				for (let i = 0; i < roots.length; i++) {
+					var root = roots[i];
+
+					if ((root.f & DESTROYED) !== 0) continue;
+
+					this.#traverse(root, effects, render_effects, version);
+				}
+			} catch (e) {
+				const is_deferred = this.#is_deferred();
+
+				if (is_deferred) {
+					// Preserve collected and scheduled effects before resetting the roots clears their status.
+					this.#defer_effects(render_effects);
+					this.#defer_effects(effects);
+					this.#defer_effects(this.#scheduled);
+					this.#defer_effects(updates);
+				} else {
+					for (const effect of this.#scheduled) {
+						set_signal_status(effect, CLEAN);
 					}
 
-					reset_branch(root, true);
-					// If there's no async work left, this branch is now dead and needs
-					// to be discarded to not become a zombie that is never cleaned up.
-					// See https://github.com/sveltejs/svelte/issues/18221#issuecomment-4497918414
-					// for a (non-minimal) reproduction that demonstrates a case where this is necessary
-					// to not get follow-up false-positives via "batch has scheduled roots" invariant errors.
-					if (!is_deferred) this.discard();
-					throw e;
+					for (const effect of updates) {
+						set_signal_status(effect, CLEAN);
+					}
 				}
+				this.#scheduled = [];
+
+				for (const root of roots) {
+					reset_branch(root, 0);
+				}
+				// If there's no async work left, this branch is now dead and needs
+				// to be discarded to not become a zombie that is never cleaned up.
+				// See https://github.com/sveltejs/svelte/issues/18221#issuecomment-4497918414
+				// for a (non-minimal) reproduction that demonstrates a case where this is necessary
+				// to not get follow-up false-positives via "batch has scheduled roots" invariant errors.
+				if (!is_deferred) this.discard();
+				throw e;
+			} finally {
+				active_roots_stack.pop();
+				active_version_stack.pop();
 			}
 
 			if (this.#scheduled.length > 0) {
@@ -725,7 +806,7 @@ export class Batch {
 			this.#defer_effects(effects);
 
 			for (const e of this.#skipped_branches) {
-				reset_branch(e);
+				reset_branch(e, first_version);
 			}
 
 			if (updates.length > 0) {
@@ -865,16 +946,25 @@ export class Batch {
 	 * @param {Effect} root
 	 * @param {Effect[]} effects
 	 * @param {Effect[]} render_effects
+	 * @param {number} version
 	 */
-	#traverse(root, effects, render_effects) {
-		root.f ^= CLEAN;
+	#traverse(root, effects, render_effects, version) {
+		// Decrement to `version - 1` rather than `0` so an inner re-entrant traversal
+		// (`v2 > v1`) consumes its own root stamp without erasing an enclosing pass's `v1`.
+		// TODO once non-async mode is removed and `flushSync` is a no-op during traversal,
+		// this (and the nested `ROOT_EFFECT` assignment below) can be simplified to `0`.
+		root.wv = version - 1;
 
 		var effect = root.first;
 
 		while (effect !== null) {
 			var flags = effect.f;
 			var is_branch = (flags & (BRANCH_EFFECT | ROOT_EFFECT)) !== 0;
-			var is_skippable_branch = is_branch && (flags & CLEAN) !== 0;
+			// Use `<` rather than `!==` so a nested re-entrant traversal stamping a shared
+			// ancestor branch with `v2 > v1` does not hide pending `v1` descendants from the outer pass.
+			// TODO once non-async mode is removed and `flushSync` is a no-op during traversal,
+			// this can be simplified to `effect.wv !== version`.
+			var is_skippable_branch = is_branch && effect.wv < version;
 
 			// (eager effects run in the real world, see `flush_eager_effects`, not in the view of the batch)
 			var skip =
@@ -882,10 +972,16 @@ export class Batch {
 
 			if (!skip && effect.fn !== null) {
 				if (is_branch) {
-					effect.f ^= CLEAN;
+					if ((flags & ROOT_EFFECT) !== 0) {
+						effect.wv = version - 1;
+					}
 				} else if ((flags & EFFECT) !== 0) {
 					effects.push(effect);
-				} else if (async_mode_flag && (flags & (RENDER_EFFECT | MANAGED_EFFECT)) !== 0) {
+				} else if (
+					(async_mode_flag && (flags & (RENDER_EFFECT | MANAGED_EFFECT)) !== 0) ||
+					(flags & EFFECT_POST_COMMIT) !== 0
+				) {
+					// Action updates must observe committed markup even in synchronous mode.
 					render_effects.push(effect);
 				} else if (is_dirty(effect)) {
 					update_effect(effect);
@@ -1301,12 +1397,18 @@ export class Batch {
 
 	/** @param {(batch: Batch) => void} fn */
 	oncommit(fn) {
-		this.#commit_callbacks.set(fn, eager_block_writes?.size ? eager_block_writes : null);
+		(this.#commit_callbacks ??= new Map()).set(
+			fn,
+			eager_block_writes?.size ? eager_block_writes : null
+		);
 	}
 
 	/** @param {(batch: Batch) => void} fn */
 	ondiscard(fn) {
-		this.#discard_callbacks.set(fn, eager_block_writes?.size ? eager_block_writes : null);
+		(this.#discard_callbacks ??= new Map()).set(
+			fn,
+			eager_block_writes?.size ? eager_block_writes : null
+		);
 	}
 
 	/**
@@ -1316,9 +1418,11 @@ export class Batch {
 	 * run's view, like they would have during the run: of the values that the current teardown context
 	 * reverts, the writes of the effects that ran before the one whose writes caused the run are restored.
 	 * Callbacks run untracked, because a batch can commit while an effect runs (e.g. one that calls `flushSync`)
-	 * @param {Map<(batch: Batch) => void, Map<Value, BatchValue> | null>} callbacks
+	 * @param {Map<(batch: Batch) => void, Map<Value, BatchValue> | null> | null} callbacks
 	 */
 	#run_callbacks(callbacks) {
+		if (callbacks === null || callbacks.size === 0) return;
+
 		untrack(() => {
 			for (const [fn, writes] of callbacks) {
 				if (writes === null) {
@@ -1416,6 +1520,23 @@ export class Batch {
 				}
 			}
 		}
+	}
+
+	/**
+	 * Run in this batch's view without changing the caller's read context.
+	 * The current batch is left intact, just as with `ensure()` — writes and newly
+	 * created effects still need to be flushed after returning to the caller.
+	 * @template T
+	 * @param {() => T} fn
+	 * @returns {T}
+	 */
+	with_view(fn) {
+		if (view_batch === this) return fn();
+
+		return in_real_world(() => {
+			this.activate();
+			return fn();
+		});
 	}
 
 	/**
@@ -1674,14 +1795,48 @@ export function set_before_effects(fn) {
 	before_effects = fn;
 }
 
+/** Whether a synchronous drain would interrupt unfinished runtime work. */
+function is_flush_blocked() {
+	// A derived read inside an ordinary effect is still a disallowed context.
+	var reaction = active_reaction ?? active_effect;
+
+	while (reaction !== null && (reaction.f & ROOT_EFFECT) !== 0) {
+		reaction = /** @type {Effect} */ (reaction).parent;
+	}
+
+	return (
+		reaction !== null ||
+		collected_effects !== null ||
+		current_runner !== null ||
+		current_batch?.is_fork ||
+		is_destroying_effect
+	);
+}
+
 /**
  * Synchronously flush any pending updates.
  * Returns void if no callback is provided, otherwise returns the result of calling the callback.
+ * During guarded runtime phases, the callback runs without draining pending work.
  * @template [T=void]
  * @param {(() => T) | undefined} [fn]
  * @returns {T}
  */
 export function flushSync(fn) {
+	// async mode only to prevent breaking change in sync mode
+	if ((DEV || async_mode_flag) && is_flush_blocked()) {
+		if (DEV) w.flush_sync_ignored();
+		if (async_mode_flag) return /** @type {T} */ (fn?.());
+	}
+
+	return flush_sync(fn);
+}
+
+/**
+ * @template [T=void]
+ * @param {(() => T) | undefined} [fn]
+ * @returns {T}
+ */
+function flush_sync(fn) {
 	var was_flushing_sync = is_flushing_sync;
 	// e.g. flushSync during effect flushing phase - we gotta restore the view_batch afterwards in that case
 	var previous_view_batch = view_batch !== current_batch ? view_batch : null;
@@ -1691,7 +1846,7 @@ export function flushSync(fn) {
 		var result;
 
 		if (fn) {
-			flushSync(); // flush anything pending through the while loop below
+			flush_sync(); // flush anything pending through the while loop below
 
 			result = fn();
 		}
@@ -1948,13 +2103,14 @@ function eager_flush() {
 		const eager = eager_versions;
 		eager_versions = [];
 		for (const version of eager) {
-			update(version);
+			increment(version);
 		}
 	});
 }
 
-/** @type {Map<Reaction, Source<number>>} */
-var version_map = new Map();
+// Keep versions stable across reruns without retaining the reactions that read them.
+/** @type {WeakMap<Reaction, Source<number>>} */
+var version_map = new WeakMap();
 
 /**
  * Whether we are currently evaluating a `$state.eager(...)` expression
@@ -1979,18 +2135,16 @@ export function eager(fn) {
 		}
 	}
 
-	let parent = active_reaction;
+	let version = version_map.get(active_reaction);
 
-	let version = version_map.get(parent) ?? source(0);
-	version_map.set(parent, version);
+	if (version === undefined) {
+		version = source(0);
+		version_map.set(active_reaction, version);
 
-	if (DEV) {
-		version.label ??= '$state.eager version';
+		if (DEV) {
+			version.label = '$state.eager version';
+		}
 	}
-
-	teardown(() => {
-		if (parent.f & DESTROYING) version_map.delete(parent);
-	});
 
 	get(version);
 
@@ -2049,11 +2203,11 @@ export function in_real_world(fn) {
  * Mark all the effects inside a skipped branch CLEAN, so that they can be correctly
  * rescheduled later (if the branch survives, its effects are re-validated, see `unskip_effect`)
  * @param {Effect} effect
- * @param {boolean} force reset even clean branches following an error
+ * @param {number} min_version skip branches whose traversal stamp is below this (`0` to reset unconditionally)
  */
-function reset_branch(effect, force = false) {
-	// clean branch = nothing dirty inside, no need to traverse further
-	if (!force && (effect.f & BRANCH_EFFECT) !== 0 && (effect.f & CLEAN) !== 0) {
+function reset_branch(effect, min_version) {
+	// untouched branch = nothing dirty inside, no need to traverse further
+	if (min_version !== 0 && (effect.f & BRANCH_EFFECT) !== 0 && effect.wv < min_version) {
 		return;
 	}
 
@@ -2061,7 +2215,7 @@ function reset_branch(effect, force = false) {
 
 	var e = effect.first;
 	while (e !== null) {
-		reset_branch(e, force);
+		reset_branch(e, min_version);
 		e = e.next;
 	}
 }
@@ -2090,7 +2244,7 @@ export function fork(fn) {
 		e.experimental_async_required('fork');
 	}
 
-	if (active_effect !== null || current_batch?.is_fork) {
+	if (active_effect !== null || is_flush_blocked()) {
 		e.fork_timing();
 	}
 
@@ -2121,6 +2275,10 @@ export function fork(fn) {
 
 	return {
 		commit: async () => {
+			if (active_effect !== null || is_flush_blocked()) {
+				e.fork_timing();
+			}
+
 			if (committed) {
 				await settled;
 				return;

@@ -1,7 +1,9 @@
-/** @import { TemplateNode, Value } from '#client' */
+/** @import { Effect, TemplateNode, Value } from '#client' */
 /** @import { Blocker } from '../../reactivity/async.js' */
-import { flatten } from '../../reactivity/async.js';
-import { get } from '../../runtime.js';
+import { HYDRATION_ERROR } from '../../../../constants.js';
+import { capture, flatten } from '../../reactivity/async.js';
+import { destroy_effect_children } from '../../reactivity/effects.js';
+import { active_effect, get } from '../../runtime.js';
 import {
 	hydrate_next,
 	hydrate_node,
@@ -10,7 +12,8 @@ import {
 	set_hydrating,
 	skip_nodes
 } from '../hydration.js';
-import { assign_nodes } from '../template.js';
+import { get_last_child } from '../operations.js';
+import { append, assign_nodes, comment } from '../template.js';
 
 /**
  * @param {TemplateNode} node
@@ -52,23 +55,45 @@ export function async(node, blockers = [], expressions = [], fn) {
 	if (was_hydrating) {
 		var previous_hydrate_node = hydrate_node;
 		set_hydrate_node(end);
+	} else if (/** @type {Effect} */ (active_effect).nodes === null) {
+		// A standalone async child renders in its own effect. Give its parent a
+		// stable range, and an insertion point that moves with it before it resolves.
+		var fragment = /** @type {DocumentFragment} */ (comment());
+		var anchor = /** @type {TemplateNode} */ (get_last_child(fragment));
+		append(node, fragment);
+		node = anchor;
 	}
 
 	flatten(blockers, [], expressions, (values) => {
-		if (was_hydrating) {
-			set_hydrating(true);
-			set_hydrate_node(previous_hydrate_node);
+		// get values eagerly to avoid creating blocks if they reject
+		for (const d of values) get(d);
+
+		if (!was_hydrating) {
+			fn(node, ...values);
+			return;
 		}
+
+		var restore = capture();
+		var parent = /** @type {Effect} */ (active_effect);
+		var last = parent.last;
+
+		set_hydrating(true);
+		set_hydrate_node(previous_hydrate_node);
 
 		try {
-			// get values eagerly to avoid creating blocks if they reject
-			for (const d of values) get(d);
-
 			fn(node, ...values);
+			return;
+		} catch (error) {
+			if (error !== HYDRATION_ERROR) throw error;
 		} finally {
-			if (was_hydrating) {
-				set_hydrating(false);
-			}
+			set_hydrating(false);
 		}
+
+		// `hydrate` can only recover synchronously. Undo the interrupted render
+		// and mount just this block with the original component context.
+		restore(null);
+		destroy_effect_children(parent, false, last);
+		set_hydrate_node(previous_hydrate_node);
+		fn(skip_nodes(), ...values);
 	});
 }
