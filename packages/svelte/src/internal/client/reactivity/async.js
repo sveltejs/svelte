@@ -12,7 +12,7 @@ import {
 import { current_renderer, set_renderer } from '../custom-renderer/state.js';
 import { async_mode_flag, custom_renderers_flag } from '../../flags/index.js';
 import { invoke_error_boundary } from '../error-handling.js';
-import { is_hydrating_data } from '../hydratable.js';
+import { hydrating, hydrating_data, set_hydrating_data } from '../dom/hydration.js';
 import {
 	active_effect,
 	active_reaction,
@@ -62,7 +62,7 @@ export function flatten(blockers, sync, async, fn) {
 	var pending = blockers.filter((b) => !b.settled);
 
 	if (pending.length > 0) {
-		var restore = capture(is_hydrating_data());
+		var restore = capture(hydrating || hydrating_data);
 		var decrement_pending = increment_pending();
 		var p = pending.length === 1 ? pending[0].promise : Promise.all(pending.map((b) => b.promise));
 
@@ -154,10 +154,7 @@ export function capture(hydrate_data = false) {
 		set_active_effect(previous_effect);
 		set_active_reaction(previous_reaction);
 		set_component_context(previous_component_context);
-
-		if (hydrate_data && previous_component_context) {
-			previous_component_context.h = true;
-		}
+		set_hydrating_data(hydrate_data);
 
 		if (custom_renderers_flag) {
 			set_renderer(previous_renderer);
@@ -189,7 +186,7 @@ var restored = false;
  * @returns {Promise<() => T>}
  */
 export async function save(value) {
-	var restore = capture(is_hydrating_data());
+	var restore = capture(hydrating || hydrating_data);
 	// `await` reads a thenable's `then` synchronously, which can read state (a
 	// SvelteKit remote query does), so read it while the context is still active
 	var promise = Promise.resolve(value);
@@ -320,7 +317,7 @@ export async function* for_await_track_reactivity_loss(iterable) {
 
 export function unset_context(deactivate_batch = true) {
 	restored = false;
-	if (component_context?.h) component_context.h = false;
+	set_hydrating_data(false);
 	set_active_effect(null);
 	set_active_reaction(null);
 	set_component_context(null);
@@ -372,7 +369,7 @@ class Runner {
 		// TODO this should be unnecessary! these should just be class initializers. but
 		// something somewhere (vitest?) must be doing some transpilation that breaks classes
 		this.#batch = /** @type {Batch} */ (current_batch);
-		this.#restore = capture(is_hydrating_data());
+		this.#restore = capture(hydrating || hydrating_data);
 	}
 
 	/** The batch to continue in, even if the original fork was discarded. */

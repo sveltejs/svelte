@@ -1,14 +1,8 @@
 import { async_mode_flag } from '../flags/index.js';
-import { component_context } from './context.js';
-import { hydrating } from './dom/hydration.js';
+import { hydrating, hydrating_data } from './dom/hydration.js';
 import * as w from './warnings.js';
 import * as e from './errors.js';
 import { DEV } from 'esm-env';
-
-// After an `await` we still want the server's data, but we're no longer hydrating the DOM.
-export function is_hydrating_data() {
-	return hydrating || component_context?.h;
-}
 
 /**
  * @template T
@@ -21,7 +15,7 @@ export function hydratable(key, fn) {
 		e.experimental_async_required('hydratable');
 	}
 
-	if (is_hydrating_data()) {
+	if (hydrating || hydrating_data) {
 		const store = window.__svelte?.h;
 
 		if (store?.has(key)) {

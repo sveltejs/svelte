@@ -28,8 +28,6 @@ export type ComponentContext = {
 	e: null | Array<() => void | (() => void)>;
 	/** True if initialized, i.e. pop() ran */
 	i: boolean;
-	/** Resuming a hydrating script or expression after an `await` */
-	h?: boolean;
 	/**
 	 * props — needed for legacy mode lifecycle functions, and for `createEventDispatcher`
 	 * @deprecated remove in 6.0
