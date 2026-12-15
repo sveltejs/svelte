@@ -45,8 +45,15 @@ function strip_link(message: string) {
 }
 
 const { test, run } = suite<CssTest>(async (config, cwd) => {
-	await compile_directory(cwd, 'client', { cssHash: () => 'svelte-xyz', ...config.compileOptions });
-	await compile_directory(cwd, 'server', { cssHash: () => 'svelte-xyz', ...config.compileOptions });
+	const options: CompileOptions = {
+		cssHash: () => 'svelte-xyz',
+		// Slot fixtures exercise CSS scoping across slot boundaries.
+		warningFilter: (w) =>
+			w.code !== 'slot_element_deprecated' && w.code !== 'slot_attribute_deprecated',
+		...config.compileOptions
+	};
+	await compile_directory(cwd, 'client', options);
+	await compile_directory(cwd, 'server', options);
 
 	const expected = {
 		html: try_read_file(`${cwd}/expected.html`),

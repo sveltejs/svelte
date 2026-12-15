@@ -3,6 +3,7 @@
 import * as e from '../../../errors.js';
 import * as w from '../../../warnings.js';
 import { custom_renderer } from '../../../state.js';
+import { is_component_node } from '../../nodes.js';
 import { mark_subtree_dynamic } from './shared/fragment.js';
 
 /**
@@ -14,16 +15,13 @@ export function OnDirective(node, context) {
 		e.incompatible_with_custom_renderer(node, '`on:`');
 	}
 
-	if (context.state.analysis.runes) {
-		const parent_type = context.path.at(-1)?.type;
+	const parent = context.path.at(-1);
 
-		// Don't warn on component events; these might not be under the author's control so the warning would be unactionable
-		if (parent_type === 'RegularElement' || parent_type === 'SvelteElement') {
-			w.event_directive_deprecated(node, node.name);
-		}
+	// Component events may be part of a third-party API without a callback prop equivalent.
+	if (parent && !is_component_node(parent)) {
+		w.event_directive_deprecated(node, node.name);
 	}
 
-	const parent = context.path.at(-1);
 	if (parent?.type === 'SvelteElement' || parent?.type === 'RegularElement') {
 		context.state.analysis.event_directive_node ??= node;
 	}

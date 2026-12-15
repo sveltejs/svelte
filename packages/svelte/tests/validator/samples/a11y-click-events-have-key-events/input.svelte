@@ -10,65 +10,65 @@
 
 <!-- should warn -->
 <!-- svelte-ignore a11y_no_static_element_interactions -->
-<div on:click={noop}></div>
+<div onclick={noop}></div>
 <!-- svelte-ignore a11y_no_static_element_interactions -->
-<div on:click={noop} aria-hidden="false"></div>
+<div onclick={noop} aria-hidden="false"></div>
 
 <!-- svelte-ignore a11y_no_static_element_interactions -->
-<section on:click={noop}></section>
+<section onclick={noop}></section>
 <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
-<main on:click={noop}></main>
+<main onclick={noop}></main>
 <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
-<article on:click={noop}></article>
+<article onclick={noop}></article>
 <!-- svelte-ignore a11y_no_static_element_interactions -->
-<header on:click={noop}></header>
+<header onclick={noop}></header>
 <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
-<footer on:click={noop}></footer>
+<footer onclick={noop}></footer>
 <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
-<footer on:click={noop}></footer>
+<footer onclick={noop}></footer>
 
 <!-- should not warn -->
 <div class="foo"></div>
 
-<a href="http://x.y.z" on:click={noop}>foo</a>
-<button on:click={noop}>click me</button>
-<select on:click={noop}></select>
+<a href="http://x.y.z" onclick={noop}>foo</a>
+<button onclick={noop}>click me</button>
+<select onclick={noop}></select>
 
-<input type="button" on:click={noop} />
-<input type={dynamicTypeValue} on:click={noop} />
-
-<!-- svelte-ignore a11y_no_static_element_interactions -->
-<div on:click={noop} {...props}></div>
-<!-- svelte-ignore a11y_no_static_element_interactions -->
-<div on:click={noop} on:keydown={noop}></div>
-<!-- svelte-ignore a11y_no_static_element_interactions -->
-<div on:click={noop} on:keyup={noop}></div>
-<!-- svelte-ignore a11y_no_static_element_interactions -->
-<div on:click={noop} on:keypress={noop}></div>
-<!-- svelte-ignore a11y_no_static_element_interactions -->
-<div on:click={noop} on:keydown={noop} on:keyup={noop}></div>
-<!-- svelte-ignore a11y_no_static_element_interactions -->
-<div on:click={noop} on:keyup={noop} on:keypress={noop}></div>
-<!-- svelte-ignore a11y_no_static_element_interactions -->
-<div on:click={noop} on:keypress={noop} on:keydown={noop}></div>
-<!-- svelte-ignore a11y_no_static_element_interactions -->
-<div on:click={noop} on:keydown={noop} on:keyup={noop} on:keypress={noop}></div>
-
-<input on:click={noop} type="hidden" />
+<input type="button" onclick={noop} />
+<input type={dynamicTypeValue} onclick={noop} />
 
 <!-- svelte-ignore a11y_no_static_element_interactions -->
-<div on:click={noop} aria-hidden="true"></div>
+<div onclick={noop} {...props}></div>
 <!-- svelte-ignore a11y_no_static_element_interactions -->
-<div on:click={noop} aria-hidden="true"></div>
+<div onclick={noop} onkeydown={noop}></div>
 <!-- svelte-ignore a11y_no_static_element_interactions -->
-<div on:click={noop} aria-hidden="false" on:keydown={noop}></div>
+<div onclick={noop} onkeyup={noop}></div>
 <!-- svelte-ignore a11y_no_static_element_interactions -->
-<div on:click={noop} aria-hidden={dynamicAriaHiddenValue}></div>
+<div onclick={noop} onkeypress={noop}></div>
+<!-- svelte-ignore a11y_no_static_element_interactions -->
+<div onclick={noop} onkeydown={noop} onkeyup={noop}></div>
+<!-- svelte-ignore a11y_no_static_element_interactions -->
+<div onclick={noop} onkeyup={noop} onkeypress={noop}></div>
+<!-- svelte-ignore a11y_no_static_element_interactions -->
+<div onclick={noop} onkeypress={noop} onkeydown={noop}></div>
+<!-- svelte-ignore a11y_no_static_element_interactions -->
+<div onclick={noop} onkeydown={noop} onkeyup={noop} onkeypress={noop}></div>
 
-<div on:click={noop} role="presentation"></div>
-<div on:click={noop} role="none"></div>
-<div on:click={noop} role={dynamicRole}></div>
-<div on:click={noop} role={dynamicRole}></div>
+<input onclick={noop} type="hidden" />
 
 <!-- svelte-ignore a11y_no_static_element_interactions -->
-<svelte:element this={Math.random() ? 'button' : 'div'} on:click={noop} />
+<div onclick={noop} aria-hidden="true"></div>
+<!-- svelte-ignore a11y_no_static_element_interactions -->
+<div onclick={noop} aria-hidden="true"></div>
+<!-- svelte-ignore a11y_no_static_element_interactions -->
+<div onclick={noop} aria-hidden="false" onkeydown={noop}></div>
+<!-- svelte-ignore a11y_no_static_element_interactions -->
+<div onclick={noop} aria-hidden={dynamicAriaHiddenValue}></div>
+
+<div onclick={noop} role="presentation"></div>
+<div onclick={noop} role="none"></div>
+<div onclick={noop} role={dynamicRole}></div>
+<div onclick={noop} role={dynamicRole}></div>
+
+<!-- svelte-ignore a11y_no_static_element_interactions -->
+<svelte:element this={Math.random() ? 'button' : 'div'} onclick={noop} />

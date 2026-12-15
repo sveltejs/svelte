@@ -473,7 +473,7 @@ export function analyze_component(root, source, options) {
 		}
 	}
 
-	if (runes && root.module) {
+	if (root.module) {
 		const context = root.module.attributes.find((attribute) => attribute.name === 'context');
 		if (context) {
 			w.script_context_deprecated(context);
@@ -715,7 +715,7 @@ export function analyze_component(root, source, options) {
 
 	if (root.options) {
 		for (const attribute of root.options.attributes) {
-			if (attribute.name === 'accessors' && analysis.runes) {
+			if (attribute.name === 'accessors') {
 				w.options_deprecated_accessors(attribute);
 			}
 
@@ -723,7 +723,7 @@ export function analyze_component(root, source, options) {
 				w.options_missing_custom_element(attribute);
 			}
 
-			if (attribute.name === 'immutable' && analysis.runes) {
+			if (attribute.name === 'immutable') {
 				w.options_deprecated_immutable(attribute);
 			}
 		}
@@ -870,6 +870,12 @@ export function analyze_component(root, source, options) {
 					analysis.css.has_global = true;
 				}
 			}
+		}
+	}
+
+	if (!analysis.custom_element) {
+		for (const { node } of module.scope.references.get('$$slots') ?? []) {
+			w.slots_deprecated(node);
 		}
 	}
 

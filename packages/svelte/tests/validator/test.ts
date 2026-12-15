@@ -138,6 +138,59 @@ it('does not warn if options.name begins with non-alphabetic character', () => {
 	assert.deepEqual(warnings, []);
 });
 
+it.each([undefined, true])('warns about legacy syntax with runes: %s', (runes) => {
+	const cases = [
+		['<script context="module"></script>', 'script_context_deprecated'],
+		['<svelte:options accessors />', 'options_deprecated_accessors'],
+		['<svelte:options immutable />', 'options_deprecated_immutable'],
+		['<button on:click={fn}>click</button>', 'event_directive_deprecated'],
+		['<svelte:element this={tag} on:input={fn} />', 'event_directive_deprecated'],
+		['<svelte:window on:resize={fn} />', 'event_directive_deprecated'],
+		['<svelte:document on:click={fn} />', 'event_directive_deprecated'],
+		['<svelte:body on:mouseenter={fn} />', 'event_directive_deprecated'],
+		['<svelte:component this={Widget} />', 'svelte_component_deprecated'],
+		['{#if ok}<svelte:self />{/if}', 'svelte_self_deprecated'],
+		['<slot />', 'slot_element_deprecated'],
+		['{$$slots.header}', 'slots_deprecated'],
+		['<Widget let:x let:y>{x}{y}</Widget>', 'let_directive_deprecated'],
+		['<Widget><h1 slot="title">Title</h1></Widget>', 'slot_attribute_deprecated'],
+		[
+			'<Widget><svelte:fragment slot="item" let:x>{x}</svelte:fragment></Widget>',
+			'svelte_fragment_deprecated'
+		],
+		['{@debug value}', 'debug_tag_deprecated']
+	];
+
+	for (const [source, code] of cases) {
+		const { warnings } = compile(source, { generate: false, runes });
+		assert.deepEqual(
+			warnings.map((w) => w.code),
+			[code],
+			source
+		);
+	}
+});
+
+it.each([undefined, true])(
+	'preserves component event and native slot interop with runes: %s',
+	(runes) => {
+		const { warnings } = compile(
+			`<Widget on:change={fn} /><Widget slot="prop" />
+			<custom-element><p slot="title">Title</p></custom-element>
+			{#if $$slots.item}<slot name="item" />{/if}`,
+			{ generate: false, runes, customElement: true }
+		);
+		assert.deepEqual(warnings, []);
+	}
+);
+
+it('only warns about references to the implicit $$slots object', () => {
+	const { warnings } = compile('<script>function get($$slots) { return $$slots; }</script>', {
+		generate: false
+	});
+	assert.deepEqual(warnings, []);
+});
+
 it('errors if namespace is provided but unrecognised', () => {
 	assert.throws(() => {
 		compile('<div></div>', {

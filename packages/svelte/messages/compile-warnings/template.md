@@ -30,6 +30,12 @@
 
 > `<%name%>` will be treated as an HTML element unless it begins with a capital letter
 
+## debug_tag_deprecated
+
+> `{@debug ...}` is deprecated. Use `{$inspect(...)}` in runes mode instead
+
+See [inspecting values in templates]($inspect#In-templates).
+
 ## element_implicitly_closed
 
 > This element is implicitly closed by the following `%tag%`, which can cause an unexpected DOM structure. Add an explicit `%closing%` to avoid surprises.
@@ -83,6 +89,12 @@ In a future version of Svelte, self-closing tags may be upgraded from a warning 
 
 See [the migration guide](v5-migration-guide#Event-changes) for more info.
 
+## let_directive_deprecated
+
+> `let:` directives are deprecated. Use snippet parameters instead
+
+See [the migration guide](v5-migration-guide#Snippets-instead-of-slots-Passing-data-back-up) for more info.
+
 ## node_invalid_placement_ssr
 
 > %message%. When rendering this component on the server, the resulting HTML will be modified by the browser (by moving, removing, or inserting elements), likely resulting in a `hydration_mismatch` warning
@@ -109,34 +121,46 @@ This code will work when the component is rendered on the client (which is why t
 
 > Unrecognised attribute — should be one of `generics`, `lang` or `module`. If this exists for a preprocessor, ensure that the preprocessor removes it
 
+## slot_attribute_deprecated
+
+> Using the `slot` attribute to pass content to a component is deprecated. Use a `{#snippet ...}` block instead
+
+See [the migration guide](v5-migration-guide#Snippets-instead-of-slots) for more info. This does not apply to native slots in custom elements.
+
 ## slot_element_deprecated
 
 > Using `<slot>` to render parent content is deprecated. Use `{@render ...}` tags instead
 
 See [the migration guide](v5-migration-guide#Snippets-instead-of-slots) for more info.
 
+## slots_deprecated
+
+> `$$slots` is deprecated. Check whether the corresponding snippet prop was provided instead
+
+The default slot corresponds to the `children` prop. See [the migration guide](v5-migration-guide#Snippets-instead-of-slots) for more info.
+
 ## svelte_component_deprecated
 
-> `<svelte:component>` is deprecated in runes mode — components are dynamic by default
+> `<svelte:component>` is deprecated — components are dynamic by default in runes mode
 
 In previous versions of Svelte, the component constructor was fixed when the component was rendered. In other words, if you wanted `<X>` to re-render when `X` changed, you would either have to use `<svelte:component this={X}>` or put the component inside a `{#key X}...{/key}` block.
 
-In Svelte 5 this is no longer true — if `X` changes, `<X>` re-renders.
+In runes mode this is no longer true — if `X` changes, `<X>` re-renders. If you rely on this behaviour, migrate the component to runes mode before removing `<svelte:component>`.
 
 In some cases `<object.property>` syntax can be used as a replacement; a lowercased variable with property access is recognized as a component in Svelte 5.
 
-For complex component resolution logic, an intermediary, capitalized variable may be necessary. E.g. in places where `@const` can be used:
+For more complex expressions, use a [declaration tag](declaration-tags) to create a derived value:
 
 <!-- prettier-ignore -->
 ```svelte
 {#each items as item}
 	---<svelte:component this={item.condition ? Y : Z} />---
-	+++{@const Component = item.condition ? Y : Z}+++
+	+++{const Component = $derived(item.condition ? Y : Z)}+++
 	+++<Component />+++
 {/each}
 ```
 
-A derived value may be used in other contexts:
+You can also declare the derived value in your `<script>`:
 
 <!-- prettier-ignore -->
 ```svelte
@@ -153,6 +177,12 @@ A derived value may be used in other contexts:
 ## svelte_element_invalid_this
 
 > `this` should be an `{expression}`. Using a string attribute value will cause an error in future versions of Svelte
+
+## svelte_fragment_deprecated
+
+> `<svelte:fragment>` is deprecated. Use a `{#snippet ...}` block instead
+
+See [the migration guide](v5-migration-guide#Snippets-instead-of-slots) for more info.
 
 ## svelte_self_deprecated
 

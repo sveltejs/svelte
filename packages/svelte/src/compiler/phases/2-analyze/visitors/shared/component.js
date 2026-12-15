@@ -103,7 +103,7 @@ export function visit_component(node, context) {
 			validate_attribute_name(attribute);
 
 			if (attribute.name === 'slot') {
-				validate_slot_attribute(context, attribute, true);
+				validate_slot_attribute(context, attribute, node);
 			}
 		}
 

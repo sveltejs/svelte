@@ -10,7 +10,7 @@ import { mark_subtree_dynamic } from './shared/fragment.js';
  * @param {Context} context
  */
 export function SlotElement(node, context) {
-	if (context.state.analysis.runes && !context.state.analysis.custom_element) {
+	if (!context.state.analysis.custom_element) {
 		w.slot_element_deprecated(node);
 	}
 

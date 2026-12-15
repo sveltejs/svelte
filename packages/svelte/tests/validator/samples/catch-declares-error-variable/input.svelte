@@ -2,7 +2,7 @@
 	let value = null;
 </script>
 
-<button on:click={event => {
+<button onclick={event => {
 	try {
 		throw new Error('foo');
 	} catch (error) {

@@ -110,15 +110,20 @@ export const codes = [
 	'bind_invalid_each_rest',
 	'block_empty',
 	'component_name_lowercase',
+	'debug_tag_deprecated',
 	'element_implicitly_closed',
 	'element_invalid_self_closing_tag',
 	'event_directive_deprecated',
+	'let_directive_deprecated',
 	'node_invalid_placement_ssr',
 	'script_context_deprecated',
 	'script_unknown_attribute',
+	'slot_attribute_deprecated',
 	'slot_element_deprecated',
+	'slots_deprecated',
 	'svelte_component_deprecated',
 	'svelte_element_invalid_this',
+	'svelte_fragment_deprecated',
 	'svelte_self_deprecated'
 ];
 
@@ -759,6 +764,14 @@ export function component_name_lowercase(node, name) {
 }
 
 /**
+ * `{@debug ...}` is deprecated. Use `{$inspect(...)}` in runes mode instead
+ * @param {null | NodeLike} node
+ */
+export function debug_tag_deprecated(node) {
+	w(node, 'debug_tag_deprecated', `\`{@debug ...}\` is deprecated. Use \`{$inspect(...)}\` in runes mode instead\nhttps://svelte.dev/e/debug_tag_deprecated`);
+}
+
+/**
  * This element is implicitly closed by the following `%tag%`, which can cause an unexpected DOM structure. Add an explicit `%closing%` to avoid surprises.
  * @param {null | NodeLike} node
  * @param {string} tag
@@ -787,6 +800,14 @@ export function event_directive_deprecated(node, name) {
 }
 
 /**
+ * `let:` directives are deprecated. Use snippet parameters instead
+ * @param {null | NodeLike} node
+ */
+export function let_directive_deprecated(node) {
+	w(node, 'let_directive_deprecated', `\`let:\` directives are deprecated. Use snippet parameters instead\nhttps://svelte.dev/e/let_directive_deprecated`);
+}
+
+/**
  * %message%. When rendering this component on the server, the resulting HTML will be modified by the browser (by moving, removing, or inserting elements), likely resulting in a `hydration_mismatch` warning
  * @param {null | NodeLike} node
  * @param {string} message
@@ -812,6 +833,14 @@ export function script_unknown_attribute(node) {
 }
 
 /**
+ * Using the `slot` attribute to pass content to a component is deprecated. Use a `{#snippet ...}` block instead
+ * @param {null | NodeLike} node
+ */
+export function slot_attribute_deprecated(node) {
+	w(node, 'slot_attribute_deprecated', `Using the \`slot\` attribute to pass content to a component is deprecated. Use a \`{#snippet ...}\` block instead\nhttps://svelte.dev/e/slot_attribute_deprecated`);
+}
+
+/**
  * Using `<slot>` to render parent content is deprecated. Use `{@render ...}` tags instead
  * @param {null | NodeLike} node
  */
@@ -820,11 +849,19 @@ export function slot_element_deprecated(node) {
 }
 
 /**
- * `<svelte:component>` is deprecated in runes mode — components are dynamic by default
+ * `$$slots` is deprecated. Check whether the corresponding snippet prop was provided instead
+ * @param {null | NodeLike} node
+ */
+export function slots_deprecated(node) {
+	w(node, 'slots_deprecated', `\`$$slots\` is deprecated. Check whether the corresponding snippet prop was provided instead\nhttps://svelte.dev/e/slots_deprecated`);
+}
+
+/**
+ * `<svelte:component>` is deprecated — components are dynamic by default in runes mode
  * @param {null | NodeLike} node
  */
 export function svelte_component_deprecated(node) {
-	w(node, 'svelte_component_deprecated', `\`<svelte:component>\` is deprecated in runes mode — components are dynamic by default\nhttps://svelte.dev/e/svelte_component_deprecated`);
+	w(node, 'svelte_component_deprecated', `\`<svelte:component>\` is deprecated — components are dynamic by default in runes mode\nhttps://svelte.dev/e/svelte_component_deprecated`);
 }
 
 /**
@@ -833,6 +870,14 @@ export function svelte_component_deprecated(node) {
  */
 export function svelte_element_invalid_this(node) {
 	w(node, 'svelte_element_invalid_this', `\`this\` should be an \`{expression}\`. Using a string attribute value will cause an error in future versions of Svelte\nhttps://svelte.dev/e/svelte_element_invalid_this`);
+}
+
+/**
+ * `<svelte:fragment>` is deprecated. Use a `{#snippet ...}` block instead
+ * @param {null | NodeLike} node
+ */
+export function svelte_fragment_deprecated(node) {
+	w(node, 'svelte_fragment_deprecated', `\`<svelte:fragment>\` is deprecated. Use a \`{#snippet ...}\` block instead\nhttps://svelte.dev/e/svelte_fragment_deprecated`);
 }
 
 /**
