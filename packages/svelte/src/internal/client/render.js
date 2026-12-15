@@ -18,7 +18,14 @@ import { HYDRATION_END, HYDRATION_ERROR, HYDRATION_START } from '../../constants
 import { active_effect } from './runtime.js';
 import { push, pop, component_context, mark_as_component } from './context.js';
 import { component_root } from './reactivity/effects.js';
-import { hydrate_node, hydrating, set_hydrate_node, set_hydrating } from './dom/hydration.js';
+import {
+	hydrate_node,
+	hydrating,
+	hydrating_data,
+	set_hydrate_node,
+	set_hydrating,
+	set_hydrating_data
+} from './dom/hydration.js';
 import { listen_to_delegated_events } from './dom/elements/events.js';
 import * as w from './warnings.js';
 import * as e from './errors.js';
@@ -170,17 +177,19 @@ export function hydrate(component, options) {
  * @returns {Exports}
  */
 function _mount(Component, options) {
-	if (custom_renderers_flag && options.renderer) {
-		var previous_renderer = push_renderer(options.renderer);
+	var previous_renderer =
+		custom_renderers_flag && options.renderer ? push_renderer(options.renderer) : undefined;
 
-		try {
-			return _mount_inner(Component, options);
-		} finally {
-			pop_renderer(previous_renderer);
-		}
+	// A new root doesn't inherit data hydration from the script that mounted it.
+	var was_hydrating_data = hydrating_data;
+	set_hydrating_data(false);
+
+	try {
+		return _mount_inner(Component, options);
+	} finally {
+		set_hydrating_data(was_hydrating_data);
+		if (custom_renderers_flag && previous_renderer !== undefined) pop_renderer(previous_renderer);
 	}
-
-	return _mount_inner(Component, options);
 }
 
 /**
