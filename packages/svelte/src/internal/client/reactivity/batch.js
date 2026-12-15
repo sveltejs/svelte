@@ -1703,7 +1703,7 @@ export class Batch {
 		this.records = null;
 		for (const [reaction, record] of records) {
 			if ((reaction.f & DERIVED) !== 0) {
-				// Leave edge pruning to the next global run.
+				// Dropped runs leave edge pruning to the next global run.
 				if (commit) keep_committed_run(/** @type {Derived} */ (reaction), records);
 			} else if ((reaction.f & DESTROYED) === 0) {
 				// Keep a newer committed async run instead of promoting an outdated record.
@@ -2091,6 +2091,7 @@ function keep_committed_run(derived, records) {
 	// Let the next read validate them, even if this derived is connected.
 	promote_record(derived, record);
 	set_signal_status(derived, MAYBE_DIRTY);
+	prune_edges(derived);
 }
 
 /**
