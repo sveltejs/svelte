@@ -3,17 +3,9 @@
 import { DEV } from 'esm-env';
 import { FILENAME, HYDRATION_ERROR } from '../../constants.js';
 import { is_firefox } from './dom/operations.js';
-import {
-	BOUNDARY_EFFECT,
-	REACTION_RAN,
-	EFFECT,
-	DESTROYED,
-	DESTROYING,
-	DERIVED
-} from './constants.js';
+import { BOUNDARY_EFFECT, REACTION_RAN, EFFECT, DESTROYED, DESTROYING } from './constants.js';
 import { define_property, get_descriptor } from '../shared/utils.js';
-import { active_effect, active_reaction } from './runtime.js';
-import { is_checking_eager_effect } from './reactivity/sources.js';
+import { active_effect } from './runtime.js';
 
 const adjustments = new WeakMap();
 
@@ -23,12 +15,8 @@ const adjustments = new WeakMap();
 export function handle_error(error) {
 	var effect = active_effect;
 
-	// Unowned deriveds and speculative eager dirty checks defer errors until a reader
-	// needs the value. The regular render may destroy an eager reader before then.
-	if (
-		effect === null ||
-		(is_checking_eager_effect && active_reaction !== null && (active_reaction.f & DERIVED) !== 0)
-	) {
+	// for unowned deriveds, don't throw until we read the value (the error becomes their value)
+	if (effect === null) {
 		return error;
 	}
 

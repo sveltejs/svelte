@@ -2,4 +2,4 @@
 'svelte': patch
 ---
 
-fix: defer transient eager dirty-check errors until rendering
+fix: avoid evaluating `$state.eager` dependencies in branches that are being removed
