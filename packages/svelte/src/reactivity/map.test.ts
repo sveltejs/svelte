@@ -1,5 +1,12 @@
-import { render_effect, effect_root } from '../internal/client/reactivity/effects.js';
-import { flushSync } from '../index-client.js';
+import { derived } from '../internal/client/reactivity/deriveds.js';
+import { eager_effect, render_effect, effect_root } from '../internal/client/reactivity/effects.js';
+import { get } from '../internal/client/runtime.js';
+import { proxy } from '../internal/client/proxy.js';
+import {
+	defer_eager_effects,
+	flush_deferred_eager_effects
+} from '../internal/client/reactivity/sources.js';
+import { flushSync, untrack } from '../index-client.js';
 import { SvelteMap } from './map.js';
 import { assert, test } from 'vitest';
 
@@ -385,4 +392,385 @@ test('not invoking reactivity when value is not in the map after changes', () =>
 
 test('Map.instanceOf', () => {
 	assert.equal(new SvelteMap() instanceof Map, true);
+});
+
+test('map.keys() is not notified when an existing unread key is set to a new value', () => {
+	const map = new SvelteMap([
+		[1, 'a'],
+		[2, 'b']
+	]);
+
+	const log: any = [];
+
+	const cleanup = effect_root(() => {
+		render_effect(() => {
+			log.push(Array.from(map.keys()));
+		});
+	});
+
+	flushSync(() => {
+		map.set(1, 'c');
+	});
+
+	flushSync(() => {
+		map.set(1, 'd');
+	});
+
+	flushSync(() => {
+		map.set(3, 'e');
+	});
+
+	assert.deepEqual(log, [
+		[1, 2],
+		[1, 2, 3]
+	]);
+
+	cleanup();
+});
+
+test('map.keys() is not notified when updating keys added via set() or read individually', () => {
+	const map = new SvelteMap<number, string>();
+	map.set(1, 'a');
+	map.set(2, 'x');
+
+	const keys_log: number[][] = [];
+	const value_log: Array<string | undefined> = [];
+
+	const cleanup = effect_root(() => {
+		render_effect(() => {
+			keys_log.push(Array.from(map.keys()));
+		});
+
+		render_effect(() => {
+			value_log.push(map.get(2));
+		});
+	});
+
+	// update unread key that was added via set() before tracking
+	flushSync(() => {
+		map.set(1, 'b');
+	});
+
+	// update key 2 which has an individual get(2) subscriber
+	flushSync(() => {
+		map.set(2, 'y');
+	});
+
+	// add key 3 (notifies keys())
+	flushSync(() => {
+		map.set(3, 'z');
+	});
+
+	// update unread key 3 added via set() after tracking
+	flushSync(() => {
+		map.set(3, 'w');
+	});
+
+	assert.deepEqual(keys_log, [
+		[1, 2],
+		[1, 2, 3]
+	]);
+	assert.deepEqual(value_log, ['x', 'y']);
+
+	cleanup();
+});
+
+test('derived that misses get() and inserts inside untrack still updates on later set()', () => {
+	const map = new SvelteMap<number, string>();
+	const log: string[] = [];
+
+	const d = derived(() => {
+		const value = map.get(1);
+		if (!value) {
+			untrack(() => {
+				map.set(1, 'pending');
+			});
+			return 'pending';
+		}
+		return value;
+	});
+
+	const cleanup = effect_root(() => {
+		render_effect(() => {
+			log.push(get(d));
+		});
+	});
+
+	flushSync(() => {
+		map.set(1, 'ready');
+	});
+
+	assert.deepEqual(log, ['pending', 'ready']);
+
+	cleanup();
+});
+
+test('value iteration before an untracked insertion updates on later set()', () => {
+	const map = new SvelteMap<number, string>();
+	const log: string[][] = [];
+	const d = derived(() => {
+		const values = [...map.values()];
+		if (!values.length) untrack(() => map.set(1, 'pending'));
+		return values.length ? values : ['pending'];
+	});
+
+	const cleanup = effect_root(() => {
+		render_effect(() => {
+			log.push(get(d));
+		});
+	});
+
+	flushSync(() => map.set(1, 'ready'));
+	assert.deepEqual(log, [['pending'], ['ready']]);
+	cleanup();
+});
+
+test('disconnected derived that inserts a missing key inside untrack updates on later set()', () => {
+	const map = new SvelteMap<number, string>();
+	const d = derived(() => {
+		const value = map.get(1);
+		if (!value) untrack(() => map.set(1, 'pending'));
+		return value ?? 'pending';
+	});
+
+	assert.equal(get(d), 'pending');
+	flushSync(() => map.set(1, 'ready'));
+	assert.equal(get(d), 'ready');
+});
+
+test('eager effects reading an individual key and entries fire once per value update', () => {
+	const map = new SvelteMap([[1, 'a']]);
+	const log: Array<[string | undefined, Array<[number, string]>]> = [];
+
+	const cleanup = effect_root(() => {
+		eager_effect(() => {
+			log.push([map.get(1), [...map.entries()]]);
+		});
+	});
+
+	map.set(1, 'b');
+	map.set(1, 'b');
+
+	assert.deepEqual(log, [
+		['a', [[1, 'a']]],
+		['b', [[1, 'b']]]
+	]);
+
+	cleanup();
+});
+
+test('eager effects reading keys and cached values observe atomic mutations', () => {
+	const map = new SvelteMap<number, string>();
+	const values = derived(() => [...map.values()]);
+	const log: Array<[number[], string[], string | undefined, boolean, number]> = [];
+
+	const cleanup = effect_root(() => {
+		eager_effect(() => {
+			log.push([[...map.keys()], get(values), map.get(1), map.has(1), map.size]);
+		});
+	});
+
+	map.set(1, 'a');
+	map.set(2, 'b');
+	map.set(1, 'a2');
+	map.delete(1);
+	map.delete(1);
+	map.set(3, 'c');
+	map.set(1, 'a3');
+	map.clear();
+	map.clear();
+	map.set(1, 'a4');
+	map.set(1, 'a5');
+
+	assert.deepEqual(log, [
+		[[], [], undefined, false, 0],
+		[[1], ['a'], 'a', true, 1],
+		[[1, 2], ['a', 'b'], 'a', true, 2],
+		[[1, 2], ['a2', 'b'], 'a2', true, 2],
+		[[2], ['b'], undefined, false, 1],
+		[[2, 3], ['b', 'c'], undefined, false, 2],
+		[[2, 3, 1], ['b', 'c', 'a3'], 'a3', true, 3],
+		[[], [], undefined, false, 0],
+		[[1], ['a4'], 'a4', true, 1],
+		[[1], ['a5'], 'a5', true, 1]
+	]);
+
+	cleanup();
+});
+
+test.each(['set', 'delete', 'clear'] as const)(
+	'map.%s() preserves an enclosing eager-effect deferral',
+	(method) => {
+		const map = new SvelteMap([[1, 'a']]);
+		const log: string[][] = [];
+
+		const cleanup = effect_root(() => {
+			eager_effect(() => {
+				log.push([...map.values()]);
+			});
+		});
+
+		defer_eager_effects();
+
+		try {
+			if (method === 'set') {
+				map.set(1, 'b');
+			} else if (method === 'delete') {
+				map.delete(1);
+			} else {
+				map.clear();
+			}
+
+			assert.deepEqual(log, [['a']]);
+		} finally {
+			flush_deferred_eager_effects();
+			cleanup();
+		}
+
+		assert.deepEqual(log, [['a'], method === 'set' ? ['b'] : []]);
+	}
+);
+
+for (const throws of [false, true]) {
+	test.each(['set', 'delete', 'clear'] as const)(
+		`map.%s() preserves an enclosing array mutation's deferral (throws: ${throws})`,
+		(method) => {
+			const map = new SvelteMap([[1, 'a']]);
+			const array = proxy([3, 1, 2]);
+			const log: Array<[number[], string[]]> = [];
+
+			const cleanup = effect_root(() => {
+				eager_effect(() => {
+					log.push([[...array], [...map.values()]]);
+				});
+			});
+
+			const sort = () => {
+				array.sort((a, b) => {
+					if (method === 'set') {
+						map.set(1, 'b');
+					} else if (method === 'delete') {
+						map.delete(1);
+					} else {
+						map.clear();
+					}
+
+					assert.deepEqual(log, [[[3, 1, 2], ['a']]]);
+					if (throws) throw new Error('boom');
+					return a - b;
+				});
+			};
+
+			try {
+				if (throws) assert.throws(sort, /boom/);
+				else sort();
+
+				const values = throws ? [3, 1, 2] : [1, 2, 3];
+				const entries = method === 'set' ? ['b'] : [];
+				const expected = [
+					[[3, 1, 2], ['a']],
+					[values, entries]
+				];
+				assert.deepEqual(log, expected);
+
+				// Both the map and array must have released their own deferral level.
+				map.set(2, 'c');
+				assert.deepEqual(log, [...expected, [values, [...entries, 'c']]]);
+			} finally {
+				cleanup();
+			}
+		}
+	);
+}
+
+test('map.keys() updates when a batch changes keys without changing the final size', () => {
+	const map = new SvelteMap<number, string | undefined>([
+		[1, 'a'],
+		[2, 'b']
+	]);
+	const keys = derived(() => [...map.keys()]);
+	const direct_log: number[][] = [];
+	const derived_log: number[][] = [];
+
+	const cleanup = effect_root(() => {
+		render_effect(() => {
+			direct_log.push([...map.keys()]);
+		});
+		render_effect(() => {
+			derived_log.push(get(keys));
+		});
+	});
+
+	flushSync(() => {
+		map.delete(1);
+		map.set(3, 'c');
+	});
+
+	flushSync(() => {
+		map.delete(2);
+		map.set(2, 'b');
+	});
+
+	flushSync(() => {
+		map.clear();
+		map.set(4, 'd');
+		map.set(5, 'e');
+	});
+
+	flushSync(() => {
+		map.set(4, 'D');
+		map.delete(99);
+	});
+
+	flushSync(() => map.clear());
+	flushSync(() => map.set(6, undefined));
+
+	const expected = [[1, 2], [2, 3], [3, 2], [4, 5], [], [6]];
+	assert.deepEqual(direct_log, expected);
+	assert.deepEqual(derived_log, expected);
+
+	cleanup();
+});
+
+test('eager_effect iterating entries fires once per SvelteMap mutation', () => {
+	const map = new SvelteMap<number, string>();
+	const log: Array<Array<[number, string]>> = [];
+
+	const cleanup = effect_root(() => {
+		render_effect(() => {
+			map.get(99);
+		});
+
+		eager_effect(() => {
+			log.push([...map.entries()]);
+		});
+	});
+
+	map.set(1, 'a');
+	map.set(2, 'b');
+	map.set(1, 'a2');
+	map.delete(1);
+	map.set(3, 'c');
+	map.clear();
+
+	assert.deepEqual(log, [
+		[],
+		[[1, 'a']],
+		[
+			[1, 'a'],
+			[2, 'b']
+		],
+		[
+			[1, 'a2'],
+			[2, 'b']
+		],
+		[[2, 'b']],
+		[
+			[2, 'b'],
+			[3, 'c']
+		],
+		[]
+	]);
+
+	cleanup();
 });
