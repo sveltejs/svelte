@@ -10,8 +10,8 @@ import {
 	node_type,
 	get_node_value
 } from '../operations.js';
-import { block, branch } from '../../reactivity/effects.js';
-import { COMMENT_NODE, HEAD_EFFECT } from '#client/constants';
+import { block, branch, remove_effect_dom } from '../../reactivity/effects.js';
+import { COMMENT_NODE } from '#client/constants';
 
 /**
  * @param {string} hash
@@ -60,7 +60,6 @@ export function head(hash, render_fn) {
 	try {
 		block(() => {
 			var e = branch(() => render_fn(anchor));
-			e.f |= HEAD_EFFECT;
 
 			if (!hydrating) {
 				if (e.nodes === null) {
@@ -68,6 +67,13 @@ export function head(hash, render_fn) {
 				} else {
 					e.nodes.end = anchor;
 				}
+			}
+
+			const nodes = e.nodes;
+			if (nodes) {
+				return () => {
+					remove_effect_dom(nodes.start, /** @type {TemplateNode} */(nodes.end));
+				};
 			}
 		});
 	} finally {

@@ -29,7 +29,6 @@ import {
 	DERIVED,
 	CLEAN,
 	EAGER_EFFECT,
-	HEAD_EFFECT,
 	MAYBE_DIRTY,
 	EFFECT_PRESERVED,
 	ASYNC,
@@ -560,7 +559,7 @@ export function destroy_effect(effect, remove_dom = true) {
 
 	try {
 		if (
-			(remove_dom || (effect.f & HEAD_EFFECT) !== 0) &&
+			remove_dom &&
 			effect.nodes !== null &&
 			effect.nodes.end !== null
 		) {
