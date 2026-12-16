@@ -35,13 +35,15 @@ it('preserves the AST shapes for omitted and explicit options', () => {
 	const source = '<p>Hello</p>';
 	const implicit = parse(source);
 	const legacy = parse(source, { modern: false, filename: 'App.svelte' });
-	const options: ParseOptions = { loose: true };
-	const modern = parse(source, { ...options, modern: true });
+	const options = { modern: true, loose: true } satisfies ParseOptions;
+	const modern = parse(source, options);
 
 	expectTypeOf(implicit).toEqualTypeOf<Record<string, any>>();
 	expectTypeOf(legacy).toEqualTypeOf<Record<string, any>>();
 	expectTypeOf(modern).toEqualTypeOf<AST.Root>();
 
+	const parse_template = parse.bind(null, source);
+	assert.deepEqual(parse_template(options), modern);
 	assert.deepEqual(implicit, legacy);
 	assert.deepEqual(compile(source, {}).ast, legacy);
 	assert.deepEqual(compile(source, { modernAst: false }).ast, legacy);

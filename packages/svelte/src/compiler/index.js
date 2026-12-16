@@ -154,12 +154,12 @@ export function compileModule(source, options) {
  *
  * @overload
  * @param {string} source
- * @param {ParseOptions & { modern?: false }} [options]
+ * @param {ParseOptions} [options]
  * @returns {Record<string, any>}
  */
 /**
  * @param {string} source
- * @param {ParseOptions & { modern?: boolean }} [options]
+ * @param {ParseOptions} [options]
  * @returns {AST.Root | LegacyRoot}
  */
 export function parse(source, { modern, loose } = {}) {

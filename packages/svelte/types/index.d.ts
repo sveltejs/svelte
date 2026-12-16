@@ -957,9 +957,7 @@ declare module 'svelte/compiler' {
 	 * `modern` will default to `true` in Svelte 6 and the option will be removed in Svelte 7.
 	 *
 	 * */
-	export function parse(source: string, options?: (ParseOptions & {
-		modern?: false;
-	}) | undefined): Record<string, any>;
+	export function parse(source: string, options?: ParseOptions | undefined): Record<string, any>;
 	/**
 	 * The parseCss function parses a CSS stylesheet, returning its abstract syntax tree.
 	 *
@@ -1097,6 +1095,13 @@ declare module 'svelte/compiler' {
 		 * @since 5.13.0
 		 */
 		loose?: boolean;
+		/**
+		 * If `true`, returns the modern version of the AST. The legacy AST (`false`) is deprecated.
+		 * Will become `true` by default in Svelte 6, and the option will be removed in Svelte 7.
+		 *
+		 * @default false
+		 */
+		modern?: boolean;
 	}
 
 	export interface CompileOptions extends ModuleCompileOptions {
