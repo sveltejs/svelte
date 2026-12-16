@@ -11,6 +11,7 @@ import * as w from '../../warnings.js';
 import {
 	extract_identifiers,
 	has_await_expression,
+	is_primitive,
 	object,
 	unwrap_pattern
 } from '../../utils/ast.js';
@@ -988,13 +989,23 @@ export function analyze_component(root, source, options) {
  * @returns {void}
  */
 function calculate_blockers(instance, analysis) {
+	/** @param {Binding} binding */
+	function is_primitive_const(binding) {
+		return (
+			binding.declaration_kind === 'const' &&
+			binding.initial !== null &&
+			is_primitive(binding.initial)
+		);
+	}
+
 	/**
 	 * @param {ESTree.Node} expression
 	 * @param {Scope} scope
 	 * @param {Set<Binding>} touched
 	 * @param {Set<ESTree.Node>} seen
+	 * @param {((binding: Binding) => void) | undefined} [on_touch]
 	 */
-	const touch = (expression, scope, touched, seen) => {
+	const touch = (expression, scope, touched, seen, on_touch) => {
 		if (seen.has(expression)) return;
 		seen.add(expression);
 
@@ -1018,8 +1029,21 @@ function calculate_blockers(instance, analysis) {
 						if (binding) {
 							touched.add(binding);
 
-							for (const { value, scope } of binding.touches) {
-								touch(value, scope, touched, seen);
+							// A top-level primitive constant doesn't alias anything in its initializer.
+							// Function-local initializers still run when the function is called.
+							if (
+								binding.scope.function_depth <= instance.scope.function_depth &&
+								is_primitive_const(binding)
+							) {
+								return;
+							}
+
+							if (on_touch) {
+								on_touch(binding);
+							} else {
+								for (const { value, scope } of binding.touches) {
+									touch(value, scope, touched, seen);
+								}
 							}
 						}
 					}
@@ -1033,8 +1057,9 @@ function calculate_blockers(instance, analysis) {
 	 * @param {Set<Binding>} reads
 	 * @param {Set<Binding>} writes
 	 * @param {Scope} scope
+	 * @param {((binding: Binding) => void) | undefined} [on_touch]
 	 */
-	const trace_references = (node, reads, writes, scope) => {
+	const trace_references = (node, reads, writes, scope, on_touch) => {
 		/**
 		 * @param {ESTree.Pattern} node
 		 * @param {Scope} scope
@@ -1087,7 +1112,7 @@ function calculate_blockers(instance, analysis) {
 					const rune = get_rune(node, context.state.scope);
 					if (rune === '$effect') return;
 
-					touch(node, context.state.scope, writes, writes_seen);
+					touch(node, context.state.scope, writes, writes_seen, on_touch);
 				},
 				Identifier(node, context) {
 					const parent = /** @type {ESTree.Node} */ (context.path.at(-1));
@@ -1103,7 +1128,7 @@ function calculate_blockers(instance, analysis) {
 					// might be called immediately, so we have to touch all references within it. Example:
 					// function foo() { return () => blocker; } foo(); // blocker is touched
 					if (node.argument) {
-						touch(node.argument, context.state.scope, reads, reads_seen);
+						touch(node.argument, context.state.scope, reads, reads_seen, on_touch);
 					}
 				},
 				// don't look inside functions until they are called
@@ -1157,7 +1182,9 @@ function calculate_blockers(instance, analysis) {
 		);
 
 		for (const binding of writes) {
-			binding.blocker = blocker;
+			// Passing a primitive constant to a call cannot mutate it. Keep any
+			// blocker from its own declaration, but don't wait for the call.
+			if (!is_primitive_const(binding)) binding.blocker = blocker;
 		}
 
 		if (node.type === 'VariableDeclarator') {
@@ -1258,16 +1285,72 @@ function calculate_blockers(instance, analysis) {
 		return left.value >= right.value ? a : b;
 	}
 
-	// Trace store subscriptions first so functions and deriveds reading `$store`
-	// inherit the store's blocker.
+	/** @typedef {Pick<Binding, 'blocker'>} Dependency */
+
+	/** @type {Map<Dependency, Set<Dependency>>} */
+	const dependents = new Map();
+
+	/** @type {Set<Dependency>} */
+	const pending = new Set();
+
+	/**
+	 * @param {Dependency} binding
+	 * @param {Dependency} dependency
+	 */
+	function add_dependency(binding, dependency) {
+		if (binding === dependency) return;
+
+		const list = dependents.get(dependency) ?? new Set();
+		list.add(binding);
+		dependents.set(dependency, list);
+		if (dependency.blocker) pending.add(dependency);
+	}
+
+	// Keep reads and touches separate: reading an alias only waits for its value,
+	// whereas calling it also touches its initializers and reassignments. Share
+	// those expressions instead of retaining their transitive closure per caller.
+	/** @type {Map<Binding, Dependency>} */
+	const touched_bindings = new Map();
+	/** @type {Map<ESTree.Node, Dependency>} */
+	const touched_expressions = new Map();
+	/** @type {Array<{ expression: ESTree.Node; scope: Scope; dependency: Dependency }>} */
+	const expressions = [];
+
+	/**
+	 * @param {Dependency} dependent
+	 * @param {Binding} binding
+	 */
+	function add_touched_dependency(dependent, binding) {
+		let dependency = touched_bindings.get(binding);
+		if (!dependency) {
+			dependency = { blocker: null };
+			touched_bindings.set(binding, dependency);
+
+			for (const { value: expression, scope } of binding.touches) {
+				let touched = touched_expressions.get(expression);
+				if (!touched) {
+					touched = { blocker: null };
+					touched_expressions.set(expression, touched);
+					expressions.push({ expression, scope, dependency: touched });
+				}
+				add_dependency(dependency, touched);
+			}
+		}
+		add_dependency(dependent, dependency);
+	}
+
 	for (const [name, binding] of instance.scope.declarations) {
 		if (binding.kind !== 'store_sub') continue;
 
-		const store_blocker = instance.scope.get(name.slice(1))?.blocker;
-		if (store_blocker) binding.blocker = latest(binding.blocker, store_blocker);
+		const store = instance.scope.get(name.slice(1));
+		if (store) add_dependency(binding, store);
 	}
 
 	for (const node of deferred) {
+		/** @type {Dependency} */
+		const dependency = { blocker: null };
+		/** @param {Binding} binding */
+		const on_touch = (binding) => add_touched_dependency(dependency, binding);
 		/** @type {Set<Binding>} */
 		const reads_writes = new Set();
 		const init = node.type === 'VariableDeclarator' ? node.init : node;
@@ -1280,26 +1363,49 @@ function calculate_blockers(instance, analysis) {
 			const fn_scope = /** @type {Scope} */ (instance.scopes.get(init));
 
 			if (init.body.type === 'BlockStatement') {
-				trace_references(init.body, reads_writes, reads_writes, fn_scope);
+				trace_references(init.body, reads_writes, reads_writes, fn_scope, on_touch);
 			} else {
 				// A concise arrow body is an implicit return, so treat it like the
 				// `ReturnStatement` visitor in `trace_references` would.
-				touch(init.body, fn_scope, reads_writes, new Set());
+				touch(init.body, fn_scope, reads_writes, new Set(), on_touch);
 			}
 		} else {
-			trace_references(node, reads_writes, reads_writes, instance.scope);
+			trace_references(node, reads_writes, reads_writes, instance.scope, on_touch);
 		}
 
-		let blocker = null;
 		for (const binding of reads_writes) {
-			blocker = latest(blocker, binding.blocker);
+			add_dependency(dependency, binding);
 		}
-
-		if (!blocker) continue;
 
 		for (const id of extract_identifiers(node.id)) {
 			const binding = /** @type {Binding} */ (instance.scope.get(id.name));
-			binding.blocker = latest(binding.blocker, blocker);
+			add_dependency(binding, dependency);
+		}
+	}
+
+	// The queue grows as more touched bindings are discovered. Each expression is
+	// walked once, including through cycles and shared destructuring initializers.
+	for (const { expression, scope, dependency } of expressions) {
+		/** @type {Set<Binding>} */
+		const reads = new Set();
+		touch(expression, scope, reads, new Set(), (binding) => {
+			add_touched_dependency(dependency, binding);
+		});
+		for (const binding of reads) {
+			add_dependency(dependency, binding);
+		}
+	}
+
+	// A store or a destructuring default can itself depend on a later derived.
+	// Propagate only newer blockers, so cycles terminate regardless of declaration order.
+	for (const dependency of pending) {
+		pending.delete(dependency);
+		for (const binding of dependents.get(dependency) ?? []) {
+			const blocker = latest(binding.blocker, dependency.blocker);
+			if (blocker !== binding.blocker) {
+				binding.blocker = blocker;
+				pending.add(binding);
+			}
 		}
 	}
 }

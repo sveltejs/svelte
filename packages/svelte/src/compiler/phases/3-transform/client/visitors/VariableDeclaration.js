@@ -208,7 +208,8 @@ export function VariableDeclaration(node, context) {
 
 						declarations.push(b.declarator(declarator.id, b.await(call)));
 					} else {
-						if (rune === '$derived') expression = b.thunk(expression);
+						// Don't unthunk `() => get()` — `get` may not be initialized yet.
+						if (rune === '$derived') expression = b.arrow([], expression);
 
 						let call = b.call('$.derived', expression);
 						if (dev) call = b.call('$.tag', call, b.literal(declarator.id.name));
@@ -223,7 +224,10 @@ export function VariableDeclaration(node, context) {
 						const id = b.id(context.state.scope.generate('$$d'));
 
 						/** @type {Expression} */
-						let call = b.call('$.derived', rune === '$derived' ? b.thunk(expression) : expression);
+						let call = b.call(
+							'$.derived',
+							rune === '$derived' ? b.arrow([], expression) : expression
+						);
 
 						rhs = b.call('$.get', id);
 
