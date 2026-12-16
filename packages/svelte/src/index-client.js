@@ -9,6 +9,8 @@ import { legacy_mode_flag } from './internal/flags/index.js';
 import { component_context } from './internal/client/context.js';
 import { DEV } from 'esm-env';
 
+// ignore me
+
 if (DEV) {
 	/**
 	 * @param {string} rune
