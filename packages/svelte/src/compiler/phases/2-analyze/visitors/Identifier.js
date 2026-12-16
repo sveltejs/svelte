@@ -70,7 +70,7 @@ export function Identifier(node, context) {
 				}
 			}
 
-			if (parent.type !== 'CallExpression') {
+			if (parent.type !== 'CallExpression' || parent.callee !== current) {
 				e.rune_missing_parentheses(current);
 			}
 		}
