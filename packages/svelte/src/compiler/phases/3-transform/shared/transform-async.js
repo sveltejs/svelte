@@ -3,6 +3,7 @@
 /** @import { ComponentAnalysis } from '../../types' */
 import { walk } from 'zimmerframe';
 import * as b from '#compiler/builders';
+import { is_primitive } from '../../../utils/ast.js';
 
 /**
  * Wraps an async function body so that any `await` whose result is followed by
@@ -256,42 +257,6 @@ export function async_arrow(body, params = []) {
 	]);
 
 	return b.arrow(params, block, true);
-}
-
-/**
- * Returns `true` if `node` is statically guaranteed to evaluate to a primitive value
- * (so coercing operators cannot invoke `valueOf`, `toString`, or `Symbol.toPrimitive`).
- * @param {ESTree.Node} node
- * @returns {boolean}
- */
-function is_primitive(node) {
-	switch (node.type) {
-		case 'Literal':
-			return !('regex' in node);
-
-		case 'UnaryExpression':
-		case 'BinaryExpression':
-		case 'TemplateLiteral':
-		case 'UpdateExpression':
-			return true;
-
-		case 'AwaitExpression':
-			return is_primitive(node.argument);
-
-		case 'ConditionalExpression':
-			return is_primitive(node.consequent) && is_primitive(node.alternate);
-
-		case 'LogicalExpression':
-			return is_primitive(node.left) && is_primitive(node.right);
-
-		case 'SequenceExpression': {
-			const last = node.expressions.at(-1);
-			return last !== undefined && is_primitive(last);
-		}
-
-		default:
-			return false;
-	}
 }
 
 /**
