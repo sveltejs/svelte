@@ -46,11 +46,7 @@ if (
 	requested_branches.push('main');
 }
 
-const remotes = execFileSync('git', ['remote'])
-	.toString()
-	.trim()
-	.split('\n')
-	.filter(Boolean);
+const remotes = execFileSync('git', ['remote']).toString().trim().split('\n').filter(Boolean);
 
 for (const ref of [original_ref, ...requested_branches]) {
 	const candidates = [ref, ...remotes.map((remote) => `refs/remotes/${remote}/${ref}`)];
