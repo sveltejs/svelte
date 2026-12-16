@@ -76,9 +76,9 @@ export function visit_assignment_expression(node, context, build_assignment) {
 				assignments.some((assignment) => is_expression_async(assignment));
 
 			const iife =
-			async && context.state.is_instance && context.state.scope.function_depth === 1
-				? async_arrow(b.block(statements), [rhs])
-				: b.arrow([rhs], b.block(statements), async);
+				async && context.state.is_instance && context.state.scope.function_depth === 1
+					? async_arrow(b.block(statements), [rhs])
+					: b.arrow([rhs], b.block(statements), async);
 			const call = b.call(iife, value);
 
 			return async ? b.await(call) : call;
