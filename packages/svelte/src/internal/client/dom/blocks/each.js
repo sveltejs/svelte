@@ -541,7 +541,7 @@ export function each(node, flags, get_collection, get_key, render_fn, fallback_f
 		// won't be assigned. However, it's possible that when reconciling the each block
 		// that a mutation occurred and it's made the collection MAYBE_DIRTY, so reading the
 		// collection again can provide consistency to the reactive graph again as the deriveds
-		// will now be `CLEAN`.
+		// will now be clean.
 		get(each_array);
 	});
 

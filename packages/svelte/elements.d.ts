@@ -2077,4 +2077,11 @@ export interface SvelteHTMLElements {
 	[name: string]: { [name: string]: any };
 }
 
-export type ClassValue = string | import('clsx').ClassArray | import('clsx').ClassDictionary;
+/**
+ * A value for the `class` attribute. In objects, truthy values add classes,
+ * `false` removes earlier classes and `undefined` leaves them unchanged.
+ */
+export type ClassValue =
+	| string
+	| Record<string, any>
+	| (ClassValue | number | bigint | boolean | null | undefined)[];
