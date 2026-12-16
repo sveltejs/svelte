@@ -93,7 +93,7 @@ declare namespace $state {
 							? T extends { [key: string]: any }
 								? { [K in keyof T]: Snapshot<T[K]> }
 								: never
-							: never;
+							: T;
 
 	/**
 	 * Returns the latest `value`, even if the rest of the UI is suspending
