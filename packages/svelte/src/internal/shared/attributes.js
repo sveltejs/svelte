@@ -55,22 +55,13 @@ const whitespace = /[ \t\n\r\f\v\u00a0\ufeff]+/;
 function merge_classes(value) {
 	/** @type {string[]} */
 	var parts = [];
-	/** @type {number[]} */
-	var previous = [];
-	/** @type {number[]} */
-	var next = [];
 	/** @type {Map<string, number[]>} */
 	var classes = new Map();
-	var tail = -1;
 
 	/** @param {string} part */
 	function append(part) {
 		var index = parts.length;
 		parts.push(part);
-		previous.push(tail);
-		next.push(-1);
-		if (tail !== -1) next[tail] = index;
-		tail = index;
 
 		if (!whitespace.test(part)) {
 			var occurrences = classes.get(part);
@@ -79,14 +70,9 @@ function merge_classes(value) {
 		}
 	}
 
-	/** @param {number} index */
-	function remove(index) {
-		var before = previous[index];
-		var after = next[index];
-		if (before !== -1) next[before] = after;
-		if (after !== -1) previous[after] = before;
-		else tail = before;
-		parts[index] = '';
+	function pop() {
+		parts.pop();
+		while (parts[parts.length - 1] === '') parts.pop();
 	}
 
 	/** @param {any} value */
@@ -94,7 +80,7 @@ function merge_classes(value) {
 		if (!value) return;
 
 		if (typeof value === 'string' || typeof value === 'number') {
-			if (tail !== -1) append(' ');
+			if (parts.length) append(' ');
 			// Keep separators as individual parts so removing a class consumes just
 			// one adjacent separator, without copying the remaining class string.
 			for (var part of ('' + value).match(
@@ -117,11 +103,15 @@ function merge_classes(value) {
 						if (!occurrences) continue;
 						classes.delete(name);
 						for (var index of occurrences) {
-							// Match remove_class: prefer the following separator, unless
-							// this is the last class in the string.
-							var separator = next[index] === -1 ? previous[index] : next[index];
-							if (separator !== -1) remove(separator);
-							remove(index);
+							if (index < parts.length - 2) {
+								// A non-final class always has a separator immediately after it.
+								parts[index] = parts[index + 1] = '';
+							} else {
+								// Pop the class and one separator, skipping deleted parts.
+								// If the class is last, this takes the preceding separator.
+								pop();
+								pop();
+							}
 						}
 					}
 				}
