@@ -432,15 +432,12 @@ export function validate_mutation(node, context, expression) {
 	}
 
 	// the prop is looked up on `$$props`, so use its public name rather than a local alias
-	const prop = binding.prop_alias ?? name.name;
-
-	path.unshift(b.literal(prop));
+	path.unshift(b.literal(binding.prop_alias ?? name.name));
 
 	const loc = locator(/** @type {number} */ (left.start));
 
 	return b.call(
 		'$$ownership_validator.mutation',
-		b.literal(prop),
 		b.array(path),
 		expression,
 		loc && b.literal(loc.line),
