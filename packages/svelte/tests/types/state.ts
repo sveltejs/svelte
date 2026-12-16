@@ -71,3 +71,6 @@ interface Uncloneable {
 	element: HTMLInputElement;
 }
 const uncloneable_snap: Uncloneable = $state.snapshot({} as Uncloneable);
+
+const promise_with_to_json = Object.assign(Promise.resolve(42), { toJSON: () => 'pending' });
+const to_json_snap: string = $state.snapshot(promise_with_to_json);

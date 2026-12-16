@@ -3644,7 +3644,7 @@ declare namespace $state {
 				? Set<K>
 				: T;
 
-	type Snapshot<T> = T extends Primitive | Function | Promise<any>
+	type Snapshot<T> = T extends Primitive | Function
 		? T
 		: T extends Cloneable
 			? NonReactive<T>
@@ -3660,7 +3660,7 @@ declare namespace $state {
 									? ReadonlyArray<Snapshot<U>>
 									: never
 						: { [K in keyof T]: Snapshot<T[K]> }
-					: T extends EventTarget
+					: T extends Promise<any> | EventTarget
 						? T
 						: T extends { [key: string]: any }
 							? { [K in keyof T]: Snapshot<T[K]> }
@@ -3719,6 +3719,8 @@ declare namespace $state {
 	 * ```
 	 *
 	 * If `state` has a `toJSON` method, the snapshot will clone the value returned from `toJSON` instead of the original object.
+	 *
+	 * Class instances are cloned without their prototype, so methods, getters and `$state` fields will be missing from the snapshot even though its type includes them. Add a `toJSON` method to the class to control what the snapshot contains.
 	 *
 	 * @see {@link https://svelte.dev/docs/svelte/$state#$state.snapshot Documentation}
 	 *
