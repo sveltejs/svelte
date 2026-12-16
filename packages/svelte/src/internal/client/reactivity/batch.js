@@ -1612,7 +1612,7 @@ export class Batch {
 						// Don't check $state.eager dependencies until the parent has had a
 						// chance to remove the branch (e.g. when switching components)
 						if (eager_updates.size === 0) queue_micro_task(eager_flush);
-						eager_updates.add(eager);
+						eager_updates.set(eager, this);
 					}
 				}
 			} else if ((flags & DERIVED) !== 0) {
@@ -2110,20 +2110,63 @@ function apply(source, entry) {
 	}
 }
 
-/** @type {Set<Effect>} */
-let eager_updates = new Set();
+/** @type {Map<Effect, Batch>} */
+let eager_updates = new Map();
+
+// While trying the latest values, allow a derived error to reach the eager
+// reader instead of destroying the subtree via its error boundary.
+export let speculating = false;
+
+/** @type {Reaction | null} The reader retrying an eager expression in its own view. */
+export let eager_fallback = null;
+
+/**
+ * @template T
+ * @param {() => T} fn
+ * @returns {T | typeof UNINITIALIZED}
+ */
+function speculate(fn) {
+	var previous = speculating;
+	speculating = true;
+	try {
+		return fn();
+	} catch {
+		return UNINITIALIZED;
+	} finally {
+		speculating = previous;
+	}
+}
 
 function eager_flush() {
 	flushSync(() => {
+		// Take this snapshot before incrementing any versions creates a new batch.
+		const pending = async_mode_flag && first_batch !== null;
 		const updates = eager_updates;
-		eager_updates = new Set();
+		eager_updates = new Map();
 
-		for (const effect of updates) {
-			// Never read dependencies of a discarded branch. A pending batch may
-			// have recreated the eager effect, so still bump the shared version.
-			if ((effect.f & (DESTROYED | INERT)) !== 0 || is_dirty(effect)) {
-				increment(/** @type {Source<number>} */ (version_map.get(effect)));
+		for (const [effect, origin] of updates) {
+			const version = /** @type {Source<number>} */ (version_map.get(effect));
+			if ((effect.f & DESTROYED) !== 0) {
+				// A committed rerun has already read the latest value. A pending
+				// batch may have recreated the reader only in its own view.
+				if (async_mode_flag) {
+					const batch = merge_target(origin);
+					if (batch.linked && batch.current.size > 0) increment(version);
+				}
+				continue;
 			}
+
+			if ((effect.f & (INERT | DIRTY)) === 0) {
+				// reset_branch may have cleared the flag while the reader is still onscreen.
+				if ((effect.f & MAYBE_DIRTY) === 0) set_signal_status(effect, MAYBE_DIRTY);
+
+				// Checking a derived can throw. Only skip the reader if we know
+				// its dependencies haven't changed — otherwise let it retry.
+				const dirty = pending ? speculate(() => is_dirty(effect)) : is_dirty(effect);
+				if (dirty === false) continue;
+			}
+
+			increment(version);
 		}
 	});
 }
@@ -2144,7 +2187,15 @@ export var is_eager = false;
  * @returns {T}
  */
 export function eager(fn) {
+	var speculative = async_mode_flag && batch_values !== null;
+
 	if (active_reaction === null) {
+		// Component initializers render in the batch's view without tracking dependencies.
+		if (speculative && active_effect !== null && !is_destroying_effect) {
+			const result = in_real_world(() => speculate(fn));
+			return result === UNINITIALIZED ? fn() : result;
+		}
+
 		var was_eager = is_eager;
 
 		try {
@@ -2169,18 +2220,34 @@ export function eager(fn) {
 	get(version);
 
 	// Record the real-world versions of the dependencies for `eager_flush`.
-	return in_real_world(() => {
-		var value = /** @type {T} */ (undefined);
+	var value = in_real_world(() => {
+		var result = /** @type {T | typeof UNINITIALIZED} */ (UNINITIALIZED);
 		var effect = eager_effect(() => {
-			value = fn();
+			result = speculative ? speculate(fn) : fn();
 		});
 
 		// Unlike $inspect, this effect never reruns. Bumping the version
 		// causes the reader to recreate it instead.
 		effect.fn = null;
 		version_map.set(effect, version);
-		return value;
+
+		// A failed read didn't display the versions it tracked. Retry on the
+		// next invalidation even if a derived recovers to its previous value.
+		if (result === UNINITIALIZED) effect.dv = null;
+		return result;
 	});
+
+	// A failed eager read becomes an ordinary read. The reader now also
+	// depends on the values in this view, so it retries when they commit.
+	if (value !== UNINITIALIZED) return value;
+
+	var previous = eager_fallback;
+	eager_fallback = active_reaction;
+	try {
+		return fn();
+	} finally {
+		eager_fallback = previous;
+	}
 }
 
 /**

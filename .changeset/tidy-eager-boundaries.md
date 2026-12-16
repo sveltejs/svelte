@@ -2,4 +2,4 @@
 'svelte': patch
 ---
 
-fix: avoid evaluating `$state.eager` dependencies in branches that are being removed
+fix: retry failed `$state.eager` reads with the current render’s values while updates are pending

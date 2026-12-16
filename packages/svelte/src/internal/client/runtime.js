@@ -54,6 +54,7 @@ import {
 	first_batch,
 	flushSync,
 	is_eager,
+	speculating,
 	push_teardown_context,
 	teardown_context,
 	view_batch,
@@ -197,7 +198,10 @@ export function set_update_version(value) {
 	update_version = value;
 }
 
-/** Number of dependency checks in an outermost derived read, or 0 outside one. */
+/**
+ * We reserve 0 for when no check is in progress, so the outermost read starts at 1
+ * before checking any dependencies. We only use the count to decide when to start memoizing.
+ */
 let checked_deps = 0;
 
 /**
@@ -399,7 +403,7 @@ export function is_destroyed(effect) {
 
 /**
  * Determines whether a derived or effect is dirty.
- * If it is MAYBE_DIRTY (or an assigned derived) and isn't, will set the status to CLEAN.
+ * If it is MAYBE_DIRTY (or an assigned derived) and isn't, will set the status to 0.
  * Deriveds are only checked like this in the real world — within the view of a batch,
  * see {@link get_view}. Effects are checked against the run that applies (see `run_of`).
  * @param {Reaction} reaction
@@ -766,6 +770,7 @@ export function update_reaction(reaction) {
 		var value = error;
 
 		try {
+			if (speculating && (flags & DERIVED) !== 0) throw error;
 			value = handle_error(error);
 		} finally {
 			// Still commit the deps read before the throw, otherwise deriveds connected by this run keep no reader
@@ -910,6 +915,14 @@ function update_dependencies(reaction, flags, value, error) {
  * @param {boolean} error
  */
 function set_derived_value(derived, value, error) {
+	if (speculating && error) {
+		// Keep the edges from the failed attempt, but don't publish the error
+		// or let another view reuse this run. A normal read must try again.
+		derived.dv = null;
+		set_signal_status(derived, DIRTY);
+		return;
+	}
+
 	// a run replaces a value that was assigned to the derived
 	var flags = derived.f & ~ASSIGNED;
 
@@ -1561,7 +1574,8 @@ export function get(signal) {
 	if (is_derived) {
 		var derived = /** @type {Derived} */ (signal);
 
-		var is_new = (derived.f & REACTION_RAN) === 0;
+		// A first run that threw can already have edges that need reconnecting.
+		var is_new = (flags & REACTION_RAN) === 0 && derived.edges === null;
 
 		if (should_connect) {
 			// set the flag before the derived is (re)evaluated, so that
@@ -1569,12 +1583,16 @@ export function get(signal) {
 			derived.f |= CONNECTED;
 		}
 
-		if ((flags & CONNECTED) === 0 && !is_new && checked_deps === 0) {
+		if ((flags & CONNECTED) === 0 && !is_new) {
 			// Untracked reads and reads that reconnect the graph check disconnected deriveds, which aren't marked
 			// clean once checked: deduplicate them, so that they aren't checked once per path (see `derived_checks`).
 			// A derived that was connected before the read only reads connected deriveds, so reads of connected
-			// deriveds — the hot path — don't pay for this
-			checked_deps = 1;
+			// deriveds — the hot path — don't pay for this.
+
+			// Nested reads share the counter and memo, so only the outermost read
+			// manages their lifetime. Each read still needs its own `finally` to reconnect.
+			var outermost = checked_deps === 0;
+			if (outermost) checked_deps = 1;
 
 			try {
 				if (batch_values === null) {
@@ -1583,7 +1601,14 @@ export function get(signal) {
 					view = get_view(derived);
 				}
 			} finally {
-				end_derived_checks();
+				if (outermost) end_derived_checks();
+
+				// Even a failed speculative read records the dependency. Don't leave
+				// it marked CONNECTED without actually restoring its subscriptions.
+				if (should_connect) {
+					unfreeze_derived_effects(derived);
+					reconnect(derived);
+				}
 			}
 		} else if (batch_values === null) {
 			update_derived(derived);
@@ -1601,11 +1626,6 @@ export function get(signal) {
 			// A run that saw two different versions can't be current in any view.
 			if (seen === undefined) versions[index] = view.wv;
 			else if (seen !== view.wv) versions[index] = -1;
-		}
-
-		if (should_connect && !is_new) {
-			unfreeze_derived_effects(derived);
-			reconnect(derived);
 		}
 	} else if (batch_values !== null) {
 		view = batch_values.get(signal);
