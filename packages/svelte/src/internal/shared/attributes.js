@@ -40,42 +40,97 @@ export function attr(name, value, is_boolean = false) {
  * @param {any} value
  */
 export function clsx(value) {
-	return typeof value === 'object' ? merge_classes('', value) : (value ?? '');
+	return typeof value === 'object' ? merge_classes(value) : (value ?? '');
 }
 
 const whitespace = /[ \t\n\r\f\v\u00a0\ufeff]+/;
 
 /**
  * Like clsx, but `false` can remove classes added earlier, even across nested arrays.
- * @param {string} classname
+ * Index occurrences so each token is added and removed at most once, rather than
+ * scanning the accumulated string for every removal (including repeated misses).
  * @param {any} value
  * @returns {string}
  */
-function merge_classes(classname, value) {
-	if (!value) return classname;
+function merge_classes(value) {
+	/** @type {string[]} */
+	var parts = [];
+	/** @type {number[]} */
+	var previous = [];
+	/** @type {number[]} */
+	var next = [];
+	/** @type {Map<string, number[]>} */
+	var classes = new Map();
+	var tail = -1;
 
-	if (typeof value === 'string' || typeof value === 'number') {
-		return classname ? classname + ' ' + value : '' + value;
+	/** @param {string} part */
+	function append(part) {
+		var index = parts.length;
+		parts.push(part);
+		previous.push(tail);
+		next.push(-1);
+		if (tail !== -1) next[tail] = index;
+		tail = index;
+
+		if (!whitespace.test(part)) {
+			var occurrences = classes.get(part);
+			if (occurrences) occurrences.push(index);
+			else classes.set(part, [index]);
+		}
 	}
 
-	if (is_array(value)) {
-		for (var i = 0; i < value.length; i++) {
-			classname = merge_classes(classname, value[i]);
-		}
-	} else if (typeof value === 'object') {
-		for (var key in value) {
-			var enabled = value[key];
-			if (enabled && key) {
-				classname = classname ? classname + ' ' + key : key;
-			} else if (enabled === false && classname) {
-				for (var name of key.split(whitespace)) {
-					if (name) classname = remove_class(classname, name);
+	/** @param {number} index */
+	function remove(index) {
+		var before = previous[index];
+		var after = next[index];
+		if (before !== -1) next[before] = after;
+		if (after !== -1) previous[after] = before;
+		else tail = before;
+		parts[index] = '';
+	}
+
+	/** @param {any} value */
+	function visit(value) {
+		if (!value) return;
+
+		if (typeof value === 'string' || typeof value === 'number') {
+			if (tail !== -1) append(' ');
+			// Keep separators as individual parts so removing a class consumes just
+			// one adjacent separator, without copying the remaining class string.
+			for (var part of ('' + value).match(
+				/[^ \t\n\r\f\v\u00a0\ufeff]+|[ \t\n\r\f\v\u00a0\ufeff]/g
+			) || []) {
+				append(part);
+			}
+		} else if (is_array(value)) {
+			for (var i = 0; i < value.length; i++) {
+				visit(value[i]);
+			}
+		} else if (typeof value === 'object') {
+			for (var key in value) {
+				var enabled = value[key];
+				if (enabled && key) {
+					visit(key);
+				} else if (enabled === false) {
+					for (var name of key.split(whitespace)) {
+						var occurrences = classes.get(name);
+						if (!occurrences) continue;
+						classes.delete(name);
+						for (var index of occurrences) {
+							// Match remove_class: prefer the following separator, unless
+							// this is the last class in the string.
+							var separator = next[index] === -1 ? previous[index] : next[index];
+							if (separator !== -1) remove(separator);
+							remove(index);
+						}
+					}
 				}
 			}
 		}
 	}
 
-	return classname;
+	visit(value);
+	return parts.join('');
 }
 
 /**
