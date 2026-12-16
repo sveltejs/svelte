@@ -80,7 +80,7 @@ export let processing_batch = null;
  * from before the writes that caused the teardowns (the `previous` of the batch being processed, see `flush`). For
  * block effects that re-run right away because of a user effect's writes, also the writes of the effects that ran
  * before it in the same commit, which apply (see `flush_queued_effects`)
- * @property {Map<Derived, BatchValue>} derived_cache The values of deriveds in this view (see `runtime.js#teardown_view`),
+ * @property {Map<Derived, BatchValue> | null} derived_cache The values of deriveds in this view (see `runtime.js#teardown_view`),
  * until it changes
  * @property {TeardownContext | null} parent The context to restore after a nested flush or eager block
  */
@@ -102,7 +102,7 @@ export function set_teardown_context(context) {
 export function push_teardown_context(values) {
 	var context = (teardown_context = {
 		reverted_values: new Map(teardown_context?.reverted_values),
-		derived_cache: new Map(),
+		derived_cache: null,
 		parent: teardown_context
 	});
 
@@ -119,7 +119,7 @@ export function push_teardown_context(values) {
 export function teardown_write(source) {
 	for (var context = teardown_context; context !== null; context = context.parent) {
 		context.reverted_values.delete(source);
-		context.derived_cache.clear();
+		context.derived_cache?.clear();
 	}
 }
 
@@ -258,8 +258,8 @@ export class Batch {
 	/** @type {Batch | null} */
 	next = null;
 
-	/** @type {Map<Effect, ReturnType<typeof deferred<any>>>} */
-	async_deriveds = new Map();
+	/** @type {Map<Effect, ReturnType<typeof deferred<any>>> | null} */
+	async_deriveds = null;
 
 	/**
 	 * The current values (and their versions) of any sources that are updated in this batch,
@@ -313,9 +313,9 @@ export class Batch {
 
 	/**
 	 * Async effects that are currently in flight
-	 * @type {Map<Effect, number>}
+	 * @type {Map<Effect, number> | null}
 	 */
-	#pending = new Map();
+	#pending = null;
 
 	/**
 	 * Effects whose async work settled, waiting to be removed from `#pending`
@@ -336,9 +336,9 @@ export class Batch {
 	 * Effects to (re-)validate when this batch is processed next, and their status (DIRTY or MAYBE_DIRTY):
 	 * those that were scheduled while it wasn't being processed (see {@link schedule}), and those whose run
 	 * was deferred because it has pending work (see `#defer_effects`)
-	 * @type {Map<Effect, number>}
+	 * @type {Map<Effect, number> | null}
 	 */
-	#unprocessed = new Map();
+	#unprocessed = null;
 
 	/**
 	 * Effects that were scheduled in this batch but not yet 'resolved' into the
@@ -353,16 +353,16 @@ export class Batch {
 	/**
 	 * Branches that still exist, but will be destroyed when this batch
 	 * is committed — we skip over these during `#process`
-	 * @type {Set<Effect>}
+	 * @type {Set<Effect> | null}
 	 */
-	#skipped_branches = new Set();
+	#skipped_branches = null;
 
 	/**
 	 * Branches that this batch selected (see `unskip_effect`). A branch that is offscreen until
 	 * it is committed (see `EFFECT_OFFSCREEN`) only exists in the views of the batches that selected it
-	 * @type {Set<Effect>}
+	 * @type {Set<Effect> | null}
 	 */
-	#unskipped_branches = new Set();
+	#unskipped_branches = null;
 
 	is_fork = false;
 
@@ -377,9 +377,9 @@ export class Batch {
 	 * Batches whose runs this batch aborted. Merge into them before waiting for pending work.
 	 * Requests belong to this batch because a synchronous derived can abort outside traversal,
 	 * before an unrelated batch is processed (e.g. a fork being committed).
-	 * @type {Set<Batch>}
+	 * @type {Set<Batch> | null}
 	 */
-	merge_requests = new Set();
+	merge_requests = null;
 
 	#committed = false;
 
@@ -401,9 +401,11 @@ export class Batch {
 
 		if (this.is_fork) return true;
 
-		for (const effect of this.#pending.keys()) {
-			if (this.is_blocked_by(effect)) {
-				return true;
+		if (this.#pending !== null) {
+			for (const effect of this.#pending.keys()) {
+				if (this.is_blocked_by(effect)) {
+					return true;
+				}
 			}
 		}
 
@@ -416,15 +418,15 @@ export class Batch {
 	 * @param {Effect} effect
 	 */
 	#skips(effect) {
-		if (this.#skipped_branches.has(effect)) return true;
-		if (this.#unskipped_branches.has(effect)) return false;
+		if (this.#skipped_branches?.has(effect)) return true;
+		if (this.#unskipped_branches?.has(effect)) return false;
 
 		if ((effect.f & EFFECT_OFFSCREEN) !== 0) return true;
 
 		for (var i = this.folded.length - 1; i >= 0; i--) {
 			var batch = this.folded[i];
-			if (batch.#skipped_branches.has(effect)) return true;
-			if (batch.#unskipped_branches.has(effect)) return false;
+			if (batch.#skipped_branches?.has(effect)) return true;
+			if (batch.#unskipped_branches?.has(effect)) return false;
 		}
 
 		return false;
@@ -484,7 +486,7 @@ export class Batch {
 		for (var b = first_batch; b !== null; b = b.next) {
 			// Uncommitted batches (forks, or batches blocked on work outside pending boundaries)
 			// don't hold up revealing a boundary whose committed work is ready
-			if (b !== this && !b.#committed) continue;
+			if ((b !== this && !b.#committed) || b.#pending === null) continue;
 
 			for (const effect of b.#pending.keys()) {
 				if (this.is_blocked_by(effect, root)) {
@@ -500,8 +502,8 @@ export class Batch {
 	 * @param {Effect} effect
 	 */
 	skip_effect(effect) {
-		this.#skipped_branches.add(effect);
-		this.#unskipped_branches.delete(effect);
+		(this.#skipped_branches ??= new Set()).add(effect);
+		this.#unskipped_branches?.delete(effect);
 	}
 
 	/**
@@ -509,10 +511,10 @@ export class Batch {
 	 */
 	unskip_effect(effect) {
 		if (
-			this.#skipped_branches.delete(effect) ||
-			(!this.#unskipped_branches.has(effect) &&
+			this.#skipped_branches?.delete(effect) ||
+			(!this.#unskipped_branches?.has(effect) &&
 				((effect.f & EFFECT_OFFSCREEN) !== 0 ||
-					(async_mode_flag && this.folded.some((batch) => batch.#skipped_branches.has(effect)))))
+					(async_mode_flag && this.folded.some((batch) => batch.#skipped_branches?.has(effect)))))
 		) {
 			// This batch adopts a branch that it skipped (whose effects may have been reset, see `reset_branch`),
 			// that so far only existed offscreen (possibly for another batch, whose view of the world its
@@ -521,14 +523,14 @@ export class Batch {
 			this.revalidate_branch(effect);
 		}
 
-		this.#unskipped_branches.add(effect);
+		(this.#unskipped_branches ??= new Set()).add(effect);
 	}
 
 	/**
 	 * Sync mode only (remove once non-async mode is removed)
 	 */
 	get has_skipped_branches() {
-		return this.#skipped_branches.size > 0;
+		return this.#skipped_branches !== null && this.#skipped_branches.size > 0;
 	}
 
 	/**
@@ -539,7 +541,7 @@ export class Batch {
 	 * @param {Effect} effect
 	 */
 	unskip_new_effect(effect) {
-		this.#unskipped_branches.add(effect);
+		(this.#unskipped_branches ??= new Set()).add(effect);
 	}
 
 	/**
@@ -629,7 +631,7 @@ export class Batch {
 	#process_step() {
 		current_batch = processing_batch = this;
 
-		if (this.#decremented.length > 0) {
+		if (this.#pending !== null && this.#decremented.length > 0) {
 			for (const effect of this.#decremented) {
 				var count = this.#pending.get(effect) ?? 0;
 
@@ -644,7 +646,7 @@ export class Batch {
 		}
 
 		// A different batch view may apply, even when processing continues within the same flush.
-		teardown_context?.derived_cache.clear();
+		teardown_context?.derived_cache?.clear();
 
 		if (async_mode_flag && this.started && last_processed !== this.id) {
 			// Since this batch last ran, reactions may have come to depend on its writes without it
@@ -659,7 +661,7 @@ export class Batch {
 		// Deferred effects are rescheduled even if the batch still has pending work, because traversing the
 		// tree could make an if block that contains the last blocking pending effect falsy, causing the batch
 		// to no longer be deferred. If it still is, they are deferred again
-		if (this.#unprocessed.size > 0) {
+		if (this.#unprocessed !== null) {
 			for (const [e, status] of this.#unprocessed) this.#add(e, status);
 			this.#unprocessed.clear();
 		}
@@ -771,7 +773,7 @@ export class Batch {
 		collected_effects = null;
 		legacy_updates = null;
 
-		if (this.merge_requests.size > 0) {
+		if (this.merge_requests !== null && this.merge_requests.size > 0) {
 			const sorted = Array.from(this.merge_requests, merge_target)
 				.filter((batch) => batch !== this && batch.linked && !batch.is_fork)
 				.sort((a, b) => a.id - b.id);
@@ -802,8 +804,10 @@ export class Batch {
 			this.#defer_effects(render_effects);
 			this.#defer_effects(effects);
 
-			for (const e of this.#skipped_branches) {
-				reset_branch(e, first_version);
+			if (this.#skipped_branches !== null) {
+				for (const e of this.#skipped_branches) {
+					reset_branch(e, first_version);
+				}
 			}
 
 			if (updates.length > 0) {
@@ -864,7 +868,7 @@ export class Batch {
 
 		var next_batch = /** @type {Batch | null} */ (/** @type {unknown} */ (current_batch));
 
-		if (this.#pending.size === 0 && (this.#scheduled.length === 0 || next_batch !== null)) {
+		if (!this.#pending?.size && (this.#scheduled.length === 0 || next_batch !== null)) {
 			this.#unlink();
 		}
 
@@ -1034,8 +1038,10 @@ export class Batch {
 			invariant(batch.#scheduled.length === 0, 'Batch has scheduled effects');
 		}
 
-		for (const target of batch.merge_requests) this.merge_requests.add(target);
-		batch.merge_requests.clear();
+		if (batch.merge_requests !== null) {
+			for (const target of batch.merge_requests) (this.merge_requests ??= new Set()).add(target);
+			batch.merge_requests.clear();
+		}
 
 		for (const [source, entry] of batch.current) {
 			if (!this.previous.has(source)) {
@@ -1046,7 +1052,9 @@ export class Batch {
 			this.current.set(source, entry);
 		}
 
-		if (async_mode_flag) {
+		if (async_mode_flag && batch.async_deriveds !== null) {
+			this.async_deriveds ??= new Map();
+
 			for (const [effect, deferred] of batch.async_deriveds) {
 				const d = this.async_deriveds.get(effect);
 				if (d && d !== deferred) deferred.promise.then(d.resolve, d.reject);
@@ -1071,11 +1079,13 @@ export class Batch {
 
 		// Clear them or else those that are still pending might get rejected on discard (after merged-into batch is done).
 		// This can happen when batch Y merged into X and Y has a pending boundary and therefore still-pending async deriveds inside.
-		if (async_mode_flag) batch.async_deriveds.clear();
+		if (async_mode_flag) batch.async_deriveds?.clear();
 
 		// That pending work is this batch's from now on: it decrements this batch's counts (see `increment_pending`),
 		// so this batch stays linked until the work is done, and receives the effects that a boundary defers until then
-		if (async_mode_flag && batch.#pending.size > 0) {
+		if (async_mode_flag && batch.#pending !== null) {
+			this.#pending ??= new Map();
+
 			for (const [effect, count] of batch.#pending) {
 				this.#pending.set(effect, (this.#pending.get(effect) ?? 0) + count);
 			}
@@ -1091,7 +1101,7 @@ export class Batch {
 			batch.#decremented.length = 0;
 		}
 
-		if (batch.#unprocessed.size > 0) {
+		if (batch.#unprocessed !== null) {
 			for (const [effect, status] of batch.#unprocessed) {
 				this.#add_dirty_effect(effect, status);
 			}
@@ -1114,8 +1124,8 @@ export class Batch {
 	 * @param {number} status DIRTY or MAYBE_DIRTY
 	 */
 	#add_dirty_effect(effect, status) {
-		if (status === DIRTY || this.#unprocessed.get(effect) !== DIRTY) {
-			this.#unprocessed.set(effect, status);
+		if (status === DIRTY || this.#unprocessed?.get(effect) !== DIRTY) {
+			(this.#unprocessed ??= new Map()).set(effect, status);
 		}
 	}
 
@@ -1180,7 +1190,7 @@ export class Batch {
 			teardown_write(source);
 		} else if (previous !== undefined) {
 			teardown_context?.reverted_values.set(source, previous);
-			teardown_context?.derived_cache.clear();
+			teardown_context?.derived_cache?.clear();
 		}
 
 		/** @type {BatchValue} */
@@ -1278,7 +1288,7 @@ export class Batch {
 	discard() {
 		this.#run_callbacks(this.#discard_callbacks);
 
-		if (async_mode_flag) {
+		if (async_mode_flag && this.async_deriveds !== null) {
 			for (const deferred of this.async_deriveds.values()) {
 				deferred.reject(OBSOLETE);
 			}
@@ -1374,8 +1384,8 @@ export class Batch {
 	increment(effect) {
 		if (!async_mode_flag) return;
 
-		var count = this.#pending.get(effect) ?? 0;
-		this.#pending.set(effect, count + 1);
+		this.#pending ??= new Map();
+		this.#pending.set(effect, (this.#pending.get(effect) ?? 0) + 1);
 	}
 
 	/**
@@ -1734,7 +1744,7 @@ export class Batch {
 					if (async_mode_flag && (reaction.f & ASYNC) !== 0) {
 						for (let b = first_batch; b !== null; b = b.next) {
 							if (b !== this && !b.records?.has(reaction)) {
-								b.async_deriveds.get(/** @type {Effect} */ (reaction))?.reject(OBSOLETE);
+								b.async_deriveds?.get(/** @type {Effect} */ (reaction))?.reject(OBSOLETE);
 							}
 						}
 					}
