@@ -33,6 +33,11 @@ describe('class overrides', () => {
 		assert.equal(clsx(['foo', { foo: false }, 'bar']), 'bar');
 	});
 
+	test('skips removed parts when removing the last class and appending again', () => {
+		assert.equal(clsx(['a b c d', { 'b d c': false }, 'b']), 'a b');
+		assert.equal(clsx(['a b\t', { 'b a': false }, 'c']), 'c');
+	});
+
 	test('handles class names that are object prototype properties', () => {
 		assert.equal(
 			clsx(['__proto__ constructor toString foo', { '__proto__ constructor toString': false }]),
