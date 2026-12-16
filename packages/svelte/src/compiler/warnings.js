@@ -102,6 +102,7 @@ export const codes = [
 	'state_referenced_locally',
 	'store_rune_conflict',
 	'css_unused_selector',
+	'action_deprecated',
 	'attribute_avoid_is',
 	'attribute_global_event_reference',
 	'attribute_illegal_colon',
@@ -688,6 +689,14 @@ export function store_rune_conflict(node, name) {
  */
 export function css_unused_selector(node, name) {
 	w(node, 'css_unused_selector', `Unused CSS selector "${name}"\nhttps://svelte.dev/e/css_unused_selector`);
+}
+
+/**
+ * Actions (`use:`) are deprecated. Use attachments (`{@attach ...}`) instead
+ * @param {null | NodeLike} node
+ */
+export function action_deprecated(node) {
+	w(node, 'action_deprecated', `Actions (\`use:\`) are deprecated. Use attachments (\`{@attach ...}\`) instead\nhttps://svelte.dev/e/action_deprecated`);
 }
 
 /**
