@@ -19,6 +19,7 @@ import { DebugTag } from './visitors/DebugTag.js';
 import { EachBlock } from './visitors/EachBlock.js';
 import { ExpressionStatement } from './visitors/ExpressionStatement.js';
 import { ExpressionTag } from './visitors/ExpressionTag.js';
+import { ForOfStatement } from './visitors/ForOfStatement.js';
 import { Fragment } from './visitors/Fragment.js';
 import { HtmlTag } from './visitors/HtmlTag.js';
 import { Identifier } from './visitors/Identifier.js';
@@ -50,6 +51,7 @@ const global_visitors = {
 	CallExpression,
 	ClassBody,
 	ExpressionStatement,
+	ForOfStatement,
 	Identifier,
 	LabeledStatement,
 	MemberExpression,

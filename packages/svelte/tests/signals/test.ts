@@ -1,4 +1,6 @@
 import { describe, assert, it } from 'vitest';
+import { setFlagsFromString } from 'node:v8';
+import { runInNewContext } from 'node:vm';
 import { flushSync, fork, tick } from '../../src/index-client';
 import * as $ from '../../src/internal/client/runtime';
 import { push, pop } from '../../src/internal/client/context';
@@ -23,10 +25,10 @@ import type { Derived, Effect, Source, Value } from '../../src/internal/client/t
 import { proxy } from '../../src/internal/client/proxy';
 import { derived, user_derived } from '../../src/internal/client/reactivity/deriveds';
 import { capture, unset_context } from '../../src/internal/client/reactivity/async';
-import { Batch, source_stacks } from '../../src/internal/client/reactivity/batch';
+import { Batch, eager, source_stacks } from '../../src/internal/client/reactivity/batch';
 import { snapshot } from '../../src/internal/shared/clone.js';
 import { SvelteSet } from '../../src/reactivity/set';
-import { CLEAN, CONNECTED, DESTROYED } from '../../src/internal/client/constants';
+import { CONNECTED, DESTROYED, DIRTY, MAYBE_DIRTY } from '../../src/internal/client/constants';
 import { noop } from 'svelte/internal/client';
 import { disable_async_mode_flag, enable_async_mode_flag } from '../../src/internal/flags';
 
@@ -193,6 +195,127 @@ describe('signals', () => {
 			assert.deepEqual(log, ['2:true']);
 		};
 	});
+
+	for (const changes of [false, true]) {
+		for (const reread of ['none', 'tracked', 'untracked']) {
+			it(`batch view records ${changes ? 'changed' : 'equal'} derived reads before invalidation (${reread} reread)`, () => {
+				enable_async_mode_flag();
+				try {
+					const input = source(0);
+					const value = derived(() => (changes ? $.get(input) : Number($.get(input) >= 0)));
+					const f = fork(() => {
+						let reader: Effect;
+						const destroy = effect_root(() => {
+							reader = render_effect(() => {
+								$.get(input);
+								$.get(value);
+								$.untrack(() => set(input, 1));
+								if (reread === 'tracked') $.get(value);
+								if (reread === 'untracked') $.untrack(() => $.get(value));
+							});
+						});
+						try {
+							// Sources use the final version, even if the write followed the read.
+							assert.equal(reader!.dv![0], $.version_of(input));
+							// Eviction alone doesn't make the read stale, but a new output version does.
+							// A later read must not replace the version the tracked read actually saw.
+							assert.equal($.is_current(reader!.deps, reader!.dv!), !changes);
+							assert.equal(reader!.dv![1] === -1, changes && reread === 'tracked');
+						} finally {
+							destroy();
+						}
+					});
+					f.discard();
+				} finally {
+					disable_async_mode_flag();
+				}
+			});
+		}
+	}
+
+	it('a nested read restores both reused and new dependencies of the outer run', () => {
+		enable_async_mode_flag();
+		try {
+			const input = source(0);
+			const first = derived(() => $.get(input));
+			const second = derived(() => $.get(input) + 1);
+			const nested = derived(() => {
+				$.get(second);
+				$.get(first);
+				throw new Error('nested');
+			});
+			const kick = source(false);
+
+			const f = fork(() => {
+				let reader: Effect;
+				const destroy = effect_root(() => {
+					reader = render_effect(() => {
+						$.get(first);
+						if ($.get(kick)) {
+							$.get(second);
+							assert.throws(() => $.get(nested), 'nested');
+							$.untrack(() => set(first, 42));
+							$.get(second);
+							$.get(first);
+						}
+					});
+				});
+				try {
+					set(kick, true);
+					$.update_effect(reader!);
+					// Only `first` was read at two different versions. `nested` was
+					// invalidated, but we never read its new value.
+					assert.deepEqual(reader!.deps, [first, kick, second, nested]);
+					assert.deepEqual(reader!.dv, [-1, $.version_of(kick), second.wv, nested.wv]);
+					for (const dep of reader!.deps!) assert.equal(dep.rv, 0);
+				} finally {
+					destroy();
+				}
+			});
+			f.discard();
+		} finally {
+			disable_async_mode_flag();
+		}
+	});
+
+	for (const connected of [false, true]) {
+		for (const reread of [false, true]) {
+			it(`batch view rechecks a ${connected ? 'connected' : 'disconnected'} derived after a write during evaluation (${reread ? 'reread' : 'single read'})`, () => {
+				enable_async_mode_flag();
+				try {
+					const input = source(0);
+					const inner = derived(() => $.get(input));
+					let runs = 0;
+					const outer = derived(() => {
+						runs++;
+						const a = $.get(inner);
+						if (runs === 1) $.untrack(() => set(input, 1));
+						return reread ? a + $.get(inner) : a;
+					});
+					const f = fork(() => {
+						function check() {
+							assert.equal($.get(outer), reread ? 1 : 0);
+							// The write happened before `outer` could be added to the view cache.
+							assert.equal($.get(outer), reread ? 2 : 1);
+							assert.equal(runs, 2);
+						}
+
+						if (connected) {
+							const destroy = effect_root(() => {
+								render_effect(check);
+							});
+							destroy();
+						} else {
+							check();
+						}
+					});
+					f.discard();
+				} finally {
+					disable_async_mode_flag();
+				}
+			});
+		}
+	}
 
 	it('invalidates batch view entries after their derived disconnects', () => {
 		enable_async_mode_flag();
@@ -1739,7 +1862,7 @@ describe('signals', () => {
 				assert.isAbove(checks.count, 100_000);
 				assert.equal(seen, 0);
 				assert.equal(a.f & CONNECTED, CONNECTED);
-				assert.equal(a.f & CLEAN, CLEAN);
+				assert.equal(a.f & (DIRTY | MAYBE_DIRTY), 0);
 			} finally {
 				destroy();
 			}
@@ -2947,6 +3070,128 @@ describe('signals', () => {
 			flushSync();
 			disable_async_mode_flag();
 		}
+	});
+
+	it.each(['effect', 'derived'])('collects eager %s after destruction', async (kind) => {
+		setFlagsFromString('--expose-gc');
+		const gc = runInNewContext('gc') as () => void;
+		setFlagsFromString('--no-expose-gc');
+
+		const external = state(1);
+
+		function create() {
+			const payload = { value: 1 };
+			const ref = new WeakRef(payload);
+			const destroy = effect_root(() => {
+				const fn = () => eager(() => $.get(external) + payload.value);
+				if (kind === 'derived') {
+					const d = derived(fn);
+					render_effect(() => {
+						$.get(d);
+					});
+				} else {
+					render_effect(() => {
+						fn();
+					});
+				}
+			});
+			destroy();
+			return ref;
+		}
+
+		const ref = create();
+		assert.equal(external.reactions, null);
+		// Release dev-mode debugging references to the previous batch.
+		flushSync(() => effect_root(noop)());
+		// WeakRef targets are kept alive until the end of the current job.
+		await new Promise((resolve) => setTimeout(resolve, 0));
+		gc();
+		assert.equal(ref.deref(), undefined);
+	});
+
+	test('multiple eager reads share a version, survive reordered deps, and stop on destruction', () => {
+		const a = state(0);
+		const b = state(10);
+		const trigger = state(0);
+		const extra = state(100);
+		const log: number[] = [];
+		let sum!: Derived<number>;
+
+		const destroy = effect_root(() => {
+			sum = derived(() => {
+				const t = $.get(trigger);
+				if (t > 0) $.get(extra);
+				return eager(() => $.get(a)) + eager(() => $.get(b));
+			});
+			render_effect(() => {
+				log.push($.get(sum));
+			});
+		});
+
+		return () => {
+			assert.deepEqual(log, [10]);
+			// trigger + single shared eager version
+			assert.equal(sum.deps?.length, 2);
+
+			flushSync(() => {
+				set(a, 1);
+				set(trigger, 1);
+			});
+			// trigger + extra + single shared eager version (reused despite reordered deps)
+			assert.equal(sum.deps?.length, 3);
+
+			flushSync(() => set(b, 20));
+			assert.equal($.get(sum), 21);
+			assert.deepEqual(log, [10, 11, 21]);
+
+			// Destroy while an eager version update is still queued.
+			set(a, 2);
+			destroy();
+			flushSync();
+			assert.deepEqual(log, [10, 11, 21]);
+			assert.equal(sum.v, 21);
+			assert.equal(a.reactions, null);
+			assert.equal(b.reactions, null);
+		};
+	});
+
+	test('flushing eager updates during an effect does not leak version into unrelated reaction', () => {
+		const a = state(0);
+		const trigger = state(0);
+		const eager_log: number[] = [];
+		const other_log: number[] = [];
+
+		const destroy = effect_root(() => {
+			render_effect(() => {
+				eager_log.push(eager(() => $.get(a)));
+			});
+
+			effect(() => {
+				const t = $.get(trigger);
+				other_log.push(t);
+				if (t === 1) {
+					set(a, 1);
+					flushSync();
+				}
+			});
+		});
+
+		return () => {
+			flushSync();
+			assert.deepEqual(eager_log, [0]);
+			assert.deepEqual(other_log, [0]);
+
+			flushSync(() => set(trigger, 1));
+			assert.deepEqual(eager_log, [0, 1]);
+			assert.deepEqual(other_log, [0, 1]);
+
+			// Subsequent eager updates must not re-trigger the unrelated effect.
+			flushSync(() => set(a, 2));
+			assert.deepEqual(eager_log, [0, 1, 2]);
+			assert.deepEqual(other_log, [0, 1]);
+
+			destroy();
+		};
 	});
 
 	it('state proxy membership uses fork-local values', () => {

@@ -107,6 +107,7 @@ export const codes = [
 	'attribute_illegal_colon',
 	'attribute_invalid_property_name',
 	'attribute_quoted',
+	'await_block_deprecated',
 	'bind_invalid_each_rest',
 	'block_empty',
 	'component_name_lowercase',
@@ -730,6 +731,14 @@ export function attribute_invalid_property_name(node, wrong, right) {
  */
 export function attribute_quoted(node) {
 	w(node, 'attribute_quoted', `Quoted attributes on components and custom elements will be stringified in a future version of Svelte. If this isn't what you want, remove the quotes\nhttps://svelte.dev/e/attribute_quoted`);
+}
+
+/**
+ * `{#await ...}` blocks are deprecated when `experimental.async` is enabled. Use `await` expressions instead
+ * @param {null | NodeLike} node
+ */
+export function await_block_deprecated(node) {
+	w(node, 'await_block_deprecated', `\`{#await ...}\` blocks are deprecated when \`experimental.async\` is enabled. Use \`await\` expressions instead\nhttps://svelte.dev/e/await_block_deprecated`);
 }
 
 /**

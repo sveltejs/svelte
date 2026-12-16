@@ -22,6 +22,15 @@ export function set_hydrating(value) {
 	hydrating = value;
 }
 
+// A script or expression resuming after an `await` can still use the server's
+// data even though we're no longer hydrating the DOM.
+export let hydrating_data = false;
+
+/** @param {boolean} value */
+export function set_hydrating_data(value) {
+	hydrating_data = value;
+}
+
 /**
  * The node that is currently being hydrated. This starts out as the first node inside the opening
  * <!--[--> comment, and updates each time a component calls `$.child(...)` or `$.sibling(...)`.
