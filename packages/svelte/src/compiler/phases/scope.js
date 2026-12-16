@@ -1040,20 +1040,24 @@ export function create_scopes(ast, root, allow_reactive_declarations, parent) {
 
 	let has_await = false;
 
+	/** @param {AST.SvelteNode[]} path */
+	function check_await(path) {
+		// this doesn't _really_ belong here, but it allows us to
+		// automatically opt into runes mode on encountering
+		// blocking awaits, without doing an additional walk
+		// before the analysis occurs
+		// TODO remove this in Svelte 7.0 or whenever we get rid of legacy support
+		has_await ||= path.every(
+			({ type }) =>
+				type !== 'ArrowFunctionExpression' &&
+				type !== 'FunctionExpression' &&
+				type !== 'FunctionDeclaration'
+		);
+	}
+
 	walk(ast, state, {
 		AwaitExpression(node, context) {
-			// this doesn't _really_ belong here, but it allows us to
-			// automatically opt into runes mode on encountering
-			// blocking awaits, without doing an additional walk
-			// before the analysis occurs
-			// TODO remove this in Svelte 7.0 or whenever we get rid of legacy support
-			has_await ||= context.path.every(
-				({ type }) =>
-					type !== 'ArrowFunctionExpression' &&
-					type !== 'FunctionExpression' &&
-					type !== 'FunctionDeclaration'
-			);
-
+			check_await(context.path);
 			context.next();
 		},
 
@@ -1180,7 +1184,19 @@ export function create_scopes(ast, root, allow_reactive_declarations, parent) {
 
 		ForStatement: create_block_scope,
 		ForInStatement: create_block_scope,
-		ForOfStatement: create_block_scope,
+		ForOfStatement(node, context) {
+			if (node.await) {
+				check_await(context.path);
+				if (
+					parent &&
+					context.state.scope.function_depth === 1 &&
+					node.left.type !== 'VariableDeclaration'
+				) {
+					updates.push([context.state.scope, node.left, b.id('$$value')]);
+				}
+			}
+			create_block_scope(node, context);
+		},
 		SwitchStatement: create_block_scope,
 		BlockStatement(node, context) {
 			const parent = context.path.at(-1);

@@ -618,6 +618,14 @@ export function has_await_expression(node) {
 			has_await = true;
 			context.stop();
 		},
+		ForOfStatement(node, context) {
+			if (node.await) {
+				has_await = true;
+				context.stop();
+			} else {
+				context.next();
+			}
+		},
 		// don't traverse into these
 		FunctionDeclaration() {},
 		FunctionExpression() {},

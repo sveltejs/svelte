@@ -86,6 +86,7 @@ import { UpdateExpression } from './visitors/UpdateExpression.js';
 import { UseDirective } from './visitors/UseDirective.js';
 import { VariableDeclarator } from './visitors/VariableDeclarator.js';
 import is_reference from 'is-reference';
+import { validate_assignment } from './visitors/shared/utils.js';
 import { mark_subtree_dynamic } from './visitors/shared/fragment.js';
 import * as state from '../../state.js';
 
@@ -168,6 +169,21 @@ const visitors = {
 	ExportSpecifier,
 	ExpressionStatement,
 	ExpressionTag,
+	ForOfStatement(node, context) {
+		if (node.await) {
+			if (
+				context.state.ast_type === 'instance' &&
+				context.state.function_depth === 1 &&
+				node.left.type !== 'VariableDeclaration'
+			) {
+				for (const target of unwrap_pattern(node.left)) {
+					validate_assignment(node, target, context);
+				}
+			}
+			return AwaitExpression(node, context);
+		}
+		context.next();
+	},
 	Fragment,
 	FunctionDeclaration,
 	FunctionExpression,
@@ -1072,6 +1088,19 @@ function calculate_blockers(instance, analysis) {
 				},
 				AssignmentExpression(node, context) {
 					update(node.left, context.state.scope);
+				},
+				ForOfStatement(node, context) {
+					if (node.await) {
+						if (node.left.type !== 'VariableDeclaration') {
+							update(node.left, context.state.scope);
+						} else if (node.left.kind === 'var' && context.state.scope.function_depth === 1) {
+							// `var` escapes the async thunk, unlike `let` and `const`.
+							const pattern = node.left.declarations[0].id;
+							analysis.instance_body.declarations.push(...extract_identifiers(pattern));
+							update(pattern, context.state.scope);
+						}
+					}
+					context.next();
 				},
 				UpdateExpression(node, context) {
 					update(
