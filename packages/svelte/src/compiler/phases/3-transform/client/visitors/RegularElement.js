@@ -8,7 +8,11 @@ import {
 	is_load_error_element
 } from '../../../../../utils.js';
 import { is_ignored, custom_renderer } from '../../../../state.js';
-import { is_event_attribute, is_text_attribute } from '../../../../utils/ast.js';
+import {
+	get_attribute_chunks,
+	is_event_attribute,
+	is_text_attribute
+} from '../../../../utils/ast.js';
 import * as b from '#compiler/builders';
 import {
 	create_attribute,
@@ -85,6 +89,7 @@ export function RegularElement(node, context) {
 
 	let has_spread = node.metadata.has_spread;
 	let has_use = false;
+	let async_multiple = false;
 	let should_remove_defaults = false;
 
 	for (const attribute of node.attributes) {
@@ -281,7 +286,12 @@ export function RegularElement(node, context) {
 			} else if (name === 'style') {
 				build_set_style(node_id, attribute, style_directives, context);
 			} else if (is_custom_element || (is_html && node.name === 'select' && name === 'multiple')) {
-				build_isolated_attribute_update(node_id, attribute, context, is_custom_element);
+				async_multiple = build_isolated_attribute_update(
+					node_id,
+					attribute,
+					context,
+					is_custom_element
+				);
 			} else {
 				const { value, has_state } = build_attribute_value(
 					attribute.value,
@@ -342,6 +352,8 @@ export function RegularElement(node, context) {
 	);
 
 	const has_declarations = !node.fragment.metadata.transparent;
+	const needs_block =
+		has_declarations || node.fragment.nodes.some((node) => node.type === 'SnippetBlock');
 
 	/** @type {typeof state} */
 	const child_state = {
@@ -352,7 +364,8 @@ export function RegularElement(node, context) {
 		snippets: [],
 		consts: has_declarations ? [] : state.consts,
 		async_consts: has_declarations ? undefined : state.async_consts,
-		memoizer: has_declarations ? new Memoizer() : state.memoizer
+		// Separate template effects must not evaluate the parent's expressions again.
+		memoizer: needs_block ? new Memoizer() : state.memoizer
 	};
 
 	for (const node of hoisted) {
@@ -407,6 +420,7 @@ export function RegularElement(node, context) {
 			init: [],
 			update: [],
 			after_update: [],
+			memoizer: new Memoizer(),
 			template: new Template()
 		};
 
@@ -468,7 +482,7 @@ export function RegularElement(node, context) {
 		}
 	}
 
-	if (node.fragment.nodes.some((node) => node.type === 'SnippetBlock') || has_declarations) {
+	if (needs_block) {
 		if (child_state.async_consts && child_state.async_consts.thunks.length > 0) {
 			child_state.consts.push(
 				b.var(
@@ -531,11 +545,15 @@ export function RegularElement(node, context) {
 			// this node is an `option` that didn't have a `value` attribute, but had
 			// a single-expression child, so we treat the value of that expression as
 			// the value of the option
-			build_element_special_value_attribute(name, node_id, synthetic_attribute, context, true);
+			build_element_special_value_attribute(name, node_id, synthetic_attribute, context, {
+				synthetic: true
+			});
 		} else {
 			for (const attribute of /** @type {AST.Attribute[]} */ (attributes)) {
 				if (attribute.name === 'value') {
-					build_element_special_value_attribute(name, node_id, attribute, context);
+					build_element_special_value_attribute(name, node_id, attribute, context, {
+						async_multiple
+					});
 					break;
 				}
 			}
@@ -554,9 +572,12 @@ export function RegularElement(node, context) {
 				context.state.memoizer.add(v, m)
 			);
 
-			(has_state ? context.state.update : context.state.init).push(
-				b.stmt(b.call('$.set_default_select_value', node_id, value))
-			);
+			const update = b.stmt(b.call('$.set_default_select_value', node_id, value));
+			if (has_state) {
+				context.state.update.push(update);
+			} else {
+				init_value(context.state, update, async_multiple, '__defaultValue');
+			}
 		}
 
 		const value_attribute = lookup.get('value');
@@ -703,14 +724,20 @@ function build_element_attribute_update(element, node_id, name, value, attribute
 }
 
 /**
- * Apply this attribute immediately rather than grouping it with other updates.
+ * Apply this attribute immediately unless the selection needs to wait for `multiple`.
+ * Returns true if the mode is asynchronous.
  * @param {Identifier}	node_id
  * @param {AST.Attribute} attribute
  * @param {ComponentContext} context
  * @param {boolean} is_custom_element
  */
 function build_isolated_attribute_update(node_id, attribute, context, is_custom_element) {
-	const memoizer = new Memoizer();
+	const async_multiple =
+		!is_custom_element &&
+		get_attribute_chunks(attribute.value).some(
+			(chunk) => chunk.type === 'ExpressionTag' && chunk.metadata.expression.is_async()
+		);
+	const memoizer = async_multiple ? context.state.memoizer : new Memoizer();
 	const { value, has_state } = build_attribute_value(attribute.value, context, (value, metadata) =>
 		memoizer.add(value, metadata)
 	);
@@ -723,8 +750,14 @@ function build_isolated_attribute_update(node_id, attribute, context, is_custom_
 		// Parse in multiple mode so the browser neither implicitly selects the first
 		// option nor discards earlier selections. Set the actual mode before `value`.
 		context.state.template.set_prop('multiple', '');
-		if (value.type === 'Literal' && value.value === true) return;
+		if (value.type === 'Literal' && value.value === true) return false;
 		call = b.call('$.set_multiple', node_id, value);
+
+		if (async_multiple) {
+			// Keep the mode and selection in the same effect so they wait for the same blockers.
+			context.state.update.push(b.stmt(call));
+			return true;
+		}
 	}
 
 	const update = has_state
@@ -738,6 +771,7 @@ function build_isolated_attribute_update(node_id, attribute, context, is_custom_
 		: call;
 
 	context.state.init.push(b.stmt(update));
+	return false;
 }
 
 /**
@@ -748,14 +782,14 @@ function build_isolated_attribute_update(node_id, attribute, context, is_custom_
  * @param {Identifier} node_id
  * @param {AST.Attribute} attribute
  * @param {ComponentContext} context
- * @param {boolean} [synthetic] - true if this should not sync to the DOM
+ * @param {{ synthetic?: boolean, async_multiple?: boolean }} [options]
  */
 function build_element_special_value_attribute(
 	element,
 	node_id,
 	attribute,
 	context,
-	synthetic = false
+	{ synthetic, async_multiple } = {}
 ) {
 	const state = context.state;
 	const is_select_with_value =
@@ -811,7 +845,24 @@ function build_element_special_value_attribute(
 			b.if(b.binary('!==', id, b.assignment('=', id, value)), b.block([build_update(id)]))
 		);
 	} else {
-		state.init.push(build_update(value));
+		init_value(state, build_update(value), async_multiple, '__value');
+	}
+}
+
+/**
+ * @param {ComponentClientTransformState} state
+ * @param {Statement} statement
+ * @param {boolean | undefined} async_multiple
+ * @param {string} property
+ */
+function init_value(state, statement, async_multiple, property) {
+	if (async_multiple) {
+		// Wait for `multiple`, but don't reapply static values on subsequent toggles.
+		state.update.push(
+			b.if(b.unary('!', b.binary('in', b.literal(property), state.node)), b.block([statement]))
+		);
+	} else {
+		state.init.push(statement);
 	}
 }
 
