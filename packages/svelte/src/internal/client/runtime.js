@@ -403,7 +403,7 @@ export function is_destroyed(effect) {
 
 /**
  * Determines whether a derived or effect is dirty.
- * If it is MAYBE_DIRTY (or an assigned derived) and isn't, will set the status to CLEAN.
+ * If it is MAYBE_DIRTY (or an assigned derived) and isn't, will set the status to 0.
  * Deriveds are only checked like this in the real world — within the view of a batch,
  * see {@link get_view}. Effects are checked against the run that applies (see `run_of`).
  * @param {Reaction} reaction

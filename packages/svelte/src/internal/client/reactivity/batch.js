@@ -2158,7 +2158,7 @@ function eager_flush() {
 
 			if ((effect.f & (INERT | DIRTY)) === 0) {
 				// reset_branch may have cleared the flag while the reader is still onscreen.
-				if ((effect.f & CLEAN) !== 0) set_signal_status(effect, MAYBE_DIRTY);
+				if ((effect.f & MAYBE_DIRTY) === 0) set_signal_status(effect, MAYBE_DIRTY);
 
 				// Checking a derived can throw. Only skip the reader if we know
 				// its dependencies haven't changed — otherwise let it retry.
