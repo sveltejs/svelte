@@ -215,6 +215,11 @@ export function RegularElement(node, context) {
 		(name === 'option' || name === 'select' || bindings.has('group') || bindings.has('checked'));
 
 	if (has_spread) {
+		if (is_html && name === 'select') {
+			// A spread can contain `multiple` — see build_isolated_attribute_update.
+			context.state.template.set_prop('multiple', '');
+		}
+
 		build_attribute_effect(
 			attributes,
 			class_directives,
@@ -275,8 +280,8 @@ export function RegularElement(node, context) {
 				build_set_class(node, node_id, attribute, class_directives, context, is_html);
 			} else if (name === 'style') {
 				build_set_style(node_id, attribute, style_directives, context);
-			} else if (is_custom_element) {
-				build_custom_element_attribute_update_assignment(node_id, attribute, context);
+			} else if (is_custom_element || (is_html && node.name === 'select' && name === 'multiple')) {
+				build_isolated_attribute_update(node_id, attribute, context, is_custom_element);
 			} else {
 				const { value, has_state } = build_attribute_value(
 					attribute.value,
@@ -660,11 +665,6 @@ function build_element_attribute_update(element, node_id, name, value, attribute
 		return b.call('$.set_selected', node_id, value);
 	}
 
-	if (name === 'multiple' && element.name === 'select' && !custom_renderer) {
-		// the options are parsed before `multiple` is applied, which collapses their selectedness
-		return b.call('$.set_multiple', node_id, value);
-	}
-
 	if (
 		// If we would just set the defaultValue property, it would override the value property,
 		// because it is set in the template which implicitly means it's also setting the default value,
@@ -703,22 +703,30 @@ function build_element_attribute_update(element, node_id, name, value, attribute
 }
 
 /**
- * Like `build_element_attribute_update` but without any special attribute treatment.
+ * Apply this attribute immediately rather than grouping it with other updates.
  * @param {Identifier}	node_id
  * @param {AST.Attribute} attribute
  * @param {ComponentContext} context
+ * @param {boolean} is_custom_element
  */
-function build_custom_element_attribute_update_assignment(node_id, attribute, context) {
+function build_isolated_attribute_update(node_id, attribute, context, is_custom_element) {
 	const memoizer = new Memoizer();
 	const { value, has_state } = build_attribute_value(attribute.value, context, (value, metadata) =>
 		memoizer.add(value, metadata)
 	);
 
-	// don't lowercase name, as we set the element's property, which might be case sensitive
-	const call = b.call('$.set_custom_element_data', node_id, b.literal(attribute.name), value);
+	let call;
+	if (is_custom_element) {
+		// Custom element setters are case-sensitive and may not be idempotent.
+		call = b.call('$.set_custom_element_data', node_id, b.literal(attribute.name), value);
+	} else {
+		// Parse in multiple mode so the browser neither implicitly selects the first
+		// option nor discards earlier selections. Set the actual mode before `value`.
+		context.state.template.set_prop('multiple', '');
+		if (value.type === 'Literal' && value.value === true) return;
+		call = b.call('$.set_multiple', node_id, value);
+	}
 
-	// this is different from other updates — it doesn't get grouped,
-	// because set_custom_element_data may not be idempotent
 	const update = has_state
 		? b.call(
 				'$.template_effect',

@@ -147,25 +147,25 @@ export function set_checked(element, checked) {
  * @param {any} value
  */
 export function set_multiple(select, value) {
-	// a string sets the attribute, so it's present even when empty
 	var multiple = typeof value === 'string' || !!value;
+	var attributes = get_attributes(select);
+	if (attributes.multiple === multiple) return;
 
-	if (select.multiple === multiple) {
-		return;
-	}
+	var initial = !hydrating && attributes.multiple === undefined;
+	attributes.multiple = multiple;
 
+	if (select.multiple === multiple) return;
+
+	// Removing `multiple` can keep the first selection, whereas parsing a
+	// single select keeps the last. Only reconcile this on initial creation.
+	var options = initial && !multiple ? select.selectedOptions : null;
+	var last = options && options.length > 1 ? options[options.length - 1] : null;
 	select.multiple = multiple;
 
-	if (!multiple) return;
-
-	// options are parsed while the select is still single, which collapses their
-	// selectedness to the last one. re-adding the attribute restores it, unlike
-	// setting `selected`, which dirties the option and blocks `defaultValue`
-	for (var option of select.options) {
-		if (option.defaultSelected && !option.selected) {
-			remove_attribute(option, 'selected');
-			set_attribute_op(option, 'selected', '');
-		}
+	if (last && !last.selected) {
+		// Don't dirty the option — a subsequent defaultValue must still win.
+		last.defaultSelected = false;
+		last.defaultSelected = true;
 	}
 }
 
@@ -381,6 +381,8 @@ function set_attributes(
 			}
 		}
 
+		var multiple;
+
 		// since key is captured we use const
 		for (const key in next) {
 			// let instead of var because referenced in a closure
@@ -405,9 +407,8 @@ function set_attributes(
 				continue;
 			}
 
-			if (is_select_element && key === 'multiple' && current_renderer == null) {
-				set_multiple(/** @type {HTMLSelectElement} */ (element), value);
-				current[key] = value;
+			if (is_select_element && current_renderer == null && key.toLowerCase() === 'multiple') {
+				multiple = value;
 				continue;
 			}
 
@@ -569,6 +570,11 @@ function set_attributes(
 					set_attribute(element, name, value, skip_warning);
 				}
 			}
+		}
+
+		if (is_select_element && current_renderer == null) {
+			// The template includes `multiple` even when the spread omits it.
+			set_multiple(/** @type {HTMLSelectElement} */ (element), multiple);
 		}
 	} finally {
 		if (is_hydrating_custom_element) {
