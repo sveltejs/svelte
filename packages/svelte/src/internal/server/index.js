@@ -136,7 +136,8 @@ export function attributes(attrs, css_hash, classes, styles, flags = 0) {
 		attrs.class = clsx(attrs.class);
 	}
 
-	if (css_hash || classes) {
+	// As with set_class, omit the attribute if merging removed the last class.
+	if (css_hash || classes || attrs.class === '') {
 		attrs.class = to_class(attrs.class, css_hash, classes);
 	}
 
