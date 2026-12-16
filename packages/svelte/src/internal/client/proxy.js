@@ -33,20 +33,16 @@ import * as e from './errors.js';
 import { tag } from './dev/tracing.js';
 import { get_error } from '../shared/dev.js';
 import { tracing_mode_flag } from '../flags/index.js';
-import { batch_values, is_eager, teardown_context } from './reactivity/batch.js';
+import {
+	batch_value,
+	batch_values,
+	is_eager,
+	teardown_context,
+	teardown_write
+} from './reactivity/batch.js';
 
 // TODO move all regexes into shared module?
 const regex_is_valid_identifier = /^[a-zA-Z_$][a-zA-Z_$0-9]*$/;
-
-/**
- * The value of a source in the active batch (which inside a fork differs from `source.v`)
- * @template T
- * @param {Source<T>} source
- * @returns {T}
- */
-function batch_value(source) {
-	return (batch_values?.get(source) ?? source).v;
-}
 
 /**
  * What `get(source)` returns, without tracking it: a teardown sees the value from before the flush
@@ -215,6 +211,8 @@ export function proxy(value) {
 				s = initial_source(prop, descriptor);
 				sources.set(prop, s);
 			} else if (batch_value(s) === UNINITIALIZED) {
+				// The teardown may still see the key, even though the batch already deleted it
+				if (is_destroying_effect) teardown_write(s, version);
 				return true;
 			}
 
