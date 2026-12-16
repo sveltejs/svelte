@@ -556,23 +556,6 @@ Elements with ARIA roles must use a valid, non-abstract ARIA role. A reference t
 <div role="toooltip"></div>
 ```
 
-### action_deprecated
-
-```
-Actions (`use:`) are deprecated. Use attachments (`{@attach ...}`) instead
-```
-
-[Attachments](@attach) are more flexible and composable than actions. If you're using an existing action, you can convert it to an attachment with [`fromAction`](svelte-attachments#fromAction) from `svelte/attachments`:
-
-```svelte
-<script>
-	+++import { fromAction } from 'svelte/attachments';+++
-</script>
-
-<div ---use:foo--- +++{@attach fromAction(foo)}+++></div>
-<div ---use:bar={value}--- +++{@attach fromAction(bar, () => value)}+++></div>
-```
-
 ### attribute_avoid_is
 
 ```
