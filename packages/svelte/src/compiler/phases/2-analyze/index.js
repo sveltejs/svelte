@@ -1279,18 +1279,42 @@ function calculate_blockers(instance, analysis) {
 		return left.value >= right.value ? a : b;
 	}
 
-	/** @type {Map<Binding, Binding[]>} */
+	/** @typedef {Pick<Binding, 'blocker'>} Dependency */
+
+	/** @type {Map<Dependency, Dependency[]>} */
 	const dependents = new Map();
 
-	/** @type {Set<Binding>} */
+	/** @type {Set<Dependency>} */
 	const pending = new Set();
 
+	// Only deferred outputs and store subscriptions can acquire newer blockers
+	// during propagation. All other bindings' blockers are final after the scan.
+	/** @type {Set<Dependency>} */
+	const changing = new Set();
+	for (const node of deferred) {
+		for (const id of extract_identifiers(node.id)) {
+			changing.add(/** @type {Binding} */ (instance.scope.get(id.name)));
+		}
+	}
+	for (const binding of instance.scope.declarations.values()) {
+		if (binding.kind === 'store_sub') changing.add(binding);
+	}
+
 	/**
-	 * @param {Binding} binding
-	 * @param {Binding} dependency
+	 * @param {Dependency} binding
+	 * @param {Dependency} dependency
 	 */
 	function add_dependency(binding, dependency) {
 		if (binding === dependency) return;
+
+		if (!changing.has(dependency)) {
+			const blocker = latest(binding.blocker, dependency.blocker);
+			if (blocker !== binding.blocker) {
+				binding.blocker = blocker;
+				pending.add(binding);
+			}
+			return;
+		}
 
 		const list = dependents.get(dependency) ?? [];
 		list.push(binding);
@@ -1328,11 +1352,16 @@ function calculate_blockers(instance, analysis) {
 			trace_references(node, reads_writes, reads_writes, instance.scope);
 		}
 
+		// Share the dependency set across all outputs of a destructuring declaration.
+		/** @type {Dependency} */
+		const dependency = { blocker: null };
+		changing.add(dependency);
+		for (const binding of reads_writes) {
+			add_dependency(dependency, binding);
+		}
 		for (const id of extract_identifiers(node.id)) {
 			const binding = /** @type {Binding} */ (instance.scope.get(id.name));
-			for (const dependency of reads_writes) {
-				add_dependency(binding, dependency);
-			}
+			add_dependency(binding, dependency);
 		}
 	}
 
