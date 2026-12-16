@@ -140,6 +140,33 @@ export function set_checked(element, checked) {
 }
 
 /**
+ * @param {HTMLSelectElement} select
+ * @param {any} value
+ */
+export function set_multiple(select, value) {
+	var multiple = typeof value === 'string' || !!value;
+	var attributes = get_attributes(select);
+	if (attributes.multiple === multiple) return;
+
+	var initial = !hydrating && attributes.multiple === undefined;
+	attributes.multiple = multiple;
+
+	if (select.multiple === multiple) return;
+
+	// Removing `multiple` can keep the first selection, whereas parsing a
+	// single select keeps the last. Only reconcile this on initial creation.
+	var options = initial && !multiple ? select.selectedOptions : null;
+	var last = options && options.length > 1 ? options[options.length - 1] : null;
+	select.multiple = multiple;
+
+	if (last && !last.selected) {
+		// Don't dirty the option — a subsequent defaultValue must still win.
+		last.defaultSelected = false;
+		last.defaultSelected = true;
+	}
+}
+
+/**
  * Applies the default checked property without influencing the current checked property.
  * @param {HTMLInputElement} element
  * @param {boolean} checked
@@ -346,6 +373,8 @@ function set_attributes(
 			}
 		}
 
+		var multiple;
+
 		// since key is captured we use const
 		for (const key in next) {
 			// let instead of var because referenced in a closure
@@ -367,6 +396,11 @@ function set_attributes(
 				// @ts-ignore
 				element.value = element.__value = '';
 				current[key] = value;
+				continue;
+			}
+
+			if (is_select_element && current_renderer == null && key.toLowerCase() === 'multiple') {
+				multiple = value;
 				continue;
 			}
 
@@ -531,6 +565,11 @@ function set_attributes(
 					set_attribute(element, name, value, skip_warning);
 				}
 			}
+		}
+
+		if (is_select_element && current_renderer == null) {
+			// The template includes `multiple` even when the spread omits it.
+			set_multiple(/** @type {HTMLSelectElement} */ (element), multiple);
 		}
 	} finally {
 		if (is_hydrating_custom_element) {
