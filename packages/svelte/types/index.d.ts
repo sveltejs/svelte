@@ -597,10 +597,12 @@ declare module 'svelte' {
 	 * */
 	export function mount<Props extends Record<string, any>, Exports extends Record<string, any>, Renderer = undefined>(component: ComponentType<SvelteComponent<Props>> | Component<Props, Exports, any>, options: MountOptions<Props, Renderer>): Exports;
 	/**
-	 * Hydrates a component on the given target and returns the exports and potentially the props (if compiled with `accessors: true`) of the component
+	 * Hydrates a component on the given target and returns the exports and potentially the props (if compiled with `accessors: true`) of the component.
+	 * Transitions will not play during hydration unless the `intro` option is set to `true`.
 	 *
 	 * */
-	export function hydrate<Props extends Record<string, any>, Exports extends Record<string, any>, Renderer = undefined>(component: ComponentType<SvelteComponent<Props>> | Component<Props, Exports, any>, options: Pick<MountOptions, "target" | "events" | "context" | "intro" | "transformError"> & {
+	export function hydrate<Props extends Record<string, any>, Exports extends Record<string, any>, Renderer = undefined>(component: ComponentType<SvelteComponent<Props>> | Component<Props, Exports, any>, options: Pick<MountOptions, "target" | "events" | "context" | "transformError"> & {
+		intro?: boolean;
 		recover?: boolean;
 	} & ({} extends Props ? {
 		props?: Props;
