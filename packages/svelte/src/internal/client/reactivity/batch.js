@@ -116,9 +116,24 @@ export function push_teardown_context(values) {
  * A write in a teardown remains visible after returning to an enclosing teardown view,
  * and the deriveds that teardowns evaluated may depend on it
  * @param {Value} source
+ * @param {Source<number>} [version] The proxy's key version for a deletion visible only in teardown
  */
-export function teardown_write(source) {
+export function teardown_write(source, version) {
 	for (var context = teardown_context; context !== null; context = context.parent) {
+		if (version !== undefined) {
+			var previous = context.reverted_values.get(source);
+			if (previous !== undefined && previous.v !== UNINITIALIZED) {
+				// `ownKeys` tracks only the version. This set of keys may differ from both
+				// the old and current ones, so give it a version local to the teardown.
+				context.reverted_values.set(version, {
+					v: version.v,
+					wv: increment_write_version(),
+					e: false,
+					assigned: false
+				});
+			}
+		}
+
 		context.reverted_values.delete(source);
 		context.derived_cache.clear();
 	}

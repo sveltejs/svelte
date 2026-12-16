@@ -33,7 +33,7 @@ import * as e from './errors.js';
 import { tag } from './dev/tracing.js';
 import { get_error } from '../shared/dev.js';
 import { tracing_mode_flag } from '../flags/index.js';
-import { batch_values, is_eager, teardown_context } from './reactivity/batch.js';
+import { batch_values, is_eager, teardown_context, teardown_write } from './reactivity/batch.js';
 
 // TODO move all regexes into shared module?
 const regex_is_valid_identifier = /^[a-zA-Z_$][a-zA-Z_$0-9]*$/;
@@ -215,6 +215,8 @@ export function proxy(value) {
 				s = initial_source(prop, descriptor);
 				sources.set(prop, s);
 			} else if (batch_value(s) === UNINITIALIZED) {
+				// A teardown may still see the property as it was before the batch deleted it.
+				if (is_destroying_effect) teardown_write(s, version);
 				return true;
 			}
 
