@@ -11,6 +11,7 @@ import * as w from '../../warnings.js';
 import {
 	extract_identifiers,
 	has_await_expression,
+	is_primitive,
 	object,
 	unwrap_pattern
 } from '../../utils/ast.js';
@@ -988,6 +989,15 @@ export function analyze_component(root, source, options) {
  * @returns {void}
  */
 function calculate_blockers(instance, analysis) {
+	/** @param {Binding} binding */
+	function is_primitive_const(binding) {
+		return (
+			binding.declaration_kind === 'const' &&
+			binding.initial !== null &&
+			is_primitive(binding.initial)
+		);
+	}
+
 	/**
 	 * @param {ESTree.Node} expression
 	 * @param {Scope} scope
@@ -1017,6 +1027,15 @@ function calculate_blockers(instance, analysis) {
 						const binding = context.state.scope.get(node.name);
 						if (binding) {
 							touched.add(binding);
+
+							// A top-level primitive constant doesn't alias anything in its initializer.
+							// Function-local initializers still run when the function is called.
+							if (
+								binding.scope.function_depth <= instance.scope.function_depth &&
+								is_primitive_const(binding)
+							) {
+								return;
+							}
 
 							for (const { value, scope } of binding.touches) {
 								touch(value, scope, touched, seen);
@@ -1157,7 +1176,9 @@ function calculate_blockers(instance, analysis) {
 		);
 
 		for (const binding of writes) {
-			binding.blocker = blocker;
+			// Passing a primitive constant to a call cannot mutate it. Keep any
+			// blocker from its own declaration, but don't wait for the call.
+			if (!is_primitive_const(binding)) binding.blocker = blocker;
 		}
 
 		if (node.type === 'VariableDeclarator') {
@@ -1258,13 +1279,54 @@ function calculate_blockers(instance, analysis) {
 		return left.value >= right.value ? a : b;
 	}
 
-	// Trace store subscriptions first so functions and deriveds reading `$store`
-	// inherit the store's blocker.
+	/** @typedef {Pick<Binding, 'blocker'>} Dependency */
+
+	/** @type {Map<Dependency, Dependency[]>} */
+	const dependents = new Map();
+
+	/** @type {Set<Dependency>} */
+	const pending = new Set();
+
+	// Only deferred outputs and store subscriptions can acquire newer blockers
+	// during propagation. All other bindings' blockers are final after the scan.
+	/** @type {Set<Dependency>} */
+	const changing = new Set();
+	for (const node of deferred) {
+		for (const id of extract_identifiers(node.id)) {
+			changing.add(/** @type {Binding} */ (instance.scope.get(id.name)));
+		}
+	}
+	for (const binding of instance.scope.declarations.values()) {
+		if (binding.kind === 'store_sub') changing.add(binding);
+	}
+
+	/**
+	 * @param {Dependency} binding
+	 * @param {Dependency} dependency
+	 */
+	function add_dependency(binding, dependency) {
+		if (binding === dependency) return;
+
+		if (!changing.has(dependency)) {
+			const blocker = latest(binding.blocker, dependency.blocker);
+			if (blocker !== binding.blocker) {
+				binding.blocker = blocker;
+				pending.add(binding);
+			}
+			return;
+		}
+
+		const list = dependents.get(dependency) ?? [];
+		list.push(binding);
+		dependents.set(dependency, list);
+		if (dependency.blocker) pending.add(dependency);
+	}
+
 	for (const [name, binding] of instance.scope.declarations) {
 		if (binding.kind !== 'store_sub') continue;
 
-		const store_blocker = instance.scope.get(name.slice(1))?.blocker;
-		if (store_blocker) binding.blocker = latest(binding.blocker, store_blocker);
+		const store = instance.scope.get(name.slice(1));
+		if (store) add_dependency(binding, store);
 	}
 
 	for (const node of deferred) {
@@ -1290,16 +1352,29 @@ function calculate_blockers(instance, analysis) {
 			trace_references(node, reads_writes, reads_writes, instance.scope);
 		}
 
-		let blocker = null;
+		// Share the dependency set across all outputs of a destructuring declaration.
+		/** @type {Dependency} */
+		const dependency = { blocker: null };
+		changing.add(dependency);
 		for (const binding of reads_writes) {
-			blocker = latest(blocker, binding.blocker);
+			add_dependency(dependency, binding);
 		}
-
-		if (!blocker) continue;
-
 		for (const id of extract_identifiers(node.id)) {
 			const binding = /** @type {Binding} */ (instance.scope.get(id.name));
-			binding.blocker = latest(binding.blocker, blocker);
+			add_dependency(binding, dependency);
+		}
+	}
+
+	// A store or a destructuring default can itself depend on a later derived.
+	// Propagate only newer blockers, so cycles terminate regardless of declaration order.
+	for (const dependency of pending) {
+		pending.delete(dependency);
+		for (const binding of dependents.get(dependency) ?? []) {
+			const blocker = latest(binding.blocker, dependency.blocker);
+			if (blocker !== binding.blocker) {
+				binding.blocker = blocker;
+				pending.add(binding);
+			}
 		}
 	}
 }
