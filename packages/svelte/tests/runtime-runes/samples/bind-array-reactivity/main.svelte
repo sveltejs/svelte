@@ -9,5 +9,8 @@
 	<option value={a}>a</option>
 	<option value={b}>b</option>
 </select>
+<select multiple value={[...selected]}>
+	<option value={a}>a</option>
+</select>
 <button onclick={() => selected.push(b)}>Add b</button>
 <output>{selected.map(item => item.name).join(', ')}</output>

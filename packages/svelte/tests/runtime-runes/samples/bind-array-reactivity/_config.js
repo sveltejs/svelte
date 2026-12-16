@@ -4,13 +4,14 @@ import { test } from '../../test';
 export default test({
 	test({ assert, target, window }) {
 		const [input] = target.querySelectorAll('input');
-		const [select] = target.querySelectorAll('select');
+		const [select, copy] = target.querySelectorAll('select');
 		const [button] = target.querySelectorAll('button');
 		const [output] = target.querySelectorAll('output');
 
 		flushSync(() => input.click());
 		assert.equal(input.checked, true);
 		assert.equal(select.options[0].selected, true);
+		assert.equal(copy.options[0].selected, true);
 
 		flushSync(() => button.click());
 		assert.htmlEqual(output.innerHTML, 'a, b');
