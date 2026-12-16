@@ -2113,6 +2113,153 @@ describe('signals', () => {
 		};
 	});
 
+	test('Object.hasOwn tracks inherited proxy properties in unowned deriveds', () => {
+		const value = proxy({});
+
+		return () => {
+			const owns_to_string = derived(() => Object.hasOwn(value, 'toString'));
+
+			assert.isFalse($.get(owns_to_string));
+
+			Reflect.set(value, 'toString', 'own');
+			assert.isTrue($.get(owns_to_string));
+
+			Reflect.deleteProperty(value, 'toString');
+			assert.isFalse($.get(owns_to_string));
+		};
+	});
+
+	test('direct reads track shadowing without an ownership check', () => {
+		const value = proxy({});
+		const log: string[] = [];
+
+		render_effect(() => {
+			log.push(value.toString());
+		});
+
+		return () => {
+			flushSync(() => {
+				value.toString = () => 'own';
+			});
+			flushSync(() => {
+				Reflect.deleteProperty(value, 'toString');
+			});
+
+			assert.deepEqual(log, ['[object Object]', 'own', '[object Object]']);
+		};
+	});
+
+	test('an inherited getter preserves the receiver after an ownership check', () => {
+		const value = proxy({});
+
+		render_effect(() => {
+			Object.hasOwn(value, '__proto__');
+		});
+
+		return () => {
+			assert.equal(Reflect.get(value, '__proto__', []), Array.prototype);
+		};
+	});
+
+	test('deleting an absent proxy property does not retrigger key effects', (runes) => {
+		if (!runes) return () => {};
+
+		const value = proxy<{ other?: string }>({ other: 'own' });
+		const log: string[][] = [];
+
+		render_effect(() => {
+			log.push(Object.keys(value));
+			delete value.other;
+			Reflect.deleteProperty(value, 'toString');
+		});
+
+		return () => {
+			flushSync();
+			assert.deepEqual(log, [['other'], []]);
+		};
+	});
+
+	test('a teardown sees its own deletion when the same flush already deleted the property', () => {
+		const value = proxy<{ x?: number; y?: number }>({ x: 1, y: 2 });
+		const owns_x = derived(() => Object.hasOwn(value, 'x'));
+		const keys = derived(() => Reflect.ownKeys(value));
+		const enumerable_keys = derived(() => Object.keys(value));
+		const log: unknown[] = [];
+		const key_changes: string[][] = [];
+
+		// Update this derived before the teardown, so it has already seen both deletions.
+		render_effect(() => {
+			key_changes.push($.get(enumerable_keys));
+		});
+
+		render_effect(() => {
+			if ('x' in value) {
+				// Cache a derived that tracks only the proxy's key version.
+				$.get(keys);
+				return () => {
+					log.push(value.x, $.get(owns_x), $.get(keys));
+					delete value.x;
+					const remaining = $.get(keys);
+					log.push(value.x, $.get(owns_x), remaining, $.get(enumerable_keys));
+
+					delete value.x;
+					assert.strictEqual($.get(keys), remaining);
+				};
+			}
+		});
+
+		return () => {
+			flushSync(() => {
+				delete value.x;
+				delete value.y;
+			});
+
+			assert.deepEqual(log, [1, true, ['x', 'y'], undefined, false, ['y'], ['y']]);
+			assert.deepEqual(key_changes, [['x', 'y'], []]);
+		};
+	});
+
+	test('deleting a key absent from both views preserves cached keys in a teardown', () => {
+		const value = proxy<{ x?: number }>({});
+		const keys = derived(() => Reflect.ownKeys(value));
+		const trigger = state(false);
+
+		render_effect(() => {
+			if (!$.get(trigger)) {
+				const before = $.get(keys);
+				return () => {
+					delete value.x;
+					assert.strictEqual($.get(keys), before);
+				};
+			}
+		});
+
+		return () => {
+			flushSync(() => {
+				value.x = 1;
+				delete value.x;
+				set(trigger, true);
+			});
+		};
+	});
+
+	test('a teardown deletes a proxy property that the same flush assigned', () => {
+		const value = proxy<{ x?: number }>({});
+		void value.x;
+
+		return () => {
+			const destroy = effect_root(() => () => {
+				delete value.x;
+			});
+
+			value.x = 1;
+			destroy();
+			flushSync();
+
+			assert.equal(Object.hasOwn(value, 'x'), false);
+		};
+	});
+
 	test('proxy version state does not trigger self-dependency guard', () => {
 		return () => {
 			const s = proxy({ a: { b: 1 } });
