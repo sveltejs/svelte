@@ -4,7 +4,6 @@
 import {
 	BLOCK_EFFECT,
 	BRANCH_EFFECT,
-	CLEAN,
 	DESTROYED,
 	DIRTY,
 	EFFECT,
@@ -210,7 +209,7 @@ let last_processed = null;
 
 /**
  * Monotonically increasing stamp for each `#resolve`/`#traverse` pass. Stored in `effect.wv`
- * on `BRANCH_EFFECT` and `ROOT_EFFECT` nodes instead of mutating `CLEAN`, so skipped, detached,
+ * on `BRANCH_EFFECT` and `ROOT_EFFECT` nodes instead of mutating status flags, so skipped, detached,
  * inert, or erroring branches can never leak stale markers to subsequent passes.
  */
 let traversal_version = 0;
@@ -723,11 +722,11 @@ export class Batch {
 					this.#defer_effects(updates);
 				} else {
 					for (const effect of this.#scheduled) {
-						set_signal_status(effect, CLEAN);
+						set_signal_status(effect, 0);
 					}
 
 					for (const effect of updates) {
-						set_signal_status(effect, CLEAN);
+						set_signal_status(effect, 0);
 					}
 				}
 				this.#scheduled = [];
@@ -765,7 +764,7 @@ export class Batch {
 			var batch = Batch.ensure();
 			for (const e of updates) {
 				// these were marked during traversal already (see `mark_reactions`), unless they ran since
-				if ((e.f & CLEAN) === 0) batch.schedule(e, MAYBE_DIRTY);
+				if ((e.f & (DIRTY | MAYBE_DIRTY)) !== 0) batch.schedule(e, MAYBE_DIRTY);
 			}
 		}
 
@@ -918,7 +917,7 @@ export class Batch {
 				var flags = reaction.f;
 
 				if ((flags & DERIVED) !== 0) {
-					if ((flags & CLEAN) !== 0) set_signal_status(reaction, MAYBE_DIRTY);
+					if ((flags & (DIRTY | MAYBE_DIRTY)) === 0) set_signal_status(reaction, MAYBE_DIRTY);
 					values.add(/** @type {Derived} */ (reaction));
 					continue;
 				}
@@ -1132,7 +1131,7 @@ export class Batch {
 				this.#add_dirty_effect(effect, effect.dv === null ? MAYBE_DIRTY : status);
 
 				// mark as clean so they get scheduled if they depend on pending async state
-				set_signal_status(effect, CLEAN);
+				set_signal_status(effect, 0);
 			}
 		}
 	}
@@ -2274,7 +2273,7 @@ export function in_real_world(fn) {
 }
 
 /**
- * Mark all the effects inside a skipped branch CLEAN, so that they can be correctly
+ * Mark all the effects inside a skipped branch clean, so that they can be correctly
  * rescheduled later (if the branch survives, its effects are re-validated, see `unskip_effect`)
  * @param {Effect} effect
  * @param {number} min_version skip branches whose traversal stamp is below this (`0` to reset unconditionally)
@@ -2285,7 +2284,7 @@ function reset_branch(effect, min_version) {
 		return;
 	}
 
-	set_signal_status(effect, CLEAN);
+	set_signal_status(effect, 0);
 
 	var e = effect.first;
 	while (e !== null) {

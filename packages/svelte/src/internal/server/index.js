@@ -470,7 +470,8 @@ export { attr, clsx };
 
 export { html } from './blocks/html.js';
 
-export { save, unsave } from './context.js';
+export { for_await } from '../shared/context.js';
+export { save, save_context, unsave } from './context.js';
 
 export { push_element, pop_element, validate_snippet_args } from './dev.js';
 
