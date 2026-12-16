@@ -72,6 +72,13 @@ export interface ParseOptions {
 	 * @since 5.13.0
 	 */
 	loose?: boolean;
+	/**
+	 * If `true`, returns the modern version of the AST. The legacy AST (`false`) is deprecated.
+	 * Will become `true` by default in Svelte 6, and the option will be removed in Svelte 7.
+	 *
+	 * @default false
+	 */
+	modern?: boolean;
 }
 
 export interface CompileOptions extends ModuleCompileOptions {
