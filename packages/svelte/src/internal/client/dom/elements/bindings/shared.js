@@ -1,3 +1,4 @@
+import { get_proxied_value } from '../../../proxy.js';
 import { teardown } from '../../../reactivity/effects.js';
 import {
 	active_effect,
@@ -71,4 +72,15 @@ export function listen_to_event_and_reset_event(element, event, handler, on_rese
 	}
 
 	add_form_reset_listener();
+}
+
+/**
+ * A deeply reactive selection may contain proxies of the original option values.
+ * @param {any[]} values
+ * @param {any} value
+ */
+export function is_selected(values, value) {
+	return value !== null && typeof value === 'object' && get_proxied_value(values) !== values
+		? values.some((item) => item === value || get_proxied_value(item) === value)
+		: values.includes(value);
 }

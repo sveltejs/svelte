@@ -1,6 +1,6 @@
 /** @import { AssignmentExpression, AssignmentOperator, Expression, Identifier, LogicalOperator, Pattern } from 'estree' */
 /** @import { AST } from '#compiler' */
-/** @import { Context } from '../types.js' */
+/** @import { ComponentClientTransformState, Context } from '../types.js' */
 import * as b from '#compiler/builders';
 import {
 	build_assignment_value,
@@ -128,27 +128,39 @@ function build_assignment(operator, left, right, context) {
 
 	// reassignment
 	if (object === left && transform?.assign) {
-		// special case — if an element binding, we know it's a primitive
-
-		const is_primitive = path.at(-1) === 'BindDirective' && path.at(-2) === 'RegularElement';
-
-		let value = /** @type {Expression} */ (
+		const value = /** @type {Expression} */ (
 			context.visit(build_assignment_value(operator, left, right))
 		);
 
-		return transform.assign(
-			object,
-			value,
-			!is_primitive &&
-				binding.kind !== 'prop' &&
-				binding.kind !== 'bindable_prop' &&
-				binding.kind !== 'raw_state' &&
-				binding.kind !== 'derived' &&
-				binding.kind !== 'store_sub' &&
-				context.state.analysis.runes &&
-				should_proxy(right, context.state.scope) &&
-				is_non_coercive_operator(operator)
-		);
+		let proxy;
+		if (
+			binding.kind !== 'prop' &&
+			binding.kind !== 'bindable_prop' &&
+			binding.kind !== 'raw_state' &&
+			binding.kind !== 'derived' &&
+			binding.kind !== 'store_sub' &&
+			context.state.analysis.runes &&
+			should_proxy(right, context.state.scope) &&
+			is_non_coercive_operator(operator)
+		) {
+			const directive = context.path.at(-1);
+			const element = context.path.at(-2);
+
+			if (directive?.type === 'BindDirective' && element?.type === 'RegularElement') {
+				// Only checkbox groups and multiple selects create fresh arrays. Check the
+				// element itself since `type` and `multiple` can come from spread attributes.
+				const node = /** @type {ComponentClientTransformState} */ (context.state).node;
+				if (directive.name === 'group') {
+					proxy = b.binary('===', b.member(node, 'type'), b.literal('checkbox'));
+				} else if (directive.name === 'value' && element.name === 'select') {
+					proxy = b.member(node, 'multiple');
+				}
+			} else {
+				proxy = b.true;
+			}
+		}
+
+		return transform.assign(object, value, proxy);
 	}
 
 	// mutation
