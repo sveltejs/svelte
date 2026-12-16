@@ -21,7 +21,7 @@ import check_graph_for_cycles from '../../utils/check_graph_for_cycles.js';
 import { create_attribute, is_custom_element_node } from '../nodes.js';
 import { analyze_css } from './css/css-analyze.js';
 import { prune } from './css/css-prune.js';
-import { hash, is_rune } from '../../../utils.js';
+import { hash, is_rune, is_derived_rune } from '../../../utils.js';
 import { warn_unused } from './css/css-warn.js';
 import { extract_svelte_ignore } from '../../utils/extract_svelte_ignore.js';
 import { ignore_map, get_ignore_snapshot, pop_ignore, push_ignore } from '../../state.js';
@@ -1266,7 +1266,7 @@ function calculate_blockers(instance, analysis) {
 					declarator.init?.type === 'ArrowFunctionExpression' ||
 					declarator.init?.type === 'FunctionExpression';
 
-				if (is_function || (!has_await && (rune === '$derived' || rune === '$derived.by'))) {
+				if (is_function || (!has_await && is_derived_rune(rune))) {
 					deferred.push(declarator);
 				}
 

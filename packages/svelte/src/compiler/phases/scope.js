@@ -143,7 +143,7 @@ export class Binding {
 
 	/**
 	 * Additional metadata, varies per binding type
-	 * @type {null | { inside_rest?: boolean; is_template_declaration?: boolean; exclude_props?: string[] }}
+	 * @type {null | { inside_rest?: boolean; is_template_declaration?: boolean; exclude_props?: string[]; deep?: boolean }}
 	 */
 	metadata = null;
 
@@ -481,6 +481,8 @@ class Evaluation {
 						switch (keypath) {
 							case '$state':
 							case '$state.raw':
+							case '$state.deep':
+							case '$derived.deep':
 							case '$derived':
 								if (arg) {
 									scope.evaluate(arg, this.values);

@@ -3667,6 +3667,15 @@ declare namespace $state {
 						: never;
 
 	/**
+	 * Like `$state`, but can also be used in any expression to create a deeply reactive
+	 * proxy of an array or simple object.
+	 *
+	 * @see {@link https://svelte.dev/docs/svelte/$state#$state.deep Documentation}
+	 */
+	export function deep<T>(initial: T): T;
+	export function deep<T>(): T | undefined;
+
+	/**
 	 * Returns the latest `value`, even if the rest of the UI is suspending
 	 * while async work (such as data loading) completes.
 	 *
@@ -3785,6 +3794,14 @@ declare namespace $derived {
 	 * @see {@link https://svelte.dev/docs/svelte/$derived#$derived.by Documentation}
 	 */
 	export function by<T>(fn: () => T): T;
+
+	/**
+	 * Like `$derived`, but turns arrays and simple objects into deeply reactive proxies
+	 * on evaluation and reassignment. Only valid in declarations.
+	 *
+	 * @see {@link https://svelte.dev/docs/svelte/$derived#$derived.deep Documentation}
+	 */
+	export function deep<T>(expression: T): T;
 
 	// prevent intellisense from being unhelpful
 	/** @deprecated */

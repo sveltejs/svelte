@@ -3,6 +3,7 @@
 /** @import { Context } from '../types.js' */
 /** @import { ComponentAnalysis } from '../../../types.js' */
 /** @import { Scope } from '../../../scope.js' */
+import { is_derived_rune, is_state_rune } from '../../../../../utils.js';
 import { build_fallback, extract_paths } from '../../../../utils/ast.js';
 import * as b from '#compiler/builders';
 import { get_rune } from '../../../scope.js';
@@ -77,23 +78,23 @@ export function VariableDeclaration(node, context) {
 				continue;
 			}
 
-			if (rune === '$state' || rune === '$state.raw') {
+			if (is_state_rune(rune)) {
 				const init = /** @type {CallExpression} */ (declarator.init);
 				const value = /** @type {Expression} */ (context.visit(init));
 				declarations.push(...create_state_declarators(declarator, context.state.scope, value));
 				continue;
 			}
 
-			if (rune === '$derived' || rune === '$derived.by') {
+			if (is_derived_rune(rune)) {
 				const call = /** @type {CallExpression} */ (declarator.init);
 				const arg = /** @type {Expression} */ (call.arguments[0]);
 				const value = /** @type {Expression} */ (context.visit(arg));
-				const is_async = rune === '$derived' && context.state.analysis.async_deriveds.has(call);
+				const is_async = rune !== '$derived.by' && context.state.analysis.async_deriveds.has(call);
 
 				// Don't unthunk `() => b()` — a later derived may not be initialized yet.
 				let init = is_async
 					? b.await(b.call('$.async_derived', async_arrow(value)))
-					: b.call('$.derived', rune === '$derived' ? b.arrow([], value) : value);
+					: b.call('$.derived', rune !== '$derived.by' ? b.arrow([], value) : value);
 
 				if (declarator.id.type === 'Identifier') {
 					declarations.push(

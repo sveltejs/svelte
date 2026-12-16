@@ -1,6 +1,7 @@
 /** @import { AssignmentExpression, AssignmentOperator, Expression, Identifier, LogicalOperator, Pattern } from 'estree' */
 /** @import { AST } from '#compiler' */
 /** @import { Context } from '../types.js' */
+import { build_class_field } from './ClassBody.js';
 import * as b from '#compiler/builders';
 import {
 	build_assignment_value,
@@ -10,7 +11,7 @@ import {
 } from '../../../../utils/ast.js';
 import { dev, locate_node } from '../../../../state.js';
 import { build_getter } from '../utils.js';
-import { should_proxy, get_rune } from '../../../scope.js';
+import { should_proxy } from '../../../scope.js';
 import { visit_assignment_expression } from '../../shared/assignments.js';
 import { validate_mutation } from './shared/utils.js';
 import { get_name } from '../../../nodes.js';
@@ -52,29 +53,8 @@ function build_assignment(operator, left, right, context) {
 		if (field) {
 			// special case — state declaration in class constructor
 			if (field.node.type === 'AssignmentExpression' && left === field.node.left) {
-				const rune = get_rune(right, context.state.scope);
-
-				if (rune) {
-					const child_state = {
-						...context.state,
-						in_constructor: rune !== '$derived' && rune !== '$derived.by'
-					};
-
-					let value = /** @type {Expression} */ (context.visit(right, child_state));
-
-					if (dev) {
-						const declaration = context.path.findLast(
-							(parent) => parent.type === 'ClassDeclaration' || parent.type === 'ClassExpression'
-						);
-						value = b.call(
-							'$.tag',
-							value,
-							b.literal(`${declaration?.id?.name ?? '[class]'}.${name}`)
-						);
-					}
-
-					return b.assignment(operator, b.member(b.this, field.key), value);
-				}
+				const value = build_class_field(name, field, context, context.state);
+				return b.assignment(operator, b.member(b.this, field.key), value);
 			}
 
 			// special case — assignment to private state field
@@ -89,7 +69,7 @@ function build_assignment(operator, left, right, context) {
 				);
 
 				const needs_proxy =
-					field.type === '$state' &&
+					field.proxy &&
 					is_non_coercive_operator(operator) &&
 					should_proxy(value, context.state.scope);
 
@@ -128,9 +108,8 @@ function build_assignment(operator, left, right, context) {
 
 	// reassignment
 	if (object === left && transform?.assign) {
-		// special case — if an element binding, we know it's a primitive
-
-		const is_primitive = path.at(-1) === 'BindDirective' && path.at(-2) === 'RegularElement';
+		// Element bindings usually produce primitives, but e.g. bind:group produces an array.
+		const is_element_binding = path.at(-1) === 'BindDirective' && path.at(-2) === 'RegularElement';
 
 		let value = /** @type {Expression} */ (
 			context.visit(build_assignment_value(operator, left, right))
@@ -139,11 +118,11 @@ function build_assignment(operator, left, right, context) {
 		return transform.assign(
 			object,
 			value,
-			!is_primitive &&
+			!is_element_binding &&
 				binding.kind !== 'prop' &&
 				binding.kind !== 'bindable_prop' &&
 				binding.kind !== 'raw_state' &&
-				binding.kind !== 'derived' &&
+				(binding.kind !== 'derived' || binding.metadata?.deep === true) &&
 				binding.kind !== 'store_sub' &&
 				context.state.analysis.runes &&
 				should_proxy(right, context.state.scope) &&
