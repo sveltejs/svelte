@@ -2,4 +2,4 @@
 'svelte': patch
 ---
 
-fix: move `{@const}` out of a slotted element when migrating it to a snippet
+fix: turn `{@const}` in a slotted element into a declaration tag when migrating it to a snippet

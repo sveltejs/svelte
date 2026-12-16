@@ -4,10 +4,19 @@
 
 <Nested>
 	{#snippet row({ item })}
-		{@const label = item.name.toUpperCase()}
-		{@const count = item.count * 2}
 		<div>
+			{const label = $derived(item.name.toUpperCase())}
+			{const count = $derived(item.count * 2)}
 			<span>{label}: {count}</span>
 		</div>
+	{/snippet}
+	{#snippet inline({ item })}
+		<p>Hello {const name = $derived(item.name)} {name}!</p>
+	{/snippet}
+	{#snippet dynamic({ item })}
+		<svelte:element this={tag}>
+			{const { a, b } = $derived(item)}
+			{a} {b}
+		</svelte:element>
 	{/snippet}
 </Nested>

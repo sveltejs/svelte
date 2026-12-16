@@ -1622,27 +1622,14 @@ function migrate_slot_usage(node, path, state) {
 			`{#snippet ${snippet_name}(${props})}\n${state.indent.repeat(path.length - 2)}`
 		);
 		if (node.type === 'RegularElement' || node.type === 'SvelteElement') {
-			// `{@const}` can't be a child of an element, so move it out of the slotted element and into the snippet
-			let moved = false;
+			// `{@const}` can't be a child of an element, but a declaration tag can
 			for (const child of node.fragment.nodes) {
 				if (child.type !== 'ConstTag') continue;
-				let start = child.start;
-				while (/\s/.test(state.str.original[start - 1])) start--;
-				if (start < child.start) {
-					state.str.update(
-						start,
-						child.start,
-						moved ? `\n${state.indent.repeat(path.length - 1)}` : ''
-					);
-				}
-				let end = child.end;
-				while (end < node.end && /[ \t]/.test(state.str.original[end])) end++;
-				if (end > child.end) state.str.remove(child.end, end);
-				state.str.move(start, child.end, node.start);
-				moved = true;
-			}
-			if (moved) {
-				state.str.prependRight(node.start, `\n${state.indent.repeat(path.length - 1)}`);
+				const declarator = child.declaration.declarations[0];
+				const keyword = state.str.original.indexOf('@const', child.start);
+				state.str.update(keyword, keyword + '@const'.length, 'const');
+				state.str.prependLeft(/** @type {number} */ (declarator.init.start), '$derived(');
+				state.str.appendRight(/** @type {number} */ (declarator.init.end), ')');
 			}
 		}
 		state.str.indent(state.indent, {
