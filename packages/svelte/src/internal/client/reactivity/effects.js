@@ -686,7 +686,7 @@ export function pause_effect(effect, callback, destroy = true) {
 					if (context) {
 						// Other outros can share this context, and state may have changed
 						// since its derived values were cached.
-						context.derived_cache.clear();
+						context.derived_cache?.clear();
 						set_teardown_context(context);
 					}
 					fn();

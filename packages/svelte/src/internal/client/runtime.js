@@ -791,7 +791,7 @@ export function update_reaction(reaction) {
 					const target = merge_target(batch);
 
 					if (target !== current_batch && target.linked && !target.is_fork) {
-						current_batch.merge_requests.add(target);
+						(current_batch.merge_requests ??= new Set()).add(target);
 					}
 				}
 			});
@@ -1732,7 +1732,7 @@ function teardown_view(signal) {
 	if ((signal.f & DERIVED) === 0) return written;
 
 	var derived = /** @type {Derived} */ (signal);
-	var cache = (teardown_context ?? push_teardown_context()).derived_cache;
+	var cache = ((teardown_context ?? push_teardown_context()).derived_cache ??= new Map());
 	var record = cache.get(derived);
 
 	if (record !== undefined) return record;
