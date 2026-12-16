@@ -1,6 +1,6 @@
 # Svelte Coding Agent Guide
 
-This guide is for AI coding agents working in the Svelte monorepo. It includes everything agents need from [`CONTRIBUTING.md`](./CONTRIBUTING.md), so there is no need to read that file as well.
+This guide is for AI coding agents working in the Svelte monorepo. It includes everything agents need from [`CONTRIBUTING.md`](./CONTRIBUTING.md), so there is no need to read that file as well. If `AGENTS.md` is newer on `main` than this file, prefer that one.
 
 When submitting a PR, you **MUST** read [`PULL_REQUEST_TEMPLATE.md`](./.github/PULL_REQUEST_TEMPLATE.md) and fill it out correctly. **DO NOT** submit a PR without running the full test suite.
 
