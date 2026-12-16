@@ -169,8 +169,6 @@ This is handy when you want to pass some state to an external library or API tha
 
 If a value has a `toJSON` method, the snapshot will clone the value returned from `toJSON` instead of the original object.
 
-Class instances are cloned without their prototype, so methods, getters and `$state` fields will be missing from the snapshot even though its type includes them. Add a `toJSON` method to the class to control what the snapshot contains.
-
 ## `$state.eager`
 
 When state changes, it may not be reflected in the UI immediately if it is used by an `await` expression, because [updates are synchronized](await-expressions#Synchronized-updates).
