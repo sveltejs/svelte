@@ -23,7 +23,7 @@ import {
 	is_destroying_effect,
 	update_effect,
 	remove_reactions,
-	skipped_deps,
+	get_skipped_deps,
 	new_deps,
 	is_current,
 	promote_record,
@@ -34,7 +34,6 @@ import {
 	get,
 	derived_checks_version,
 	get_view_check,
-	set_view_check,
 	derived_checks,
 	get_live_effect,
 	is_destroyed
@@ -205,6 +204,7 @@ export function async_expression(fn, label, location, onready) {
 				// We deliberately only track direct dependencies of the async expression to encourage
 				// dependencies being directly visible at the point of the expression
 				if (effect.deps !== null) {
+					const skipped_deps = get_skipped_deps();
 					for (let i = 0; i < skipped_deps; i += 1) {
 						reactivity_loss_tracker.effect_deps.add(effect.deps[i]);
 					}
@@ -570,12 +570,14 @@ export function get_view(derived) {
 		entry = /** @type {DerivedRecord | undefined} */ (batch.records?.get(derived)) ?? derived;
 	}
 
-	if (is_destroyed(owner)) return entry;
+	// A write during evaluation may have invalidated a dependency before the result
+	// was cached. Let the next read check the run's versions instead of reusing it blindly.
+	if (is_destroyed(owner) || checks_version !== derived_checks_version) return entry;
 
 	if ((derived.f & CONNECTED) !== 0) {
 		cache.set(derived, entry);
 	} else if (derived_checks !== null) {
-		set_view_check(derived, entry, checks_version);
+		derived_checks.set(derived, { entry, wv: entry.wv });
 	}
 
 	return entry;
