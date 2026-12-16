@@ -944,16 +944,6 @@ function update_record(reaction, flags, length, value, error) {
 	// branch. (Whether a derived's run belongs to a batch depends on what it read, see below)
 	var should_record = is_recorded_effect(flags);
 
-	// A derived that has another version in the view than in the real world — because the view undoes an
-	// assignment to it, or it was assigned in a fork — never runs for the real world (see `get_view`)
-	if (batch_values !== null && (flags & DERIVED) !== 0) {
-		var written = batch_values.get(/** @type {Derived} */ (reaction));
-
-		if (written !== undefined && written.wv !== /** @type {Derived} */ (reaction).wv) {
-			should_record = true;
-		}
-	}
-
 	var deps = reaction.deps;
 	var read = deps;
 	var skipped_deps = get_skipped_deps();
@@ -967,32 +957,37 @@ function update_record(reaction, flags, length, value, error) {
 	// Only a global run in the real world can update its versions in place.
 	var dv = (!should_record && batch_values === null ? reaction.dv : view_read_versions) ?? [];
 
-	for (var i = 0; i < length; i++) {
-		var dep = /** @type {Value[]} */ (read)[i];
-		if (batch_values === null) {
-			dv[i] = dep.wv;
-		} else if ((dep.f & DERIVED) === 0) {
-			dv[i] = (batch_values.get(dep) ?? dep).wv;
-		} else {
-			dv[i] ??= -1;
+	if (batch_values === null) {
+		for (var i = 0; i < length; i++) dv[i] = /** @type {Value[]} */ (read)[i].wv;
+	} else {
+		// As in the real world, use the source versions at the end of the run.
+		// `get` already recorded the derived versions before any cache invalidation.
+		for (i = 0; i < length; i++) {
+			var dep = /** @type {Value[]} */ (read)[i];
+			if ((dep.f & DERIVED) === 0) {
+				dv[i] = (batch_values.get(dep) ?? dep).wv;
+			} else {
+				dv[i] ??= -1;
+			}
+		}
+	}
+
+	if (batch_values !== null && (flags & DERIVED) !== 0) {
+		// A derived's run belongs to the batch if the view overrides an assignment to it
+		// or if any dependency it read isn't the current real-world version.
+		var derived = /** @type {Derived} */ (reaction);
+		var written = batch_values.get(derived);
+		should_record = written !== undefined && written.wv !== derived.wv;
+
+		for (i = 0; !should_record && i < length; i++) {
+			dep = /** @type {Value[]} */ (read)[i];
+			should_record = dv[i] !== dep.wv || (dep.f & (DERIVED | CLEAN)) === DERIVED;
 		}
 
-		// Within a batch's view, a derived's run belongs to the batch unless everything it read is the latest
-		// value: the version it saw is the real-world one, and — for a derived — that one is up to date
-		if (
-			batch_values !== null &&
-			(flags & DERIVED) !== 0 &&
-			(dv[i] !== dep.wv || (dep.f & (DERIVED | CLEAN)) === DERIVED)
-		) {
-			should_record = true;
-		}
+		if (!should_record) keep_global_run(derived, flags);
 	}
 
 	if (dv.length !== length) dv.length = length;
-
-	if (!should_record && batch_values !== null && (flags & DERIVED) !== 0) {
-		keep_global_run(/** @type {Derived} */ (reaction), flags);
-	}
 
 	// The edges — `reaction.edges`, and `reaction` in the `reactions` of each of them — must cover what every
 	// live run of the reaction read (its global run, and the records batches hold of it), so that a change to

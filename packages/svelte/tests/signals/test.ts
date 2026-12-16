@@ -207,6 +207,7 @@ describe('signals', () => {
 						let reader: Effect;
 						const destroy = effect_root(() => {
 							reader = render_effect(() => {
+								$.get(input);
 								$.get(value);
 								$.untrack(() => set(input, 1));
 								if (reread === 'tracked') $.get(value);
@@ -214,10 +215,12 @@ describe('signals', () => {
 							});
 						});
 						try {
+							// Sources use the final version, even if the write followed the read.
+							assert.equal(reader!.dv![0], $.version_of(input));
 							// Eviction alone doesn't make the read stale, but a new output version does.
 							// A later read must not replace the version the tracked read actually saw.
 							assert.equal($.is_current(reader!.deps, reader!.dv!), !changes);
-							assert.equal(reader!.dv![0] === -1, changes && reread === 'tracked');
+							assert.equal(reader!.dv![1] === -1, changes && reread === 'tracked');
 						} finally {
 							destroy();
 						}
