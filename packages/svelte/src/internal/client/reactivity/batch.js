@@ -2188,7 +2188,15 @@ export var is_eager = false;
  * @returns {T}
  */
 export function eager(fn) {
+	var speculative = async_mode_flag && batch_values !== null;
+
 	if (active_reaction === null) {
+		// Component initializers render in the batch's view without tracking dependencies.
+		if (speculative && active_effect !== null && !is_destroying_effect) {
+			const result = in_real_world(() => speculate(fn));
+			return result === UNINITIALIZED ? fn() : result;
+		}
+
 		var was_eager = is_eager;
 
 		try {
@@ -2213,7 +2221,6 @@ export function eager(fn) {
 	get(version);
 
 	// Record the real-world versions of the dependencies for `eager_flush`.
-	var speculative = async_mode_flag && batch_values !== null;
 	var value = in_real_world(() => {
 		var result = /** @type {T | typeof UNINITIALIZED} */ (UNINITIALIZED);
 		var effect = eager_effect(() => {
