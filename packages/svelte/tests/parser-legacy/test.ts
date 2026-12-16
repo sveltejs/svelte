@@ -1,6 +1,6 @@
 import * as fs from 'node:fs';
 import { assert, expectTypeOf, it } from 'vitest';
-import { compile, parse, type AST } from 'svelte/compiler';
+import { compile, parse, type AST, type ParseOptions } from 'svelte/compiler';
 import { try_load_json } from '../helpers.js';
 import { suite, type BaseTest } from '../suite.js';
 
@@ -35,7 +35,8 @@ it('preserves the AST shapes for omitted and explicit options', () => {
 	const source = '<p>Hello</p>';
 	const implicit = parse(source);
 	const legacy = parse(source, { modern: false, filename: 'App.svelte' });
-	const modern = parse(source, { modern: true, loose: true });
+	const options: ParseOptions = { loose: true };
+	const modern = parse(source, { ...options, modern: true });
 
 	expectTypeOf(implicit).toEqualTypeOf<Record<string, any>>();
 	expectTypeOf(legacy).toEqualTypeOf<Record<string, any>>();

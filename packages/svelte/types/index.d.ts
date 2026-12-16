@@ -1089,7 +1089,7 @@ declare module 'svelte/compiler' {
 		hash: (input: string) => string;
 	}) => string;
 
-	interface ParseOptions {
+	export interface ParseOptions {
 		/** @deprecated This option is unused and will be removed in Svelte 6. */
 		filename?: string;
 		/**
