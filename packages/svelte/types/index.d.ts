@@ -693,8 +693,6 @@ declare module 'svelte/action' {
 	 * 	};
 	 * }
 	 * ```
-	 *
-	 * @deprecated Use [attachments](https://svelte.dev/docs/svelte/@attach) instead. They can return a cleanup function directly.
 	 */
 	export interface ActionReturn<
 		Parameter = undefined,
@@ -724,8 +722,6 @@ declare module 'svelte/action' {
 	 *
 	 * You can return an object with methods `update` and `destroy` from the function and type which additional attributes and events it has.
 	 * See interface `ActionReturn` for more details.
-	 *
-	 * @deprecated Use `Attachment` from `svelte/attachments` instead. See [attachments](https://svelte.dev/docs/svelte/@attach).
 	 */
 	export interface Action<
 		Element = HTMLElement,
@@ -864,8 +860,6 @@ declare module 'svelte/attachments' {
 	 * 	};
 	 * }
 	 * ```
-	 *
-	 * @deprecated Use [attachments](https://svelte.dev/docs/svelte/@attach) instead. They can return a cleanup function directly.
 	 */
 	interface ActionReturn<
 		Parameter = undefined,
@@ -895,8 +889,6 @@ declare module 'svelte/attachments' {
 	 *
 	 * You can return an object with methods `update` and `destroy` from the function and type which additional attributes and events it has.
 	 * See interface `ActionReturn` for more details.
-	 *
-	 * @deprecated Use `Attachment` from `svelte/attachments` instead. See [attachments](https://svelte.dev/docs/svelte/@attach).
 	 */
 	interface Action<
 		Element = HTMLElement,
