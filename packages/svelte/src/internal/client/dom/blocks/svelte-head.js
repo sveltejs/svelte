@@ -5,12 +5,13 @@ import {
 	create_anchor,
 	get_first_child,
 	get_next_sibling,
+	get_parent_node,
 	remove_node,
 	append_child,
 	node_type,
 	get_node_value
 } from '../operations.js';
-import { block, branch, remove_effect_dom } from '../../reactivity/effects.js';
+import { block, branch, remove_effect_dom, teardown } from '../../reactivity/effects.js';
 import { COMMENT_NODE } from '#client/constants';
 
 /**
@@ -59,7 +60,18 @@ export function head(hash, render_fn) {
 
 	try {
 		block(() => {
-			var e = branch(() => render_fn(anchor));
+			var e = branch(() => {
+				// If an ancestor already removed the body DOM, the branch skips DOM removal.
+				// Register this first so the head is still detached before attachment cleanups.
+				teardown(() => {
+					var nodes = e?.nodes;
+					if (nodes?.end && get_parent_node(nodes.start)) {
+						remove_effect_dom(nodes.start, nodes.end);
+					}
+				});
+
+				render_fn(anchor);
+			});
 
 			if (!hydrating) {
 				if (e.nodes === null) {
@@ -67,13 +79,6 @@ export function head(hash, render_fn) {
 				} else {
 					e.nodes.end = anchor;
 				}
-			}
-
-			const nodes = e.nodes;
-			if (nodes) {
-				return () => {
-					remove_effect_dom(nodes.start, /** @type {TemplateNode} */(nodes.end));
-				};
 			}
 		});
 	} finally {

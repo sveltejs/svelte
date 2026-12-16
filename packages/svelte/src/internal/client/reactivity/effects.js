@@ -558,11 +558,7 @@ export function destroy_effect(effect, remove_dom = true) {
 	var previous_renderer = custom_renderers_flag ? push_renderer(effect.r) : null;
 
 	try {
-		if (
-			remove_dom &&
-			effect.nodes !== null &&
-			effect.nodes.end !== null
-		) {
+		if (remove_dom && effect.nodes !== null && effect.nodes.end !== null) {
 			remove_effect_dom(effect.nodes.start, /** @type {TemplateNode} */ (effect.nodes.end));
 			removed = true;
 		}
