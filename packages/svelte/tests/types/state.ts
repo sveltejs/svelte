@@ -62,3 +62,12 @@ const readonly_variadic_ok: SnapshotReadonlyVariadic = ['a', 1];
 readonly_variadic_ok.push(2);
 // @ts-expect-error readonly variadic tuple element type should be preserved
 const readonly_variadic_wrong: SnapshotReadonlyVariadic = [1, 2];
+
+interface Uncloneable {
+	promise: Promise<string>;
+	fn: (x: number) => string;
+	ctor: new () => object;
+	symbol: symbol;
+	element: HTMLInputElement;
+}
+const uncloneable_snap: Uncloneable = $state.snapshot({} as Uncloneable);
