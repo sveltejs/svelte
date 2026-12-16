@@ -1,6 +1,5 @@
 import { escape_html } from '../../escaping.js';
-import { clsx as _clsx } from 'clsx';
-import { has_own_property } from './utils.js';
+import { has_own_property, is_array } from './utils.js';
 
 /**
  * `<div translate={false}>` should be rendered as `<div translate="no">` and _not_
@@ -36,19 +35,73 @@ export function attr(name, value, is_boolean = false) {
 }
 
 /**
- * Small wrapper around clsx to preserve Svelte's (weird) handling of falsy values.
- * TODO Svelte 6 revisit this, and likely turn all falsy values into the empty string (what clsx also does)
- * @param  {any} value
+ * Preserve Svelte's historical handling of falsy values at the top level.
+ * TODO Svelte 6 revisit this, and likely turn all falsy values into the empty string
+ * @param {any} value
  */
 export function clsx(value) {
-	if (typeof value === 'object') {
-		return _clsx(value);
-	} else {
-		return value ?? '';
-	}
+	return typeof value === 'object' ? merge_classes('', value) : (value ?? '');
 }
 
-const whitespace = [...' \t\n\r\f\u00a0\u000b\ufeff'];
+const whitespace = /[ \t\n\r\f\v\u00a0\ufeff]+/;
+
+/**
+ * Like clsx, but `false` can remove classes added earlier, even across nested arrays.
+ * @param {string} classname
+ * @param {any} value
+ * @returns {string}
+ */
+function merge_classes(classname, value) {
+	if (!value) return classname;
+
+	if (typeof value === 'string' || typeof value === 'number') {
+		return classname ? classname + ' ' + value : '' + value;
+	}
+
+	if (is_array(value)) {
+		for (var i = 0; i < value.length; i++) {
+			classname = merge_classes(classname, value[i]);
+		}
+	} else if (typeof value === 'object') {
+		for (var key in value) {
+			var enabled = value[key];
+			if (enabled && key) {
+				classname = classname ? classname + ' ' + key : key;
+			} else if (enabled === false && classname) {
+				for (var name of key.split(whitespace)) {
+					if (name) classname = remove_class(classname, name);
+				}
+			}
+		}
+	}
+
+	return classname;
+}
+
+/**
+ * @param {string} classname
+ * @param {string} key
+ */
+function remove_class(classname, key) {
+	var a = 0;
+
+	while ((a = classname.indexOf(key, a)) >= 0) {
+		var b = a + key.length;
+
+		if (
+			(a === 0 || whitespace.test(classname[a - 1])) &&
+			(b === classname.length || whitespace.test(classname[b]))
+		) {
+			// Remove the following separator, or the preceding one for the last class.
+			if (b === classname.length) return classname.substring(0, a - 1);
+			classname = classname.substring(0, a) + classname.substring(b + 1);
+		} else {
+			a = b;
+		}
+	}
+
+	return classname;
+}
 
 /**
  * @param {any} value
@@ -68,21 +121,7 @@ export function to_class(value, hash, directives) {
 			if (directives[key]) {
 				classname = classname ? classname + ' ' + key : key;
 			} else if (classname.length) {
-				var len = key.length;
-				var a = 0;
-
-				while ((a = classname.indexOf(key, a)) >= 0) {
-					var b = a + len;
-
-					if (
-						(a === 0 || whitespace.includes(classname[a - 1])) &&
-						(b === classname.length || whitespace.includes(classname[b]))
-					) {
-						classname = (a === 0 ? '' : classname.substring(0, a)) + classname.substring(b + 1);
-					} else {
-						a = b;
-					}
-				}
+				classname = remove_class(classname, key);
 			}
 		}
 	}
