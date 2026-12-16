@@ -712,7 +712,7 @@ export class Batch {
 					this.#traverse(root, effects, render_effects, version);
 				}
 			} catch (e) {
-				const is_deferred = this.#is_deferred();
+				const is_deferred = async_mode_flag && this.#is_deferred();
 
 				if (is_deferred) {
 					// Preserve collected and scheduled effects before resetting the roots clears their status.
@@ -771,7 +771,7 @@ export class Batch {
 		collected_effects = null;
 		legacy_updates = null;
 
-		if (this.merge_requests.size > 0) {
+		if (async_mode_flag && this.merge_requests.size > 0) {
 			const sorted = Array.from(this.merge_requests, merge_target)
 				.filter((batch) => batch !== this && batch.linked && !batch.is_fork)
 				.sort((a, b) => a.id - b.id);
@@ -813,7 +813,7 @@ export class Batch {
 			return null;
 		}
 
-		const earlier_batch = this.#find_earlier_batch();
+		const earlier_batch = async_mode_flag ? this.#find_earlier_batch() : null;
 
 		if (earlier_batch) {
 			// If this batch collected deferred effects during traversal, they still need
@@ -864,7 +864,10 @@ export class Batch {
 
 		var next_batch = /** @type {Batch | null} */ (/** @type {unknown} */ (current_batch));
 
-		if (this.#pending.size === 0 && (this.#scheduled.length === 0 || next_batch !== null)) {
+		if (
+			(!async_mode_flag || this.#pending.size === 0) &&
+			(this.#scheduled.length === 0 || next_batch !== null)
+		) {
 			this.#unlink();
 		}
 
@@ -1030,6 +1033,8 @@ export class Batch {
 	 * @param {Batch} batch
 	 */
 	#merge(batch) {
+		if (!async_mode_flag) return;
+
 		if (DEV) {
 			invariant(batch.#scheduled.length === 0, 'Batch has scheduled effects');
 		}
@@ -1151,7 +1156,7 @@ export class Batch {
 	 */
 	capture(source, value, same, error = false, updated_during_traversal = null) {
 		var previous = this.previous.get(source);
-		var later = later_writer(this, source);
+		const later = this.next !== null && async_mode_flag ? later_writer(this, source) : null;
 
 		if (previous === undefined) {
 			// the value before this batch's change is the one before the later batch's change, if any
