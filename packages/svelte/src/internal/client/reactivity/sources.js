@@ -15,7 +15,6 @@ import {
 } from '../runtime.js';
 import { equals, safe_equals } from './equality.js';
 import {
-	CLEAN,
 	DERIVED,
 	DIRTY,
 	BRANCH_EFFECT,
@@ -272,8 +271,7 @@ export function internal_set(source, value, updated_during_traversal = null) {
 		if (
 			is_runes() &&
 			active_effect !== null &&
-			(active_effect.f & CLEAN) !== 0 &&
-			(active_effect.f & (BRANCH_EFFECT | ROOT_EFFECT)) === 0
+			(active_effect.f & (DIRTY | MAYBE_DIRTY | BRANCH_EFFECT | ROOT_EFFECT)) === 0
 		) {
 			record_write(source);
 		}
@@ -294,7 +292,7 @@ function run_eager_effects() {
 	for (const effect of eager_effects) {
 		// Mark clean inspect-effects as maybe dirty and then check their dirtiness
 		// instead of just updating the effects - this way we avoid overfiring.
-		if ((effect.f & CLEAN) !== 0) {
+		if ((effect.f & (DIRTY | MAYBE_DIRTY)) === 0) {
 			set_signal_status(effect, MAYBE_DIRTY);
 		}
 

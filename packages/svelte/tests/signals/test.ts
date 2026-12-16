@@ -28,7 +28,7 @@ import { capture, unset_context } from '../../src/internal/client/reactivity/asy
 import { Batch, eager, source_stacks } from '../../src/internal/client/reactivity/batch';
 import { snapshot } from '../../src/internal/shared/clone.js';
 import { SvelteSet } from '../../src/reactivity/set';
-import { CLEAN, CONNECTED, DESTROYED } from '../../src/internal/client/constants';
+import { CONNECTED, DESTROYED, DIRTY, MAYBE_DIRTY } from '../../src/internal/client/constants';
 import { noop } from 'svelte/internal/client';
 import { disable_async_mode_flag, enable_async_mode_flag } from '../../src/internal/flags';
 
@@ -1862,7 +1862,7 @@ describe('signals', () => {
 				assert.isAbove(checks.count, 100_000);
 				assert.equal(seen, 0);
 				assert.equal(a.f & CONNECTED, CONNECTED);
-				assert.equal(a.f & CLEAN, CLEAN);
+				assert.equal(a.f & (DIRTY | MAYBE_DIRTY), 0);
 			} finally {
 				destroy();
 			}
