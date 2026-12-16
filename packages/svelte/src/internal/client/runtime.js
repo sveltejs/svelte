@@ -189,7 +189,10 @@ export function set_update_version(value) {
 	update_version = value;
 }
 
-/** Number of dependency checks in an outermost derived read, or 0 outside one. */
+/**
+ * We reserve 0 for when no check is in progress, so the outermost read starts at 1
+ * before checking any dependencies. We only use the count to decide when to start memoizing.
+ */
 let checked_deps = 0;
 
 /**
@@ -1615,7 +1618,8 @@ export function get(signal) {
 	if (is_derived) {
 		var derived = /** @type {Derived} */ (signal);
 
-		var is_new = (derived.f & REACTION_RAN) === 0;
+		// A first run that threw can already have edges that need reconnecting.
+		var is_new = (flags & REACTION_RAN) === 0 && derived.edges === null;
 
 		if (should_connect) {
 			// set the flag before the derived is (re)evaluated, so that
@@ -1623,12 +1627,16 @@ export function get(signal) {
 			derived.f |= CONNECTED;
 		}
 
-		if ((flags & CONNECTED) === 0 && !is_new && checked_deps === 0) {
+		if ((flags & CONNECTED) === 0 && !is_new) {
 			// Untracked reads and reads that reconnect the graph check disconnected deriveds, which aren't marked
 			// clean once checked: deduplicate them, so that they aren't checked once per path (see `derived_checks`).
 			// A derived that was connected before the read only reads connected deriveds, so reads of connected
-			// deriveds — the hot path — don't pay for this
-			checked_deps = 1;
+			// deriveds — the hot path — don't pay for this.
+
+			// Nested reads share the counter and memo, so only the outermost read
+			// manages their lifetime. Each read still needs its own `finally` to reconnect.
+			var outermost = checked_deps === 0;
+			if (outermost) checked_deps = 1;
 
 			try {
 				if (batch_values === null) {
@@ -1637,7 +1645,14 @@ export function get(signal) {
 					view = get_view(derived);
 				}
 			} finally {
-				end_derived_checks();
+				if (outermost) end_derived_checks();
+
+				// Even a failed speculative read records the dependency. Don't leave
+				// it marked CONNECTED without actually restoring its subscriptions.
+				if (should_connect) {
+					unfreeze_derived_effects(derived);
+					reconnect(derived);
+				}
 			}
 		} else if (batch_values === null) {
 			update_derived(derived);
@@ -1656,11 +1671,6 @@ export function get(signal) {
 		) {
 			var seen = (view_read_versions ??= new Map()).get(derived);
 			view_read_versions.set(derived, seen === undefined || seen === view.wv ? view.wv : -1);
-		}
-
-		if (should_connect && !is_new) {
-			unfreeze_derived_effects(derived);
-			reconnect(derived);
 		}
 	} else if (batch_values !== null) {
 		view = batch_values.get(signal);

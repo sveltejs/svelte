@@ -2224,6 +2224,10 @@ export function eager(fn) {
 		// causes the reader to recreate it instead.
 		effect.fn = null;
 		version_map.set(effect, version);
+
+		// A failed read didn't display the versions it tracked. Retry on the
+		// next invalidation even if a derived recovers to its previous value.
+		if (result === UNINITIALIZED) effect.dv = null;
 		return result;
 	});
 

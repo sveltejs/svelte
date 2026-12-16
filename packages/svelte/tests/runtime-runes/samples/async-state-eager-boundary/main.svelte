@@ -13,8 +13,6 @@
 		{#if data}
 			{const id = $derived(prefix + data.id)}
 			<p>{$state.eager(id)}</p>
-			<p>{id}</p>
-			<p>{$state.eager(prefix + data.id)}</p>
 		{:else}
 			<p>{await promise}</p>
 		{/if}
