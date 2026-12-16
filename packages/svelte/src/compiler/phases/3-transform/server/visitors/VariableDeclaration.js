@@ -80,8 +80,10 @@ export function VariableDeclaration(node, context) {
 
 			if (is_state_rune(rune)) {
 				const init = /** @type {CallExpression} */ (declarator.init);
-				const value = /** @type {Expression} */ (context.visit(init));
-				declarations.push(...create_state_declarators(declarator, context.state.scope, value));
+				// Extract paths before visiting so defaults like `$state.deep(value)` stay lazy.
+				for (const d of create_state_declarators(declarator, context.state.scope, init)) {
+					declarations.push(/** @type {VariableDeclarator} */ (context.visit(d)));
+				}
 				continue;
 			}
 
