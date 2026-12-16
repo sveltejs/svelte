@@ -90,9 +90,10 @@ export function VariableDeclaration(node, context) {
 				const value = /** @type {Expression} */ (context.visit(arg));
 				const is_async = rune === '$derived' && context.state.analysis.async_deriveds.has(call);
 
+				// Don't unthunk `() => b()` — a later derived may not be initialized yet.
 				let init = is_async
 					? b.await(b.call('$.async_derived', async_arrow(value)))
-					: b.call('$.derived', rune === '$derived' ? b.thunk(value) : value);
+					: b.call('$.derived', rune === '$derived' ? b.arrow([], value) : value);
 
 				if (declarator.id.type === 'Identifier') {
 					declarations.push(
