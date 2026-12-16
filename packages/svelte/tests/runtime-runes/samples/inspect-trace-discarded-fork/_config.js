@@ -1,23 +1,32 @@
 import { flushSync } from 'svelte';
 import { test } from '../../test';
+import { normalise_trace_logs } from '../../../helpers.js';
 
 export default test({
 	compileOptions: {
 		dev: true
 	},
 
-	// `fork` needs async mode
 	skip_no_async: true,
 
 	test({ assert, target, logs }) {
+		const [output] = target.querySelectorAll('output');
 		const [discard, show] = target.querySelectorAll('button');
+
+		logs.length = 0;
 
 		flushSync(() => discard.click());
 		flushSync(() => show.click());
 
-		// the key reads as before the fork, and the trace doesn't log an internal marker for it
-		assert.htmlEqual(target.querySelector('p')?.innerHTML ?? '', '1');
-		assert.ok(logs.length > 0);
-		assert.ok(!logs.some((log) => typeof log === 'symbol'));
+		assert.htmlEqual(output.innerHTML, '1');
+		assert.deepEqual(normalise_trace_logs(logs), [
+			{ log: 'traced' },
+			{ log: '$state', highlighted: true },
+			{ log: 'show', highlighted: false },
+			{ log: true },
+			{ log: '$state', highlighted: false },
+			{ log: 'object.x', highlighted: false },
+			{ log: 1 }
+		]);
 	}
 });

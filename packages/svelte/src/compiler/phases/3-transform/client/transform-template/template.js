@@ -13,9 +13,6 @@ export class Template {
 	 */
 	contains_script_tag = false;
 
-	/** `true` if the HTML template needs to be instantiated with `importNode` */
-	needs_import_node = false;
-
 	/** @type {Node[]} */
 	nodes = [];
 
@@ -137,7 +134,7 @@ function objectify(item) {
 		attributes.properties.push(
 			b.prop(
 				'init',
-				b.key(fix_attribute_casing(key)),
+				b.key(item.is_html ? fix_attribute_casing(key) : key),
 				value === undefined ? b.void0 : b.literal(value)
 			)
 		);

@@ -2,6 +2,9 @@ import { proxy } from './proxy';
 import { assert, test } from 'vitest';
 import { disable_async_mode_flag, enable_async_mode_flag } from '../flags';
 import { fork } from './reactivity/batch';
+import { tag_proxy } from './dev/tracing';
+import { PROXY_PATH_SYMBOL } from './constants';
+
 import { snapshot } from '../shared/clone.js';
 
 test('preserves ordinary object semantics for inherited property names', () => {
@@ -202,19 +205,8 @@ test('handles array length mutation', () => {
 	assert.deepEqual(state[0], undefined);
 });
 
-test('deleting, truncating or overwriting a key does not read its value', () => {
-	// `proxy` checks whether a value is state already
-	const unread = new Proxy({}, { has: () => assert.fail('read') });
+test('deleting or truncating an accessor does not invoke its getter', () => {
 	const getter = { get: () => assert.fail('read'), configurable: true, enumerable: true };
-
-	const object = proxy({ deleted: unread, overwritten: unread });
-	Reflect.deleteProperty(object, 'deleted');
-	object.overwritten = {};
-	assert.deepEqual(Object.keys(object), ['overwritten']);
-
-	const array = proxy([unread]);
-	array.length = 0;
-	assert.equal(array.length, 0);
 
 	const accessor = proxy(Object.defineProperty({}, 'value', getter));
 	Reflect.deleteProperty(accessor, 'value');
@@ -225,16 +217,122 @@ test('deleting, truncating or overwriting a key does not read its value', () => 
 	assert.equal(items.length, 0);
 });
 
+test('proxy labelling preserves hook receivers and errors', () => {
+	const object = {
+		[PROXY_PATH_SYMBOL](label: string) {
+			assert.strictEqual(this, object);
+			assert.equal(label, 'object');
+			throw new Error('label failure');
+		}
+	};
+
+	assert.throws(() => tag_proxy(object, 'object'), /label failure/);
+});
+
+for (const async of [false, true]) {
+	for (const operation of ['overwrite', 'delete', 'truncate'] as const) {
+		test(`can ${operation} an unread revoked proxy (async: ${async})`, () => {
+			if (async) enable_async_mode_flag();
+
+			try {
+				const { proxy: child, revoke } = Proxy.revocable({}, {});
+				const original = { child };
+				const object = proxy<{ child?: object | null }>(original);
+				const array = proxy([child]);
+				revoke();
+
+				if (operation === 'overwrite') {
+					object.child = null;
+					assert.equal(object.child, null);
+					assert.equal('child' in object, true);
+				} else if (operation === 'delete') {
+					delete object.child;
+					assert.equal('child' in object, false);
+					assert.deepEqual(Object.keys(object), []);
+				} else {
+					array.length = 0;
+					assert.equal(array.length, 0);
+					assert.equal(0 in array, false);
+					assert.deepEqual(Object.keys(array), []);
+				}
+
+				assert.strictEqual(original.child, child);
+			} finally {
+				if (async) disable_async_mode_flag();
+			}
+		});
+	}
+}
+
+for (const commit of [false, true]) {
+	test(`${commit ? 'commits' : 'discards'} fork-local cleanup of unread revoked proxies`, async () => {
+		enable_async_mode_flag();
+
+		try {
+			const { proxy: child, revoke } = Proxy.revocable({}, {});
+			const original = { child };
+			const overwritten = proxy<{ child: object | null }>(original);
+			const deleted = proxy<{ child?: object }>(original);
+			const array = proxy([child]);
+			revoke();
+
+			const pending = fork(() => {
+				overwritten.child = null;
+				delete deleted.child;
+				array.length = 0;
+
+				assert.equal(overwritten.child, null);
+				assert.equal('child' in deleted, false);
+				assert.equal(0 in array, false);
+				assert.equal(array.length, 0);
+			});
+
+			assert.equal('child' in overwritten, true);
+			assert.deepEqual(Object.keys(deleted), ['child']);
+			assert.deepEqual(Object.keys(array), ['0']);
+			assert.equal(array.length, 1);
+
+			if (commit) {
+				await pending.commit();
+				assert.equal(overwritten.child, null);
+				assert.deepEqual(Object.keys(deleted), []);
+				assert.deepEqual(Object.keys(array), []);
+				assert.equal(array.length, 0);
+			} else {
+				pending.discard();
+				assert.strictEqual(overwritten.child, child);
+				assert.strictEqual(Object.getOwnPropertyDescriptor(deleted, 'child')?.value, child);
+				assert.strictEqual(array[0], child);
+				assert.equal(array.length, 1);
+			}
+
+			// Relabelling also traverses sources retained by a discarded fork.
+			tag_proxy(overwritten, 'overwritten');
+			tag_proxy(deleted, 'deleted');
+			tag_proxy(array, 'array');
+
+			assert.strictEqual(original.child, child);
+		} finally {
+			disable_async_mode_flag();
+		}
+	});
+}
+
 test('discards fork-local proxy changes', () => {
 	enable_async_mode_flag();
 
 	try {
-		const added = proxy<{ x?: number }>({});
+		const added = proxy<{ x?: number; y?: undefined }>({});
 		fork(() => {
 			added.x = 1;
+			added.y = undefined;
+			assert.equal('x' in added, true);
+			assert.equal('y' in added, true);
+			assert.deepEqual(Object.keys(added), ['x', 'y']);
 		}).discard();
 
 		assert.equal('x' in added, false);
+		assert.equal('y' in added, false);
 		assert.deepEqual(Object.keys(added), []);
 
 		const updated = proxy({ x: 1 });
@@ -248,6 +346,7 @@ test('discards fork-local proxy changes', () => {
 		const populated = proxy([1, 2]);
 		fork(() => {
 			populated.length = 0;
+			assert.deepEqual(populated, []);
 		}).discard();
 
 		assert.deepEqual(populated, [1, 2]);
@@ -270,6 +369,8 @@ test('discards fork-local proxy changes', () => {
 		const deleted = proxy(original);
 		fork(() => {
 			Reflect.deleteProperty(deleted, 'x');
+			assert.equal('x' in deleted, false);
+			assert.deepEqual(Object.keys(deleted), []);
 		}).discard();
 
 		// the restored value is state, not the original object
