@@ -78,6 +78,7 @@ export default defineConfig({
 				test: {
 					name: 'svelte',
 					include: [
+						'benchmarking/**/*.test.ts',
 						'packages/svelte/**/*.test.ts',
 						'packages/svelte/tests/*/test.ts',
 						'packages/svelte/tests/runtime-browser/test-ssr.ts'
