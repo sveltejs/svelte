@@ -128,11 +128,11 @@ function build_assignment(operator, left, right, context) {
 
 	// reassignment
 	if (object === left && transform?.assign) {
-		const value = /** @type {Expression} */ (
+		let value = /** @type {Expression} */ (
 			context.visit(build_assignment_value(operator, left, right))
 		);
 
-		let proxy;
+		let proxy = false;
 		if (
 			binding.kind !== 'prop' &&
 			binding.kind !== 'bindable_prop' &&
@@ -150,13 +150,22 @@ function build_assignment(operator, left, right, context) {
 				// Only checkbox groups and multiple selects create fresh arrays. Check the
 				// element itself since `type` and `multiple` can come from spread attributes.
 				const node = /** @type {ComponentClientTransformState} */ (context.state).node;
+				let multiple;
 				if (directive.name === 'group') {
-					proxy = b.binary('===', b.member(node, 'type'), b.literal('checkbox'));
+					multiple = b.binary('===', b.member(node, 'type'), b.literal('checkbox'));
 				} else if (directive.name === 'value' && element.name === 'select') {
-					proxy = b.member(node, 'multiple');
+					multiple = b.member(node, 'multiple');
+				}
+
+				if (multiple) {
+					value = b.conditional(
+						multiple,
+						b.call('$.proxy_selection', transform.read(object), value),
+						value
+					);
 				}
 			} else {
-				proxy = b.true;
+				proxy = true;
 			}
 		}
 
