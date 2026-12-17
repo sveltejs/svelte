@@ -11,6 +11,7 @@ import {
 	a11y_recommended_interactive_handlers,
 	a11y_required_attributes,
 	a11y_required_content,
+	a11y_role_supported_aria_props_overrides,
 	abstract_roles,
 	address_type_tokens,
 	aria_attributes,
@@ -324,7 +325,11 @@ export function check_element(node, context) {
 	// role-supports-aria-props
 	if (typeof role_value === 'string' && roles_map.has(role_value)) {
 		const { props } = /** @type {ARIARoleDefinition} */ (roles_map.get(role_value));
-		const invalid_aria_props = aria.keys().filter((attribute) => !(attribute in props));
+		const invalid_aria_props = aria.keys().filter(
+			(attribute) =>
+				!(attribute in props) &&
+				!a11y_role_supported_aria_props_overrides[role_value]?.includes(attribute)
+		);
 		const is_implicit = role_value && role === undefined;
 		for (const attr of attributes) {
 			if (invalid_aria_props.includes(/** @type {ARIAProperty} */ (attr.name))) {
