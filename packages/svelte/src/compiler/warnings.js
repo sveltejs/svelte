@@ -85,6 +85,7 @@ export const codes = [
 	'legacy_code',
 	'unknown_code',
 	'options_deprecated_accessors',
+	'options_deprecated_component_api',
 	'options_deprecated_immutable',
 	'options_missing_custom_element',
 	'options_removed_enable_sourcemap',
@@ -547,6 +548,14 @@ export function unknown_code(node, code, suggestion) {
  */
 export function options_deprecated_accessors(node) {
 	w(node, 'options_deprecated_accessors', `The \`accessors\` option has been deprecated. It will have no effect in runes mode\nhttps://svelte.dev/e/options_deprecated_accessors`);
+}
+
+/**
+ * The `compatibility.componentApi` option has been deprecated. Remove it once you have migrated to `mount`, `hydrate` or `render`
+ * @param {null | NodeLike} node
+ */
+export function options_deprecated_component_api(node) {
+	w(node, 'options_deprecated_component_api', `The \`compatibility.componentApi\` option has been deprecated. Remove it once you have migrated to \`mount\`, \`hydrate\` or \`render\`\nhttps://svelte.dev/e/options_deprecated_component_api`);
 }
 
 /**

@@ -37,9 +37,8 @@ declare module 'svelte' {
 			: {});
 
 	/**
-	 * This was the base class for Svelte components in Svelte 4. Svelte 5+ components
-	 * are completely different under the hood. For typing, use `Component` instead.
-	 * To instantiate components, use `mount` instead.
+	 * @deprecated This was the base class for Svelte components in Svelte 4. Use `Component` for typing
+	 * and `mount` or `hydrate` to instantiate components.
 	 * See [migration guide](https://svelte.dev/docs/svelte/v5-migration-guide#Components-are-no-longer-classes) for more info.
 	 */
 	export class SvelteComponent<
@@ -1193,9 +1192,10 @@ declare module 'svelte/compiler' {
 		 */
 		compatibility?: {
 			/**
-			 * Applies a transformation so that the default export of Svelte files can still be instantiated the same way as in Svelte 4 —
-			 * as a class when compiling for the browser (as though using `createClassComponent(MyComponent, {...})` from `svelte/legacy`)
+			 * When set to `4`, applies a transformation so that the default export of Svelte files can still be instantiated the same way as in Svelte 4 —
+			 * as a class when compiling for the browser (as though using `createClassComponent({ component: MyComponent, ...options })` from `svelte/legacy`)
 			 * or as an object with a `.render(...)` method when compiling for the server
+			 * @deprecated Use `mount` or `hydrate` on the client and `render` on the server instead.
 			 * @default 5
 			 */
 			componentApi?: 4 | 5;
@@ -3469,9 +3469,10 @@ declare module 'svelte/types/compiler/interfaces' {
 		 */
 		compatibility?: {
 			/**
-			 * Applies a transformation so that the default export of Svelte files can still be instantiated the same way as in Svelte 4 —
-			 * as a class when compiling for the browser (as though using `createClassComponent(MyComponent, {...})` from `svelte/legacy`)
+			 * When set to `4`, applies a transformation so that the default export of Svelte files can still be instantiated the same way as in Svelte 4 —
+			 * as a class when compiling for the browser (as though using `createClassComponent({ component: MyComponent, ...options })` from `svelte/legacy`)
 			 * or as an object with a `.render(...)` method when compiling for the server
+			 * @deprecated Use `mount` or `hydrate` on the client and `render` on the server instead.
 			 * @default 5
 			 */
 			componentApi?: 4 | 5;
