@@ -94,13 +94,7 @@ export function validate_slot_attribute(context, attribute, node) {
 					e.slot_attribute_duplicate(attribute, name, owner.name);
 				}
 
-				// Avoid duplicate warnings for a single slot declaration.
-				if (
-					node.type !== 'SvelteFragment' &&
-					!node.attributes.some((a) => a.type === 'LetDirective')
-				) {
-					w.slot_attribute_deprecated(attribute);
-				}
+				warn_slot_attribute(node, attribute);
 
 				context.state.component_slots.add(name);
 
@@ -123,5 +117,16 @@ export function validate_slot_attribute(context, attribute, node) {
 		}
 	} else if (!is_component_node(node)) {
 		e.slot_attribute_invalid_placement(attribute);
+	}
+}
+
+/**
+ * @param {AST.ElementLike} node
+ * @param {AST.Attribute} attribute
+ */
+export function warn_slot_attribute(node, attribute) {
+	// Avoid duplicate warnings for a single slot declaration.
+	if (node.type !== 'SvelteFragment' && !node.attributes.some((a) => a.type === 'LetDirective')) {
+		w.slot_attribute_deprecated(attribute);
 	}
 }

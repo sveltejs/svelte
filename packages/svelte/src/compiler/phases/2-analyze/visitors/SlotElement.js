@@ -3,6 +3,8 @@
 import { is_text_attribute } from '../../../utils/ast.js';
 import * as e from '../../../errors.js';
 import * as w from '../../../warnings.js';
+import { is_component_node } from '../../nodes.js';
+import { warn_slot_attribute } from './shared/attribute.js';
 import { mark_subtree_dynamic } from './shared/fragment.js';
 
 /**
@@ -19,6 +21,8 @@ export function SlotElement(node, context) {
 	/** @type {string} */
 	let name = 'default';
 
+	const parent = context.path.at(-2);
+
 	for (const attribute of node.attributes) {
 		if (attribute.type === 'Attribute') {
 			if (attribute.name === 'name') {
@@ -30,6 +34,15 @@ export function SlotElement(node, context) {
 				if (name === 'default') {
 					e.slot_element_invalid_name_default(attribute);
 				}
+			} else if (
+				attribute.name === 'slot' &&
+				context.state.analysis.custom_element &&
+				parent &&
+				is_component_node(parent) &&
+				is_text_attribute(attribute)
+			) {
+				// The slot is native, but its content is passed to a Svelte component.
+				warn_slot_attribute(node, attribute);
 			}
 		} else if (attribute.type !== 'SpreadAttribute' && attribute.type !== 'LetDirective') {
 			e.slot_element_invalid_attribute(attribute);

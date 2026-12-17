@@ -326,12 +326,13 @@ export default function element(parser) {
 
 		/** @type {AST.Comment | null} */
 		let prev_comment = null;
+		let next_start = start;
 		for (let i = current.fragment.nodes.length - 1; i >= 0; i--) {
 			const node = current.fragment.nodes[i];
 
-			if (i === current.fragment.nodes.length - 1 && node.end !== start) {
-				break;
-			}
+			// Don't cross another <script> or <style> even when there's whitespace between them.
+			if (node.end !== next_start) break;
+			next_start = node.start;
 
 			if (node.type === 'Comment') {
 				prev_comment = node;
