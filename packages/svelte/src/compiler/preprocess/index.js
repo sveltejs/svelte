@@ -217,50 +217,68 @@ function processed_tag_to_code(
 	return tag_open_code.concat(content_code).concat(tag_close_code);
 }
 
-const attribute_pattern = /([\w-$]+\b)(?:=(?:"([^"]*)"|'([^']*)'|(\S+)))?/g;
+const attribute_pattern =
+	/\s+([^=>'"/\s]+)(?:=(?:"([^"]*)"|'([^']*)'|(\{[^{}]*\}(?=\s|$)|[^>\s]+)))?/g;
 
 /**
  * @param {string} str
  */
 function parse_tag_attributes(str) {
 	/** @type {Record<string, string | boolean>} */
-	const attrs = {};
+	const attributes = Object.create(null);
+	const tokens = [];
 
-	/** @type {RegExpMatchArray | null} */
-	let match;
-	while ((match = attribute_pattern.exec(str)) !== null) {
-		attrs[match[1]] = match[2] ?? match[3] ?? match[4] ?? true;
+	for (const [raw, key, double, single, unquoted] of str.matchAll(attribute_pattern)) {
+		const name = key.replace(/^\{([\w$]+)\}$/, '$1');
+		attributes[name] = double ?? single ?? unquoted ?? true;
+		tokens.push({ name, raw });
 	}
 
-	return attrs;
+	return { attributes, tokens };
 }
 
 /**
- * @param {Record<string, string | boolean> | undefined} attributes
+ * @param {string} key
+ * @param {string | boolean} value
  */
-function stringify_tag_attributes(attributes) {
-	if (!attributes) return;
-
-	let value = Object.entries(attributes)
-		.map(([key, value]) => {
-			if (value === true) return key;
-			if (typeof value === 'string' && value.includes('"')) {
-				if (!value.includes("'")) return `${key}='${value}'`;
-				value = value.replaceAll('"', '&quot;');
-			}
-			return `${key}="${value}"`;
-		})
-		.join(' ');
-	if (value) {
-		value = ' ' + value;
+function stringify_attribute(key, value) {
+	if (value === true) return ` ${key}`;
+	if (typeof value === 'string' && value.includes('"')) {
+		if (!value.includes("'")) return ` ${key}='${value}'`;
+		value = value.replaceAll('"', '&quot;');
 	}
-	return value;
+	return ` ${key}="${value}"`;
 }
 
-const regex_style_tags =
-	/<!--[^]*?-->|<style((?:\s+[^=>'"/\s]+=(?:"[^"]*"|'[^']*'|[^>\s]+)|\s+[^=>'"/\s]+)*\s*)(?:\/>|>([\S\s]*?)<\/style>)/g;
-const regex_script_tags =
-	/<!--[^]*?-->|<script((?:\s+[^=>'"/\s]+=(?:"[^"]*"|'[^']*'|[^>\s]+)|\s+[^=>'"/\s]+)*\s*)(?:\/>|>([\S\s]*?)<\/script>)/g;
+/**
+ * @param {ReturnType<typeof parse_tag_attributes>} original
+ * @param {Record<string, string | boolean>} attributes
+ */
+function update_tag_attributes(original, attributes) {
+	const pending = new Map(Object.entries(attributes));
+	let result = '';
+
+	// Preserve shorthand, expressions and repeated directives on nested tags.
+	for (const { name, raw } of original.tokens) {
+		if (attributes[name] === original.attributes[name]) {
+			result += raw;
+		} else if (pending.has(name)) {
+			result += stringify_attribute(name, attributes[name]);
+		}
+		pending.delete(name);
+	}
+
+	for (const [name, value] of pending) {
+		result += stringify_attribute(name, value);
+	}
+	return result;
+}
+
+// Match both kinds of tags on each pass so we don't process tags inside the other's content.
+// Keep simple expressions like on:load={() => ready()} intact. Match unquoted values
+// lazily so a self-closing tag's slash isn't mistaken for part of the value.
+const regex_tags =
+	/<!--[^]*?-->|<(script|style)((?:\s+[^=>'"/\s]+(?:=(?:"[^"]*"|'[^']*'|\{[^{}]*\}|[^>\s]+?))?)*\s*)(?:\/>|>([\S\s]*?)<\/\1\s*>)/g;
 
 /**
  * Calculate the updates required to process all instances of the specified tag.
@@ -271,7 +289,6 @@ const regex_script_tags =
  */
 async function process_tag(tag_name, preprocessor, source) {
 	const { filename, source: markup } = source;
-	const tag_regex = tag_name === 'style' ? regex_style_tags : regex_script_tags;
 
 	/**
 	 * @type {string[]}
@@ -280,40 +297,49 @@ async function process_tag(tag_name, preprocessor, source) {
 
 	/**
 	 * @param {string} tag_with_content
+	 * @param {string | undefined} name
 	 * @param {number} tag_offset
-	 * @returns {Promise<MappedCode>}
 	 */
-	async function process_single_tag(tag_with_content, attributes = '', content = '', tag_offset) {
+	async function process_single_tag(
+		tag_with_content,
+		name,
+		raw_attributes = '',
+		content = '',
+		tag_offset
+	) {
 		const no_change = () =>
 			MappedCode.from_source(slice_source(tag_with_content, tag_offset, source));
-		if (tag_with_content.startsWith('<!--')) return no_change();
+		if (name !== tag_name) return no_change();
+
+		const original = parse_tag_attributes(raw_attributes);
 		const processed = await preprocessor({
 			content,
-			attributes: parse_tag_attributes(attributes),
+			attributes: { ...original.attributes },
 			markup,
 			filename
 		});
 		if (!processed) return no_change();
 		if (processed.dependencies) dependencies.push(...processed.dependencies);
-		const generated_attributes = stringify_tag_attributes(processed.attributes);
-		if (!processed.map && processed.code === content) {
-			// The preprocessor may have mutated the attributes it received.
-			if (
-				generated_attributes === undefined ||
-				generated_attributes === stringify_tag_attributes(parse_tag_attributes(attributes))
-			) {
-				return no_change();
-			}
+
+		const generated_attributes = processed.attributes
+			? update_tag_attributes(original, processed.attributes)
+			: raw_attributes;
+		if (
+			!processed.map &&
+			processed.code === content &&
+			generated_attributes.trimEnd() === raw_attributes.trimEnd()
+		) {
+			return no_change();
 		}
 		return processed_tag_to_code(
 			processed,
 			tag_name,
-			attributes,
-			generated_attributes ?? attributes,
+			raw_attributes,
+			generated_attributes,
 			slice_source(content, tag_offset, source)
 		);
 	}
-	const { string, map } = await replace_in_code(tag_regex, process_single_tag, source);
+	const { string, map } = await replace_in_code(regex_tags, process_single_tag, source);
 	return { string, map, dependencies };
 }
 
