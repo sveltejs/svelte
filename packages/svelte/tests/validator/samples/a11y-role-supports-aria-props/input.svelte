@@ -297,7 +297,7 @@
 <div role="tab" aria-flowto="id"></div>
 <div role="table" aria-rowcount="0"></div>
 <div role="tablist" aria-atomic="true"></div>
-<div role="tabpanel" aria-labelledby="id"></div>
+<div role="tabpanel" aria-labelledby="id" aria-expanded="true"></div>
 <div role="term" aria-details="id"></div>
 <div role="textbox" aria-hidden="true"></div>
 <div role="time" aria-label="x"></div>
