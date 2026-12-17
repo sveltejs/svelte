@@ -32,6 +32,7 @@ import {
 	is_destroying_effect,
 	is_dirty,
 	is_outdated,
+	is_shared_run,
 	promote_record,
 	prune_edges,
 	untrack,
@@ -144,10 +145,10 @@ export let batch_values = null;
 export let view_cache = null;
 
 /**
- * Connected deriveds whose edges may still be needed by the displayed view.
- * @type {Set<Derived>}
+ * Dependencies of the displayed run while a connected derived has other runs.
+ * @type {Map<Derived, Value[] | null>}
  */
-export const unpruned = new Set();
+export const unpruned = new Map();
 
 /**
  * The batch whose view of the world is active (see `activate`). Block and async
@@ -859,6 +860,20 @@ export class Batch {
 			is_flushing_effects = true;
 			var earlier_writes = flush_queued_effects(render_effects);
 
+			// Snapshot the displayed dependencies before user effects can start the next batch.
+			// A private view can only tell us about deriveds it actually read. Skip
+			// runs that already see the next batch's writes from a pre-effect.
+			if (async_mode_flag && unpruned.size) {
+				for (const derived of unpruned.keys()) {
+					const run = view_cache === null ? derived : view_cache.get(derived);
+					if (!run || !('deps' in run)) continue;
+					if (current_batch !== null && !is_shared_run(run, current_batch)) continue;
+					if (run === derived) unpruned.delete(derived);
+					else unpruned.set(derived, run.deps);
+					prune_edges(derived, run.deps);
+				}
+			}
+
 			// the content has been updated, and user effects are about to see it
 			if (custom_renderers_flag && before_effects !== null) {
 				before_effects();
@@ -868,18 +883,6 @@ export class Batch {
 		} finally {
 			is_flushing_effects = was_flushing_effects;
 			captured_writes = previous_captured_writes;
-		}
-
-		// In a private view only prune deriveds this commit read. Otherwise the
-		// global dependencies apply, even for reads skipped by a cached parent.
-		if (async_mode_flag && unpruned.size) {
-			for (const derived of unpruned) {
-				const run = view_cache === null ? derived : view_cache.get(derived);
-				if (!run || !('deps' in run)) continue;
-				if (view_cache !== null && run === derived) unpruned.delete(derived);
-				prune_edges(derived, run.deps);
-			}
-			if (view_cache === null) unpruned.clear();
 		}
 
 		this.#deferred?.resolve();
@@ -1249,10 +1252,7 @@ export class Batch {
 		// A value that equals the real one, with the same version, changes nothing that reactions
 		// could read outside this batch's view — which is revalidated when the batch is processed
 		if (!same) {
-			seen = null;
-			count_deps = 0;
 			this.mark(source, DIRTY, updated_during_traversal);
-			seen = null;
 
 			// Only $inspect flushes synchronously, to preserve the stack trace.
 			// $state.eager waits until the next microtask (see `eager_flush`).
@@ -1596,6 +1596,17 @@ export class Batch {
 	 * @returns {void}
 	 */
 	mark(signal, status, updated_during_traversal = null) {
+		count_deps = 0;
+		this.#mark(signal, status, updated_during_traversal);
+		seen = null;
+	}
+
+	/**
+	 * @param {Value} signal
+	 * @param {number} status
+	 * @param {Effect[] | null} updated_during_traversal
+	 */
+	#mark(signal, status, updated_during_traversal) {
 		var reactions = signal.reactions;
 		if (reactions === null) return;
 
@@ -1644,15 +1655,19 @@ export class Batch {
 					}
 				}
 			} else if ((flags & DERIVED) !== 0) {
-				// don't set a DIRTY reaction to MAYBE_DIRTY
-				if (not_dirty) {
-					set_signal_status(reaction, status);
-				}
-
 				var derived = /** @type {Derived} */ (reaction);
+				var retained = derived.edges !== derived.deps;
+
+				// Different runs can depend on each other in opposite directions.
+				// Start guarding against cycles as soon as we encounter extra edges.
+				if (retained) seen ??= new Set();
+
+				// A direct write may only affect another view. Check the global run's
+				// versions before replacing it, but still notify every downstream reader.
+				if (not_dirty) set_signal_status(derived, retained ? MAYBE_DIRTY : status);
 
 				view_cache?.delete(derived);
-				this.mark(derived, MAYBE_DIRTY, updated_during_traversal);
+				this.#mark(derived, MAYBE_DIRTY, updated_during_traversal);
 			} else if (not_dirty) {
 				var effect = /** @type {Effect} */ (reaction);
 

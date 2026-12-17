@@ -1008,6 +1008,7 @@ function update_record(reaction, flags, length, value, error) {
 	// A block, async effect or imperative read can see new dependencies before the
 	// DOM does. Only a global run during commit can immediately replace its edges.
 	var defer = should_record;
+	var displayed;
 	if (
 		async_mode_flag &&
 		tracking &&
@@ -1016,11 +1017,15 @@ function update_record(reaction, flags, length, value, error) {
 		edges !== null
 	) {
 		defer ||= current_batch !== null || view_batch === null;
-		if (defer && (read !== deps || edges !== deps)) unpruned.add(/** @type {Derived} */ (reaction));
+		if (defer && (read !== deps || edges !== deps)) {
+			const derived = /** @type {Derived} */ (reaction);
+			displayed = unpruned.get(derived);
+			if (displayed === undefined) unpruned.set(derived, deps);
+		}
 	}
 
 	var keep = defer || has_batch_record(reaction);
-	if (defer && edges !== null) {
+	if (defer && edges !== null && displayed === undefined) {
 		if (new_deps !== null) {
 			// Keep the new reads first, followed by old edges we didn't read again.
 			const next = /** @type {Value[]} */ (read).slice();
@@ -1043,11 +1048,14 @@ function update_record(reaction, flags, length, value, error) {
 
 		reaction.edges = read;
 	} else {
-		// The edges can include some that were retained for runs no batch holds anymore:
-		// only those that this run or a record that a batch holds read remain
+		// Don't retain intermediate selections until commit. Only keep the displayed
+		// dependencies, the latest global run and any remaining batch records.
 		var added = new Set(read);
 		if (keep) {
+			for (dep of displayed ?? []) added.add(dep);
+			if (should_record) for (dep of deps ?? []) added.add(dep);
 			for (var b = first_batch; b !== null; b = b.next) {
+				if (b === view_batch) continue; // this run replaces the active batch's record
 				for (dep of b.records?.get(reaction)?.deps ?? []) added.add(dep);
 			}
 		}
@@ -1223,6 +1231,26 @@ function has_batch_record(reaction) {
 }
 
 /**
+ * A computed value in the committing view needn't apply to a pending batch. Only
+ * use it across batches if the other batch doesn't override any of its
+ * inputs, including those read through other deriveds.
+ * @param {Derived | DerivedRecord} derived
+ * @param {Batch} batch
+ */
+export function is_shared_run(derived, batch) {
+	var inputs = new Set(derived.deps);
+	for (const input of inputs) {
+		if (batch.current.has(input) || batch.folded.some((b) => b.current.has(input))) return false;
+		if ((input.f & DERIVED) !== 0) {
+			const run = /** @type {Derived} */ (input);
+			if (view_cache !== null && view_cache.get(run) !== run) return false;
+			for (const dep of run.deps ?? []) inputs.add(dep);
+		}
+	}
+	return true;
+}
+
+/**
  * Keep the global run, the displayed run and any runs still held by other batches.
  * @param {Reaction} reaction
  * @param {Value[] | null} [committed]
@@ -1242,8 +1270,12 @@ export function prune_edges(reaction, committed = reaction.deps) {
 			!batch.is_fork &&
 			!record.ac &&
 			record.deps?.some((dep, i) => {
-				const value = view_batch?.current.get(dep) ?? view_cache?.get(/** @type {Derived} */ (dep));
-				return value && value.wv !== record.dv[i] && !batch.current.has(dep);
+				if (batch.current.has(dep)) return false;
+				const value = view_batch?.current.get(dep);
+				if (value) return value.wv !== record.dv[i];
+
+				const run = view_cache?.get(/** @type {Derived} */ (dep));
+				return run === dep && run.wv !== record.dv[i] && is_shared_run(run, batch);
 			});
 		if (stale) {
 			batch.records?.delete(reaction);

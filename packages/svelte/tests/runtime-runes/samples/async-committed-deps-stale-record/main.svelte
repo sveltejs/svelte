@@ -14,7 +14,7 @@
 		getAbortSignal().addEventListener('abort', () => console.log('disconnected'));
 		return 'initial';
 	});
-	const index = $derived(waiting ? 1 : 0);
+	const index = $derived(selected.value > 10 ? 1 : 0);
 	const label = $derived(index ? 'current' : initial);
 
 	function update_previous() {
