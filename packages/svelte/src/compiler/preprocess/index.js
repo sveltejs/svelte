@@ -1,6 +1,7 @@
 /** @import { Processed, Preprocessor, MarkupPreprocessor, PreprocessorGroup } from './public.js' */
 /** @import { SourceUpdate, Source } from './private.js' */
 /** @import { DecodedSourceMap, RawSourceMap } from '@jridgewell/remapping' */
+import { tokenizer, tokTypes } from 'acorn';
 import { getLocator } from 'locate-character';
 import {
 	MappedCode,
@@ -10,7 +11,7 @@ import {
 	get_basename
 } from '../utils/mapped_code.js';
 import { decode_map } from './decode_sourcemap.js';
-import { replace_in_code, slice_source } from './replace_in_code.js';
+import { perform_replacements, slice_source } from './replace_in_code.js';
 
 /**
  * Represents intermediate states of the preprocessing.
@@ -217,50 +218,138 @@ function processed_tag_to_code(
 	return tag_open_code.concat(content_code).concat(tag_close_code);
 }
 
-const attribute_pattern = /([\w-$]+\b)(?:=(?:"([^"]*)"|'([^']*)'|(\S+)))?/g;
+/**
+ * Find the end of a braced expression without mistaking `>` in an arrow or
+ * `}` in a string, comment or regular expression for the end of the attribute.
+ * @param {string} source
+ * @param {number} start
+ */
+function expression_end(source, start) {
+	// Most expressions don't contain nested braces, strings, comments or regexps.
+	const simple = /\{[^{}'"`/]*\}/y;
+	simple.lastIndex = start;
+	if (simple.test(source)) return simple.lastIndex;
+
+	// Skip the opening brace and any Svelte prefix, e.g. `{@attach ` or `{@html `.
+	const prefix = /\{\s*(?:[@#:]\w+\s+)?/y;
+	prefix.lastIndex = start;
+	prefix.exec(source);
+	let depth = 1;
+	try {
+		const tokens = tokenizer(source.slice(prefix.lastIndex), { ecmaVersion: 'latest' });
+		for (const { type, end } of tokens) {
+			if (type === tokTypes.braceL || type === tokTypes.dollarBraceL) depth++;
+			if (type === tokTypes.braceR && --depth === 0) return prefix.lastIndex + end;
+		}
+	} catch {
+		// Preprocessor input may not be valid JavaScript yet. Leave the tag alone.
+	}
+	return -1;
+}
 
 /**
- * @param {string} str
+ * Read the attributes and locate the end of the opening tag in one pass.
+ * @param {string} source
+ * @param {number} start
  */
-function parse_tag_attributes(str) {
+function read_attributes(source, start) {
 	/** @type {Record<string, string | boolean>} */
-	const attrs = {};
+	const attributes = Object.create(null);
+	const tokens = [];
+	const attribute = /\s+(\{|[^=>'"/\s{]+)(?:\s*(=)\s*)?/y;
+	let index = start;
 
-	/** @type {RegExpMatchArray | null} */
-	let match;
-	while ((match = attribute_pattern.exec(str)) !== null) {
-		attrs[match[1]] = match[2] ?? match[3] ?? match[4] ?? true;
+	while (index < source.length) {
+		attribute.lastIndex = index;
+		const match = attribute.exec(source);
+		if (!match) break;
+
+		const offset = index;
+		index = attribute.lastIndex;
+		let name = match[1];
+		/** @type {string | true} */
+		let value = true;
+
+		if (name === '{') {
+			const from = index - 1;
+			index = expression_end(source, from);
+			if (index === -1) return;
+			name = source.slice(from, index).replace(/^\{\s*([\w$]+)\s*\}$/, '$1');
+		} else if (match[2]) {
+			// Both quoted and unquoted values can mix text and expressions. A quote
+			// inside an expression belongs to JavaScript, not to the attribute.
+			const quote = source[index] === '"' || source[index] === "'" ? source[index++] : null;
+			const from = index;
+			while (index < source.length) {
+				const char = source[index];
+				if (quote ? char === quote : /[\s>]/.test(char)) break;
+				// In `src=/>` the slash is the value, not a self-closing marker.
+				if (!quote && index > from && source.startsWith('/>', index)) break;
+				if (char === '{') {
+					const end = expression_end(source, index);
+					if (end !== -1) {
+						index = end;
+						continue;
+					}
+					// Static attributes on top-level tags may contain literal braces.
+					if (!quote) return;
+				}
+				index++;
+			}
+			if (!quote && index === from) return;
+			value = source.slice(from, index);
+			if (quote) index++;
+		}
+
+		attributes[name] = value;
+		tokens.push({ name, raw: source.slice(offset, index) });
 	}
 
-	return attrs;
+	const end = /\s*(\/?>)/y;
+	end.lastIndex = index;
+	const match = end.exec(source);
+	if (!match) return;
+	const self_closing = match[1] === '/>';
+	const raw = source.slice(start, end.lastIndex - match[1].length);
+	return { attributes, tokens, raw, self_closing, end: end.lastIndex };
 }
 
 /**
- * @param {Record<string, string | boolean> | undefined} attributes
+ * @param {string} key
+ * @param {string | boolean} value
  */
-function stringify_tag_attributes(attributes) {
-	if (!attributes) return;
-
-	let value = Object.entries(attributes)
-		.map(([key, value]) => {
-			if (value === true) return key;
-			if (typeof value === 'string' && value.includes('"')) {
-				if (!value.includes("'")) return `${key}='${value}'`;
-				value = value.replaceAll('"', '&quot;');
-			}
-			return `${key}="${value}"`;
-		})
-		.join(' ');
-	if (value) {
-		value = ' ' + value;
+function stringify_attribute(key, value) {
+	if (value === true) return ` ${key}`;
+	if (typeof value === 'string' && value.includes('"')) {
+		if (!value.includes("'")) return ` ${key}='${value}'`;
+		value = value.replaceAll('"', '&quot;');
 	}
-	return value;
+	return ` ${key}="${value}"`;
 }
 
-const regex_style_tags =
-	/<!--[^]*?-->|<style((?:\s+[^=>'"/\s]+=(?:"[^"]*"|'[^']*'|[^>\s]+)|\s+[^=>'"/\s]+)*\s*)(?:\/>|>([\S\s]*?)<\/style>)/g;
-const regex_script_tags =
-	/<!--[^]*?-->|<script((?:\s+[^=>'"/\s]+=(?:"[^"]*"|'[^']*'|[^>\s]+)|\s+[^=>'"/\s]+)*\s*)(?:\/>|>([\S\s]*?)<\/script>)/g;
+/**
+ * @param {NonNullable<ReturnType<typeof read_attributes>>} original
+ * @param {Record<string, string | boolean>} attributes
+ */
+function update_tag_attributes(original, attributes) {
+	const pending = new Map(Object.entries(attributes));
+	let result = '';
+
+	// Preserve shorthand, expressions and repeated directives on nested tags.
+	for (const { name, raw } of original.tokens) {
+		if (attributes[name] === original.attributes[name]) {
+			result += raw;
+		} else if (pending.has(name)) {
+			result += stringify_attribute(name, attributes[name]);
+		}
+		pending.delete(name);
+	}
+
+	for (const [name, value] of pending) {
+		result += stringify_attribute(name, value);
+	}
+	return result;
+}
 
 /**
  * Calculate the updates required to process all instances of the specified tag.
@@ -271,49 +360,86 @@ const regex_script_tags =
  */
 async function process_tag(tag_name, preprocessor, source) {
 	const { filename, source: markup } = source;
-	const tag_regex = tag_name === 'style' ? regex_style_tags : regex_script_tags;
-
-	/**
-	 * @type {string[]}
-	 */
+	/** @type {string[]} */
 	const dependencies = [];
 
 	/**
-	 * @param {string} tag_with_content
-	 * @param {number} tag_offset
-	 * @returns {Promise<MappedCode>}
+	 * @param {NonNullable<ReturnType<typeof read_attributes>>} original
+	 * @param {string} content
+	 * @param {number} offset
+	 * @param {number} length
 	 */
-	async function process_single_tag(tag_with_content, attributes = '', content = '', tag_offset) {
-		const no_change = () =>
-			MappedCode.from_source(slice_source(tag_with_content, tag_offset, source));
-		if (tag_with_content.startsWith('<!--')) return no_change();
+	async function process_single_tag(original, content, offset, length) {
 		const processed = await preprocessor({
 			content,
-			attributes: parse_tag_attributes(attributes),
+			attributes: { ...original.attributes },
 			markup,
 			filename
 		});
-		if (!processed) return no_change();
+		if (!processed) return;
 		if (processed.dependencies) dependencies.push(...processed.dependencies);
-		const generated_attributes = stringify_tag_attributes(processed.attributes);
-		if (!processed.map && processed.code === content) {
-			// The preprocessor may have mutated the attributes it received.
-			if (
-				generated_attributes === undefined ||
-				generated_attributes === stringify_tag_attributes(parse_tag_attributes(attributes))
-			) {
-				return no_change();
-			}
+
+		const generated = processed.attributes
+			? update_tag_attributes(original, processed.attributes)
+			: original.raw;
+		if (
+			!processed.map &&
+			processed.code === content &&
+			generated.trimEnd() === original.raw.trimEnd()
+		) {
+			return;
 		}
-		return processed_tag_to_code(
+		const replacement = processed_tag_to_code(
 			processed,
 			tag_name,
-			attributes,
-			generated_attributes ?? attributes,
-			slice_source(content, tag_offset, source)
+			original.raw,
+			generated,
+			slice_source(content, offset, source)
 		);
+		return { offset, length, replacement };
 	}
-	const { string, map } = await replace_in_code(tag_regex, process_single_tag, source);
+
+	// Consume both kinds of raw text blocks and skip comments, other tags' attributes
+	// and template expressions so literal tag text can't hide a subsequent real tag.
+	// Don't treat block closers like `{/if}` as expressions starting with a regexp.
+	const tags = /<!--[^]*?-->|<(script|style)(?=[\s/>])|<[\w:.-]+(?=\s)|\{(?!\/\w+\s*\})/g;
+	const last = markup.lastIndexOf('<' + tag_name);
+	const replacements = [];
+	let match;
+	while (tags.lastIndex <= last && (match = tags.exec(markup))) {
+		const name = match[1];
+		if (match[0].startsWith('<!--')) continue;
+		if (match[0] === '{') {
+			const end = expression_end(markup, match.index);
+			if (end !== -1) tags.lastIndex = end;
+			continue;
+		}
+		const original = read_attributes(markup, tags.lastIndex);
+		if (!original) continue;
+		tags.lastIndex = original.end;
+		if (!name) continue;
+
+		let content = '';
+		if (!original.self_closing) {
+			const close = name === 'script' ? /<\/script\s*>/g : /<\/style\s*>/g;
+			close.lastIndex = original.end;
+			const end = close.exec(markup);
+			if (!end) continue;
+			content = markup.slice(original.end, end.index);
+			tags.lastIndex = close.lastIndex;
+		}
+
+		if (name === tag_name) {
+			replacements.push(
+				process_single_tag(original, content, match.index, tags.lastIndex - match.index)
+			);
+		}
+	}
+	const updates = await Promise.all(replacements);
+	const { string, map } = perform_replacements(
+		updates.filter((update) => update !== undefined),
+		source
+	);
 	return { string, map, dependencies };
 }
 

@@ -17,34 +17,11 @@ export function slice_source(code_slice, offset, { file_basename, filename, get_
 }
 
 /**
- * @param {RegExp} re
- * @param {(...match: any[]) => Promise<MappedCode>} get_replacement
- * @param {string} source
- */
-function calculate_replacements(re, get_replacement, source) {
-	/**
-	 * @type {Array<Promise<Replacement>>}
-	 */
-	const replacements = [];
-	source.replace(re, (...match) => {
-		replacements.push(
-			get_replacement(...match).then((replacement) => {
-				const matched_string = match[0];
-				const offset = match[match.length - 2];
-				return { offset, length: matched_string.length, replacement };
-			})
-		);
-		return '';
-	});
-	return Promise.all(replacements);
-}
-
-/**
  * @param {Replacement[]} replacements
  * @param {Source} source
  * @returns {MappedCode}
  */
-function perform_replacements(replacements, source) {
+export function perform_replacements(replacements, source) {
 	const out = new MappedCode();
 	let last_end = 0;
 	for (const { offset, length, replacement } of replacements) {
@@ -58,15 +35,4 @@ function perform_replacements(replacements, source) {
 		slice_source(source.source.slice(last_end), last_end, source)
 	);
 	return out.concat(unchanged_suffix);
-}
-
-/**
- * @param {RegExp} regex
- * @param {(...match: any[]) => Promise<MappedCode>} get_replacement
- * @param {Source} location
- * @returns {Promise<MappedCode>}
- */
-export async function replace_in_code(regex, get_replacement, location) {
-	const replacements = await calculate_replacements(regex, get_replacement, location.source);
-	return perform_replacements(replacements, location);
 }
