@@ -118,13 +118,29 @@ export function event_handler_invalid(values) {
 }
 
 /**
- * Expected to find a hydratable with key `%key%` during hydration, but did not.
+ * In Svelte 6, `flushSync` will be a no-op while updates are being processed. Its callback will still run, but pending updates will not be flushed by this call. Using the `experimental.async` flag opts into this behaviour today
+ * @param {void} values
+ */
+export function flush_sync_ignored(values) {
+	if (DEV) {
+		console.warn(
+			`%c[svelte] ${'flush_sync_ignored'}\n%c${`In Svelte 6, \`flushSync\` will be a no-op while updates are being processed. Its callback will still run, but pending updates will not be flushed by this call. Using the \`experimental.async\` flag opts into this behaviour today`}\nhttps://svelte.dev/e/${'flush_sync_ignored'}`,
+			bold,
+			normal
+		);
+	} else {
+		console.warn(`https://svelte.dev/e/${'flush_sync_ignored'}`);
+	}
+}
+
+/**
+ * Expected to find a hydratable with key `%key%` during hydration, but did not
  * @param {{ "key": string }} values
  */
 export function hydratable_missing_but_expected(values) {
 	if (DEV) {
 		console.warn(
-			`%c[svelte] ${'hydratable_missing_but_expected'}\n%c${`Expected to find a hydratable with key \`${values.key}\` during hydration, but did not.`}\nhttps://svelte.dev/e/${'hydratable_missing_but_expected'}`,
+			`%c[svelte] ${'hydratable_missing_but_expected'}\n%c${`Expected to find a hydratable with key \`${values.key}\` during hydration, but did not`}\nhttps://svelte.dev/e/${'hydratable_missing_but_expected'}`,
 			bold,
 			normal
 		);
@@ -246,13 +262,13 @@ export function ownership_invalid_binding(values) {
 }
 
 /**
- * Mutating unbound props (`%name%`, at %location%) is strongly discouraged. Consider using `bind:%prop%={...}` in %parent% (or using a callback) instead
- * @param {{ "name": string; "location": string; "prop": string; "parent": string }} values
+ * Mutating unbound props (`%prop%`, at %location%) is strongly discouraged. Consider using `bind:%prop%={...}` in %parent% (or using a callback) instead
+ * @param {{ "prop": string; "location": string; "parent": string }} values
  */
 export function ownership_invalid_mutation(values) {
 	if (DEV) {
 		console.warn(
-			`%c[svelte] ${'ownership_invalid_mutation'}\n%c${`Mutating unbound props (\`${values.name}\`, at ${values.location}) is strongly discouraged. Consider using \`bind:${values.prop}={...}\` in ${values.parent} (or using a callback) instead`}\nhttps://svelte.dev/e/${'ownership_invalid_mutation'}`,
+			`%c[svelte] ${'ownership_invalid_mutation'}\n%c${`Mutating unbound props (\`${values.prop}\`, at ${values.location}) is strongly discouraged. Consider using \`bind:${values.prop}={...}\` in ${values.parent} (or using a callback) instead`}\nhttps://svelte.dev/e/${'ownership_invalid_mutation'}`,
 			bold,
 			normal
 		);

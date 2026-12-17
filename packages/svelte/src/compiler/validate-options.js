@@ -169,11 +169,11 @@ const component_options = {
 	immutable: deprecate(w.options_deprecated_immutable, boolean(false)),
 
 	legacy: removed(
-		'The legacy option has been removed. If you are using this because of legacy.componentApi, use compatibility.componentApi instead'
+		'The legacy option has been removed. legacy.componentApi was renamed to compatibility.componentApi, which is now deprecated'
 	),
 
 	compatibility: object({
-		componentApi: list([4, 5], 5)
+		componentApi: deprecate(w.options_deprecated_component_api, list([4, 5], 5))
 	}),
 
 	loopGuardTimeout: warn_removed(w.options_removed_loop_guard_timeout),

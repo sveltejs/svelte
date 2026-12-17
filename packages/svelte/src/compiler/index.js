@@ -1,5 +1,5 @@
 /** @import { LegacyRoot } from './types/legacy-nodes.js' */
-/** @import { CompileOptions, CompileResult, ValidatedCompileOptions, ModuleCompileOptions } from '#compiler' */
+/** @import { CompileOptions, CompileResult, ValidatedCompileOptions, ModuleCompileOptions, ParseOptions } from '#compiler' */
 /** @import { AST } from './public.js' */
 import { walk as zimmerframe_walk } from 'zimmerframe';
 import { convert } from './legacy.js';
@@ -15,10 +15,31 @@ export { default as preprocess } from './preprocess/index.js';
 export { print } from './print/index.js';
 
 /**
- * `compile` converts your `.svelte` source code into a JavaScript module that exports a component
+ * `compile` converts your `.svelte` source code into a JavaScript module that exports a component.
  *
- * @param {string} source The component source code
- * @param {CompileOptions} options The compiler options
+ * @overload
+ * @param {string} source
+ * @param {CompileOptions & { modernAst?: true }} options
+ * @returns {CompileResult}
+ */
+/**
+ * @deprecated Use `modernAst: true` to get the modern AST instead of the legacy AST.
+ * @overload
+ * @param {string} source
+ * @param {CompileOptions & { modernAst: false }} options
+ * @returns {CompileResult}
+ */
+/**
+ * `compile` converts your `.svelte` source code into a JavaScript module that exports a component.
+ *
+ * @overload
+ * @param {string} source
+ * @param {CompileOptions} options
+ * @returns {CompileResult}
+ */
+/**
+ * @param {string} source
+ * @param {CompileOptions} options
  * @returns {CompileResult}
  */
 export function compile(source, options) {
@@ -111,42 +132,34 @@ export function compileModule(source, options) {
 }
 
 /**
- * The parse function parses a component, returning only its abstract syntax tree.
- *
- * The `modern` option (`false` by default in Svelte 5) makes the parser return a modern AST instead of the legacy AST.
- * `modern` will become `true` by default in Svelte 6, and the option will be removed in Svelte 7.
+ * Parses a component and returns its abstract syntax tree.
  *
  * @overload
  * @param {string} source
- * @param {{ filename?: string; modern: true; loose?: boolean }} options
+ * @param {ParseOptions & { modern: true }} options
  * @returns {AST.Root}
  */
-
 /**
- * The parse function parses a component, returning only its abstract syntax tree.
+ * @deprecated Use `modern: true` to get the modern AST instead of the legacy AST.
+ * @overload
+ * @param {string} source
+ * @param {ParseOptions & { modern: false }} options
+ * @returns {Record<string, any>}
+ */
+/**
+ * Parses a component and returns its abstract syntax tree.
  *
- * The `modern` option (`false` by default in Svelte 5) makes the parser return a modern AST instead of the legacy AST.
- * `modern` will become `true` by default in Svelte 6, and the option will be removed in Svelte 7.
+ * Pass `modern: true` to get the modern AST instead of the deprecated legacy AST.
+ * `modern` will default to `true` in Svelte 6 and the option will be removed in Svelte 7.
  *
  * @overload
  * @param {string} source
- * @param {{ filename?: string; modern?: false; loose?: boolean }} [options]
+ * @param {ParseOptions} [options]
  * @returns {Record<string, any>}
  */
-
-// TODO 6.0 remove unused `filename`
 /**
- * The parse function parses a component, returning only its abstract syntax tree.
- *
- * The `modern` option (`false` by default in Svelte 5) makes the parser return a modern AST instead of the legacy AST.
- * `modern` will become `true` by default in Svelte 6, and the option will be removed in Svelte 7.
- *
- * The `loose` option, available since 5.13.0, tries to always return an AST even if the input will not successfully compile.
- *
- * The `filename` option is unused and will be removed in Svelte 6.0.
- *
  * @param {string} source
- * @param {{ filename?: string; rootDir?: string; modern?: boolean; loose?: boolean }} [options]
+ * @param {ParseOptions} [options]
  * @returns {AST.Root | LegacyRoot}
  */
 export function parse(source, { modern, loose } = {}) {

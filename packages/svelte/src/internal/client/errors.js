@@ -80,13 +80,13 @@ export function component_api_changed(values) {
 }
 
 /**
- * Attempted to instantiate %component% with `new %name%`, which is no longer valid in Svelte 5. If this component is not under your control, set the `compatibility.componentApi` compiler option to `4` to keep it working.
+ * Attempted to instantiate %component% with `new %name%`, which is no longer valid in Svelte 5. Use `mount` or `hydrate` (imported from `svelte`) instead.
  * @param {{ "component": string; "name": string }} values
  * @returns {never}
  */
 export function component_api_invalid_new(values) {
 	if (DEV) {
-		const error = new Error(`${'component_api_invalid_new'}\n${`Attempted to instantiate ${values.component} with \`new ${values.name}\`, which is no longer valid in Svelte 5. If this component is not under your control, set the \`compatibility.componentApi\` compiler option to \`4\` to keep it working.`}\nhttps://svelte.dev/e/${'component_api_invalid_new'}`);
+		const error = new Error(`${'component_api_invalid_new'}\n${`Attempted to instantiate ${values.component} with \`new ${values.name}\`, which is no longer valid in Svelte 5. Use \`mount\` or \`hydrate\` (imported from \`svelte\`) instead.`}\nhttps://svelte.dev/e/${'component_api_invalid_new'}`);
 		error.name = 'Svelte error';
 		throw error;
 	} else {
@@ -260,13 +260,13 @@ export function fork_discarded(values) {
 }
 
 /**
- * Cannot create a fork inside an effect or when state changes are pending
+ * Cannot create or commit a fork inside an effect or when state changes are pending
  * @param {void} values
  * @returns {never}
  */
 export function fork_timing(values) {
 	if (DEV) {
-		const error = new Error(`${'fork_timing'}\n${`Cannot create a fork inside an effect or when state changes are pending`}\nhttps://svelte.dev/e/${'fork_timing'}`);
+		const error = new Error(`${'fork_timing'}\n${`Cannot create or commit a fork inside an effect or when state changes are pending`}\nhttps://svelte.dev/e/${'fork_timing'}`);
 		error.name = 'Svelte error';
 		throw error;
 	} else {

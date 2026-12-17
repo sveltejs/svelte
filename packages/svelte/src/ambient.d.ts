@@ -24,7 +24,7 @@ declare function $state<T>(initial: T): T;
 declare function $state<T>(): T | undefined;
 
 declare namespace $state {
-	type Primitive = string | number | bigint | boolean | null | undefined;
+	type Primitive = string | number | bigint | boolean | symbol | null | undefined;
 
 	type TypedArray =
 		| Int8Array
@@ -79,7 +79,7 @@ declare namespace $state {
 				? Set<K>
 				: T;
 
-	type Snapshot<T> = T extends Primitive
+	type Snapshot<T> = T extends Primitive | Function
 		? T
 		: T extends Cloneable
 			? NonReactive<T>
@@ -95,11 +95,11 @@ declare namespace $state {
 									? ReadonlyArray<Snapshot<U>>
 									: never
 						: { [K in keyof T]: Snapshot<T[K]> }
-					: T extends object
-						? T extends { [key: string]: any }
+					: T extends Promise<any> | EventTarget
+						? T
+						: T extends { [key: string]: any }
 							? { [K in keyof T]: Snapshot<T[K]> }
-							: never
-						: never;
+							: never;
 
 	/**
 	 * Returns the latest `value`, even if the rest of the UI is suspending

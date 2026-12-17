@@ -15,7 +15,7 @@ import {
 	create_comment,
 	insert_before,
 	node_type,
-	remove_child
+	remove_node
 } from '../operations.js';
 import { block, teardown } from '../../reactivity/effects.js';
 import { set_should_intro } from '../../render.js';
@@ -140,7 +140,7 @@ export function element(node, get_tag, is_svg, render_fn, get_namespace, locatio
 					// and the DOM will be silently discarded
 					render_fn(element, child_anchor);
 					if (tmp_comment) {
-						remove_child(element, tmp_comment);
+						remove_node(tmp_comment);
 					}
 					set_animation_effect_override(null);
 				}

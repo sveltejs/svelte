@@ -2,7 +2,7 @@
   "name": "svelte",
   "description": "Cybernetically enhanced web apps",
   "license": "MIT",
-  "version": "5.60.2",
+  "version": "5.61.1",
   "type": "module",
   "types": "./types/index.d.ts",
   "engines": {
@@ -199,7 +199,6 @@
     "acorn": "^8.18.0",
     "aria-query": "5.3.1",
     "axobject-query": "^4.1.0",
-    "clsx": "^2.1.1",
     "devalue": "^6.0.4",
     "esm-env": "^1.2.1",
     "esrap": "^2.4.2",
