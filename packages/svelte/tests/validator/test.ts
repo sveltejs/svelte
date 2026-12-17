@@ -98,7 +98,34 @@ it.each([
 	['<script>let n = 0;</script><button onclick={() => n++}>{n}</button>', 'n'],
 	['<script>let obj = { n: 0 };</script><button onclick={() => obj.n++}>{obj.n}</button>', 'obj'],
 	['<script>let n = 0;</script><input bind:value={() => n, v => n = v}>', 'n'],
-	['<svelte:options runes={false} />', 'runes={false}']
+	[
+		'<script>import { writable } from "svelte/store"; let count = writable(0);</script><button onclick={() => count = writable(1)}>{$count}</button>',
+		'count'
+	],
+	[
+		'<script>let n = 1;</script><button onclick={() => n++}>Next</button>{[1, 2, 3].map(x => x * n).join(",")}',
+		'n'
+	],
+	[
+		'<script>let n = 1; const scale = x => x * n;</script><button onclick={() => n++}>{[1, 2].map(scale)}</button>',
+		'n'
+	],
+	['<script>let n = 0;</script><button onclick={() => n++}>{(() => n)()}</button>', 'n'],
+	[
+		'<script>let n = 0; function get() { return n; }</script><button onclick={() => n++}>Next</button><input bind:value={get, v => n = v}>',
+		'n'
+	],
+	['<script>let n = 0; const get = () => n;</script><input bind:value={get, v => n = v}>', 'n'],
+	[
+		'<script>import { writable } from "svelte/store"; const items = writable(["a"]);</script>{#each $items as item}<button onclick={() => item += "!"}>{item}</button>{/each}',
+		'item += "!"'
+	],
+	['{#each [1, 2] as item}<input bind:value={item}>{/each}', 'bind:value={item}'],
+	['<svelte:options runes={false} />', 'runes={false}'],
+	[
+		'<!-- svelte-ignore legacy_mode_deprecated --><p>Hello</p><svelte:options runes={false} />',
+		'runes={false}'
+	]
 ])('warns once about legacy mode at the first relevant syntax: %s', (source, expected) => {
 	const { warnings } = compile(source, { generate: false });
 	assert.deepEqual(
@@ -112,6 +139,17 @@ it.each([
 	'<p>Hello</p>',
 	'<script>import { counter } from "./state.svelte.js";</script>{counter.value}',
 	'<script>import { count } from "./stores.js";</script>{$count}',
+	'<script>import { writable } from "svelte/store"; let count = writable(0);</script>{$count}',
+	'<script>import { writable } from "svelte/store"; let count = writable(0);</script><button onclick={() => count = writable($count + 1)}>Next</button>',
+	'<script>let n = 0;</script>{Promise.resolve().then(() => n++)}',
+	'<script>let n = 0;</script><button onclick={() => [1, 2].map(x => n += x)}>Next</button>',
+	'<script>let n = 1; const scale = x => x * n;</script><button onclick={() => { n++; [1, 2].map(scale); }}>Next</button>',
+	'<script>let n = 0;</script>{[1, 2].map(x => n = x)}',
+	'<script>let n = 0;</script><button onclick={() => n++}>{[1].map(function* () { yield n; })}</button>',
+	'<script>let n = 0; function set(v) { n = v; }</script><button onclick={() => n++}>Next</button><input bind:value={() => 0, set}>',
+	'<script>let n = 0;</script><input bind:value={() => 0, v => n = v}>',
+	'{#each [1, 2] as item}<!-- svelte-ignore legacy_mode_deprecated --><input bind:value={item}>{/each}',
+	'<!-- svelte-ignore legacy_mode_deprecated -->\n<svelte:options runes={false} /><p>Hello</p>',
 	'<script>import { beforeUpdate, afterUpdate } from "svelte";</script>',
 	'<script>let n = 0;</script><button onclick={() => n++}>click</button>',
 	'<script>let element;</script><div bind:this={element}></div>',
