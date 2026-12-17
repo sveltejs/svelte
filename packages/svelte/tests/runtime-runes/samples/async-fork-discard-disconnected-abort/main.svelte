@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { fork, getAbortSignal } from 'svelte';
 
+	let show = $state(false);
 	let id = $state(0);
 	const inner = $derived([id, getAbortSignal()] as const);
 	const outer = $derived(id ? inner : null);
@@ -18,7 +19,7 @@
 			b = inner;
 		});
 
-		// Discarding the disconnected outer run must not abort the global or sibling run.
+		// Discarding the speculative outer run must not abort the global or sibling run.
 		first.discard();
 		console.log([live, a!, b!].map(([, signal]) => signal.aborted));
 		second.discard();
@@ -27,3 +28,5 @@
 </script>
 
 <button onclick={run}>discard</button>
+<button onclick={() => show = true}>connect outer</button>
+{#if show}<output>{outer}</output>{/if}
