@@ -144,6 +144,12 @@ export let batch_values = null;
 export let view_cache = null;
 
 /**
+ * Connected deriveds whose edges may still be needed by the displayed view.
+ * @type {Set<Derived>}
+ */
+export const unpruned = new Set();
+
+/**
  * The batch whose view of the world is active (see `activate`). Block and async
  * effects that run while it is processed, and deriveds evaluated with values
  * that are not the latest, are recorded in this batch
@@ -862,6 +868,18 @@ export class Batch {
 		} finally {
 			is_flushing_effects = was_flushing_effects;
 			captured_writes = previous_captured_writes;
+		}
+
+		// In a private view only prune deriveds this commit read. Otherwise the
+		// global dependencies apply, even for reads skipped by a cached parent.
+		if (async_mode_flag && unpruned.size) {
+			for (const derived of unpruned) {
+				const run = view_cache === null ? derived : view_cache.get(derived);
+				if (!run || !('deps' in run)) continue;
+				if (view_cache !== null && run === derived) unpruned.delete(derived);
+				prune_edges(derived, run.deps);
+			}
+			if (view_cache === null) unpruned.clear();
 		}
 
 		this.#deferred?.resolve();
@@ -1722,8 +1740,8 @@ export class Batch {
 			// A derived's record is a run in this batch's view: it is only the real-world value if its
 			// dependencies still hold what it read, which is checked where a record is promoted on read
 			// (see `update_derived`) and cannot be checked here. So it is dropped rather than promoted,
-			// and its edges are left for its next global run to prune (see `prune_edges`). A destroyed
-			// reaction has nothing left to update either
+			// leaving its edges for commit or its next global run to prune. A destroyed reaction
+			// has nothing left to update either
 			if ((reaction.f & (DERIVED | DESTROYED)) === 0) {
 				// Keep a newer committed async run instead of promoting an outdated record.
 				// Otherwise, the effect would rerun and restart its async work in every batch.
@@ -1801,6 +1819,9 @@ export class Batch {
 
 		this.linked = false;
 		this.#release_records();
+
+		// Discard doesn't adopt the global run. Leave its edges for the next evaluation.
+		if (async_mode_flag && first_batch === null && unpruned.size) unpruned.clear();
 	}
 }
 
@@ -2417,5 +2438,6 @@ export function fork(fn) {
  */
 export function clear() {
 	first_batch = last_batch = null;
+	unpruned.clear();
 	pending_boundaries.clear();
 }
