@@ -1,6 +1,6 @@
 /** @import { Batch } from '../../../reactivity/batch.js' */
 import { effect, teardown } from '../../../reactivity/effects.js';
-import { listen_to_event_and_reset_event } from './shared.js';
+import { is_selected, listen_to_event_and_reset_event } from './shared.js';
 import { is } from '../../../proxy.js';
 import { is_array } from '../../../../shared/utils.js';
 import * as w from '../../../warnings.js';
@@ -71,7 +71,7 @@ function apply_default_select_value(select, preserve) {
 		var option_value = get_option_value(option);
 		set_selected(
 			option,
-			multiple ? /** @type {any[]} */ (values).includes(option_value) : is(option_value, value)
+			multiple ? is_selected(/** @type {any[]} */ (values), option_value) : is(option_value, value)
 		);
 	}
 
@@ -108,7 +108,7 @@ export function select_option(select, value, mounting = false) {
 
 		// Otherwise, update the selection
 		for (var option of select.options) {
-			option.selected = value.includes(get_option_value(option));
+			option.selected = is_selected(value, get_option_value(option));
 		}
 
 		return;
@@ -216,6 +216,10 @@ export function bind_select_value(select, get, set = get) {
 			// <select bind:value={selected}>...</select>
 			// <p>{await find(selected)}</p>
 			if (batches.has(/** @type {Batch} */ (view_batch))) {
+				// Still track mutations to the new selection without writing to the DOM.
+				if (select.multiple && is_array(value)) {
+					for (let i = 0; i < value.length; i++) void value[i];
+				}
 				return;
 			}
 		}

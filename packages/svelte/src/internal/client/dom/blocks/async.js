@@ -10,6 +10,7 @@ import {
 	hydrating,
 	set_hydrate_node,
 	set_hydrating,
+	set_hydrating_data,
 	skip_nodes
 } from '../hydration.js';
 import { get_last_child } from '../operations.js';
@@ -77,6 +78,9 @@ export function async(node, blockers = [], expressions = [], fn) {
 		var parent = /** @type {Effect} */ (active_effect);
 		var last = parent.last;
 
+		// Once DOM hydration resumes, `hydrating` alone determines whether to reuse
+		// server data, so blocks can turn it off when recovering from a mismatch.
+		set_hydrating_data(false);
 		set_hydrating(true);
 		set_hydrate_node(previous_hydrate_node);
 

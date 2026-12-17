@@ -107,8 +107,10 @@ export const codes = [
 	'attribute_illegal_colon',
 	'attribute_invalid_property_name',
 	'attribute_quoted',
+	'await_block_deprecated',
 	'bind_invalid_each_rest',
 	'block_empty',
+	'class_directive_deprecated',
 	'component_name_lowercase',
 	'debug_tag_deprecated',
 	'element_implicitly_closed',
@@ -738,6 +740,14 @@ export function attribute_quoted(node) {
 }
 
 /**
+ * `{#await ...}` blocks are deprecated when `experimental.async` is enabled. Use `await` expressions instead
+ * @param {null | NodeLike} node
+ */
+export function await_block_deprecated(node) {
+	w(node, 'await_block_deprecated', `\`{#await ...}\` blocks are deprecated when \`experimental.async\` is enabled. Use \`await\` expressions instead\nhttps://svelte.dev/e/await_block_deprecated`);
+}
+
+/**
  * The rest operator (...) will create a new object and binding '%name%' with the original object will not work
  * @param {null | NodeLike} node
  * @param {string} name
@@ -752,6 +762,14 @@ export function bind_invalid_each_rest(node, name) {
  */
 export function block_empty(node) {
 	w(node, 'block_empty', `Empty block\nhttps://svelte.dev/e/block_empty`);
+}
+
+/**
+ * `class:` directives are deprecated. Use a `class` attribute with an object or array instead
+ * @param {null | NodeLike} node
+ */
+export function class_directive_deprecated(node) {
+	w(node, 'class_directive_deprecated', `\`class:\` directives are deprecated. Use a \`class\` attribute with an object or array instead\nhttps://svelte.dev/e/class_directive_deprecated`);
 }
 
 /**

@@ -304,6 +304,7 @@ declare module 'svelte' {
 		cancelable?: boolean;
 	}
 
+	/** @deprecated Use callback props or `$host()` instead. */
 	export interface EventDispatcher<EventMap extends Record<string, any>> {
 		// Implementation notes:
 		// - undefined extends X instead of X extends undefined makes this work better with both strict and nonstrict mode
@@ -596,26 +597,18 @@ declare module 'svelte' {
 	 * */
 	export function mount<Props extends Record<string, any>, Exports extends Record<string, any>, Renderer = undefined>(component: ComponentType<SvelteComponent<Props>> | Component<Props, Exports, any>, options: MountOptions<Props, Renderer>): Exports;
 	/**
-	 * Hydrates a component on the given target and returns the exports and potentially the props (if compiled with `accessors: true`) of the component
+	 * Hydrates a component on the given target and returns the exports and potentially the props (if compiled with `accessors: true`) of the component.
+	 * Transitions will not play during hydration unless the `intro` option is set to `true`.
 	 *
 	 * */
-	export function hydrate<Props extends Record<string, any>, Exports extends Record<string, any>, Renderer = undefined>(component: ComponentType<SvelteComponent<Props>> | Component<Props, Exports, any>, options: {} extends Props ? {
-		target: Document | Element | ShadowRoot;
+	export function hydrate<Props extends Record<string, any>, Exports extends Record<string, any>, Renderer = undefined>(component: ComponentType<SvelteComponent<Props>> | Component<Props, Exports, any>, options: Pick<MountOptions, "target" | "events" | "context" | "transformError"> & {
+		intro?: boolean;
+		recover?: boolean;
+	} & ({} extends Props ? {
 		props?: Props;
-		events?: Record<string, (e: any) => any>;
-		context?: Map<any, any>;
-		intro?: boolean;
-		recover?: boolean;
-		transformError?: (error: unknown) => unknown;
 	} : {
-		target: Document | Element | ShadowRoot;
 		props: Props;
-		events?: Record<string, (e: any) => any>;
-		context?: Map<any, any>;
-		intro?: boolean;
-		recover?: boolean;
-		transformError?: (error: unknown) => unknown;
-	}): Exports;
+	})): Exports;
 	/**
 	 * Unmounts a component that was previously mounted using `mount` or `hydrate`.
 	 *
@@ -914,10 +907,21 @@ declare module 'svelte/compiler' {
 	import type { Location } from 'locate-character';
 	import type { default as ts } from 'esrap/languages/ts';
 	/**
-	 * `compile` converts your `.svelte` source code into a JavaScript module that exports a component
+	 * `compile` converts your `.svelte` source code into a JavaScript module that exports a component.
 	 *
-	 * @param source The component source code
-	 * @param options The compiler options
+	 * */
+	export function compile(source: string, options: CompileOptions & {
+		modernAst?: true;
+	}): CompileResult;
+	/**
+	 * @deprecated Use `modernAst: true` to get the modern AST instead of the legacy AST.
+	 * */
+	export function compile(source: string, options: CompileOptions & {
+		modernAst: false;
+	}): CompileResult;
+	/**
+	 * `compile` converts your `.svelte` source code into a JavaScript module that exports a component.
+	 *
 	 * */
 	export function compile(source: string, options: CompileOptions): CompileResult;
 	/**
@@ -927,29 +931,26 @@ declare module 'svelte/compiler' {
 	 * */
 	export function compileModule(source: string, options: ModuleCompileOptions): CompileResult;
 	/**
-	 * The parse function parses a component, returning only its abstract syntax tree.
-	 *
-	 * The `modern` option (`false` by default in Svelte 5) makes the parser return a modern AST instead of the legacy AST.
-	 * `modern` will become `true` by default in Svelte 6, and the option will be removed in Svelte 7.
+	 * Parses a component and returns its abstract syntax tree.
 	 *
 	 * */
-	export function parse(source: string, options: {
-		filename?: string;
+	export function parse(source: string, options: ParseOptions & {
 		modern: true;
-		loose?: boolean;
 	}): AST.Root;
 	/**
-	 * The parse function parses a component, returning only its abstract syntax tree.
+	 * @deprecated Use `modern: true` to get the modern AST instead of the legacy AST.
+	 * */
+	export function parse(source: string, options: ParseOptions & {
+		modern: false;
+	}): Record<string, any>;
+	/**
+	 * Parses a component and returns its abstract syntax tree.
 	 *
-	 * The `modern` option (`false` by default in Svelte 5) makes the parser return a modern AST instead of the legacy AST.
-	 * `modern` will become `true` by default in Svelte 6, and the option will be removed in Svelte 7.
+	 * Pass `modern: true` to get the modern AST instead of the deprecated legacy AST.
+	 * `modern` will default to `true` in Svelte 6 and the option will be removed in Svelte 7.
 	 *
 	 * */
-	export function parse(source: string, options?: {
-		filename?: string;
-		modern?: false;
-		loose?: boolean;
-	} | undefined): Record<string, any>;
+	export function parse(source: string, options?: ParseOptions | undefined): Record<string, any>;
 	/**
 	 * The parseCss function parses a CSS stylesheet, returning its abstract syntax tree.
 	 *
@@ -1078,6 +1079,23 @@ declare module 'svelte/compiler' {
 		css: string;
 		hash: (input: string) => string;
 	}) => string;
+
+	export interface ParseOptions {
+		/** @deprecated This option is unused and will be removed in Svelte 6. */
+		filename?: string;
+		/**
+		 * Try to return an AST even if the input will not successfully compile.
+		 * @since 5.13.0
+		 */
+		loose?: boolean;
+		/**
+		 * If `true`, returns the modern version of the AST. The legacy AST (`false`) is deprecated.
+		 * Will become `true` by default in Svelte 6, and the option will be removed in Svelte 7.
+		 *
+		 * @default false
+		 */
+		modern?: boolean;
+	}
 
 	export interface CompileOptions extends ModuleCompileOptions {
 		/**
@@ -1208,7 +1226,7 @@ declare module 'svelte/compiler' {
 		 */
 		hmr?: boolean;
 		/**
-		 * If `true`, returns the modern version of the AST.
+		 * If `true`, returns the modern version of the AST. The legacy AST (`false`) is deprecated.
 		 * Will become `true` by default in Svelte 6, and the option will be removed in Svelte 7.
 		 *
 		 * @default false
@@ -3484,7 +3502,7 @@ declare module 'svelte/types/compiler/interfaces' {
 		 */
 		hmr?: boolean;
 		/**
-		 * If `true`, returns the modern version of the AST.
+		 * If `true`, returns the modern version of the AST. The legacy AST (`false`) is deprecated.
 		 * Will become `true` by default in Svelte 6, and the option will be removed in Svelte 7.
 		 *
 		 * @default false
@@ -3589,7 +3607,7 @@ declare function $state<T>(initial: T): T;
 declare function $state<T>(): T | undefined;
 
 declare namespace $state {
-	type Primitive = string | number | bigint | boolean | null | undefined;
+	type Primitive = string | number | bigint | boolean | symbol | null | undefined;
 
 	type TypedArray =
 		| Int8Array
@@ -3644,7 +3662,7 @@ declare namespace $state {
 				? Set<K>
 				: T;
 
-	type Snapshot<T> = T extends Primitive
+	type Snapshot<T> = T extends Primitive | Function
 		? T
 		: T extends Cloneable
 			? NonReactive<T>
@@ -3660,11 +3678,11 @@ declare namespace $state {
 									? ReadonlyArray<Snapshot<U>>
 									: never
 						: { [K in keyof T]: Snapshot<T[K]> }
-					: T extends object
-						? T extends { [key: string]: any }
+					: T extends Promise<any> | EventTarget
+						? T
+						: T extends { [key: string]: any }
 							? { [K in keyof T]: Snapshot<T[K]> }
-							: never
-						: never;
+							: never;
 
 	/**
 	 * Returns the latest `value`, even if the rest of the UI is suspending

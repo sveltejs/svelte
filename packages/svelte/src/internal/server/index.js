@@ -136,7 +136,8 @@ export function attributes(attrs, css_hash, classes, styles, flags = 0) {
 		attrs.class = clsx(attrs.class);
 	}
 
-	if (css_hash || classes) {
+	// As with set_class, omit the attribute if merging removed the last class.
+	if (css_hash || classes || attrs.class === '') {
 		attrs.class = to_class(attrs.class, css_hash, classes);
 	}
 
@@ -470,7 +471,8 @@ export { attr, clsx };
 
 export { html } from './blocks/html.js';
 
-export { save, unsave } from './context.js';
+export { for_await } from '../shared/context.js';
+export { save, save_context, unsave } from './context.js';
 
 export { push_element, pop_element, validate_snippet_args } from './dev.js';
 
