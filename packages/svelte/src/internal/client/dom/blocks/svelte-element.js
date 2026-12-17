@@ -40,9 +40,18 @@ import * as w from '../../warnings.js';
  * @param {undefined | ((element: Element, anchor: Node | null) => void)} render_fn,
  * @param {undefined | (() => string)} get_namespace
  * @param {undefined | [number, number]} location
+ * @param {boolean} [rebuild_textarea]
  * @returns {void}
  */
-export function element(node, get_tag, is_svg, render_fn, get_namespace, location) {
+export function element(
+	node,
+	get_tag,
+	is_svg,
+	render_fn,
+	get_namespace,
+	location,
+	rebuild_textarea = false
+) {
 	let was_hydrating = hydrating;
 
 	if (hydrating) {
@@ -116,6 +125,7 @@ export function element(node, get_tag, is_svg, render_fn, get_namespace, locatio
 
 					if (
 						hydrating &&
+						rebuild_textarea &&
 						next_tag === 'textarea' &&
 						!current_renderer &&
 						element.namespaceURI === NAMESPACE_HTML

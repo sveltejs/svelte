@@ -49,7 +49,7 @@ export function element(renderer, tag, attributes_fn = noop, children_fn) {
 		renderer.push(`>`);
 
 		if (!is_void(tag)) {
-			const content = tag === 'textarea' && attrs ? textarea_value(attrs, !!children_fn) : null;
+			const content = tag === 'textarea' && attrs ? textarea_value(attrs) : null;
 			if (content != null) {
 				renderer.push(content);
 			} else {
@@ -131,9 +131,20 @@ export function css_props(renderer, is_html, props, component, dynamic = false) 
  * @param {Record<string, string> | [Record<string, string>, Record<string, string>]} [styles]
  * @param {number} [flags]
  * @param {string} [tag]
+ * @param {unknown} [bound_value]
+ * @param {unknown} [bound_checked]
  * @returns {string}
  */
-export function attributes(attrs, css_hash, classes, styles, flags = 0, tag) {
+export function attributes(
+	attrs,
+	css_hash,
+	classes,
+	styles,
+	flags = 0,
+	tag,
+	bound_value,
+	bound_checked
+) {
 	if (styles) {
 		attrs.style = to_style(attrs.style, styles);
 	}
@@ -154,8 +165,10 @@ export function attributes(attrs, css_hash, classes, styles, flags = 0, tag) {
 	const lowercase = (flags & ELEMENT_PRESERVE_ATTRIBUTE_CASE) === 0;
 	const is_input = (flags & ELEMENT_IS_INPUT) !== 0 || (is_html && tag === 'input');
 	const names = Object.keys(attrs);
-	const value_key = is_input ? input_attribute_key(attrs, names, 'value') : undefined;
-	const checked_key = is_input ? input_attribute_key(attrs, names, 'checked') : undefined;
+	const value_key =
+		is_input && bound_value == null ? input_attribute_key(attrs, names, 'value') : undefined;
+	const checked_key =
+		is_input && bound_checked == null ? input_attribute_key(attrs, names, 'checked') : undefined;
 
 	for (let i = 0; i < names.length; i++) {
 		name = names[i];
@@ -177,8 +190,8 @@ export function attributes(attrs, css_hash, classes, styles, flags = 0, tag) {
 		if (name === 'defaultvalue' || name === 'defaultchecked') {
 			if (is_input) {
 				name = name === 'defaultvalue' ? 'value' : 'checked';
-			} else if (tag && !tag.includes('-')) {
-				// Other native elements don't have corresponding HTML attributes.
+			} else if (tag) {
+				// Other elements don't have corresponding HTML attributes.
 				continue;
 			}
 		}
@@ -190,6 +203,10 @@ export function attributes(attrs, css_hash, classes, styles, flags = 0, tag) {
 		attr_str += attr(name, value, is_html && is_boolean_attribute(name));
 	}
 
+	// Bindings are applied after all spread attributes on the client. An unset
+	// binding reads the control instead of overwriting its initial value.
+	if (bound_value != null) attr_str += attr('value', bound_value);
+	if (bound_checked != null) attr_str += attr('checked', bound_checked, true);
 	return attr_str;
 }
 
@@ -202,7 +219,6 @@ export function attributes(attrs, css_hash, classes, styles, flags = 0, tag) {
  */
 function input_attribute_key(attrs, names, name) {
 	let property;
-	let attribute;
 	let fallback;
 
 	for (const key of names) {
@@ -211,14 +227,14 @@ function input_attribute_key(attrs, names, name) {
 			if (key === 'value' || typeof attrs[key] !== 'string') {
 				property = key;
 			} else {
-				attribute = key;
+				fallback = key;
 			}
 		} else if (lower === 'default' + name) {
 			fallback = key;
 		}
 	}
 
-	return property ?? attribute ?? fallback;
+	return property ?? fallback;
 }
 
 /**
@@ -234,11 +250,10 @@ function is_value_property(name, value) {
 /**
  * Get the initial text for a textarea from its merged props.
  * @param {Record<string, unknown>} attrs
- * @param {boolean} [has_children]
  * @param {unknown} [bound_value] takes precedence over a `value` from the spread, regardless of order
  * @returns {string | null}
  */
-export function textarea_value(attrs, has_children = false, bound_value) {
+export function textarea_value(attrs, bound_value) {
 	let value;
 	let default_value;
 
@@ -250,7 +265,15 @@ export function textarea_value(attrs, has_children = false, bound_value) {
 		}
 	}
 
-	value = bound_value ?? value ?? (has_children ? null : default_value);
+	return textarea_content(bound_value ?? value, default_value);
+}
+
+/**
+ * @param {unknown} value
+ * @param {unknown} [default_value]
+ */
+export function textarea_content(value, default_value) {
+	value ??= default_value;
 	if (value == null || typeof value === 'function') return null;
 
 	const content = escape_html(value);
