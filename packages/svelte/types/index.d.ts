@@ -2468,7 +2468,7 @@ declare module 'svelte/reactivity' {
 		
 		getOrInsert(key: K, value: V): V;
 		
-		getOrInsertComputed(key: K, callbackFn: (key: K) => V): V;
+		getOrInsertComputed(key: K, callback: (key: K) => V): V;
 		
 		set(key: K, value: V): this;
 		#private;

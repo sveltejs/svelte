@@ -166,16 +166,17 @@ export class SvelteMap extends Map {
 
 	/**
 	 * @param {K} key
-	 * @param {(key: K) => V} callbackFn
+	 * @param {(key: K) => V} callback
 	 */
-	getOrInsertComputed(key, callbackFn) {
-		if (typeof callbackFn !== 'function') {
-			throw new TypeError('callbackFn must be a function');
+	getOrInsertComputed(key, callback) {
+		if (typeof callback !== 'function') {
+			throw new TypeError('callback must be a function');
 		}
 
 		if (!super.has(key)) {
-			this.set(key, callbackFn(key));
+			this.set(key, callback(key));
 		}
+
 		return /** @type {V} */ (this.get(key));
 	}
 
