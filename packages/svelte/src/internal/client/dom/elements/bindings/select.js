@@ -1,6 +1,6 @@
 /** @import { Batch } from '../../../reactivity/batch.js' */
 import { effect, teardown } from '../../../reactivity/effects.js';
-import { is_selected, listen_to_event_and_reset_event } from './shared.js';
+import { is_focused, is_selected, listen_to_event_and_reset_event } from './shared.js';
 import { is } from '../../../proxy.js';
 import { is_array } from '../../../../shared/utils.js';
 import * as w from '../../../warnings.js';
@@ -209,7 +209,7 @@ export function bind_select_value(select, get, set = get) {
 	effect(() => {
 		var value = get();
 
-		if (select === document.activeElement) {
+		if (is_focused(select)) {
 			// Don't update the <select> if it is focused. We can get here if, for example,
 			// an update is deferred because of async work depending on the select:
 			//

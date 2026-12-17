@@ -87,6 +87,15 @@ export function is_selected(values, value) {
 }
 
 /**
+ * Whether `element` has focus. Inside a shadow root, `document.activeElement`
+ * is the shadow host, so ask the element's own root instead.
+ * @param {Element} element
+ */
+export function is_focused(element) {
+	return /** @type {Document | ShadowRoot} */ (element.getRootNode()).activeElement === element;
+}
+
+/**
  * The DOM gives us the original option values on every change. Keep the proxies
  * of options that are still selected, since they may contain edits.
  * @param {unknown} previous
