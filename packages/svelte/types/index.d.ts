@@ -907,10 +907,21 @@ declare module 'svelte/compiler' {
 	import type { Location } from 'locate-character';
 	import type { default as ts } from 'esrap/languages/ts';
 	/**
-	 * `compile` converts your `.svelte` source code into a JavaScript module that exports a component
+	 * `compile` converts your `.svelte` source code into a JavaScript module that exports a component.
 	 *
-	 * @param source The component source code
-	 * @param options The compiler options
+	 * */
+	export function compile(source: string, options: CompileOptions & {
+		modernAst?: true;
+	}): CompileResult;
+	/**
+	 * @deprecated Use `modernAst: true` to get the modern AST instead of the legacy AST.
+	 * */
+	export function compile(source: string, options: CompileOptions & {
+		modernAst: false;
+	}): CompileResult;
+	/**
+	 * `compile` converts your `.svelte` source code into a JavaScript module that exports a component.
+	 *
 	 * */
 	export function compile(source: string, options: CompileOptions): CompileResult;
 	/**
@@ -920,29 +931,26 @@ declare module 'svelte/compiler' {
 	 * */
 	export function compileModule(source: string, options: ModuleCompileOptions): CompileResult;
 	/**
-	 * The parse function parses a component, returning only its abstract syntax tree.
-	 *
-	 * The `modern` option (`false` by default in Svelte 5) makes the parser return a modern AST instead of the legacy AST.
-	 * `modern` will become `true` by default in Svelte 6, and the option will be removed in Svelte 7.
+	 * Parses a component and returns its abstract syntax tree.
 	 *
 	 * */
-	export function parse(source: string, options: {
-		filename?: string;
+	export function parse(source: string, options: ParseOptions & {
 		modern: true;
-		loose?: boolean;
 	}): AST.Root;
 	/**
-	 * The parse function parses a component, returning only its abstract syntax tree.
+	 * @deprecated Use `modern: true` to get the modern AST instead of the legacy AST.
+	 * */
+	export function parse(source: string, options: ParseOptions & {
+		modern: false;
+	}): Record<string, any>;
+	/**
+	 * Parses a component and returns its abstract syntax tree.
 	 *
-	 * The `modern` option (`false` by default in Svelte 5) makes the parser return a modern AST instead of the legacy AST.
-	 * `modern` will become `true` by default in Svelte 6, and the option will be removed in Svelte 7.
+	 * Pass `modern: true` to get the modern AST instead of the deprecated legacy AST.
+	 * `modern` will default to `true` in Svelte 6 and the option will be removed in Svelte 7.
 	 *
 	 * */
-	export function parse(source: string, options?: {
-		filename?: string;
-		modern?: false;
-		loose?: boolean;
-	} | undefined): Record<string, any>;
+	export function parse(source: string, options?: ParseOptions | undefined): Record<string, any>;
 	/**
 	 * The parseCss function parses a CSS stylesheet, returning its abstract syntax tree.
 	 *
@@ -1071,6 +1079,23 @@ declare module 'svelte/compiler' {
 		css: string;
 		hash: (input: string) => string;
 	}) => string;
+
+	export interface ParseOptions {
+		/** @deprecated This option is unused and will be removed in Svelte 6. */
+		filename?: string;
+		/**
+		 * Try to return an AST even if the input will not successfully compile.
+		 * @since 5.13.0
+		 */
+		loose?: boolean;
+		/**
+		 * If `true`, returns the modern version of the AST. The legacy AST (`false`) is deprecated.
+		 * Will become `true` by default in Svelte 6, and the option will be removed in Svelte 7.
+		 *
+		 * @default false
+		 */
+		modern?: boolean;
+	}
 
 	export interface CompileOptions extends ModuleCompileOptions {
 		/**
@@ -1201,7 +1226,7 @@ declare module 'svelte/compiler' {
 		 */
 		hmr?: boolean;
 		/**
-		 * If `true`, returns the modern version of the AST.
+		 * If `true`, returns the modern version of the AST. The legacy AST (`false`) is deprecated.
 		 * Will become `true` by default in Svelte 6, and the option will be removed in Svelte 7.
 		 *
 		 * @default false
@@ -3477,7 +3502,7 @@ declare module 'svelte/types/compiler/interfaces' {
 		 */
 		hmr?: boolean;
 		/**
-		 * If `true`, returns the modern version of the AST.
+		 * If `true`, returns the modern version of the AST. The legacy AST (`false`) is deprecated.
 		 * Will become `true` by default in Svelte 6, and the option will be removed in Svelte 7.
 		 *
 		 * @default false
