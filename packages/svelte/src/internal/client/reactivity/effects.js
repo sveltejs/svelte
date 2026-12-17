@@ -414,19 +414,6 @@ export function template_effect(fn, sync = [], async = [], blockers = []) {
 }
 
 /**
- * Like `template_effect`, but with an effect which is deferred until the batch commits
- * @param {(...expressions: any) => void | (() => void)} fn
- * @param {Array<() => any>} sync
- * @param {Array<() => Promise<any>>} async
- * @param {Blocker[]} blockers
- */
-export function deferred_template_effect(fn, sync = [], async = [], blockers = []) {
-	flatten(blockers, sync, async, (values) => {
-		create_effect(EFFECT, () => fn(...values.map(get)));
-	});
-}
-
-/**
  * @param {() => void | (() => void)} fn
  * @param {number} flags
  */

@@ -1,5 +1,7 @@
 /** @import { Blocker } from '../../reactivity/async.js' */
-import { deferred_template_effect, effect, teardown } from '../../reactivity/effects.js';
+import { flatten } from '../../reactivity/async.js';
+import { effect, teardown } from '../../reactivity/effects.js';
+import { get } from '../../runtime.js';
 import { hydrating } from '../hydration.js';
 
 /** @type {{ text: string }[]} */
@@ -42,7 +44,9 @@ export function title(get_title, sync, async, blockers) {
 	}
 
 	if (sync || async || blockers) {
-		deferred_template_effect(update, sync, async, blockers);
+		flatten(blockers ?? [], sync ?? [], async ?? [], (values) => {
+			effect(() => update(...values.map(get)));
+		});
 	} else {
 		effect(update);
 	}
