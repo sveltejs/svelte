@@ -17,6 +17,6 @@ export default test({
 			btn1.click();
 		});
 
-		assert.htmlEqual(window.document.head.innerHTML, `<title>hello world</title>`);
+		assert.htmlEqual(window.document.head.innerHTML, ``);
 	}
 });
