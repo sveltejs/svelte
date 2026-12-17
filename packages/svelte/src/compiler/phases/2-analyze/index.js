@@ -799,29 +799,35 @@ export function analyze_component(root, source, options) {
 			}
 		}
 
-		// A callback can be declared in the script rather than inline, e.g. `items.map(format)`.
 		if (!legacy_node && !legacy.each_assignment && runes_option !== false) {
+			// A callback can be declared in the script rather than inline, e.g. `items.map(format)`.
 			for (const binding of instance.scope.declarations.values()) {
 				if (binding.is_function() && is_referenced_in_template(binding, legacy)) {
 					legacy.rendered_functions.add(binding.initial);
 				}
 			}
+
+			// Store reassignments and each-block mutations can also promote module bindings to state.
+			search: for (const scope of [instance.scope, module.scope]) {
+				for (const [name, binding] of scope.declarations) {
+					if (binding.kind !== 'state') continue;
+
+					// The synthetic `$store` binding always belongs to the instance.
+					const subscription = instance.scope.declarations.get(`$${name}`);
+					if (
+						is_referenced_in_template(binding, legacy) ||
+						(binding.reassigned &&
+							subscription?.kind === 'store_sub' &&
+							is_referenced_in_template(subscription, legacy))
+					) {
+						legacy_node = binding.node;
+						break search;
+					}
+				}
+			}
 		}
 
 		for (const [name, binding] of instance.scope.declarations) {
-			if (!legacy_node && !legacy.each_assignment && binding.kind === 'state') {
-				// Reassigning a store also invalidates reads of its synthetic `$store` binding.
-				const subscription = instance.scope.declarations.get(`$${name}`);
-				if (
-					is_referenced_in_template(binding, legacy) ||
-					(binding.reassigned &&
-						subscription?.kind === 'store_sub' &&
-						is_referenced_in_template(subscription, legacy))
-				) {
-					legacy_node = binding.node;
-				}
-			}
-
 			if (
 				(binding.kind === 'prop' || binding.kind === 'bindable_prop') &&
 				binding.node.name !== '$$props'

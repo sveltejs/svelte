@@ -103,6 +103,14 @@ it.each([
 		'count'
 	],
 	[
+		'<script module>import { writable } from "svelte/store"; let count = writable(0);</script><button onclick={() => count = writable(1)}>{$count}</button>',
+		'count'
+	],
+	[
+		'<script module>let items = [{ n: 0 }];</script>{#each items as item}<button onclick={() => item.n++}>{item.n}</button>{/each}',
+		'items'
+	],
+	[
 		'<script>let n = 1;</script><button onclick={() => n++}>Next</button>{[1, 2, 3].map(x => x * n).join(",")}',
 		'n'
 	],
@@ -141,6 +149,8 @@ it.each([
 	'<script>import { count } from "./stores.js";</script>{$count}',
 	'<script>import { writable } from "svelte/store"; let count = writable(0);</script>{$count}',
 	'<script>import { writable } from "svelte/store"; let count = writable(0);</script><button onclick={() => count = writable($count + 1)}>Next</button>',
+	'<script module>import { writable } from "svelte/store"; let count = writable(0);</script>{$count}',
+	'<script module>let n = 0;</script><button onclick={() => n++}>{n}</button>',
 	'<script>let n = 0;</script>{Promise.resolve().then(() => n++)}',
 	'<script>let n = 0;</script><button onclick={() => [1, 2].map(x => n += x)}>Next</button>',
 	'<script>let n = 1; const scale = x => x * n;</script><button onclick={() => { n++; [1, 2].map(scale); }}>Next</button>',
