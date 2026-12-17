@@ -2,7 +2,7 @@
 import '../helpers.js'; // for the matchMedia polyfill
 import { describe, it, assert } from 'vitest';
 import { get } from 'svelte/store';
-import { spring, tweened, Spring, Tween } from 'svelte/motion';
+import { spring, tweened, Spring, Tween, type TweenOptions } from 'svelte/motion';
 import { raf } from '../animation-helpers.js';
 
 describe('motion', () => {
@@ -111,17 +111,32 @@ describe('motion', () => {
 			assert.equal(boolean.current, true);
 		});
 
-		it('sets immediately when initialized with a `null`-ish value and a non-zero duration', () => {
-			for (const initial of [undefined, null]) {
-				raf.reset();
-				const size = new Tween(initial as unknown as number);
+		it.each([null, undefined])('sets immediately from %s by default', (initial) => {
+			raf.reset();
+			const size = new Tween<number | null | undefined>(initial);
 
-				size.set(10);
+			size.set(10);
+			assert.equal(size.current, 10);
 
-				raf.tick(1);
-				assert.equal(size.current, 10);
-			}
+			raf.tick(1);
+			assert.equal(size.current, 10);
 		});
+
+		it.each(['constructor', 'set'])(
+			'interpolates from null with a custom interpolator passed to %s',
+			(method) => {
+				raf.reset();
+				const options: TweenOptions<number | null> = {
+					duration: 100,
+					interpolate: (a, b) => (t) => (a ?? 0) * (1 - t) + (b ?? 0) * t
+				};
+				const size = new Tween<number | null>(null, method === 'constructor' ? options : undefined);
+
+				size.set(100, method === 'set' ? options : undefined);
+				raf.tick(50);
+				assert.equal(size.current, 50);
+			}
+		);
 	});
 
 	it('updates correctly when initialized with a `null`-ish value', () => {

@@ -2,4 +2,4 @@
 'svelte': patch
 ---
 
-fix: set `Tween` immediately when its current value is `null` or `undefined`
+fix: set `Tween` immediately from `null` or `undefined` unless using a custom interpolator
