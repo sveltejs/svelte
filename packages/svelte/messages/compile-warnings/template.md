@@ -113,6 +113,8 @@ In a future version of Svelte, self-closing tags may be upgraded from a warning 
 
 > Using `on:%name%` to listen to the %name% event is deprecated. Use the event attribute `%attribute%` instead
 
+> Using `on:%name%` to listen to the %name% event is deprecated. Use `on` from `svelte/events` with `%options%` instead
+
 For [component events](v5-migration-guide#Event-changes-Component-events), you may also need to update the child component to accept a callback prop instead of dispatching an event. If the component comes from a library, check whether a newer version provides a callback prop.
 
 See [the migration guide](v5-migration-guide#Event-changes) for more info.

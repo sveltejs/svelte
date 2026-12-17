@@ -4,6 +4,7 @@
 import * as e from '../../../../errors.js';
 import { get_attribute_expression, is_expression_attribute } from '../../../../utils/ast.js';
 import { determine_slot } from '../../../../utils/slot.js';
+import { regex_only_whitespaces } from '../../../patterns.js';
 import {
 	validate_attribute,
 	validate_attribute_name,
@@ -139,10 +140,15 @@ export function visit_component(node, context) {
 			continue;
 		}
 
+		// Whitespace belongs to the default slot, but comments follow the next child.
+		if (child.type === 'Text' && regex_only_whitespaces.test(child.data)) {
+			nodes.default.push(child);
+			continue;
+		}
+
 		const slot_name = determine_slot(child) ?? 'default';
 		(nodes[slot_name] ??= []).push(...comments, child);
-
-		if (slot_name !== 'default') comments = [];
+		comments = [];
 	}
 
 	/** @type {Set<string>} */
