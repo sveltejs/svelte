@@ -34,6 +34,22 @@ Unlike the pending branch of an `{#await ...}` block, a `pending` snippet is onl
 
 > Empty block
 
+## class_directive_deprecated
+
+> `class:` directives are deprecated. Use a `class` attribute with an object or array instead
+
+Since Svelte 5.16, the [`class` attribute](class#Attributes-Objects-and-arrays) accepts objects and arrays. Use an object to toggle one or more classes:
+
+```svelte
+<div ---class:active class:disabled={!enabled}--- +++class={{ active, disabled: !enabled }}+++>...</div>
+```
+
+If the element already has a `class` attribute, use an array to combine it with the conditional classes:
+
+```svelte
+<div ---class="card" class:selected--- +++class={['card', { selected }]}+++>...</div>
+```
+
 ## component_name_lowercase
 
 > `<%name%>` will be treated as an HTML element unless it begins with a capital letter
