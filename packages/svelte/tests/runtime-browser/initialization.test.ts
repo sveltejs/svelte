@@ -73,7 +73,12 @@ for (const dev of [false, true]) {
 					const original = target.querySelector('p');
 					const instance = app.render(target);
 					assert.include(target.innerHTML, '<p>Hello from the library</p>');
-					if (method === 'hydrate') assert.equal(target.querySelector('p'), original);
+					if (method === 'hydrate') {
+						assert.isTrue(
+							target.querySelector('p') === original,
+							'hydration should reuse the paragraph'
+						);
+					}
 					await app.unmount(instance);
 					assert.equal(target.innerHTML, '');
 				}
