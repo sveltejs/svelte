@@ -5,7 +5,8 @@
 // runtime that are reachable from such environments don't rely on them.
 
 import { afterEach, assert, test } from 'vitest';
-import { tick } from 'svelte';
+import { flushSync, mount, onAnimationFrame, tick, unmount } from 'svelte';
+import renderer from './renderer.js';
 import {
 	disable_async_mode_flag,
 	enable_async_mode_flag,
@@ -57,4 +58,15 @@ test('`Spring` settles without `requestAnimationFrame`', async () => {
 
 	await spring.set(10);
 	assert.equal(spring.current, 10);
+});
+
+test('`onAnimationFrame` is a no-op without `requestAnimationFrame`', async () => {
+	function App() {
+		onAnimationFrame(() => assert.fail('unexpected frame'));
+		return {};
+	}
+
+	const app = mount(App, { renderer, target: renderer.createFragment() });
+	flushSync();
+	await unmount(app);
 });

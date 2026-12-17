@@ -513,12 +513,14 @@ declare module 'svelte' {
 	 * */
 	export function afterUpdate(fn: () => void): void;
 	/**
-	 * The `onAnimationFrame` function schedules a callback to run on `requestAnimationFrame`. It must be called inside an effect (e.g. during component initialisation).
+	 * `onAnimationFrame` calls `fn` with the timestamp of each animation frame until the enclosing effect
+	 * re-runs or is destroyed. It must be called inside an effect (e.g. during component initialisation).
 	 *
-	 * `onAnimationFrame` does not run inside [server-side components](https://svelte.dev/docs/svelte/svelte-server#render).
+	 * The callback does not run during [server-side rendering](https://svelte.dev/docs/svelte/svelte-server#render)
+	 * or in environments without `requestAnimationFrame` and `cancelAnimationFrame`.
 	 *
 	 * */
-	export function onAnimationFrame<T>(fn: (t: number) => NotFunction<T> | Promise<NotFunction<T>> | ((t: number) => any)): void;
+	export function onAnimationFrame(fn: (t: number) => void): void;
 	export function hydratable<T>(key: string, fn: () => T): T;
 	/**
 	 * Create a snippet programmatically
