@@ -8,6 +8,7 @@ import { TRANSITION_GLOBAL, TRANSITION_IN, TRANSITION_OUT } from '../../../../co
 import { BLOCK_EFFECT, REACTION_RAN, EFFECT_TRANSPARENT } from '#client/constants';
 import { queue_micro_task } from '../task.js';
 import { without_reactive_context } from './bindings/shared.js';
+import { invoke_error_boundary } from '../../error-handling.js';
 
 /**
  * @param {Element} element
@@ -296,19 +297,29 @@ export function transition(flags, element, get_fn, get_params) {
 
 			element.inert = true;
 
-			outro = animate(
-				element,
-				get_options(),
-				intro,
-				0,
-				() => {
-					dispatch_event(element, 'outrostart');
-				},
-				() => {
-					dispatch_event(element, 'outroend');
+			try {
+				outro = animate(
+					element,
+					get_options(),
+					intro,
+					0,
+					() => {
+						dispatch_event(element, 'outrostart');
+					},
+					() => {
+						dispatch_event(element, 'outroend');
+						fn?.();
+					}
+				);
+			} catch (error) {
+				// outros run outside the effect that owns them, so report the error to its
+				// boundary ourselves, and let the element go as if it had no outro
+				try {
+					invoke_error_boundary(error, e);
+				} finally {
 					fn?.();
 				}
-			);
+			}
 		},
 		stop: () => {
 			intro?.abort();
