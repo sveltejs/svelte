@@ -19,7 +19,6 @@ import {
 import {
 	DIRTY,
 	BRANCH_EFFECT,
-	RENDER_EFFECT,
 	EFFECT,
 	DESTROYED,
 	INERT,
@@ -28,9 +27,7 @@ import {
 	EFFECT_TRANSPARENT,
 	EFFECT_OFFSCREEN,
 	DERIVED,
-	CLEAN,
 	EAGER_EFFECT,
-	HEAD_EFFECT,
 	MAYBE_DIRTY,
 	EFFECT_PRESERVED,
 	ASYNC,
@@ -203,8 +200,8 @@ export function effect_tracking() {
  * @param {() => void} fn
  */
 export function teardown(fn) {
-	const effect = create_effect(RENDER_EFFECT, null);
-	set_signal_status(effect, CLEAN);
+	const effect = create_effect(0, null);
+	set_signal_status(effect, 0);
 	effect.teardown = fn;
 	return effect;
 }
@@ -260,7 +257,7 @@ export function user_pre_effect(fn) {
 			value: '$effect.pre'
 		});
 	}
-	return create_effect(RENDER_EFFECT, fn);
+	return create_effect(0, fn);
 }
 
 /**
@@ -371,9 +368,9 @@ export function legacy_pre_effect_reset() {
 
 			var effect = token.effect;
 
-			// If the effect is CLEAN, then make it MAYBE_DIRTY. This ensures we traverse through
+			// If the effect is clean, then make it MAYBE_DIRTY. This ensures we traverse through
 			// the effects dependencies and correctly ensure each dependency is up-to-date.
-			if ((effect.f & CLEAN) !== 0 && effect.edges !== null) {
+			if ((effect.f & (DIRTY | MAYBE_DIRTY)) === 0 && effect.edges !== null) {
 				set_signal_status(effect, MAYBE_DIRTY);
 			}
 
@@ -399,7 +396,7 @@ export function async_effect(fn) {
  * @returns {Effect}
  */
 export function render_effect(fn, flags = 0) {
-	return create_effect(RENDER_EFFECT | flags, fn);
+	return create_effect(flags, fn);
 }
 
 /**
@@ -410,7 +407,7 @@ export function render_effect(fn, flags = 0) {
  */
 export function template_effect(fn, sync = [], async = [], blockers = []) {
 	flatten(blockers, sync, async, (values) => {
-		create_effect(RENDER_EFFECT, () => {
+		create_effect(0, () => {
 			fn(...values.map(get));
 		});
 	});
@@ -493,11 +490,12 @@ export function execute_effect_teardown(effect) {
 /**
  * @param {Effect} signal
  * @param {boolean} remove_dom
+ * @param {Effect | null} after Only destroy children added after this effect
  * @returns {void}
  */
-export function destroy_effect_children(signal, remove_dom = false) {
-	var effect = signal.first;
-	signal.first = signal.last = null;
+export function destroy_effect_children(signal, remove_dom = false, after = null) {
+	var effect = after === null ? signal.first : after.next;
+	if (after === null) signal.first = signal.last = null;
 
 	while (effect !== null) {
 		abort_all(effect);
@@ -505,6 +503,7 @@ export function destroy_effect_children(signal, remove_dom = false) {
 		var next = effect.next;
 
 		if ((effect.f & ROOT_EFFECT) !== 0) {
+			if (after !== null) unlink_effect(effect);
 			detach_root_effect(effect);
 		} else {
 			destroy_effect(effect, remove_dom);
@@ -558,11 +557,7 @@ export function destroy_effect(effect, remove_dom = true) {
 	var previous_renderer = custom_renderers_flag ? push_renderer(effect.r) : null;
 
 	try {
-		if (
-			(remove_dom || (effect.f & HEAD_EFFECT) !== 0) &&
-			effect.nodes !== null &&
-			effect.nodes.end !== null
-		) {
+		if (remove_dom && effect.nodes !== null && effect.nodes.end !== null) {
 			remove_effect_dom(effect.nodes.start, /** @type {TemplateNode} */ (effect.nodes.end));
 			removed = true;
 		}
@@ -686,7 +681,7 @@ export function pause_effect(effect, callback, destroy = true) {
 					if (context) {
 						// Other outros can share this context, and state may have changed
 						// since its derived values were cached.
-						context.derived_cache.clear();
+						context.derived_cache?.clear();
 						set_teardown_context(context);
 					}
 					fn();
@@ -777,7 +772,7 @@ function resume_children(effect, local, intro) {
 	// Even clean pending boundaries need another readiness check after resuming.
 	var needs_reveal = async_mode_flag && (effect.f & BOUNDARY_EFFECT) !== 0 && effect.b?.is_pending;
 
-	if ((effect.f & CLEAN) === 0 || needs_reveal) {
+	if ((effect.f & (DIRTY | MAYBE_DIRTY)) !== 0 || needs_reveal) {
 		// Assumption: This happens during the commit phase of the batch, causing another flush, but it's safe
 		Batch.ensure().schedule(effect, MAYBE_DIRTY);
 	}

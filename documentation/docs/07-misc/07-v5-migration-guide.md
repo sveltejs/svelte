@@ -582,7 +582,7 @@ import App from './App.svelte'
 export default app;
 ```
 
-If this component is not under your control, you can use the `compatibility.componentApi` compiler option for auto-applied backwards compatibility, which means code using `new Component(...)` keeps working without adjustments (note that this adds a bit of overhead to each component). This will also add `$set` and `$on` methods for all component instances you get through `bind:this`.
+If you depend on a library that still uses `new Component(...)`, check for an updated version. As a temporary workaround, you can set the deprecated `compatibility.componentApi` compiler option to `4` to keep that code working without adjustments. This adds a bit of overhead to each component and also adds `$set` and `$on` methods to component instances you get through `bind:this`.
 
 ```js
 /// svelte.config.js

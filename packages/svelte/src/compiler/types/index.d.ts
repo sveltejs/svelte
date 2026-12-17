@@ -64,6 +64,23 @@ export interface OptimizeOptions {
 	hydrate?: boolean;
 }
 
+export interface ParseOptions {
+	/** @deprecated This option is unused and will be removed in Svelte 6. */
+	filename?: string;
+	/**
+	 * Try to return an AST even if the input will not successfully compile.
+	 * @since 5.13.0
+	 */
+	loose?: boolean;
+	/**
+	 * If `true`, returns the modern version of the AST. The legacy AST (`false`) is deprecated.
+	 * Will become `true` by default in Svelte 6, and the option will be removed in Svelte 7.
+	 *
+	 * @default false
+	 */
+	modern?: boolean;
+}
+
 export interface CompileOptions extends ModuleCompileOptions {
 	/**
 	 * Sets the name of the resulting JavaScript class (though the compiler will rename it if it would otherwise conflict with other variables in scope).
@@ -160,9 +177,10 @@ export interface CompileOptions extends ModuleCompileOptions {
 	 */
 	compatibility?: {
 		/**
-		 * Applies a transformation so that the default export of Svelte files can still be instantiated the same way as in Svelte 4 —
-		 * as a class when compiling for the browser (as though using `createClassComponent(MyComponent, {...})` from `svelte/legacy`)
+		 * When set to `4`, applies a transformation so that the default export of Svelte files can still be instantiated the same way as in Svelte 4 —
+		 * as a class when compiling for the browser (as though using `createClassComponent({ component: MyComponent, ...options })` from `svelte/legacy`)
 		 * or as an object with a `.render(...)` method when compiling for the server
+		 * @deprecated Use `mount` or `hydrate` on the client and `render` on the server instead.
 		 * @default 5
 		 */
 		componentApi?: 4 | 5;
@@ -193,7 +211,7 @@ export interface CompileOptions extends ModuleCompileOptions {
 	 */
 	hmr?: boolean;
 	/**
-	 * If `true`, returns the modern version of the AST.
+	 * If `true`, returns the modern version of the AST. The legacy AST (`false`) is deprecated.
 	 * Will become `true` by default in Svelte 6, and the option will be removed in Svelte 7.
 	 *
 	 * @default false

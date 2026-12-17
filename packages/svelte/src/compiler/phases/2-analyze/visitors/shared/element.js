@@ -30,6 +30,7 @@ const EVENT_MODIFIERS = [
  */
 export function validate_element(node, context) {
 	let has_animate_directive = false;
+	let has_class_directive = false;
 
 	/** @type {AST.TransitionDirective | null} */
 	let in_transition = null;
@@ -125,6 +126,10 @@ export function validate_element(node, context) {
 
 			if (attribute.intro) in_transition = attribute;
 			if (attribute.outro) out_transition = attribute;
+		} else if (attribute.type === 'ClassDirective' && !has_class_directive) {
+			// Multiple class directives are replaced by a single class attribute.
+			w.class_directive_deprecated(attribute);
+			has_class_directive = true;
 		} else if (attribute.type === 'OnDirective') {
 			let has_passive_modifier = false;
 			let conflicting_passive_modifier = '';

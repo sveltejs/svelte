@@ -1,7 +1,6 @@
 // General flags
 export const DERIVED = 1 << 1;
 export const EFFECT = 1 << 2;
-export const RENDER_EFFECT = 1 << 3;
 /**
  * An effect that does not destroy its child effects when it reruns.
  * Runs as part of render effects, i.e. not eagerly as part of tree traversal or effect flushing.
@@ -28,7 +27,6 @@ export const PAUSED = 1 << 8;
  * GC'd or reconnected later if an effect comes to depend on it again
  */
 export const CONNECTED = 1 << 9;
-export const CLEAN = 1 << 10;
 export const DIRTY = 1 << 11;
 export const MAYBE_DIRTY = 1 << 12;
 /** Prevents updates during an outro. Set on the paused root and its affected descendants. */
@@ -46,14 +44,18 @@ export const DESTROYING = 1 << 25;
  */
 export const EFFECT_TRANSPARENT = 1 << 16;
 export const EAGER_EFFECT = 1 << 17;
-export const HEAD_EFFECT = 1 << 18;
 export const EFFECT_PRESERVED = 1 << 19;
 /**
  * A branch created offscreen or kept there after an outro. Only batches that
  * select it can update it. Unlike a newly created branch, a retained branch
  * can also be `PAUSED` while it waits to play its intros.
  */
-export const EFFECT_OFFSCREEN = 1 << 25;
+export const EFFECT_OFFSCREEN = 1 << 28;
+/**
+ * A render effect that must run after block commit callbacks, including in synchronous mode.
+ * @deprecated Remove in Svelte 6 when async mode is unconditional.
+ */
+export const EFFECT_POST_COMMIT = 1 << 20;
 
 // Flags used for async
 export const REACTION_IS_UPDATING = 1 << 21;
