@@ -765,12 +765,16 @@ export function analyze_component(root, source, options) {
 		instance.scope.declare(b.id('$$props'), 'rest_prop', 'synthetic');
 		instance.scope.declare(b.id('$$restProps'), 'rest_prop', 'synthetic');
 
+		/** @type {NonNullable<AnalysisState['legacy']>} */
+		const legacy = { rendered_functions: new Set() };
+
 		for (const { ast, scope, scopes } of [module, instance, template]) {
 			/** @type {AnalysisState} */
 			const state = {
 				scope,
 				scopes,
 				analysis,
+				legacy,
 				options,
 				fragment: ast === template.ast ? ast : null,
 				parent_element: null,
@@ -795,9 +799,27 @@ export function analyze_component(root, source, options) {
 			}
 		}
 
+		// A callback can be declared in the script rather than inline, e.g. `items.map(format)`.
+		if (!legacy_node && !legacy.each_assignment && runes_option !== false) {
+			for (const binding of instance.scope.declarations.values()) {
+				if (binding.is_function() && is_referenced_in_template(binding, legacy)) {
+					legacy.rendered_functions.add(binding.initial);
+				}
+			}
+		}
+
 		for (const [name, binding] of instance.scope.declarations) {
-			if (!legacy_node && binding.kind === 'state' && is_referenced_in_template(binding, true)) {
-				legacy_node = binding.node;
+			if (!legacy_node && !legacy.each_assignment && binding.kind === 'state') {
+				// Reassigning a store also invalidates reads of its synthetic `$store` binding.
+				const subscription = instance.scope.declarations.get(`$${name}`);
+				if (
+					is_referenced_in_template(binding, legacy) ||
+					(binding.reassigned &&
+						subscription?.kind === 'store_sub' &&
+						is_referenced_in_template(subscription, legacy))
+				) {
+					legacy_node = binding.node;
+				}
 			}
 
 			if (
@@ -815,6 +837,10 @@ export function analyze_component(root, source, options) {
 
 		if (runes_option === false) {
 			const attribute = root.options?.attributes.find((a) => a.name === 'runes');
+			if (attribute && root.options) {
+				ignore_map.set(attribute, [get_options_ignores(root.fragment.nodes, root.options.start)]);
+			}
+
 			w.legacy_mode_deprecated(
 				attribute ?? null,
 				attribute
@@ -837,6 +863,11 @@ export function analyze_component(root, source, options) {
 				legacy_node === props || legacy_node === rest_props
 					? `Replace \`${legacy_node.name}\` with \`$props()\``
 					: `Declare \`${legacy_node.name}\` with \`$state(...)\` to make it reactive`
+			);
+		} else if (legacy.each_assignment) {
+			w.legacy_mode_deprecated(
+				legacy.each_assignment,
+				'Assign or bind to the array by index (e.g. `items[i]`) instead of the each block argument'
 			);
 		}
 
@@ -972,32 +1003,101 @@ export function analyze_component(root, source, options) {
 }
 
 /**
- * Whether the template depends on this binding, rather than just referencing it
- * inside a callback or assigning to it with `bind:this`.
- * @param {Binding} binding
- * @param {boolean} [include_binding_getters]
+ * The parser removes `<svelte:options>` before the template walk records ignores.
+ * Only consider adjacent comments, not ones before a removed script or style tag.
+ * @param {AST.Fragment['nodes']} nodes
+ * @param {number} start
  */
-function is_referenced_in_template(binding, include_binding_getters = false) {
-	return binding.references.some(({ path }) => {
-		if (path[0].type !== 'Fragment') return false;
+function get_options_ignores(nodes, start) {
+	const ignores = [];
+	for (let i = nodes.findLastIndex((node) => node.end === start); i >= 0; i--) {
+		const prev = nodes[i];
+		if (prev.end !== start) break;
+		if (prev.type === 'Comment') {
+			ignores.push(...extract_svelte_ignore(prev.start + 4, prev.data, false));
+		} else if (prev.type !== 'Text' || prev.data.trim()) {
+			break;
+		}
+		start = prev.start;
+	}
+	return new Set(ignores);
+}
+
+// These array methods call their callback during evaluation, unlike e.g. `then` or `setTimeout`.
+const synchronous_methods = new Set([
+	'every',
+	'filter',
+	'find',
+	'findIndex',
+	'findLast',
+	'findLastIndex',
+	'flatMap',
+	'forEach',
+	'map',
+	'reduce',
+	'reduceRight',
+	'some',
+	'sort',
+	'toSorted'
+]);
+
+/**
+ * @param {AST.SvelteNode} node
+ * @param {AST.SvelteNode} parent
+ */
+function is_called_synchronously(node, parent) {
+	if (parent.type !== 'CallExpression') return false;
+	const callee = parent.callee;
+	return (
+		callee === node ||
+		(parent.arguments[0] === node &&
+			callee.type === 'MemberExpression' &&
+			!callee.computed &&
+			callee.property.type === 'Identifier' &&
+			synchronous_methods.has(callee.property.name))
+	);
+}
+
+/**
+ * Whether the template depends on this binding, rather than just referencing it
+ * inside a deferred callback or assigning to it with `bind:this`.
+ * @param {Binding} binding
+ * @param {AnalysisState['legacy']} [legacy]
+ */
+function is_referenced_in_template(binding, legacy) {
+	return binding.references.some(({ node: ref, path }) => {
+		let rendered = path[0].type === 'Fragment';
+		if (!rendered && !legacy?.rendered_functions.size) return false;
+
+		if (legacy) {
+			const parent = path[path.length - 1];
+			if (binding.is_function() && (!rendered || !is_called_synchronously(ref, parent))) {
+				return false;
+			}
+			// A plain assignment, unlike `+=` or `++`, does not read the previous value.
+			if (
+				parent.type === 'AssignmentExpression' &&
+				parent.operator === '=' &&
+				parent.left === ref
+			) {
+				return false;
+			}
+		}
 
 		let dynamic = false;
-		for (const node of path) {
+		for (let i = 0; i < path.length; i++) {
+			const node = path[i];
 			if (
 				node.type === 'FunctionDeclaration' ||
 				node.type === 'FunctionExpression' ||
 				node.type === 'ArrowFunctionExpression'
 			) {
-				const binding = path.find((node) => node.type === 'BindDirective');
-				if (
-					include_binding_getters &&
-					binding?.type === 'BindDirective' &&
-					binding.expression.type === 'SequenceExpression' &&
-					node === binding.expression.expressions[0]
-				) {
-					continue;
+				if (!legacy || node.generator) return false;
+				if (legacy.rendered_functions.has(node)) {
+					rendered = true;
+				} else if (!is_called_synchronously(node, path[i - 1])) {
+					return false;
 				}
-				return false;
 			}
 
 			if (node.type === 'BindDirective' && node.name === 'this') return dynamic;
@@ -1011,7 +1111,7 @@ function is_referenced_in_template(binding, include_binding_getters = false) {
 			}
 		}
 
-		return true;
+		return rendered;
 	});
 }
 

@@ -25,8 +25,8 @@
 	},
 	{
 		"code": "legacy_mode_deprecated",
-		"message": "Legacy mode is deprecated. Declare `a` with `$state(...)` to make it reactive",
-		"start": { "line": 2, "column": 7 },
-		"end": { "line": 2, "column": 8 }
+		"message": "Legacy mode is deprecated. Assign or bind to the array by index (e.g. `items[i]`) instead of the each block argument",
+		"start": { "line": 7, "column": 8 },
+		"end": { "line": 7, "column": 26 }
 	}
 ]
