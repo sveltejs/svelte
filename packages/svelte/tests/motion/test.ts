@@ -113,32 +113,62 @@ describe('motion', () => {
 		});
 
 		it('keeps other tweens running after one throws', () => {
-			raf.reset();
+			const run_frame = use_manual_frames();
 
-			// like `requestAnimationFrame`, a callback runs once, unless it schedules itself again
-			let frame: ((time: number) => void) | null = null;
-			svelte_raf.tick = (callback: (time: number) => void) => (frame = callback);
-			const run_frame = (time: number) => {
-				const callback = frame;
-				assert.ok(callback, 'no frame was scheduled');
-				frame = null;
-				raf.time = time;
-				callback(time);
-			};
-
-			// a growing array can't be interpolated, so this tween throws on its first frame
-			const bars = new Tween<number[]>([], { duration: 100 });
+			const failing = new Tween(0, { duration: 100 });
 			const size = new Tween(0, { duration: 100 });
 
-			bars.set([10]);
+			failing.set(100, {
+				easing: () => {
+					throw new Error('easing failed');
+				}
+			});
 			size.set(100);
 
-			assert.throws(() => run_frame(50), 'Cannot interpolate values of different type');
+			assert.throws(() => run_frame(50), 'easing failed');
 			assert.equal(size.current, 50);
 
 			run_frame(75);
 			assert.equal(size.current, 75);
 		});
+
+		it('stops the previous animation when a retargeted one throws', () => {
+			const run_frame = use_manual_frames();
+			const size = new Tween(0, { duration: 100 });
+
+			size.set(100);
+			run_frame(10);
+
+			size.set(200, {
+				interpolate: () => {
+					throw new Error('interpolate failed');
+				}
+			});
+			assert.throws(() => run_frame(20), 'interpolate failed');
+
+			size.set(300, { duration: 0 });
+			run_frame(30);
+			assert.equal(size.current, 300);
+		});
+	});
+
+	it('tweened stops the previous animation when a retargeted one throws', () => {
+		const run_frame = use_manual_frames();
+		const size = tweened(0, { duration: 100 });
+
+		size.set(100);
+		run_frame(10);
+
+		size.set(200, {
+			interpolate: () => {
+				throw new Error('interpolate failed');
+			}
+		});
+		assert.throws(() => run_frame(20), 'interpolate failed');
+
+		size.set(300, { duration: 0 });
+		run_frame(30);
+		assert.equal(get(size), 300);
 	});
 
 	it('updates correctly when initialized with a `null`-ish value', () => {
@@ -148,3 +178,21 @@ describe('motion', () => {
 		assert.equal(size.current, 10);
 	});
 });
+
+/**
+ * Like `requestAnimationFrame`, runs a scheduled callback once, unless it schedules itself again.
+ * The shared helper keeps its callbacks forever, so it can't show a loop that stops scheduling
+ */
+function use_manual_frames() {
+	raf.reset();
+
+	let frame: ((time: number) => void) | null = null;
+	svelte_raf.tick = (callback: (time: number) => void) => (frame = callback);
+
+	return (time: number) => {
+		const callback = frame;
+		frame = null;
+		raf.time = time;
+		callback?.(time);
+	};
+}

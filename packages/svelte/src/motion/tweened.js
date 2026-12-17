@@ -129,15 +129,16 @@ export function tweened(value, defaults = {}) {
 		let fn;
 		task = loop((now) => {
 			if (now < start) return true;
+			// stop the previous animation first, so that it can't outlive this one if `interpolate` throws
+			if (previous_task) {
+				previous_task.abort();
+				previous_task = null;
+			}
 			if (!started) {
 				fn = interpolate(/** @type {any} */ (value), new_value);
 				if (typeof duration === 'function')
 					duration = duration(/** @type {any} */ (value), new_value);
 				started = true;
-			}
-			if (previous_task) {
-				previous_task.abort();
-				previous_task = null;
 			}
 			const elapsed = now - start;
 			if (elapsed > /** @type {number} */ (duration)) {
@@ -266,6 +267,10 @@ export class Tween {
 			if (!started) {
 				started = true;
 
+				// stop the previous animation first, so that it can't outlive this one if `interpolate` throws
+				previous_task?.abort();
+				previous_task = null;
+
 				const prev = this.#current.v;
 
 				fn = interpolate(prev, value);
@@ -273,9 +278,6 @@ export class Tween {
 				if (typeof duration === 'function') {
 					duration = duration(prev, value);
 				}
-
-				previous_task?.abort();
-				previous_task = null;
 			}
 
 			const elapsed = now - start;
