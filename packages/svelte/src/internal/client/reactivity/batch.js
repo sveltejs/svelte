@@ -296,6 +296,13 @@ export class Batch {
 	folded = [];
 
 	/**
+	 * If every effect scheduled by this update is offscreen, the pending batch
+	 * whose view contains them. Treat it like an earlier writer of the same state.
+	 * @type {Batch | null}
+	 */
+	#parent = null;
+
+	/**
 	 * When the batch is committed (and the DOM is updated), we need to remove old branches
 	 * and append new ones by calling the functions added inside (if/each/key/etc) blocks.
 	 * Each callback maps to the writes that apply in the teardowns it causes, if it was added
@@ -421,15 +428,13 @@ export class Batch {
 		if (this.#skipped_branches?.has(effect)) return true;
 		if (this.#unskipped_branches?.has(effect)) return false;
 
-		if ((effect.f & EFFECT_OFFSCREEN) !== 0) return true;
-
 		for (var i = this.folded.length - 1; i >= 0; i--) {
 			var batch = this.folded[i];
 			if (batch.#skipped_branches?.has(effect)) return true;
 			if (batch.#unskipped_branches?.has(effect)) return false;
 		}
 
-		return false;
+		return (effect.f & EFFECT_OFFSCREEN) !== 0;
 	}
 
 	/**
@@ -655,9 +660,6 @@ export class Batch {
 			this.#revalidate(this.current.keys());
 		}
 
-		this.started = true;
-		last_processed = this.id;
-
 		// Deferred effects are rescheduled even if the batch still has pending work, because traversing the
 		// tree could make an if block that contains the last blocking pending effect falsy, causing the batch
 		// to no longer be deferred. If it still is, they are deferred again
@@ -674,6 +676,31 @@ export class Batch {
 			}
 		}
 
+		// An update that only affects pending branches belongs to the view that
+		// created them. Otherwise it would commit immediately and restart their work.
+		if (
+			async_mode_flag &&
+			!this.started &&
+			this.prev !== null &&
+			!this.is_fork &&
+			this.#scheduled.length > 0 &&
+			this.#scheduled.every((e) => this.is_skipped(e))
+		) {
+			for (let b = first_batch; b !== null && b !== this; b = b.next) {
+				if (
+					!b.is_fork &&
+					!b.#committed &&
+					b.#unskipped_branches !== null &&
+					this.#scheduled.every((e) => !b.is_skipped(e))
+				) {
+					this.#parent = b;
+					break;
+				}
+			}
+		}
+
+		this.started = true;
+		last_processed = this.id;
 		this.activate();
 
 		/** @type {Effect[]} */
@@ -1019,6 +1046,14 @@ export class Batch {
 
 	/** @param {Batch} batch */
 	#intersects(batch) {
+		if (
+			async_mode_flag &&
+			this.#parent !== null &&
+			merge_target(this.#parent) === batch &&
+			!batch.#committed
+		)
+			return true;
+
 		for (const source of this.current.keys()) {
 			if (batch.current.has(source)) return true;
 		}
@@ -1518,7 +1553,7 @@ export class Batch {
 			// effects of the earlier batch in case they are merged.
 			// As a result you can think of batch_values as having the latest values of all intersecting
 			// batches up until this batch.
-			if (batch.id < this.id && batch.#intersects(this)) {
+			if (batch.id < this.id && this.#intersects(batch)) {
 				this.folded.push(batch);
 			} else {
 				for (const [source, previous] of batch.previous) {
