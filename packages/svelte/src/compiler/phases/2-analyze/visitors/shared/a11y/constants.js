@@ -22,6 +22,13 @@ export const a11y_required_attributes = {
 
 export const a11y_distracting_elements = ['blink', 'marquee'];
 
+// aria-query does not list these as supported for the role, but they are valid in some contexts
+// e.g. `aria-expanded` on a `tabpanel` in a multi-selectable tablist (accordion)
+/** @type {Record<string, string[]>} */
+export const a11y_role_supported_aria_props_overrides = {
+	tabpanel: ['aria-expanded']
+};
+
 // this excludes `<a>` and `<button>` because they are handled separately
 export const a11y_required_content = [
 	// heading-has-content
