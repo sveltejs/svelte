@@ -234,7 +234,13 @@ export function server_component(analysis, options) {
 	const defer_store_teardown = store_subs.some((binding) => binding.blocker);
 
 	if (store_subs.length > 0) {
-		instance.body.unshift(b.var('$$store_subs'));
+		// An async helper can first read a store after its render has already finished.
+		instance.body.unshift(
+			b.var(
+				'$$store_subs',
+				options.experimental.async ? b.call('$.setup_stores', b.id('$$renderer')) : undefined
+			)
+		);
 
 		const unsubscribe = b.if(
 			b.id('$$store_subs'),

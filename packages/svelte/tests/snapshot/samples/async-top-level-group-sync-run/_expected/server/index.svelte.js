@@ -8,7 +8,7 @@ export default function Async_top_level_group_sync_run($$renderer) {
 		b,
 		c;
 
-	var $$promises = $$renderer.run([
+	var $$promises = $$renderer.run_block([
 		async () => a = await Promise.resolve(1),
 		() => {
 			b = a + 1;

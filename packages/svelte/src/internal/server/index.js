@@ -1,6 +1,7 @@
 /** @import { ComponentType, SvelteComponent, Component } from 'svelte' */
 /** @import { Csp, RenderOutput } from '../../server/public.js' */
 /** @import { Store } from '#shared' */
+/** @import { SSRState } from './renderer.js' */
 export { FILENAME, HMR } from '../../constants.js';
 import { attr, clsx, to_class, to_style } from '../shared/attributes.js';
 import { is_promise, noop } from '../shared/utils.js';
@@ -25,7 +26,6 @@ import {
 import { Renderer } from './renderer.js';
 import * as e from './errors.js';
 import { ssr_context, with_ssr_context } from './context.js';
-import { get_optional_render_context } from './render-context.js';
 
 // https://html.spec.whatwg.org/multipage/syntax.html#attributes-2
 // https://infra.spec.whatwg.org/#noncharacter
@@ -242,9 +242,18 @@ export function attr_style(value, directives) {
 	return result ? ` style="${escape_html(result, true)}"` : '';
 }
 
+const STORE_OWNER = Symbol('store owner');
+
+/** @param {Renderer} renderer */
+export function setup_stores(renderer) {
+	// Capture ownership before any await. A discarded helper can resume while
+	// another render is active, even when renders are serialized (WebContainers).
+	if (renderer.global.mode === 'async') return { [STORE_OWNER]: renderer.global };
+}
+
 /**
  * @template V
- * @param {Record<string, [any, any, any]>} store_values
+ * @param {Record<string, [any, any, any]> & { [STORE_OWNER]?: SSRState }} store_values
  * @param {string} store_name
  * @param {Store<V> | null | undefined} store
  * @returns {V}
@@ -260,11 +269,8 @@ export function store_get(store_values, store_name, store) {
 		return store_values[store_name][2];
 	}
 
-	// An async helper can lose the component context without leaving the render.
-	// Keep sharing the subscription until teardown, but don't start one afterwards.
-	const state = ssr_context?.r?.global;
-	const context = state?.mode === 'sync' ? null : get_optional_render_context();
-	if (state?.aborted || (!state && !context) || context?.store_cleanup === null) {
+	const state = store_values[STORE_OWNER] ?? ssr_context?.r?.global;
+	if (!state || state.aborted || state.store_cleanup === null) {
 		return store == null ? /** @type {V} */ (undefined) : get_store(store);
 	}
 
@@ -274,10 +280,9 @@ export function store_get(store_values, store_name, store) {
 		store,
 		/** @param {any} v */ (v) => (store_values[store_name][2] = v)
 	);
-	if (context) {
-		// Even with a restored component context (e.g. in a failed snippet),
-		// the component's inline unsubscribe_stores may already have run.
-		const cleanup = (context.store_cleanup ??= new Set());
+	if (state.mode === 'async') {
+		// The component's inline unsubscribe_stores may already have run.
+		const cleanup = (state.store_cleanup ??= new Set());
 		const stop = () => {
 			if (cleanup.delete(stop)) unsub();
 		};

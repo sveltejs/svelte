@@ -34,7 +34,7 @@ export default function Async_in_derived($$renderer, $$props) {
 			let no1;
 			let no2;
 
-			var promises = $$renderer.run([
+			var promises = $$renderer.run_block([
 				async () => yes1 = await 1,
 				async () => {
 					try {
@@ -62,7 +62,7 @@ export default function Async_in_derived($$renderer, $$props) {
 			$$renderer.push('<!--[0-->');
 
 			let x;
-			var promises_1 = $$renderer.run([() => $$promises[2], () => x = no2()]);
+			var promises_1 = $$renderer.run_block([() => $$promises[2], () => x = no2()]);
 		} else {
 			$$renderer.push('<!--[-1-->');
 		}

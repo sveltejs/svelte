@@ -50,7 +50,10 @@ export function Fragment(node, context) {
 
 	if (state.async_consts && state.async_consts.thunks.length > 0) {
 		state.init.push(
-			b.var(state.async_consts.id, b.call('$$renderer.run', b.array(state.async_consts.thunks)))
+			b.var(
+				state.async_consts.id,
+				b.call('$$renderer.run_block', b.array(state.async_consts.thunks))
+			)
 		);
 	}
 

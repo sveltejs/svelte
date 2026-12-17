@@ -15,7 +15,7 @@ export function Program(node, context) {
 			...node,
 			body: transform_body(
 				state.analysis.instance_body,
-				b.id('$$renderer.run'),
+				b.id(state.analysis.needs_context ? '$$renderer.run' : '$$renderer.run_block'),
 				(node) => /** @type {Node} */ (context.visit(node))
 			)
 		};

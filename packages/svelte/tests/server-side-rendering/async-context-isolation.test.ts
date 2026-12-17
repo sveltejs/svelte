@@ -4,6 +4,7 @@ import { render } from 'svelte/server';
 import type { Component } from 'svelte';
 import * as server_internal from '../../src/internal/server/index.js';
 import { getContext, setContext } from '../../src/internal/server/context.js';
+import { onDestroy } from '../../src/index-server.js';
 import { disable_async_mode_flag, enable_async_mode_flag } from '../../src/internal/flags/index.js';
 
 function deferred<T = void>() {
@@ -79,6 +80,146 @@ describe('concurrent SSR context isolation', () => {
 		expect(body).toContain('1-1');
 		expect(starts).toBe(1);
 		expect(stops).toBe(1);
+	});
+
+	test.each([
+		'<Child {gate} />',
+		'{#if true}{@const value = await gate}{value}{/if}',
+		'<div>{const value = await gate}{value}</div>'
+	])('a discarded component can cancel %s from onDestroy', async (template) => {
+		const Child = compile_server_component(
+			'Child',
+			`<script>let { gate } = $props(); const value = await gate;</script>{value}`
+		);
+		const Parent = compile_server_component(
+			'Parent',
+			`<script>
+					let { Child, gate, register } = $props();
+					register();
+				</script>${template}`
+		);
+		const App = compile_server_component(
+			'App',
+			`<script>let { Parent, ...props } = $props();</script>
+				<svelte:boundary>
+					{await Promise.reject('error')}
+					<Parent {...props} />
+					{#snippet failed()}failed{/snippet}
+				</svelte:boundary>`
+		);
+
+		const gate = deferred();
+		let cancelled = false;
+		function register() {
+			onDestroy(() => {
+				cancelled = true;
+				gate.resolve();
+			});
+		}
+		const { body } = await render(App, {
+			props: { Parent, Child, gate: gate.promise, register },
+			transformError: () => 'error'
+		});
+		expect(body).toContain('failed');
+		expect(cancelled).toBe(true);
+	});
+
+	test.each([
+		`{await gate}<div>{const value = await Promise.reject('error')}{value}</div>`,
+		`{await Promise.reject('error')}<div>{const a = await gate}{a}</div><div>{const b = await 1}{b}</div>`
+	])('a pending sibling does not block the fallback for %s', async (template) => {
+		const App = compile_server_component(
+			'App',
+			`<script>let { gate } = $props();</script>
+				<svelte:boundary>
+					${template}
+					{#snippet failed()}failed{/snippet}
+				</svelte:boundary>`
+		);
+
+		const gate = deferred();
+		const { body } = await render(App, {
+			props: { gate: gate.promise },
+			transformError: () => 'error'
+		});
+		expect(body).toContain('failed');
+		gate.resolve();
+	});
+
+	test('a template declaration does not hide a rejected instance script', async () => {
+		const App = compile_server_component(
+			'App',
+			`<script>let { fail } = $props(); await fail();</script>
+				<div>{const value = await 1}{value}</div>`
+		);
+
+		const result = render(App, { props: { fail: () => Promise.reject(new Error('boom')) } });
+		await expect(Promise.resolve(result)).rejects.toThrow('boom');
+	});
+
+	test('a discarded helper does not attach its subscription to the next WebContainer render', async () => {
+		const First = compile_server_component(
+			'First',
+			`
+			<script>
+				let { store, gate } = $props();
+				async function read() { await gate; return $store; }
+				function fail() { throw new Error('boom'); }
+			</script>
+			<svelte:boundary>
+				{await read()}{fail()}
+				{#snippet failed()}failed{/snippet}
+			</svelte:boundary>
+		`
+		);
+		const Second = compile_server_component(
+			'Second',
+			`
+			<script>
+				let { gate, started } = $props();
+				started();
+			</script>
+			{await gate}
+		`
+		);
+
+		const first = deferred();
+		const second = deferred<string>();
+		const started = deferred();
+		let stopped = false;
+		const store = {
+			subscribe(run: (value: string) => void) {
+				run('value');
+				return () => {
+					stopped = true;
+					throw new Error('first cleanup');
+				};
+			}
+		};
+
+		const original = Object.getOwnPropertyDescriptor(process.versions, 'webcontainer');
+		Object.defineProperty(process.versions, 'webcontainer', { value: 'test', configurable: true });
+		try {
+			const { body } = await render(First, {
+				props: { gate: first.promise, store },
+				transformError: () => 'error'
+			});
+			expect(body).toContain('failed');
+			const result = Promise.resolve(
+				render(Second, {
+					props: { gate: second.promise, started: started.resolve }
+				})
+			);
+			await started.promise;
+			first.resolve();
+			await new Promise((resolve) => setTimeout(resolve, 0));
+			second.resolve('done');
+			expect((await result).body).toContain('done');
+			expect(stopped).toBe(true);
+		} finally {
+			if (original) Object.defineProperty(process.versions, 'webcontainer', original);
+			else Reflect.deleteProperty(process.versions, 'webcontainer');
+		}
 	});
 
 	test('restores context for static blocks after evaluating computed class keys', async () => {

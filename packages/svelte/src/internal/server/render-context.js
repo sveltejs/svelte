@@ -11,13 +11,9 @@ let current_render = null;
 /** @type {RenderContext | null} */
 let context = null;
 
-export function get_optional_render_context() {
-	return context ?? als?.getStore();
-}
-
 /** @returns {RenderContext} */
 export function get_render_context() {
-	const store = get_optional_render_context();
+	const store = context ?? als?.getStore();
 
 	if (!store) {
 		e.server_context_required();
@@ -32,16 +28,6 @@ export function get_render_context() {
  * @returns {Promise<T>}
  */
 export async function with_render_context(fn) {
-	let release;
-	if (in_webcontainer()) {
-		// Wait for our turn before replacing the active render's context.
-		const { promise, resolve } = deferred();
-		const previous_render = current_render;
-		current_render = promise;
-		release = resolve;
-		await previous_render;
-	}
-
 	context = {
 		hydratable: {
 			lookup: new Map(),
@@ -50,15 +36,21 @@ export async function with_render_context(fn) {
 		}
 	};
 
+	if (in_webcontainer()) {
+		const { promise, resolve } = deferred();
+		const previous_render = current_render;
+		current_render = promise;
+		await previous_render;
+		return fn().finally(resolve);
+	}
+
 	try {
-		if (release) return await fn();
 		if (als === null) {
 			e.async_local_storage_unavailable();
 		}
 		return als.run(context, fn);
 	} finally {
 		context = null;
-		release?.();
 	}
 }
 

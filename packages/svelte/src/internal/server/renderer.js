@@ -168,6 +168,9 @@ export class Renderer {
 	 */
 	promise = undefined;
 
+	/** @type {Promise<void> | undefined} */
+	#block;
+
 	// A renderer can run more than one set of thunks. Teardown needs all of them.
 	#pending = 0;
 
@@ -244,17 +247,36 @@ export class Renderer {
 	}
 
 	/**
+	 * Template declarations and components compiled without their own context share
+	 * the enclosing renderer. Their awaits aren't part of its initialization —
+	 * its onDestroy may be responsible for cancelling them.
 	 * @param {Array<() => void>} thunks
 	 */
-	run(thunks) {
-		const context = ssr_context;
+	run_block(thunks) {
+		const child = new Renderer(this.global, this);
+		this.#out.push(child);
+		const promises = this.run(thunks, child);
+
+		// Preserve run's collection order: observe the last declaration before
+		// walking the children, without overwriting the instance script's promise.
+		// Earlier blocks are still visited in document order unless discarded.
+		this.#block = child.promise;
+		return promises;
+	}
+
+	/**
+	 * @param {Array<() => void>} thunks
+	 * @param {Renderer} [renderer]
+	 */
+	run(thunks, renderer = this) {
+		const context = renderer === this ? ssr_context : renderer.#context(ssr_context);
 
 		let promise = Promise.resolve(with_ssr_context(context, thunks[0]));
 		const promises = [promise];
 
 		if (
 			context !== null &&
-			(thunks.length > 1 || (context.r === this && this.#is_component_body))
+			(thunks.length > 1 || (ssr_context?.r === this && this.#is_component_body))
 		) {
 			// Later thunks and continuations within the first thunk run after initialization.
 			context.i = true;
@@ -266,7 +288,7 @@ export class Renderer {
 			promises.push(promise);
 		}
 
-		this.#track(promise);
+		renderer.#track(promise);
 
 		return promises;
 	}
@@ -539,6 +561,7 @@ export class Renderer {
 		copy.#is_title = this.#is_title;
 		copy.#out = this.#out.map((item) => (item instanceof Renderer ? item.copy() : item));
 		copy.#discarded = this.#discarded;
+		copy.#block = this.#block;
 		copy.promise = this.promise;
 		return copy;
 	}
@@ -566,6 +589,7 @@ export class Renderer {
 			return item;
 		});
 		this.#discarded = other.#discarded;
+		this.#block = other.#block;
 		this.promise = other.promise;
 		this.type = other.type;
 		this.#is_title = other.#is_title;
@@ -670,9 +694,8 @@ export class Renderer {
 			}
 		};
 
-		const context = this.global.mode === 'async' ? get_render_context() : null;
-		const store_cleanup = context?.store_cleanup;
-		if (context) context.store_cleanup = null;
+		const store_cleanup = this.global.store_cleanup;
+		this.global.store_cleanup = null;
 
 		visit(this, []);
 		if (store_cleanup) destroy(store_cleanup);
@@ -804,7 +827,8 @@ export class Renderer {
 	 * @returns {Promise<AccumulatedContent>}
 	 */
 	async #collect_content_async(content = { head: '', body: '' }) {
-		await this.promise;
+		if (this.#block) await Promise.all([this.promise, this.#block]);
+		else await this.promise;
 
 		// no danger to sequentially awaiting stuff in here; all of the work is already kicked off
 		for (let i = 0; i < this.#out.length; i++) {
@@ -990,6 +1014,12 @@ export class SSRState {
 
 	/** @type {AbortController | null} */
 	#controller = null;
+
+	/**
+	 * Subscriptions not yet stopped by unsubscribe_stores. Null once teardown starts.
+	 * @type {Set<() => void> | null | undefined}
+	 */
+	store_cleanup;
 
 	aborted = false;
 
