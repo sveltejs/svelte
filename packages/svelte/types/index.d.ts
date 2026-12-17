@@ -1174,9 +1174,10 @@ declare module 'svelte/compiler' {
 		 */
 		compatibility?: {
 			/**
-			 * Applies a transformation so that the default export of Svelte files can still be instantiated the same way as in Svelte 4 —
-			 * as a class when compiling for the browser (as though using `createClassComponent(MyComponent, {...})` from `svelte/legacy`)
+			 * When set to `4`, applies a transformation so that the default export of Svelte files can still be instantiated the same way as in Svelte 4 —
+			 * as a class when compiling for the browser (as though using `createClassComponent({ component: MyComponent, ...options })` from `svelte/legacy`)
 			 * or as an object with a `.render(...)` method when compiling for the server
+			 * @deprecated Use `mount` or `hydrate` on the client and `render` on the server instead.
 			 * @default 5
 			 */
 			componentApi?: 4 | 5;
@@ -3450,9 +3451,10 @@ declare module 'svelte/types/compiler/interfaces' {
 		 */
 		compatibility?: {
 			/**
-			 * Applies a transformation so that the default export of Svelte files can still be instantiated the same way as in Svelte 4 —
-			 * as a class when compiling for the browser (as though using `createClassComponent(MyComponent, {...})` from `svelte/legacy`)
+			 * When set to `4`, applies a transformation so that the default export of Svelte files can still be instantiated the same way as in Svelte 4 —
+			 * as a class when compiling for the browser (as though using `createClassComponent({ component: MyComponent, ...options })` from `svelte/legacy`)
 			 * or as an object with a `.render(...)` method when compiling for the server
+			 * @deprecated Use `mount` or `hydrate` on the client and `render` on the server instead.
 			 * @default 5
 			 */
 			componentApi?: 4 | 5;

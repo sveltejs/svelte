@@ -549,11 +549,11 @@ export function options_deprecated_accessors(node) {
 }
 
 /**
- * `compatibility.componentApi: 4` is deprecated. Use `mount` or `hydrate` on the client and `render` on the server instead
+ * The `compatibility.componentApi` option has been deprecated. Remove it once you have migrated to `mount`, `hydrate` or `render`
  * @param {null | NodeLike} node
  */
 export function options_deprecated_component_api(node) {
-	w(node, 'options_deprecated_component_api', `\`compatibility.componentApi: 4\` is deprecated. Use \`mount\` or \`hydrate\` on the client and \`render\` on the server instead\nhttps://svelte.dev/e/options_deprecated_component_api`);
+	w(node, 'options_deprecated_component_api', `The \`compatibility.componentApi\` option has been deprecated. Remove it once you have migrated to \`mount\`, \`hydrate\` or \`render\`\nhttps://svelte.dev/e/options_deprecated_component_api`);
 }
 
 /**

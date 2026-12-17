@@ -582,7 +582,7 @@ import App from './App.svelte'
 export default app;
 ```
 
-If you depend on a library that still uses `new Component(...)`, check for an updated version. As a temporary workaround, the deprecated `compatibility.componentApi: 4` compiler option lets that code keep working without adjustments. This adds a bit of overhead to each component and also adds `$set` and `$on` methods to component instances you get through `bind:this`.
+If you depend on a library that still uses `new Component(...)`, check for an updated version. As a temporary workaround, you can set the deprecated `compatibility.componentApi` compiler option to `4` to keep that code working without adjustments. This adds a bit of overhead to each component and also adds `$set` and `$on` methods to component instances you get through `bind:this`.
 
 ```js
 /// svelte.config.js
