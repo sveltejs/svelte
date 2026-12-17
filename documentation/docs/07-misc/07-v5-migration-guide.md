@@ -289,7 +289,7 @@ For `capture`, we add the modifier to the event name:
 <button onclickcapture={...}>...</button>
 ```
 
-If you need to set the [`passive`](https://developer.mozilla.org/en-US/docs/Web/API/EventTarget/addEventListener#using_passive_listeners) option explicitly, use an [attachment](@attach) with [`on`](svelte-events#on). Return the cleanup function from `on` so Svelte removes the listener when the attachment is destroyed.
+Changing the [`passive`](https://developer.mozilla.org/en-US/docs/Web/API/EventTarget/addEventListener#using_passive_listeners) option of an event handler, meanwhile, is not something to be done lightly. If you have a use case for it — and you probably don't! — then you will need to use an attachment to apply the event handler yourself, using [`on`](svelte-events#on) (return the cleanup function from `on` so Svelte removes the listener when the attachment is destroyed):
 
 ```svelte
 <script>
