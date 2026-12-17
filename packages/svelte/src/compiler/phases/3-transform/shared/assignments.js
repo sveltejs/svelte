@@ -62,7 +62,9 @@ export function visit_assignment_expression(node, context, build_assignment) {
 		if (inserts.length > 0 || should_cache) {
 			/** @type {Statement[]} */
 			const statements = [
-				...inserts.map(({ id, value }) => b.var(id, value)),
+				...inserts.map(({ id, value }) =>
+					b.var(id, /** @type {Expression} */ (context.visit(value)))
+				),
 				...assignments.map(b.stmt)
 			];
 
@@ -73,6 +75,7 @@ export function visit_assignment_expression(node, context, build_assignment) {
 
 			const async =
 				is_expression_async(value) ||
+				inserts.some(({ value }) => is_expression_async(value)) ||
 				assignments.some((assignment) => is_expression_async(assignment));
 
 			const iife =
