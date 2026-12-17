@@ -233,20 +233,21 @@ export function afterUpdate(fn) {
 }
 
 /**
- * The `onAnimationFrame` function schedules a callback to run on `requestAnimationFrame`. It must be called inside an effect (e.g. during component initialisation).
+ * `onAnimationFrame` calls `fn` with the timestamp of each animation frame until the enclosing effect
+ * re-runs or is destroyed. It must be called inside an effect (e.g. during component initialisation).
  *
- * `onAnimationFrame` does not run inside [server-side components](https://svelte.dev/docs/svelte/svelte-server#render).
+ * The callback does not run during [server-side rendering](https://svelte.dev/docs/svelte/svelte-server#render)
+ * or in environments without `requestAnimationFrame` and `cancelAnimationFrame`.
  *
- * @template T
- * @param {(t: number) => NotFunction<T> | Promise<NotFunction<T>> | ((t: number) => any)} fn
+ * @param {(t: number) => void} fn
  * @returns {void}
  */
 export function onAnimationFrame(fn) {
-	if (component_context === null) {
-		e.lifecycle_outside_component('onAnimationFrame');
-	}
-
 	user_effect(() => {
+		if (typeof requestAnimationFrame !== 'function' || typeof cancelAnimationFrame !== 'function') {
+			return;
+		}
+
 		let frame = requestAnimationFrame(function next(t) {
 			frame = requestAnimationFrame(next);
 			fn(t);
