@@ -58,8 +58,7 @@ export function build_element_attributes(node, context, transform, tag) {
 		is_textarea &&
 		(node.metadata.has_spread ||
 			node.attributes.some(
-				(attribute) =>
-					attribute.type === 'Attribute' && attribute.name.toLowerCase() === 'defaultvalue'
+				(attribute) => attribute.type === 'Attribute' && attribute.name === 'defaultValue'
 			));
 	let events_to_capture = new Set();
 
@@ -98,8 +97,10 @@ export function build_element_attributes(node, context, transform, tag) {
 				}
 			} else if (
 				is_html &&
-				(lower === 'defaultvalue' || lower === 'defaultchecked') &&
-				(tag || node.name === 'input' || (is_textarea && lower === 'defaultvalue'))
+				(tag
+					? lower === 'defaultvalue' || lower === 'defaultchecked'
+					: (attribute.name === 'defaultValue' && (node.name === 'input' || is_textarea)) ||
+						(attribute.name === 'defaultChecked' && node.name === 'input'))
 			) {
 				// Defaults are properties, not attributes. Resolve them with the current
 				// value/checked at runtime, when a dynamic tag is also known.
