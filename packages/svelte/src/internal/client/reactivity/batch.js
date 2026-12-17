@@ -17,6 +17,7 @@ import {
 	EFFECT_OFFSCREEN,
 	ASSIGNED,
 	ASYNC,
+	ASYNC_BUFFERED,
 	REACTION_IS_UPDATING,
 	BOUNDARY_EFFECT,
 	EFFECT_POST_COMMIT
@@ -290,7 +291,8 @@ export class Batch {
 
 	/**
 	 * Earlier batches whose changes are part of this batch's view of the world, because
-	 * they intersect with it (this batch will be merged into them, see `#merge`)
+	 * their writes intersect or this batch updates only their pending offscreen content
+	 * (this batch will be merged into them if it finishes first, see `#merge`)
 	 * @type {Batch[]}
 	 */
 	folded = [];
@@ -364,6 +366,12 @@ export class Batch {
 	 */
 	#unskipped_branches = null;
 
+	/**
+	 * The earlier batch whose pending offscreen content this update targets, if any.
+	 * @type {Batch | null}
+	 */
+	#branch_owner = null;
+
 	is_fork = false;
 
 	/**
@@ -421,7 +429,11 @@ export class Batch {
 		if (this.#skipped_branches?.has(effect)) return true;
 		if (this.#unskipped_branches?.has(effect)) return false;
 
-		if ((effect.f & EFFECT_OFFSCREEN) !== 0) return true;
+		// Only inherit offscreen selections from the owner of a pending branch.
+		if ((effect.f & EFFECT_OFFSCREEN) !== 0) {
+			var owner = this.#branch_owner;
+			if (owner === null || !owner.#unskipped_branches?.has(effect)) return true;
+		}
 
 		for (var i = this.folded.length - 1; i >= 0; i--) {
 			var batch = this.folded[i];
@@ -653,6 +665,19 @@ export class Batch {
 			// knowing (e.g. effects created by other batches), or have run in the view of other batches.
 			// Re-validate them in this batch's view — this only re-runs those that are out of date
 			this.#revalidate(this.current.keys());
+		}
+
+		// If the only effects this update schedules are in a pending offscreen branch, it
+		// needs the view that selected it. Otherwise it skips the branch and commits right
+		// away, restarting the earlier batch's async work on every update (e.g. streamed
+		// text in a new each item). Keep the runs separate so either can finish first.
+		if (async_mode_flag && !this.started && !this.is_fork && this.#unprocessed?.size) {
+			for (let b = this.prev; b !== null; b = b.prev) {
+				if (!b.is_fork && b.#owns_pending_branch(this.#unprocessed)) {
+					this.#branch_owner = b;
+					break;
+				}
+			}
 		}
 
 		this.started = true;
@@ -1009,6 +1034,29 @@ export class Batch {
 		}
 	}
 
+	/**
+	 * Check all scheduled effects, not just the pending one: an update that also
+	 * affects visible content must still be able to commit independently.
+	 * @param {Map<Effect, number>} effects
+	 */
+	#owns_pending_branch(effects) {
+		if (!this.#pending?.size || !this.#unskipped_branches || this.#committed) return false;
+
+		var pending = false;
+		for (const effect of effects.keys()) {
+			// A script waits for its creator's first result. It must replace that run
+			// in the same batch, or even a ready replacement could wait forever.
+			if ((effect.f & ASYNC_BUFFERED) !== 0) return false;
+
+			var branch = effect.parent;
+			while (branch !== null && (branch.f & EFFECT_OFFSCREEN) === 0) branch = branch.parent;
+			if (branch === null || !this.#unskipped_branches.has(branch)) return false;
+			if (this.#pending.has(effect) && this.is_blocked_by(effect)) pending = true;
+		}
+
+		return pending;
+	}
+
 	#find_earlier_batch() {
 		for (var batch = this.prev; batch !== null; batch = batch.prev) {
 			if (!batch.is_fork && this.#intersects(batch)) return batch;
@@ -1019,6 +1067,10 @@ export class Batch {
 
 	/** @param {Batch} batch */
 	#intersects(batch) {
+		if (async_mode_flag && (batch === this.#branch_owner || this === batch.#branch_owner)) {
+			return true;
+		}
+
 		for (const source of this.current.keys()) {
 			if (batch.current.has(source)) return true;
 		}
@@ -1497,6 +1549,11 @@ export class Batch {
 		}
 
 		this.folded = [];
+
+		if (this.#branch_owner !== null) {
+			var owner = merge_target(this.#branch_owner);
+			this.#branch_owner = owner.linked && !owner.#committed ? owner : null;
+		}
 
 		if (!this.is_fork && this.prev === null && this.next === null) {
 			// this batch's view is the real world

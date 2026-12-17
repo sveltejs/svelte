@@ -7,6 +7,7 @@ import {
 	EFFECT_PRESERVED,
 	STALE_REACTION,
 	ASYNC,
+	ASYNC_BUFFERED,
 	DESTROYED,
 	INERT,
 	CONNECTED,
@@ -151,11 +152,14 @@ export function async_expression(fn, label, location, onready) {
 		var fns = waiting;
 		if (fns === null) return;
 		waiting = continued ? null : [];
-		if (continued) resolver = null;
+		if (continued) {
+			resolver = null;
+			expression.f &= ~ASYNC_BUFFERED;
+		}
 		for (const fn of fns) fn();
 	}
 
-	async_effect(() => {
+	var expression = async_effect(() => {
 		var effect = /** @type {Effect} */ (active_effect);
 
 		if (DEV) {
@@ -310,6 +314,8 @@ export function async_expression(fn, label, location, onready) {
 
 		d.promise.then(handler, (e) => handler(null, e || 'unknown'));
 	});
+
+	if (waiting !== null) expression.f |= ASYNC_BUFFERED;
 
 	teardown(() => {
 		// Unlike a superseded run, a destroyed expression cannot supply a first value.
