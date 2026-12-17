@@ -17,6 +17,7 @@ import {
 	BLOCK_EFFECT,
 	ROOT_EFFECT,
 	CONNECTED,
+	FORK_CONNECTED,
 	REACTION_IS_UPDATING,
 	STALE_REACTION,
 	ERROR_VALUE,
@@ -1270,9 +1271,9 @@ export function is_shared_run(deps, batch, global_only = false) {
 /**
  * Keep the global run, the displayed run and any runs still held by other batches.
  * @param {Reaction} reaction
- * @param {Batch | null} [committing] Only a commit can invalidate other batches' records.
+ * @param {Batch} releasing The batch committing or discarding its records.
  */
-export function prune_edges(reaction, committing = null) {
+export function prune_edges(reaction, releasing) {
 	var { edges, deps } = reaction;
 	if (edges === deps || edges === null) return;
 
@@ -1285,12 +1286,12 @@ export function prune_edges(reaction, committing = null) {
 
 		// Drop cached runs invalidated by a committed write or a derived it changed.
 		const stale =
-			committing !== null &&
+			!releasing.is_fork &&
 			!batch.is_fork &&
 			!record.ac &&
 			record.deps?.some((dep, i) => {
 				if (batch.current.has(dep)) return false;
-				const value = committing.current.get(dep);
+				const value = releasing.current.get(dep);
 				if (value) return value.wv !== record.dv[i];
 
 				const run = view_cache?.get(/** @type {Derived} */ (dep));
@@ -1314,7 +1315,7 @@ export function prune_edges(reaction, committing = null) {
 		var dep = edges[i];
 		if (dep === deps?.[i]) continue;
 		if (i < length) needed ??= new Set(deps);
-		if (!needed?.has(dep)) remove_reaction(reaction, dep);
+		if (!needed?.has(dep)) remove_reaction(reaction, dep, releasing.is_fork);
 	}
 }
 
@@ -1333,13 +1334,20 @@ function add_reaction(signal, reaction, edges) {
 	if (!connected) reactions.push(reaction);
 }
 
+/** @param {Derived} derived */
+function connect(derived) {
+	derived.f |= CONNECTED;
+	if (async_mode_flag && view_batch?.is_fork) derived.f |= FORK_CONNECTED;
+}
+
 /**
  * @template V
  * @param {Reaction} signal
  * @param {Value<V>} dependency
+ * @param {boolean} [in_fork]
  * @returns {void}
  */
-function remove_reaction(signal, dependency) {
+function remove_reaction(signal, dependency, in_fork = view_batch?.is_fork) {
 	let reactions = dependency.reactions;
 	if (reactions !== null) {
 		var new_length = reactions.length - 1;
@@ -1351,6 +1359,10 @@ function remove_reaction(signal, dependency) {
 				// Swap with last element and then remove.
 				reactions[index] = reactions[new_length];
 				reactions.pop();
+
+				// A fork may be the only thing keeping a real connection alive now.
+				// When it lets go we must still clean up the real reader's run.
+				if (async_mode_flag && !in_fork) dependency.f &= ~FORK_CONNECTED;
 			}
 		}
 	}
@@ -1367,8 +1379,19 @@ function remove_reaction(signal, dependency) {
 	) {
 		var derived = /** @type {Derived} */ (dependency);
 
+		var speculative = async_mode_flag && in_fork && (derived.f & FORK_CONNECTED) !== 0;
+
 		if ((derived.f & CONNECTED) !== 0) {
-			derived.f ^= CONNECTED;
+			derived.f &= ~(CONNECTED | FORK_CONNECTED);
+
+			// A real run can outlive its last reader until discard breaks a cycle.
+			// Its displayed dependencies were real connections too, unlike any
+			// extra edges held by the fork. Pass that on as we disconnect them.
+			if (async_mode_flag && in_fork && !speculative) {
+				var displayed = unpruned.has(derived) ? unpruned.get(derived) : derived.deps;
+				for (const dep of displayed ?? []) dep.f &= ~FORK_CONNECTED;
+			}
+
 			if (async_mode_flag && unpruned.size) unpruned.delete(derived);
 
 			// `mark` no longer reaches the derived, so nothing would remove its view from the cache when it becomes stale
@@ -1384,9 +1407,9 @@ function remove_reaction(signal, dependency) {
 			update_derived_status(derived);
 		}
 
-		// Call abort controller, noone's listening to this derived anymore: no live run of any reaction, in any batch,
-		// read it (the edges cover them all, see `Reaction#edges`). That includes the runs of it that batches hold
-		if (abort_signals_used && abort_all(derived)) {
+		// Undoing a speculative connection must not abort work already live outside the
+		// graph. The discarded run itself is aborted by `Batch#release_records`.
+		if (abort_signals_used && !speculative && abort_all(derived)) {
 			// Disconnected ancestors may have been checked before this run was aborted.
 			invalidate_derived_checks();
 			// ensure it reruns right away next time instead of potentially returning a rejected promise as its value —
@@ -1401,20 +1424,21 @@ function remove_reaction(signal, dependency) {
 		freeze_derived_effects(derived);
 
 		// Disconnect any reactions owned by this reaction
-		remove_reactions(derived);
+		remove_reactions(derived, in_fork);
 	}
 }
 
 /**
  * @param {Reaction} signal
+ * @param {boolean} [in_fork]
  * @returns {void}
  */
-export function remove_reactions(signal) {
+export function remove_reactions(signal, in_fork) {
 	var dependencies = signal.edges;
 	if (dependencies === null) return;
 
 	for (var i = 0; i < dependencies.length; i++) {
-		remove_reaction(signal, dependencies[i]);
+		remove_reaction(signal, dependencies[i], in_fork);
 	}
 }
 
@@ -1669,7 +1693,7 @@ export function get(signal) {
 		if (should_connect) {
 			// set the flag before the derived is (re)evaluated, so that
 			// it is added as a reaction to its dependencies
-			derived.f |= CONNECTED;
+			connect(derived);
 		}
 
 		if ((flags & CONNECTED) === 0 && !is_new) {
@@ -1759,7 +1783,7 @@ function record_late_read(reaction, signal, version) {
  * @param {Derived} derived
  */
 function reconnect(derived) {
-	derived.f |= CONNECTED;
+	if ((derived.f & CONNECTED) === 0) connect(derived);
 
 	if (derived.edges === null) return;
 

@@ -1784,11 +1784,11 @@ export class Batch {
 					}
 				}
 
-				prune_edges(reaction);
+				prune_edges(reaction, this);
 			} else if (this.is_fork && (reaction.f & (DERIVED | CONNECTED)) === (DERIVED | CONNECTED)) {
 				// A discarded fork won't commit. Its extra edges can form a cycle with
 				// the displayed run and prevent disconnection when the last reader goes.
-				prune_edges(reaction);
+				prune_edges(reaction, this);
 			}
 
 			// abort this run - if it was promoted to global, or another batch holds it, too, this is a noop

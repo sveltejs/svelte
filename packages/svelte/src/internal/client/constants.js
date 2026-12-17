@@ -67,6 +67,8 @@ export const ERROR_VALUE = 1 << 23;
 export const HAS_ABORT_CONTROLLER = 1 << 27;
 
 // Flags exclusive to deriveds
+/** A fork connected this derived and no real reader has released it yet */
+export const FORK_CONNECTED = 1 << 10;
 /** The global state of the derived is a value that was assigned to it, rather than a run of it */
 export const ASSIGNED = 1 << 26;
 

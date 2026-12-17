@@ -1,6 +1,7 @@
 <script lang="ts">
-	import { fork, getAbortSignal } from 'svelte';
+	import { fork, getAbortSignal, type Fork } from 'svelte';
 
+	let pending: Fork;
 	let show = $state(true);
 	let flag = $state(false);
 	const a: number = $derived.by(() => {
@@ -11,13 +12,15 @@
 	const b: number = $derived(flag ? 2 : a);
 
 	function speculate() {
-		fork(() => {
+		pending = fork(() => {
 			flag = true;
 			void a;
-		}).discard();
+		});
 	}
 </script>
 
 <button onclick={speculate}>fork</button>
-<button onclick={() => show = false}>hide</button>
-{#if show}<output>{a} {b}</output>{/if}
+<button onclick={() => pending.discard()}>discard</button>
+<button onclick={() => show = !show}>toggle</button>
+<button onclick={() => fork(() => show = true).commit()}>commit</button>
+{#if show && b}<output>{b}</output>{/if}
