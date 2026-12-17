@@ -3,6 +3,7 @@ import '../helpers.js'; // for the matchMedia polyfill
 import { describe, it, assert } from 'vitest';
 import { get } from 'svelte/store';
 import { spring, tweened, Spring, Tween } from 'svelte/motion';
+import { raf as svelte_raf } from 'svelte/internal/client';
 import { raf } from '../animation-helpers.js';
 
 describe('motion', () => {
@@ -109,6 +110,33 @@ describe('motion', () => {
 
 			raf.tick(1);
 			assert.equal(boolean.current, true);
+		});
+
+		it('keeps other tweens running after one throws', () => {
+			raf.reset();
+
+			// like `requestAnimationFrame`, a callback runs once, unless it schedules itself again
+			let frame: ((time: number) => void) | null = null;
+			svelte_raf.tick = (callback: (time: number) => void) => (frame = callback);
+			const run_frame = (time: number) => {
+				const callback = frame!;
+				frame = null;
+				raf.time = time;
+				callback(time);
+			};
+
+			// a growing array can't be interpolated, so this tween throws on its first frame
+			const bars = new Tween<number[]>([], { duration: 100 });
+			const size = new Tween(0, { duration: 100 });
+
+			bars.set([10]);
+			size.set(100);
+
+			assert.throws(() => run_frame(50), 'Cannot interpolate values of different type');
+			assert.equal(size.current, 50);
+
+			run_frame(75);
+			assert.equal(size.current, 75);
 		});
 	});
 

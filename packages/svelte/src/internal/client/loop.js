@@ -11,15 +11,36 @@ function run_tasks() {
 	// otherwise things can get wonky https://github.com/sveltejs/svelte/pull/14541
 	const now = raf.now();
 
+	var errors = /** @type {unknown[] | null} */ (null);
+
 	raf.tasks.forEach((task) => {
-		if (!task.c(now)) {
+		try {
+			if (task.c(now)) return;
+		} catch (error) {
+			// drop a task that throws (e.g. a transition's `tick`), as if aborted,
+			// so that it doesn't stop the other tasks or the loop itself
 			raf.tasks.delete(task);
-			task.f();
+			(errors ??= []).push(error);
+			return;
 		}
+
+		raf.tasks.delete(task);
+		task.f();
 	});
 
 	if (raf.tasks.size !== 0) {
 		raf.tick(run_tasks);
+	}
+
+	if (errors !== null) {
+		for (let i = 1; i < errors.length; i += 1) {
+			let error = errors[i];
+			queueMicrotask(() => {
+				throw error;
+			});
+		}
+
+		throw errors[0];
 	}
 }
 
