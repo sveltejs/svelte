@@ -25,7 +25,16 @@
 
 	abstract class MyAbstractClass {
 		abstract x(): void;
+		abstract z: number;
 		y() {}
+	}
+	class WithTypeOnlyMembers {
+		[key: string]: any;
+		method(a: string): string;
+		method(a: number): number;
+		method(a: any) {
+			return a;
+		}
 	}
 	class Subclass extends Foo<string> {
 		constructor(value: string) {
