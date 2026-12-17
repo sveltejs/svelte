@@ -1,3 +1,4 @@
+import 'svelte/internal/init-operations';
 import 'svelte/internal/disclose-version';
 import 'svelte/internal/flags/async';
 import * as $ from 'svelte/internal/client';
@@ -35,7 +36,7 @@ export default function Async_if_chain($$anchor) {
 		};
 
 		$.if(node, ($$render) => {
-			if (foo) $$render(consequent); else if (bar) $$render(consequent_1, 1); else $$render(alternate, false);
+			if (foo) $$render(consequent); else if (bar) $$render(consequent_1, 1); else $$render(alternate, -1);
 		});
 	});
 
@@ -74,7 +75,7 @@ export default function Async_if_chain($$anchor) {
 				$.if(
 					node_2,
 					($$render) => {
-						if ($.get($$condition)) $$render(consequent_4); else $$render(alternate_1, false);
+						if ($.get($$condition)) $$render(consequent_4); else $$render(alternate_1, -1);
 					},
 					true
 				);
@@ -84,58 +85,84 @@ export default function Async_if_chain($$anchor) {
 		};
 
 		$.if(node_1, ($$render) => {
-			if ($.get($$condition)) $$render(consequent_2); else if (bar) $$render(consequent_3, 1); else $$render(alternate_2, false);
+			if ($.get($$condition)) $$render(consequent_2); else if (bar) $$render(consequent_3, 1); else $$render(alternate_2, -1);
 		});
 	});
 
 	var node_3 = $.sibling(node_1, 2);
 
-	$.async(node_3, [$$promises[0]], [async () => (await $.save(foo))() > 10], (node_3, $$condition) => {
-		var consequent_5 = ($$anchor) => {
-			var text_7 = $.text('foo');
+	$.async(
+		node_3,
+		[$$promises[0]],
+		[
+			async () => {
+				try {
+					return (await $.save(foo))() > 10;
+				} finally {
+					$.unsave();
+				}
+			}
+		],
+		(node_3, $$condition) => {
+			var consequent_5 = ($$anchor) => {
+				var text_7 = $.text('foo');
 
-			$.append($$anchor, text_7);
-		};
+				$.append($$anchor, text_7);
+			};
 
-		var consequent_6 = ($$anchor) => {
-			var text_8 = $.text('bar');
+			var consequent_6 = ($$anchor) => {
+				var text_8 = $.text('bar');
 
-			$.append($$anchor, text_8);
-		};
+				$.append($$anchor, text_8);
+			};
 
-		var alternate_4 = ($$anchor) => {
-			var fragment_2 = $.comment();
-			var node_4 = $.first_child(fragment_2);
+			var alternate_4 = ($$anchor) => {
+				var fragment_2 = $.comment();
+				var node_4 = $.first_child(fragment_2);
 
-			$.async(node_4, [$$promises[0]], [async () => (await $.save(foo))() > 5], (node_4, $$condition) => {
-				var consequent_7 = ($$anchor) => {
-					var text_9 = $.text('baz');
-
-					$.append($$anchor, text_9);
-				};
-
-				var alternate_3 = ($$anchor) => {
-					var text_10 = $.text('else');
-
-					$.append($$anchor, text_10);
-				};
-
-				$.if(
+				$.async(
 					node_4,
-					($$render) => {
-						if ($.get($$condition)) $$render(consequent_7); else $$render(alternate_3, false);
-					},
-					true
+					[$$promises[0]],
+					[
+						async () => {
+							try {
+								return (await $.save(foo))() > 5;
+							} finally {
+								$.unsave();
+							}
+						}
+					],
+					(node_4, $$condition) => {
+						var consequent_7 = ($$anchor) => {
+							var text_9 = $.text('baz');
+
+							$.append($$anchor, text_9);
+						};
+
+						var alternate_3 = ($$anchor) => {
+							var text_10 = $.text('else');
+
+							$.append($$anchor, text_10);
+						};
+
+						$.if(
+							node_4,
+							($$render) => {
+								if ($.get($$condition)) $$render(consequent_7); else $$render(alternate_3, -1);
+							},
+							true
+						);
+					}
 				);
+
+				$.append($$anchor, fragment_2);
+			};
+
+			$.if(node_3, ($$render) => {
+				if ($.get($$condition)) $$render(consequent_5); else if (bar) $$render(consequent_6, 1); else $$render(alternate_4, -1);
 			});
-
-			$.append($$anchor, fragment_2);
-		};
-
-		$.if(node_3, ($$render) => {
-			if ($.get($$condition)) $$render(consequent_5); else if (bar) $$render(consequent_6, 1); else $$render(alternate_4, false);
-		});
-	});
+		}
+	);
 
 	var node_5 = $.sibling(node_3, 2);
 
@@ -167,7 +194,7 @@ export default function Async_if_chain($$anchor) {
 		};
 
 		$.if(node_5, ($$render) => {
-			if (simple1) $$render(consequent_8); else if (simple2 > 10) $$render(consequent_9, 1); else if ($.get(d)) $$render(consequent_10, 2); else $$render(alternate_5, false);
+			if (simple1) $$render(consequent_8); else if (simple2 > 10) $$render(consequent_9, 1); else if ($.get(d)) $$render(consequent_10, 2); else $$render(alternate_5, -1);
 		});
 	}
 
@@ -193,7 +220,7 @@ export default function Async_if_chain($$anchor) {
 		};
 
 		$.if(node_6, ($$render) => {
-			if ($.get(blocking) > 10) $$render(consequent_11); else if ($.get(blocking) > 5) $$render(consequent_12, 1); else $$render(alternate_6, false);
+			if ($.get(blocking) > 10) $$render(consequent_11); else if ($.get(blocking) > 5) $$render(consequent_12, 1); else $$render(alternate_6, -1);
 		});
 	});
 

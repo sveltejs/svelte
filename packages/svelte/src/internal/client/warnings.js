@@ -75,6 +75,17 @@ export function console_log_state(method) {
 }
 
 /**
+ * Reading a derived belonging to a now-destroyed effect may result in stale values
+ */
+export function derived_inert() {
+	if (DEV) {
+		console.warn(`%c[svelte] derived_inert\n%cReading a derived belonging to a now-destroyed effect may result in stale values\nhttps://svelte.dev/e/derived_inert`, bold, normal);
+	} else {
+		console.warn(`https://svelte.dev/e/derived_inert`);
+	}
+}
+
+/**
  * %handler% should be a function. Did you mean to %suggestion%?
  * @param {string} handler
  * @param {string} suggestion
@@ -88,12 +99,23 @@ export function event_handler_invalid(handler, suggestion) {
 }
 
 /**
- * Expected to find a hydratable with key `%key%` during hydration, but did not.
+ * In Svelte 6, `flushSync` will be a no-op while updates are being processed. Its callback will still run, but pending updates will not be flushed by this call. Using the `experimental.async` flag opts into this behaviour today
+ */
+export function flush_sync_ignored() {
+	if (DEV) {
+		console.warn(`%c[svelte] flush_sync_ignored\n%cIn Svelte 6, \`flushSync\` will be a no-op while updates are being processed. Its callback will still run, but pending updates will not be flushed by this call. Using the \`experimental.async\` flag opts into this behaviour today\nhttps://svelte.dev/e/flush_sync_ignored`, bold, normal);
+	} else {
+		console.warn(`https://svelte.dev/e/flush_sync_ignored`);
+	}
+}
+
+/**
+ * Expected to find a hydratable with key `%key%` during hydration, but did not
  * @param {string} key
  */
 export function hydratable_missing_but_expected(key) {
 	if (DEV) {
-		console.warn(`%c[svelte] hydratable_missing_but_expected\n%cExpected to find a hydratable with key \`${key}\` during hydration, but did not.\nhttps://svelte.dev/e/hydratable_missing_but_expected`, bold, normal);
+		console.warn(`%c[svelte] hydratable_missing_but_expected\n%cExpected to find a hydratable with key \`${key}\` during hydration, but did not\nhttps://svelte.dev/e/hydratable_missing_but_expected`, bold, normal);
 	} else {
 		console.warn(`https://svelte.dev/e/hydratable_missing_but_expected`);
 	}
@@ -199,15 +221,14 @@ export function ownership_invalid_binding(parent, prop, child, owner) {
 }
 
 /**
- * Mutating unbound props (`%name%`, at %location%) is strongly discouraged. Consider using `bind:%prop%={...}` in %parent% (or using a callback) instead
- * @param {string} name
- * @param {string} location
+ * Mutating unbound props (`%prop%`, at %location%) is strongly discouraged. Consider using `bind:%prop%={...}` in %parent% (or using a callback) instead
  * @param {string} prop
+ * @param {string} location
  * @param {string} parent
  */
-export function ownership_invalid_mutation(name, location, prop, parent) {
+export function ownership_invalid_mutation(prop, location, parent) {
 	if (DEV) {
-		console.warn(`%c[svelte] ownership_invalid_mutation\n%cMutating unbound props (\`${name}\`, at ${location}) is strongly discouraged. Consider using \`bind:${prop}={...}\` in ${parent} (or using a callback) instead\nhttps://svelte.dev/e/ownership_invalid_mutation`, bold, normal);
+		console.warn(`%c[svelte] ownership_invalid_mutation\n%cMutating unbound props (\`${prop}\`, at ${location}) is strongly discouraged. Consider using \`bind:${prop}={...}\` in ${parent} (or using a callback) instead\nhttps://svelte.dev/e/ownership_invalid_mutation`, bold, normal);
 	} else {
 		console.warn(`https://svelte.dev/e/ownership_invalid_mutation`);
 	}
@@ -237,17 +258,6 @@ export function state_proxy_equality_mismatch(operator) {
 }
 
 /**
- * Tried to unmount a state proxy, rather than a component
- */
-export function state_proxy_unmount() {
-	if (DEV) {
-		console.warn(`%c[svelte] state_proxy_unmount\n%cTried to unmount a state proxy, rather than a component\nhttps://svelte.dev/e/state_proxy_unmount`, bold, normal);
-	} else {
-		console.warn(`https://svelte.dev/e/state_proxy_unmount`);
-	}
-}
-
-/**
  * A `<svelte:boundary>` `reset` function only resets the boundary the first time it is called
  */
 export function svelte_boundary_reset_noop() {
@@ -255,6 +265,18 @@ export function svelte_boundary_reset_noop() {
 		console.warn(`%c[svelte] svelte_boundary_reset_noop\n%cA \`<svelte:boundary>\` \`reset\` function only resets the boundary the first time it is called\nhttps://svelte.dev/e/svelte_boundary_reset_noop`, bold, normal);
 	} else {
 		console.warn(`https://svelte.dev/e/svelte_boundary_reset_noop`);
+	}
+}
+
+/**
+ * `<svelte:element this={'%tag%'}>` will be created without the SVG namespace. Add an `xmlns="http://www.w3.org/2000/svg"` attribute to this element or an ancestor `<svelte:element>`
+ * @param {string} tag
+ */
+export function svelte_element_invalid_namespace(tag) {
+	if (DEV) {
+		console.warn(`%c[svelte] svelte_element_invalid_namespace\n%c\`<svelte:element this={'${tag}'}>\` will be created without the SVG namespace. Add an \`xmlns="http://www.w3.org/2000/svg"\` attribute to this element or an ancestor \`<svelte:element>\`\nhttps://svelte.dev/e/svelte_element_invalid_namespace`, bold, normal);
+	} else {
+		console.warn(`https://svelte.dev/e/svelte_element_invalid_namespace`);
 	}
 }
 

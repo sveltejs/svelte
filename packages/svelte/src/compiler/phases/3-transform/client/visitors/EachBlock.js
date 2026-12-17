@@ -10,10 +10,11 @@ import {
 	EACH_ITEM_REACTIVE
 } from '../../../../../constants.js';
 import { dev } from '../../../../state.js';
-import { extract_paths, object } from '../../../../utils/ast.js';
+import { extract_paths } from '../../../../utils/ast.js';
 import * as b from '#compiler/builders';
 import { get_value } from './shared/declarations.js';
 import { build_expression, add_svelte_meta } from './shared/utils.js';
+import { async_arrow } from '../../shared/transform-async.js';
 
 /**
  * @param {AST.EachBlock} node
@@ -294,7 +295,10 @@ export function EachBlock(node, context) {
 	let key_function = b.id('$.index');
 
 	if (node.metadata.keyed) {
-		const pattern = /** @type {Pattern} */ (node.context); // can only be keyed when a context is provided
+		// can only be keyed when a context is provided
+		const pattern = /** @type {Pattern} */ (
+			context.visit(/** @type {Pattern} */ (node.context), key_state)
+		);
 		const expression = /** @type {Expression} */ (
 			context.visit(/** @type {Expression} */ (node.key), key_state)
 		);
@@ -310,7 +314,7 @@ export function EachBlock(node, context) {
 
 	const has_await = node.metadata.expression.has_await;
 
-	const get_collection = b.thunk(collection, has_await);
+	const get_collection = has_await ? async_arrow(collection) : b.thunk(collection);
 	const thunk = has_await ? b.thunk(b.call('$.get', b.id('$$collection'))) : get_collection;
 
 	const render_args = [b.id('$$anchor'), item];
@@ -327,9 +331,12 @@ export function EachBlock(node, context) {
 	];
 
 	if (node.fallback) {
-		args.push(
-			b.arrow([b.id('$$anchor')], /** @type {BlockStatement} */ (context.visit(node.fallback)))
-		);
+		const fallback = /** @type {BlockStatement} */ (context.visit(node.fallback));
+
+		// An empty callback would create a fallback effect without any DOM nodes.
+		if (fallback.body.length > 0) {
+			args.push(b.arrow([b.id('$$anchor')], fallback));
+		}
 	}
 
 	const statements = [add_svelte_meta(b.call('$.each', ...args), node, 'each')];

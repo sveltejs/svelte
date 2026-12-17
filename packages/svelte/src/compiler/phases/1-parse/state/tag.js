@@ -1,18 +1,24 @@
-/** @import { ArrowFunctionExpression, Expression, Identifier, Pattern } from 'estree' */
+/** @import { Expression, Identifier, Pattern, VariableDeclaration } from 'estree' */
 /** @import { AST } from '#compiler' */
 /** @import { Parser } from '../index.js' */
 import { walk } from 'zimmerframe';
 import * as e from '../../../errors.js';
-import { ExpressionMetadata } from '../../nodes.js';
-import { parse_expression_at } from '../acorn.js';
+import { create_fragment, ExpressionMetadata } from '../../nodes.js';
+import {
+	parse_each_expression_at,
+	parse_parameters_at,
+	parse_statement_at,
+	parse_type_parameters_at
+} from '../acorn.js';
 import read_pattern from '../read/context.js';
 import read_expression, { get_loose_identifier } from '../read/expression.js';
-import { create_fragment } from '../utils/create.js';
-import { match_bracket } from '../utils/bracket.js';
+import { find_matching_bracket } from '../utils/bracket.js';
 
-const regex_whitespace_with_closing_curly_brace = /^\s*}/;
-
-const pointy_bois = { '<': '>' };
+const regex_whitespace_with_closing_curly_brace = /\s*}/y;
+const regex_supported_declaration = /(?:let|const)\b/y;
+const regex_unsupported_declaration = /(?:var|interface|enum)\b/y;
+// `type` is a contextual keyword; this is just a shape hint, confirmed by parsing.
+const regex_maybe_type_declaration = /type\b/y;
 
 /** @param {Parser} parser */
 export default function tag(parser) {
@@ -31,6 +37,20 @@ export default function tag(parser) {
 		}
 	}
 
+	const declaration = read_declaration(parser);
+	if (declaration) {
+		parser.append({
+			type: 'DeclarationTag',
+			start,
+			end: parser.index,
+			declaration: /** @type {VariableDeclaration} */ (declaration),
+			metadata: {
+				expression: new ExpressionMetadata()
+			}
+		});
+		return;
+	}
+
 	const expression = read_expression(parser);
 
 	parser.allow_whitespace();
@@ -45,6 +65,96 @@ export default function tag(parser) {
 			expression: new ExpressionMetadata()
 		}
 	});
+}
+
+/**
+ * @param {Parser} parser
+ * @returns {null | import('estree').VariableDeclaration}
+ */
+function read_declaration(parser) {
+	const start = parser.index;
+
+	const unsupported = parser.match_regex(regex_unsupported_declaration);
+	if (unsupported) {
+		e.declaration_tag_invalid_type({ start, end: start + unsupported.length });
+	}
+
+	if (
+		!parser.match_regex(regex_supported_declaration) &&
+		// `type` is special, since it is not a reserved keyword and can be used
+		// as part of a valid expression. We gotta parse first and then see what it is.
+		!parser.match_regex(regex_maybe_type_declaration)
+	) {
+		return null;
+	}
+
+	/** @type {import('estree').Statement | import('estree').VariableDeclaration} */
+	let declaration;
+	try {
+		declaration = parse_statement_at(parser, start);
+	} catch (error) {
+		if (!parser.loose) throw error;
+
+		const end = find_matching_bracket(parser.template, start, '{');
+		if (end === undefined) throw error;
+
+		parser.index = end;
+		const kind = parser.template.startsWith('const', start) ? 'const' : 'let';
+
+		declaration = {
+			type: 'VariableDeclaration',
+			kind,
+			declarations: [
+				{
+					type: 'VariableDeclarator',
+					id: {
+						type: 'Identifier',
+						name: '',
+						start: parser.index,
+						end: parser.index
+					},
+					init: null,
+					start: parser.index,
+					end: parser.index
+				}
+			],
+			start,
+			end
+		};
+	}
+
+	if (declaration.type !== 'VariableDeclaration') {
+		if (declaration.type === 'ExpressionStatement') {
+			discard_comments(parser, start);
+			return null;
+		} else {
+			// This is a TSTypeAliasDeclaration
+			e.declaration_tag_invalid_type({
+				start: declaration.start ?? start,
+				end: declaration.end ?? parser.index
+			});
+		}
+	}
+
+	// TODO support using
+	if (declaration.kind !== 'let' && declaration.kind !== 'const') {
+		e.declaration_tag_invalid_type(declaration);
+	}
+
+	parser.index = /** @type {number} */ (declaration.end);
+	parser.allow_whitespace();
+	parser.eat('}', true);
+
+	return declaration;
+}
+
+/**
+ * Forgets the comments from `index` onwards, for when the parser goes back to read it again
+ * @param {Parser} parser
+ * @param {number} index
+ */
+function discard_comments({ root: { comments } }, index) {
+	while (comments.length > 0 && comments[comments.length - 1].start >= index) comments.pop();
 }
 
 /** @param {Parser} parser */
@@ -81,43 +191,7 @@ function open(parser) {
 	if (parser.eat('each')) {
 		parser.require_whitespace();
 
-		const template = parser.template;
-		let end = parser.template.length;
-
-		/** @type {Expression | undefined} */
-		let expression;
-
-		// we have to do this loop because `{#each x as { y = z }}` fails to parse —
-		// the `as { y = z }` is treated as an Expression but it's actually a Pattern.
-		// the 'fix' is to backtrack and hide everything from the `as` onwards, until
-		// we get a valid expression
-		while (!expression) {
-			try {
-				expression = read_expression(parser, undefined, true);
-			} catch (err) {
-				end = /** @type {any} */ (err).position[0] - 2;
-
-				while (end > start && parser.template.slice(end, end + 2) !== 'as') {
-					end -= 1;
-				}
-
-				if (end <= start) {
-					if (parser.loose) {
-						expression = get_loose_identifier(parser);
-						if (expression) {
-							break;
-						}
-					}
-					throw err;
-				}
-
-				// @ts-expect-error parser.template is meant to be readonly, this is a special case
-				parser.template = template.slice(0, end);
-			}
-		}
-
-		// @ts-expect-error
-		parser.template = template;
+		let expression = read_expression(parser, undefined, parse_each_expression_at);
 
 		parser.allow_whitespace();
 
@@ -154,6 +228,7 @@ function open(parser) {
 				while (parser.template.slice(end, end + 2) !== 'as') end -= 1;
 
 				parser.index = end;
+				discard_comments(parser, end);
 			}
 		}
 
@@ -355,51 +430,29 @@ function open(parser) {
 
 		parser.allow_whitespace();
 
-		const params_start = parser.index;
-
 		// snippets could have a generic signature, e.g. `#snippet foo<T>(...)`
 		/** @type {string | undefined} */
 		let type_params;
 
-		// if we match a generic opening
 		if (parser.ts && parser.match('<')) {
 			const start = parser.index;
-			const end = match_bracket(parser, start, pointy_bois);
+			const { end } = parse_type_parameters_at(parser, start);
 
 			type_params = parser.template.slice(start + 1, end - 1);
 
 			parser.index = end;
+			parser.allow_whitespace();
 		}
 
-		parser.allow_whitespace();
+		/** @type {Pattern[]} */
+		let parameters = [];
 
-		const matched = parser.eat('(', true, false);
+		if (parser.eat('(', true, false)) {
+			const { params, end } = parse_parameters_at(parser, parser.index - 1);
 
-		if (matched) {
-			let parentheses = 1;
-
-			while (parser.index < parser.template.length && (!parser.match(')') || parentheses !== 1)) {
-				if (parser.match('(')) parentheses++;
-				if (parser.match(')')) parentheses--;
-				parser.index += 1;
-			}
-
-			parser.eat(')', true);
+			parameters = params;
+			parser.index = end;
 		}
-
-		const prelude = parser.template.slice(0, params_start).replace(/\S/g, ' ');
-		const params = parser.template.slice(params_start, parser.index);
-
-		let function_expression = matched
-			? /** @type {ArrowFunctionExpression} */ (
-					parse_expression_at(
-						prelude + `${params} => {}`,
-						parser.root.comments,
-						parser.ts,
-						params_start
-					)
-				)
-			: { params: [] };
 
 		parser.allow_whitespace();
 		parser.eat('}', true);
@@ -411,7 +464,7 @@ function open(parser) {
 			end: -1,
 			expression: id,
 			typeParams: type_params,
-			parameters: function_expression.params,
+			parameters,
 			body: create_fragment(),
 			metadata: {
 				can_hoist: false,
@@ -436,6 +489,7 @@ function next(parser) {
 	if (block.type === 'IfBlock') {
 		if (!parser.eat('else')) e.expected_token(start, '{:else} or {:else if}');
 		if (parser.eat('if')) e.block_invalid_elseif(start);
+		if (block.alternate) e.block_duplicate_clause(start, '{:else}');
 
 		parser.allow_whitespace();
 
@@ -484,6 +538,7 @@ function next(parser) {
 
 	if (block.type === 'EachBlock') {
 		if (!parser.eat('else')) e.expected_token(start, '{:else}');
+		if (block.fallback) e.block_duplicate_clause(start, '{:else}');
 
 		parser.allow_whitespace();
 		parser.eat('}', true);
@@ -612,6 +667,33 @@ function close(parser) {
 	parser.pop();
 }
 
+/**
+ * The parser is past the parens wrapping `init`, but `init.end` is not. The parser
+ * is also past any comments after them, which are not part of the declarator.
+ * @param {Parser} parser
+ * @param {Expression} init
+ */
+function get_declarator_end(parser, init) {
+	const init_end = /** @type {number} */ (init.end);
+	const comments = parser.root.comments;
+	let end = parser.index;
+	let i = comments.length - 1;
+
+	while (end > init_end) {
+		while (i >= 0 && comments[i].end > end) i -= 1;
+
+		if (i >= 0 && comments[i].end === end && comments[i].start >= init_end) {
+			end = comments[i].start;
+		} else if (/\s/.test(parser.template[end - 1])) {
+			end -= 1;
+		} else {
+			break;
+		}
+	}
+
+	return end;
+}
+
 /** @param {Parser} parser */
 function special(parser) {
 	let start = parser.index;
@@ -687,6 +769,7 @@ function special(parser) {
 
 		const expression_start = parser.index;
 		const init = read_expression(parser);
+		const declarator_end = get_declarator_end(parser, init);
 		if (
 			init.type === 'SequenceExpression' &&
 			!parser.template.substring(expression_start, init.start).includes('(')
@@ -705,7 +788,9 @@ function special(parser) {
 			declaration: {
 				type: 'VariableDeclaration',
 				kind: 'const',
-				declarations: [{ type: 'VariableDeclarator', id, init, start: id.start, end: init.end }],
+				declarations: [
+					{ type: 'VariableDeclarator', id, init, start: id.start, end: declarator_end }
+				],
 				start: start + 2, // start at const, not at @const
 				end: parser.index - 1
 			},

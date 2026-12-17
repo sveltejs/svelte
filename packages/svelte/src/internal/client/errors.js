@@ -5,12 +5,12 @@ import { DEV } from 'esm-env';
 export *  from '../shared/errors.js';
 
 /**
- * Cannot create a `$derived(...)` with an `await` expression outside of an effect tree
+ * Can only create a `$derived(...)` with an `await` expression during component initialization or in a declaration tag
  * @returns {never}
  */
 export function async_derived_orphan() {
 	if (DEV) {
-		const error = new Error(`async_derived_orphan\nCannot create a \`$derived(...)\` with an \`await\` expression outside of an effect tree\nhttps://svelte.dev/e/async_derived_orphan`);
+		const error = new Error(`async_derived_orphan\nCan only create a \`$derived(...)\` with an \`await\` expression during component initialization or in a declaration tag\nhttps://svelte.dev/e/async_derived_orphan`);
 
 		error.name = 'Svelte error';
 
@@ -93,20 +93,37 @@ export function component_api_changed(method, component) {
 }
 
 /**
- * Attempted to instantiate %component% with `new %name%`, which is no longer valid in Svelte 5. If this component is not under your control, set the `compatibility.componentApi` compiler option to `4` to keep it working.
+ * Attempted to instantiate %component% with `new %name%`, which is no longer valid in Svelte 5. Use `mount` or `hydrate` (imported from `svelte`) instead.
  * @param {string} component
  * @param {string} name
  * @returns {never}
  */
 export function component_api_invalid_new(component, name) {
 	if (DEV) {
-		const error = new Error(`component_api_invalid_new\nAttempted to instantiate ${component} with \`new ${name}\`, which is no longer valid in Svelte 5. If this component is not under your control, set the \`compatibility.componentApi\` compiler option to \`4\` to keep it working.\nhttps://svelte.dev/e/component_api_invalid_new`);
+		const error = new Error(`component_api_invalid_new\nAttempted to instantiate ${component} with \`new ${name}\`, which is no longer valid in Svelte 5. Use \`mount\` or \`hydrate\` (imported from \`svelte\`) instead.\nhttps://svelte.dev/e/component_api_invalid_new`);
 
 		error.name = 'Svelte error';
 
 		throw error;
 	} else {
 		throw new Error(`https://svelte.dev/e/component_api_invalid_new`);
+	}
+}
+
+/**
+ * `%operation%` is not supported when rendering with a custom renderer
+ * @param {string} operation
+ * @returns {never}
+ */
+export function custom_renderer_unsupported_operation(operation) {
+	if (DEV) {
+		const error = new Error(`custom_renderer_unsupported_operation\n\`${operation}\` is not supported when rendering with a custom renderer\nhttps://svelte.dev/e/custom_renderer_unsupported_operation`);
+
+		error.name = 'Svelte error';
+
+		throw error;
+	} else {
+		throw new Error(`https://svelte.dev/e/custom_renderer_unsupported_operation`);
 	}
 }
 
@@ -144,6 +161,25 @@ export function each_key_duplicate(a, b, value) {
 		throw error;
 	} else {
 		throw new Error(`https://svelte.dev/e/each_key_duplicate`);
+	}
+}
+
+/**
+ * Keyed each block has key that is not idempotent — the key for item at index %index% was `%a%` but is now `%b%`. Keys must be the same each time for a given item
+ * @param {string} index
+ * @param {string} a
+ * @param {string} b
+ * @returns {never}
+ */
+export function each_key_volatile(index, a, b) {
+	if (DEV) {
+		const error = new Error(`each_key_volatile\nKeyed each block has key that is not idempotent — the key for item at index ${index} was \`${a}\` but is now \`${b}\`. Keys must be the same each time for a given item\nhttps://svelte.dev/e/each_key_volatile`);
+
+		error.name = 'Svelte error';
+
+		throw error;
+	} else {
+		throw new Error(`https://svelte.dev/e/each_key_volatile`);
 	}
 }
 
@@ -262,18 +298,34 @@ export function fork_discarded() {
 }
 
 /**
- * Cannot create a fork inside an effect or when state changes are pending
+ * Cannot create or commit a fork inside an effect or when state changes are pending
  * @returns {never}
  */
 export function fork_timing() {
 	if (DEV) {
-		const error = new Error(`fork_timing\nCannot create a fork inside an effect or when state changes are pending\nhttps://svelte.dev/e/fork_timing`);
+		const error = new Error(`fork_timing\nCannot create or commit a fork inside an effect or when state changes are pending\nhttps://svelte.dev/e/fork_timing`);
 
 		error.name = 'Svelte error';
 
 		throw error;
 	} else {
 		throw new Error(`https://svelte.dev/e/fork_timing`);
+	}
+}
+
+/**
+ * `getAbortSignal()` cannot be called after an `await`
+ * @returns {never}
+ */
+export function get_abort_signal_after_await() {
+	if (DEV) {
+		const error = new Error(`get_abort_signal_after_await\n\`getAbortSignal()\` cannot be called after an \`await\`\nhttps://svelte.dev/e/get_abort_signal_after_await`);
+
+		error.name = 'Svelte error';
+
+		throw error;
+	} else {
+		throw new Error(`https://svelte.dev/e/get_abort_signal_after_await`);
 	}
 }
 
@@ -327,18 +379,34 @@ export function hydration_failed() {
 }
 
 /**
- * Could not `{@render}` snippet due to the expression being `null` or `undefined`. Consider using optional chaining `{@render snippet?.()}`
+ * Svelte's DOM operations have not been initialized. This can happen if a bundler incorrectly removes side-effect-only imports. Check the `sideEffects` setting in your package.json
  * @returns {never}
  */
-export function invalid_snippet() {
+export function invalid_bundler_config() {
 	if (DEV) {
-		const error = new Error(`invalid_snippet\nCould not \`{@render}\` snippet due to the expression being \`null\` or \`undefined\`. Consider using optional chaining \`{@render snippet?.()}\`\nhttps://svelte.dev/e/invalid_snippet`);
+		const error = new Error(`invalid_bundler_config\nSvelte's DOM operations have not been initialized. This can happen if a bundler incorrectly removes side-effect-only imports. Check the \`sideEffects\` setting in your package.json\nhttps://svelte.dev/e/invalid_bundler_config`);
 
 		error.name = 'Svelte error';
 
 		throw error;
 	} else {
-		throw new Error(`https://svelte.dev/e/invalid_snippet`);
+		throw new Error(`https://svelte.dev/e/invalid_bundler_config`);
+	}
+}
+
+/**
+ * `createRawSnippet` cannot be used with a custom renderer
+ * @returns {never}
+ */
+export function invalid_snippet_in_custom_renderer() {
+	if (DEV) {
+		const error = new Error(`invalid_snippet_in_custom_renderer\n\`createRawSnippet\` cannot be used with a custom renderer\nhttps://svelte.dev/e/invalid_snippet_in_custom_renderer`);
+
+		error.name = 'Svelte error';
+
+		throw error;
+	} else {
+		throw new Error(`https://svelte.dev/e/invalid_snippet_in_custom_renderer`);
 	}
 }
 
@@ -394,6 +462,24 @@ export function props_rest_readonly(property) {
 }
 
 /**
+ * Cannot render content belonging to %guest% inside %host%. A custom renderer must define `embed` or `host` to be combined with another renderer
+ * @param {string} guest
+ * @param {string} host
+ * @returns {never}
+ */
+export function renderer_cannot_cross(guest, host) {
+	if (DEV) {
+		const error = new Error(`renderer_cannot_cross\nCannot render content belonging to ${guest} inside ${host}. A custom renderer must define \`embed\` or \`host\` to be combined with another renderer\nhttps://svelte.dev/e/renderer_cannot_cross`);
+
+		error.name = 'Svelte error';
+
+		throw error;
+	} else {
+		throw new Error(`https://svelte.dev/e/renderer_cannot_cross`);
+	}
+}
+
+/**
  * The `%rune%` rune is only available inside `.svelte` and `.svelte.js/ts` files
  * @param {string} rune
  * @returns {never}
@@ -411,18 +497,18 @@ export function rune_outside_svelte(rune) {
 }
 
 /**
- * `setContext` must be called when a component first initializes, not in a subsequent effect or after an `await` expression
+ * A snippet created in a component that was compiled without `experimental.customRenderer` cannot be rendered by a custom renderer
  * @returns {never}
  */
-export function set_context_after_init() {
+export function snippet_renderer_mismatch() {
 	if (DEV) {
-		const error = new Error(`set_context_after_init\n\`setContext\` must be called when a component first initializes, not in a subsequent effect or after an \`await\` expression\nhttps://svelte.dev/e/set_context_after_init`);
+		const error = new Error(`snippet_renderer_mismatch\nA snippet created in a component that was compiled without \`experimental.customRenderer\` cannot be rendered by a custom renderer\nhttps://svelte.dev/e/snippet_renderer_mismatch`);
 
 		error.name = 'Svelte error';
 
 		throw error;
 	} else {
-		throw new Error(`https://svelte.dev/e/set_context_after_init`);
+		throw new Error(`https://svelte.dev/e/snippet_renderer_mismatch`);
 	}
 }
 

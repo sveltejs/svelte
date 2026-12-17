@@ -1,5 +1,6 @@
 import { hydrating, reset, set_hydrate_node, set_hydrating } from '../hydration.js';
 import { create_comment, create_element } from '../operations.js';
+import { create_trusted_html } from '../reconciler.js';
 import { attach } from './attachments.js';
 
 /** @type {boolean | null} */
@@ -14,7 +15,7 @@ let supported = null;
 function is_supported() {
 	if (supported === null) {
 		var select = create_element('select');
-		select.innerHTML = '<option><span>t</span></option>';
+		select.innerHTML = create_trusted_html('<option><span>t</span></option>');
 		supported = /** @type {Element} */ (select.firstChild)?.firstChild?.nodeType === 1;
 	}
 
@@ -50,7 +51,7 @@ export function selectedcontent(element, update_element) {
 
 			if (selected) {
 				// replace the `<selectedcontent>` with a clone
-				element.replaceWith((element = /** @type {HTMLElement} */ (element.cloneNode(true))));
+				element.replaceWith((element = element.ownerDocument.importNode(element, true)));
 				update_element(element);
 			}
 		});

@@ -2,10 +2,14 @@
 /** @import { AST } from '#compiler' */
 /** @import { ComponentClientTransformState, ComponentContext } from '../types' */
 import * as b from '#compiler/builders';
-import { TEMPLATE_FRAGMENT, TEMPLATE_USE_IMPORT_NODE } from '../../../../../constants.js';
+import { TEMPLATE_FRAGMENT } from '../../../../../constants.js';
 import { clean_nodes, infer_namespace } from '../../utils.js';
-import { transform_template } from '../transform-template/index.js';
+import {
+	build_hydration_locations_statement,
+	transform_template
+} from '../transform-template/index.js';
 import { Template } from '../transform-template/template.js';
+import { add_state_transformers } from './shared/declarations.js';
 import { process_children } from './shared/fragment.js';
 import { build_render_statement, Memoizer } from './shared/utils.js';
 
@@ -52,7 +56,6 @@ export function Fragment(node, context) {
 			(trimmed[0].type === 'IfBlock' &&
 				trimmed[0].elseif &&
 				/** @type {AST.IfBlock} */ (parent).metadata.flattened?.includes(trimmed[0])));
-	const template_name = context.state.scope.root.unique('root'); // TODO infer name from parent
 
 	/** @type {Statement[]} */
 	const body = [];
@@ -60,9 +63,13 @@ export function Fragment(node, context) {
 	/** @type {Statement | undefined} */
 	let close = undefined;
 
+	/** @type {Statement | undefined} */
+	let hydrate_locations = undefined;
+
 	/** @type {ComponentClientTransformState} */
 	const state = {
 		...context.state,
+		is_standalone,
 		init: [],
 		snippets: [],
 		consts: [],
@@ -79,6 +86,12 @@ export function Fragment(node, context) {
 		async_consts: undefined
 	};
 
+	// a hoisted node such as `<svelte:head>` is visited before a declaration tag
+	// that follows it, and reads what the tag declares, so register its transformers first
+	if (hoisted.some((node) => node.type === 'DeclarationTag')) {
+		add_state_transformers({ ...context, state });
+	}
+
 	for (const node of hoisted) {
 		context.visit(node, state);
 	}
@@ -93,11 +106,9 @@ export function Fragment(node, context) {
 			node: id
 		});
 
-		let flags = state.template.needs_import_node ? TEMPLATE_USE_IMPORT_NODE : undefined;
+		const template_name = transform_template(state, 'root');
 
-		const template = transform_template(state, namespace, flags);
-		state.hoisted.push(b.var(template_name, template));
-
+		hydrate_locations = build_hydration_locations_statement(state, template_name, id);
 		state.init.unshift(b.var(id, b.call(template_name)));
 		close = b.stmt(b.call('$.append', b.id('$$anchor'), id));
 	} else if (is_single_child_not_needing_template) {
@@ -128,7 +139,7 @@ export function Fragment(node, context) {
 			// no need to create a template, we can just use the existing block's anchor
 			process_children(trimmed, () => b.id('$$anchor'), false, {
 				...context,
-				state: { ...state, is_standalone }
+				state
 			});
 		} else {
 			/** @type {(is_text: boolean) => Expression} */
@@ -136,21 +147,10 @@ export function Fragment(node, context) {
 
 			process_children(trimmed, expression, false, { ...context, state });
 
-			let flags = TEMPLATE_FRAGMENT;
+			const template_name = transform_template(state, 'root', TEMPLATE_FRAGMENT);
 
-			if (state.template.needs_import_node) {
-				flags |= TEMPLATE_USE_IMPORT_NODE;
-			}
-
-			if (state.template.nodes.length === 1 && state.template.nodes[0].type === 'comment') {
-				// special case — we can use `$.comment` instead of creating a unique template
-				state.init.unshift(b.var(id, b.call('$.comment')));
-			} else {
-				const template = transform_template(state, namespace, flags);
-				state.hoisted.push(b.var(template_name, template));
-
-				state.init.unshift(b.var(id, b.call(template_name)));
-			}
+			hydrate_locations = build_hydration_locations_statement(state, template_name, id);
+			state.init.unshift(b.var(id, b.call(template_name)));
 
 			close = b.stmt(b.call('$.append', b.id('$$anchor'), id));
 		}
@@ -174,6 +174,10 @@ export function Fragment(node, context) {
 	}
 
 	body.push(...state.after_update);
+
+	if (hydrate_locations !== undefined) {
+		body.push(hydrate_locations);
+	}
 
 	if (close !== undefined) {
 		// It's important that close is the last statement in the block, as any previous statements

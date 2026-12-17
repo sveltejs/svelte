@@ -30,6 +30,12 @@ const visitors = {
 		delete n.readonly;
 		delete n.definite;
 		delete n.override;
+
+		// `optional` is reused by JS optional chaining (`a?.b`, `a?.()`), so only
+		// strip the TypeScript optional marker (`x?: T`, `m?(): T`, `x?: T` fields)
+		if (n.type !== 'MemberExpression' && n.type !== 'CallExpression') {
+			delete n.optional;
+		}
 	},
 	Decorator(node) {
 		e.typescript_invalid_feature(node, 'decorators (related TSC proposal is not stage 4 yet)');
@@ -121,10 +127,13 @@ const visitors = {
 	ClassBody(node, context) {
 		const body = [];
 		for (const _child of node.body) {
+			// Visit before stripping type-only members so we still report unsupported decorators
 			const child = context.visit(_child);
-			if (child.type !== 'PropertyDefinition' || !child.declare) {
-				body.push(child);
-			}
+			if (child.type === 'TSIndexSignature') continue;
+			if (child.type === 'PropertyDefinition' && (child.declare || child.abstract)) continue;
+			if (child.type === 'MethodDefinition' && child.value.type === 'TSDeclareMethod') continue;
+
+			body.push(child);
 		}
 		return {
 			...node,
@@ -138,17 +147,13 @@ const visitors = {
 		delete node.abstract;
 		delete node.implements;
 		delete node.superTypeArguments;
+		delete node.superTypeParameters;
 		return context.next();
 	},
 	ClassExpression(node, context) {
 		delete node.implements;
 		delete node.superTypeArguments;
-		return context.next();
-	},
-	MethodDefinition(node, context) {
-		if (node.abstract) {
-			return b.empty;
-		}
+		delete node.superTypeParameters;
 		return context.next();
 	},
 	VariableDeclaration(node, context) {

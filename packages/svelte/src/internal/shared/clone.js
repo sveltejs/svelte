@@ -1,7 +1,7 @@
 /** @import { Snapshot } from './types' */
 import { DEV } from 'esm-env';
 import * as w from './warnings.js';
-import { get_prototype_of, is_array, object_prototype } from './utils.js';
+import { define_property, get_prototype_of, is_array, object_prototype } from './utils.js';
 
 /**
  * In dev, we keep track of which properties could not be cloned. In prod
@@ -89,22 +89,30 @@ function clone(value, cloned, path, paths, original = null, no_tojson = false) {
 				cloned.set(original, copy);
 			}
 
-			for (var key in value) {
-				copy[key] = clone(
-					// @ts-expect-error
-					value[key],
-					cloned,
-					DEV ? `${path}.${key}` : path,
-					paths,
-					null,
-					no_tojson
-				);
+			for (var key of Object.keys(value)) {
+				// Define an own data property so `__proto__` cannot invoke an inherited setter.
+				define_property(copy, key, {
+					value: clone(
+						// @ts-expect-error
+						value[key],
+						cloned,
+						DEV ? `${path}.${key}` : path,
+						paths,
+						null,
+						no_tojson
+					),
+					writable: true,
+					enumerable: true,
+					configurable: true
+				});
 			}
 
 			return copy;
 		}
 
 		if (value instanceof Date) {
+			// Ensure SvelteDate snapshots are tracked
+			value.getTime();
 			return /** @type {Snapshot<T>} */ (structuredClone(value));
 		}
 

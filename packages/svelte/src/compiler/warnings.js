@@ -85,6 +85,7 @@ export const codes = [
 	'legacy_code',
 	'unknown_code',
 	'options_deprecated_accessors',
+	'options_deprecated_component_api',
 	'options_deprecated_immutable',
 	'options_missing_custom_element',
 	'options_removed_enable_sourcemap',
@@ -102,13 +103,16 @@ export const codes = [
 	'state_referenced_locally',
 	'store_rune_conflict',
 	'css_unused_selector',
+	'action_deprecated',
 	'attribute_avoid_is',
 	'attribute_global_event_reference',
 	'attribute_illegal_colon',
 	'attribute_invalid_property_name',
 	'attribute_quoted',
+	'await_block_deprecated',
 	'bind_invalid_each_rest',
 	'block_empty',
+	'class_directive_deprecated',
 	'component_name_lowercase',
 	'element_implicitly_closed',
 	'element_invalid_self_closing_tag',
@@ -166,11 +170,12 @@ export function a11y_autofocus(node) {
 }
 
 /**
- * Visible, non-interactive elements with a click event must be accompanied by a keyboard event handler. Consider whether an interactive element such as `<button type="button">` or `<a>` might be more appropriate
+ * Visible, non-interactive element `<%element%>` with a click event must be accompanied by a keyboard event handler. Consider whether an interactive element such as `<button type="button">` or `<a>` might be more appropriate
  * @param {null | NodeLike} node
+ * @param {string} element
  */
-export function a11y_click_events_have_key_events(node) {
-	w(node, 'a11y_click_events_have_key_events', `Visible, non-interactive elements with a click event must be accompanied by a keyboard event handler. Consider whether an interactive element such as \`<button type="button">\` or \`<a>\` might be more appropriate\nhttps://svelte.dev/e/a11y_click_events_have_key_events`);
+export function a11y_click_events_have_key_events(node, element) {
+	w(node, 'a11y_click_events_have_key_events', `Visible, non-interactive element \`<${element}>\` with a click event must be accompanied by a keyboard event handler. Consider whether an interactive element such as \`<button type="button">\` or \`<a>\` might be more appropriate\nhttps://svelte.dev/e/a11y_click_events_have_key_events`);
 }
 
 /**
@@ -547,6 +552,14 @@ export function options_deprecated_accessors(node) {
 }
 
 /**
+ * The `compatibility.componentApi` option has been deprecated. Remove it once you have migrated to `mount`, `hydrate` or `render`
+ * @param {null | NodeLike} node
+ */
+export function options_deprecated_component_api(node) {
+	w(node, 'options_deprecated_component_api', `The \`compatibility.componentApi\` option has been deprecated. Remove it once you have migrated to \`mount\`, \`hydrate\` or \`render\`\nhttps://svelte.dev/e/options_deprecated_component_api`);
+}
+
+/**
  * The `immutable` option has been deprecated. It will have no effect in runes mode
  * @param {null | NodeLike} node
  */
@@ -689,6 +702,14 @@ export function css_unused_selector(node, name) {
 }
 
 /**
+ * Actions (`use:`) are deprecated. Use attachments (`{@attach ...}`) instead
+ * @param {null | NodeLike} node
+ */
+export function action_deprecated(node) {
+	w(node, 'action_deprecated', `Actions (\`use:\`) are deprecated. Use attachments (\`{@attach ...}\`) instead\nhttps://svelte.dev/e/action_deprecated`);
+}
+
+/**
  * The "is" attribute is not supported cross-browser and should be avoided
  * @param {null | NodeLike} node
  */
@@ -732,6 +753,14 @@ export function attribute_quoted(node) {
 }
 
 /**
+ * `{#await ...}` blocks are deprecated when `experimental.async` is enabled. Use `await` expressions instead
+ * @param {null | NodeLike} node
+ */
+export function await_block_deprecated(node) {
+	w(node, 'await_block_deprecated', `\`{#await ...}\` blocks are deprecated when \`experimental.async\` is enabled. Use \`await\` expressions instead\nhttps://svelte.dev/e/await_block_deprecated`);
+}
+
+/**
  * The rest operator (...) will create a new object and binding '%name%' with the original object will not work
  * @param {null | NodeLike} node
  * @param {string} name
@@ -746,6 +775,14 @@ export function bind_invalid_each_rest(node, name) {
  */
 export function block_empty(node) {
 	w(node, 'block_empty', `Empty block\nhttps://svelte.dev/e/block_empty`);
+}
+
+/**
+ * `class:` directives are deprecated. Use a `class` attribute with an object or array instead
+ * @param {null | NodeLike} node
+ */
+export function class_directive_deprecated(node) {
+	w(node, 'class_directive_deprecated', `\`class:\` directives are deprecated. Use a \`class\` attribute with an object or array instead\nhttps://svelte.dev/e/class_directive_deprecated`);
 }
 
 /**
@@ -803,11 +840,11 @@ export function script_context_deprecated(node) {
 }
 
 /**
- * Unrecognized attribute — should be one of `generics`, `lang` or `module`. If this exists for a preprocessor, ensure that the preprocessor removes it
+ * Unrecognised attribute — should be one of `generics`, `lang` or `module`. If this exists for a preprocessor, ensure that the preprocessor removes it
  * @param {null | NodeLike} node
  */
 export function script_unknown_attribute(node) {
-	w(node, 'script_unknown_attribute', `Unrecognized attribute — should be one of \`generics\`, \`lang\` or \`module\`. If this exists for a preprocessor, ensure that the preprocessor removes it\nhttps://svelte.dev/e/script_unknown_attribute`);
+	w(node, 'script_unknown_attribute', `Unrecognised attribute — should be one of \`generics\`, \`lang\` or \`module\`. If this exists for a preprocessor, ensure that the preprocessor removes it\nhttps://svelte.dev/e/script_unknown_attribute`);
 }
 
 /**

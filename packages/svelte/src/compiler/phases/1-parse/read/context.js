@@ -1,8 +1,6 @@
 /** @import { Pattern } from 'estree' */
 /** @import { Parser } from '../index.js' */
-import { match_bracket } from '../utils/bracket.js';
-import { parse_expression_at } from '../acorn.js';
-import { regex_not_newline_characters } from '../../patterns.js';
+import { parse_pattern_at, parse_type_annotation_at } from '../acorn.js';
 import * as e from '../../../errors.js';
 
 /**
@@ -10,9 +8,6 @@ import * as e from '../../../errors.js';
  * @returns {Pattern}
  */
 export default function read_pattern(parser) {
-	const start = parser.index;
-	let i = parser.index;
-
 	const id = parser.read_identifier();
 
 	if (id.name !== '') {
@@ -24,49 +19,20 @@ export default function read_pattern(parser) {
 		};
 	}
 
-	const char = parser.template[i];
-
-	if (char !== '{' && char !== '[') {
-		e.expected_pattern(i);
+	if (!parser.match('{') && !parser.match('[')) {
+		e.expected_pattern(parser.index);
 	}
 
-	i = match_bracket(parser, start);
-	parser.index = i;
+	/** @type {any} */
+	const pattern = parse_pattern_at(parser, parser.index);
+	parser.index = pattern.end;
 
-	const pattern_string = parser.template.slice(start, i);
-
-	try {
-		// the length of the `space_with_newline` has to be start - 1
-		// because we added a `(` in front of the pattern_string,
-		// which shifted the entire string to right by 1
-		// so we offset it by removing 1 character in the `space_with_newline`
-		// to achieve that, we remove the 1st space encountered,
-		// so it will not affect the `column` of the node
-		let space_with_newline = parser.template
-			.slice(0, start)
-			.replace(regex_not_newline_characters, ' ');
-		const first_space = space_with_newline.indexOf(' ');
-		space_with_newline =
-			space_with_newline.slice(0, first_space) + space_with_newline.slice(first_space + 1);
-
-		const expression = /** @type {any} */ (
-			parse_expression_at(
-				`${space_with_newline}(${pattern_string} = 1)`,
-				parser.root.comments,
-				parser.ts,
-				start - 1
-			)
-		).left;
-
-		expression.typeAnnotation = read_type_annotation(parser);
-		if (expression.typeAnnotation) {
-			expression.end = expression.typeAnnotation.end;
-		}
-
-		return expression;
-	} catch (error) {
-		parser.acorn_error(error);
+	pattern.typeAnnotation = read_type_annotation(parser);
+	if (pattern.typeAnnotation) {
+		pattern.end = pattern.typeAnnotation.end;
 	}
+
+	return pattern;
 }
 
 /**
@@ -77,40 +43,13 @@ function read_type_annotation(parser) {
 	const start = parser.index;
 	parser.allow_whitespace();
 
-	if (!parser.eat(':')) {
+	if (!parser.ts || !parser.match(':')) {
 		parser.index = start;
 		return undefined;
 	}
 
-	// we need to trick Acorn into parsing the type annotation
-	const insert = '_ as ';
-	let a = parser.index - insert.length;
-	const template =
-		parser.template.slice(0, a).replace(/[^\n]/g, ' ') +
-		insert +
-		// If this is a type annotation for a function parameter, Acorn-TS will treat subsequent
-		// parameters as part of a sequence expression instead, and will then error on optional
-		// parameters (`?:`). Therefore replace that sequence with something that will not error.
-		parser.template.slice(parser.index).replace(/\?\s*:/g, ':');
-	let expression = parse_expression_at(template, parser.root.comments, parser.ts, a);
+	const { end, typeAnnotation } = parse_type_annotation_at(parser, parser.index);
+	parser.index = end;
 
-	// `foo: bar = baz` gets mangled — fix it
-	if (expression.type === 'AssignmentExpression') {
-		let b = expression.right.start;
-		while (template[b] !== '=') b -= 1;
-		expression = parse_expression_at(template.slice(0, b), parser.root.comments, parser.ts, a);
-	}
-
-	// `array as item: string, index` becomes `string, index`, which is mistaken as a sequence expression - fix that
-	if (expression.type === 'SequenceExpression') {
-		expression = expression.expressions[0];
-	}
-
-	parser.index = /** @type {number} */ (expression.end);
-	return {
-		type: 'TSTypeAnnotation',
-		start,
-		end: parser.index,
-		typeAnnotation: /** @type {any} */ (expression).typeAnnotation
-	};
+	return { type: 'TSTypeAnnotation', start, end, typeAnnotation };
 }

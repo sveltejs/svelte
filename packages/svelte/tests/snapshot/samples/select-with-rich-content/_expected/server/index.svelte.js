@@ -57,13 +57,13 @@ export default function Select_with_rich_content($$renderer) {
 	$$renderer.push(`<!--]--></select> <select>`);
 
 	if (show) {
-		$$renderer.push('<!--[-->');
+		$$renderer.push('<!--[0-->');
 
 		$$renderer.option({}, ($$renderer) => {
 			$$renderer.push(`Visible`);
 		});
 	} else {
-		$$renderer.push('<!--[!-->');
+		$$renderer.push('<!--[-1-->');
 	}
 
 	$$renderer.push(`<!--]--></select> <select><!---->`);
@@ -76,7 +76,7 @@ export default function Select_with_rich_content($$renderer) {
 
 	$$renderer.push(`<!----></select>  <select>`);
 	opt($$renderer);
-	$$renderer.push(`<!----><!></select> <select><!--[-->`);
+	$$renderer.push(`<!----><!----></select> <select><!--[-->`);
 
 	const each_array_1 = $.ensure_array_like(items);
 
@@ -148,8 +148,7 @@ export default function Select_with_rich_content($$renderer) {
 	$$renderer.push(`<!--]--></select> <select>`);
 
 	if (show) {
-		$$renderer.push('<!--[-->');
-		$$renderer.push(`<!--[-->`);
+		$$renderer.push(`<!--[0--><!--[-->`);
 
 		const each_array_4 = $.ensure_array_like(items);
 
@@ -161,10 +160,11 @@ export default function Select_with_rich_content($$renderer) {
 
 		$$renderer.push(`<!--]-->`);
 	} else {
-		$$renderer.push('<!--[!-->');
+		$$renderer.push('<!--[-1-->');
 	}
 
-	$$renderer.push(`<!--]--></select> <select><!--[-->`);
+	$$renderer.push(`<!--]--></select> <select>`);
+	$$renderer.push(`<!--[-->`);
 
 	{
 		$$renderer.option({}, ($$renderer) => {
@@ -172,7 +172,9 @@ export default function Select_with_rich_content($$renderer) {
 		});
 	}
 
-	$$renderer.push(`<!--]--></select> <select><!--[-->`);
+	$$renderer.push(`<!--]-->`);
+	$$renderer.push(`</select> <select>`);
+	$$renderer.push(`<!--[-->`);
 
 	{
 		$$renderer.option(
@@ -188,15 +190,16 @@ export default function Select_with_rich_content($$renderer) {
 		);
 	}
 
-	$$renderer.push(`<!--]--></select> <select>`);
+	$$renderer.push(`<!--]-->`);
+	$$renderer.push(`</select> <select>`);
 	Option($$renderer, {});
-	$$renderer.push(`<!----><!></select>  <select>`);
+	$$renderer.push(`<!----><!----></select>  <select>`);
 	option_snippet($$renderer);
-	$$renderer.push(`<!----><!></select> <select>${$.html(html)}<!></select> <select><optgroup label="Group">`);
+	$$renderer.push(`<!----><!----></select> <select>${$.html(html)}<!----></select> <select><optgroup label="Group">`);
 	Option($$renderer, {});
-	$$renderer.push(`<!----><!></optgroup></select>  <select><optgroup label="Group">`);
+	$$renderer.push(`<!----><!----></optgroup></select>  <select><optgroup label="Group">`);
 	option_snippet2($$renderer);
-	$$renderer.push(`<!----><!></optgroup></select> <select>`);
+	$$renderer.push(`<!----><!----></optgroup></select> <select>`);
 
 	$$renderer.option(
 		{},
@@ -220,14 +223,14 @@ export default function Select_with_rich_content($$renderer) {
 		Option($$renderer, {});
 	}
 
-	$$renderer.push(`<!--]--><!></select>  <select>`);
+	$$renderer.push(`<!--]--><!----></select>  <select>`);
 
 	if (show) {
-		$$renderer.push('<!--[-->');
+		$$renderer.push('<!--[0-->');
 		conditional_option($$renderer);
 	} else {
-		$$renderer.push('<!--[!-->');
+		$$renderer.push('<!--[-1-->');
 	}
 
-	$$renderer.push(`<!--]--><!></select>`);
+	$$renderer.push(`<!--]--><!----></select>`);
 }
