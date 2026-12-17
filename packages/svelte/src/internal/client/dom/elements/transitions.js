@@ -239,6 +239,12 @@ export function transition(flags, element, get_fn, get_params) {
 	/** @type {Animation | undefined} */
 	var outro;
 
+	/**
+	 * The callback of the outro that is running, which tells the effect being paused that it finished
+	 * @type {(() => void) | undefined}
+	 */
+	var outro_callback;
+
 	function get_options() {
 		return without_reactive_context(() => {
 			// If a transition is still ongoing, we use the existing options rather than generating
@@ -256,6 +262,7 @@ export function transition(flags, element, get_fn, get_params) {
 		in() {
 			intro_pending = false;
 			element.inert = inert;
+			outro_callback = undefined;
 
 			if (!is_intro) {
 				outro?.abort();
@@ -296,6 +303,7 @@ export function transition(flags, element, get_fn, get_params) {
 			}
 
 			element.inert = true;
+			outro_callback = fn;
 
 			try {
 				outro = animate(
@@ -307,11 +315,14 @@ export function transition(flags, element, get_fn, get_params) {
 						dispatch_event(element, 'outrostart');
 					},
 					() => {
+						outro_callback = undefined;
 						dispatch_event(element, 'outroend');
 						fn?.();
 					}
 				);
 			} catch (error) {
+				outro_callback = undefined;
+
 				// outros run outside the effect that owns them, so report the error to its
 				// boundary ourselves, and let the element go as if it had no outro
 				try {
@@ -324,6 +335,15 @@ export function transition(flags, element, get_fn, get_params) {
 		stop: () => {
 			intro?.abort();
 			outro?.abort();
+
+			// An outro cut short because its element is destroyed still counts as finished, so that
+			// an effect being paused around it can go. That only matters when something inside the
+			// paused effect is destroyed, such as a boundary that fails while its branch leaves.
+			// Wait until the destruction is over, so that it isn't interrupted by another one
+			if (outro_callback !== undefined) {
+				queue_micro_task(outro_callback);
+				outro_callback = undefined;
+			}
 		}
 	};
 
