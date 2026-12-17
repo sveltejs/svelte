@@ -119,7 +119,8 @@ describe('motion', () => {
 			let frame: ((time: number) => void) | null = null;
 			svelte_raf.tick = (callback: (time: number) => void) => (frame = callback);
 			const run_frame = (time: number) => {
-				const callback = frame!;
+				const callback = frame;
+				assert.ok(callback, 'no frame was scheduled');
 				frame = null;
 				raf.time = time;
 				callback(time);
