@@ -1,5 +1,7 @@
 <script lang="ts">
 	let show = $state(true);
+	let show_nested = $state(true);
+	let show_unguarded = $state(true);
 	let rows = $state([1, 2, 3]);
 
 	function out_fails(node: Element): never {
@@ -12,6 +14,8 @@
 </script>
 
 <button onclick={() => (show = false)}>hide</button>
+<button onclick={() => (show_nested = false)}>hide nested</button>
+<button onclick={() => (show_unguarded = false)}>hide unguarded</button>
 <button onclick={() => rows.reverse()}>reverse</button>
 
 <output>
@@ -22,6 +26,24 @@
 			<p>{(error as Error).message}</p>
 		{/snippet}
 	</svelte:boundary>
+</output>
+
+<output>
+	{#if show_nested}
+		<div>
+			<svelte:boundary>
+				<p out:out_fails|global>shown</p>
+
+				{#snippet failed(error)}
+					<p>{(error as Error).message}</p>
+				{/snippet}
+			</svelte:boundary>
+		</div>
+	{/if}
+</output>
+
+<output>
+	{#if show_unguarded}<p out:out_fails>shown</p>{/if}
 </output>
 
 <output>

@@ -4,11 +4,19 @@ import { test } from '../../test';
 export default test({
 	mode: ['client'],
 	async test({ assert, target }) {
-		const [hide, reverse] = target.querySelectorAll('button');
-		const [outro, animation] = target.querySelectorAll('output');
+		const [hide, hide_nested, hide_unguarded, reverse] = target.querySelectorAll('button');
+		const [outro, nested, unguarded, animation] = target.querySelectorAll('output');
 
 		flushSync(() => hide.click());
 		assert.htmlEqual(outro.innerHTML, '<p>out failed</p>');
+
+		// the boundary leaves along with the branch, so neither may stay behind
+		flushSync(() => hide_nested.click());
+		assert.htmlEqual(nested.innerHTML, '');
+
+		// without a boundary the error is thrown, but the element still goes
+		assert.throws(() => flushSync(() => hide_unguarded.click()), 'out failed');
+		assert.htmlEqual(unguarded.innerHTML, '');
 
 		for (const div of animation.querySelectorAll('div')) {
 			// @ts-expect-error
