@@ -48,6 +48,9 @@ export function build_element_attributes(node, context, transform, tag) {
 	/** @type {Expression | null} */
 	let content = null;
 
+	/** @type {Expression | undefined} */
+	let bound_value;
+
 	let has_spread = node.attributes.some(
 		(attribute) =>
 			attribute.type === 'SpreadAttribute' ||
@@ -148,9 +151,11 @@ export function build_element_attributes(node, context, transform, tag) {
 			if (attribute.name === 'innerHTML') {
 				// innerHTML is the only binding we don't escape
 				content = expression;
+			} else if (attribute.name === 'value' && node.name === 'textarea' && has_spread) {
+				bound_value = expression;
 			} else if (
 				is_content_editable_binding(attribute.name) ||
-				(attribute.name === 'value' && node.name === 'textarea' && !has_spread)
+				(attribute.name === 'value' && node.name === 'textarea')
 			) {
 				content = b.call('$.escape', expression);
 			} else if (attribute.name === 'group' && attribute.expression.type !== 'SequenceExpression') {
@@ -220,7 +225,8 @@ export function build_element_attributes(node, context, transform, tag) {
 				class_directives,
 				context,
 				transform,
-				tag
+				tag,
+				bound_value
 			) ?? content;
 	} else {
 		const css_hash = node.metadata.scoped ? context.state.analysis.css.hash : null;
@@ -374,6 +380,7 @@ export function build_spread_object(element, attributes, context, transform) {
  * @param {ComponentContext} context
  * @param {(expression: Expression, metadata: ExpressionMetadata) => Expression} transform
  * @param {Expression} [tag]
+ * @param {Expression} [bound_value]
  */
 function build_element_spread_attributes(
 	element,
@@ -382,7 +389,8 @@ function build_element_spread_attributes(
 	class_directives,
 	context,
 	transform,
-	tag
+	tag,
+	bound_value
 ) {
 	const [object, css_hash, classes, styles, flags] = prepare_element_spread(
 		element,
@@ -400,7 +408,12 @@ function build_element_spread_attributes(
 		// Both the attributes and the content need the spread. Evaluate it only once.
 		attrs = b.id(context.state.scope.generate('$$attributes'));
 		content = b.id(context.state.scope.generate('$$content'));
-		const value = b.call('$.textarea_value', attrs, element.fragment.nodes.length > 0 && b.true);
+		const value = b.call(
+			'$.textarea_value',
+			attrs,
+			element.fragment.nodes.length > 0 && b.true,
+			bound_value
+		);
 
 		context.state.template.push(
 			b.const(attrs, object),

@@ -191,9 +191,10 @@ export function attributes(attrs, css_hash, classes, styles, flags = 0, tag) {
  * Extract a textarea's content from a fresh spread object before serializing its attributes.
  * @param {Record<string, unknown>} attrs
  * @param {boolean} [has_children]
+ * @param {unknown} [bound_value] takes precedence over a `value` from the spread, regardless of order
  * @returns {string | null}
  */
-export function textarea_value(attrs, has_children = false) {
+export function textarea_value(attrs, has_children = false, bound_value) {
 	let value;
 	let default_value;
 
@@ -208,7 +209,7 @@ export function textarea_value(attrs, has_children = false) {
 		}
 	}
 
-	value ??= has_children ? null : default_value;
+	value = bound_value ?? value ?? (has_children ? null : default_value);
 	if (value == null || typeof value === 'function') return null;
 
 	const content = escape_html(value);
