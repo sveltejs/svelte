@@ -1,10 +1,12 @@
 /** @import { ComponentType, SvelteComponent, Component } from 'svelte' */
 /** @import { Csp, RenderOutput } from '../../server/public.js' */
 /** @import { Store } from '#shared' */
+/** @import { SSRState } from './renderer.js' */
 export { FILENAME, HMR } from '../../constants.js';
 import { attr, clsx, to_class, to_style } from '../shared/attributes.js';
 import { is_promise, noop } from '../shared/utils.js';
 import { subscribe_to_store } from '../../store/utils.js';
+import { get as get_store } from '../../store/shared/index.js';
 import {
 	UNINITIALIZED,
 	ELEMENT_PRESERVE_ATTRIBUTE_CASE,
@@ -240,9 +242,18 @@ export function attr_style(value, directives) {
 	return result ? ` style="${escape_html(result, true)}"` : '';
 }
 
+const STORE_OWNER = Symbol('store owner');
+
+/** @param {Renderer} renderer */
+export function setup_stores(renderer) {
+	// Capture ownership before any await. A discarded helper can resume while
+	// another render is active, even when renders are serialized (WebContainers).
+	if (renderer.global.mode === 'async') return { [STORE_OWNER]: renderer.global };
+}
+
 /**
  * @template V
- * @param {Record<string, [any, any, any]>} store_values
+ * @param {Record<string, [any, any, any]> & { [STORE_OWNER]?: SSRState }} store_values
  * @param {string} store_name
  * @param {Store<V> | null | undefined} store
  * @returns {V}
@@ -258,13 +269,28 @@ export function store_get(store_values, store_name, store) {
 		return store_values[store_name][2];
 	}
 
+	const state = store_values[STORE_OWNER] ?? ssr_context?.r?.global;
+	if (!state || state.aborted || state.store_cleanup === null) {
+		return store == null ? /** @type {V} */ (undefined) : get_store(store);
+	}
+
 	store_values[store_name]?.[1](); // if store was switched, unsubscribe from old store
 	store_values[store_name] = [store, null, undefined];
 	const unsub = subscribe_to_store(
 		store,
 		/** @param {any} v */ (v) => (store_values[store_name][2] = v)
 	);
-	store_values[store_name][1] = unsub;
+	if (state.mode === 'async') {
+		// The component's inline unsubscribe_stores may already have run.
+		const cleanup = (state.store_cleanup ??= new Set());
+		const stop = () => {
+			if (cleanup.delete(stop)) unsub();
+		};
+		cleanup.add(stop);
+		store_values[store_name][1] = stop;
+	} else {
+		store_values[store_name][1] = unsub;
+	}
 	return store_values[store_name][2];
 }
 

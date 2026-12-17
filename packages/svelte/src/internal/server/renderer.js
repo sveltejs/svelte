@@ -13,7 +13,7 @@ import { attributes } from './index.js';
 import { get_render_context, with_render_context, init_render_context } from './render-context.js';
 import { sha256 } from './crypto.js';
 import * as devalue from 'devalue';
-import { has_own_property, is_array, noop, push_array } from '../shared/utils.js';
+import { has_own_property, is_array, noop } from '../shared/utils.js';
 import { escape_html } from '../../escaping.js';
 
 /** @typedef {'head' | 'body'} RendererType */
@@ -121,8 +121,9 @@ export class Renderer {
 	#out = [];
 
 	/**
-	 * Children replaced by a failed snippet still need to be visited for `onDestroy`.
-	 * @type {RendererItem[] | undefined}
+	 * A subtree replaced by a failed snippet or serialized option body. It still
+	 * needs teardown, but its promises must not block collection of the replacement.
+	 * @type {Renderer | undefined}
 	 */
 	#discarded;
 
@@ -166,6 +167,15 @@ export class Renderer {
 	 * @type {Promise<void> | undefined}
 	 */
 	promise = undefined;
+
+	/** @type {Promise<void> | undefined} */
+	#block;
+
+	// A renderer can run more than one set of thunks. Teardown needs all of them.
+	#pending = 0;
+
+	/** @type {(() => void) | undefined} */
+	#on_settled;
 
 	/**
 	 * State which is associated with the content tree as a whole.
@@ -221,31 +231,52 @@ export class Renderer {
 	 * @param {(renderer: Renderer) => void} fn
 	 */
 	async(blockers, fn) {
-		let callback = fn;
-
-		if (blockers.length > 0) {
-			const context = ssr_context;
-
-			callback = (renderer) => {
-				return Promise.all(blockers).then(() => with_ssr_context(context, () => fn(renderer)));
-			};
+		if (blockers.length === 0) {
+			this.child(fn);
+			return;
 		}
 
-		this.child(callback);
+		this.child((renderer) => {
+			// Capture the child's context: its callback may itself await and register
+			// cleanup after the parent has been torn down.
+			const context = ssr_context;
+			return Promise.all(blockers).then(() => {
+				if (!this.global.aborted) return with_ssr_context(context, () => fn(renderer));
+			});
+		});
+	}
+
+	/**
+	 * Template declarations and components compiled without their own context share
+	 * the enclosing renderer. Their awaits aren't part of its initialization —
+	 * its onDestroy may be responsible for cancelling them.
+	 * @param {Array<() => void>} thunks
+	 */
+	run_block(thunks) {
+		const child = new Renderer(this.global, this);
+		this.#out.push(child);
+		const promises = this.run(thunks, child);
+
+		// Preserve run's collection order: observe the last declaration before
+		// walking the children, without overwriting the instance script's promise.
+		// Earlier blocks are still visited in document order unless discarded.
+		this.#block = child.promise;
+		return promises;
 	}
 
 	/**
 	 * @param {Array<() => void>} thunks
+	 * @param {Renderer} [renderer]
 	 */
-	run(thunks) {
-		const context = ssr_context;
+	run(thunks, renderer = this) {
+		const context = renderer === this ? ssr_context : renderer.#context(ssr_context);
 
 		let promise = Promise.resolve(with_ssr_context(context, thunks[0]));
 		const promises = [promise];
 
 		if (
 			context !== null &&
-			(thunks.length > 1 || (context.r === this && this.#is_component_body))
+			(thunks.length > 1 || (ssr_context?.r === this && this.#is_component_body))
 		) {
 			// Later thunks and continuations within the first thunk run after initialization.
 			context.i = true;
@@ -257,10 +288,7 @@ export class Renderer {
 			promises.push(promise);
 		}
 
-		// prevent unhandled rejections, and attach the promise to the renderer instance
-		// so that rejections correctly cause rendering to fail
-		promise.catch(noop);
-		this.promise = this.global.track(promise);
+		renderer.#track(promise);
 
 		return promises;
 	}
@@ -283,28 +311,13 @@ export class Renderer {
 		const child = new Renderer(this.global, this);
 		this.#out.push(child);
 
-		const parent = ssr_context;
-
-		const result = with_ssr_context(
-			{
-				...ssr_context,
-				p: parent,
-				c: null,
-				r: child,
-				i: ssr_context?.i ?? false
-			},
-			() => fn(child)
-		);
+		const result = with_ssr_context(child.#context(ssr_context), () => fn(child));
 
 		if (result instanceof Promise) {
-			// catch to avoid unhandled promise rejections - we'll end up throwing in `collect_async` if something fails
-			result.catch(noop);
-
+			child.#track(result);
 			if (child.global.mode === 'sync') {
 				e.await_invalid();
 			}
-
-			child.promise = child.global.track(result);
 		}
 
 		return child;
@@ -323,7 +336,7 @@ export class Renderer {
 		// Mark it as a boundary so that #collect_content_async can catch
 		// errors from nested async children and render the failed snippet.
 		const child = new Renderer(this.global, this);
-		this.#out.push(child);
+		const index = this.#out.push(child) - 1;
 
 		const parent_context = ssr_context;
 
@@ -336,23 +349,13 @@ export class Renderer {
 		}
 
 		try {
-			const result = with_ssr_context(
-				{
-					...ssr_context,
-					p: parent_context,
-					c: null,
-					r: child,
-					i: ssr_context?.i ?? false
-				},
-				() => children_fn(child)
-			);
+			const result = with_ssr_context(child.#context(parent_context), () => children_fn(child));
 
 			if (result instanceof Promise) {
+				child.#track(result);
 				if (child.global.mode === 'sync') {
 					e.await_invalid();
 				}
-				result.catch(noop);
-				child.promise = child.global.track(result);
 			}
 		} catch (error) {
 			// synchronous errors are handled here, async errors will be handled in #collect_content_async
@@ -362,33 +365,43 @@ export class Renderer {
 
 			const result = with_ssr_context(parent_context, () => this.global.transformError(error));
 
-			child.#discarded = child.#out;
-			child.#out = [];
-			child.#boundary = null;
+			const fallback = (this.#out[index] = new Renderer(this.global, child));
+			fallback.#discarded = child;
+
+			/** @param {unknown} transformed */
+			const render_failed = (transformed) =>
+				fallback.#render_failed(parent_context, failed_snippet, transformed);
 
 			if (result instanceof Promise) {
 				if (this.global.mode === 'sync') {
 					e.await_invalid();
 				}
 
-				child.promise = child.global.track(
-					/** @type {Promise<unknown>} */ (result).then((transformed) => {
-						with_ssr_context(parent_context, () => {
-							child.#out.push(Renderer.#serialize_failed_boundary(transformed));
-							failed_snippet(child, transformed, noop);
-							child.#out.push(BLOCK_CLOSE);
-						});
-					})
-				);
-				child.promise.catch(noop);
+				fallback.#track(result.then(render_failed));
 			} else {
-				with_ssr_context(parent_context, () => {
-					child.#out.push(Renderer.#serialize_failed_boundary(result));
-					failed_snippet(child, result, noop);
-					child.#out.push(BLOCK_CLOSE);
-				});
+				render_failed(result);
 			}
 		}
+	}
+
+	/** @param {SSRContext | null} parent */
+	#context(parent) {
+		return { ...parent, p: parent, c: null, r: this, i: parent?.i ?? false };
+	}
+
+	/**
+	 * @param {SSRContext | null} parent
+	 * @param {(renderer: Renderer, error: unknown, reset: () => void) => void} failed
+	 * @param {unknown} error
+	 */
+	#render_failed(parent, failed, error) {
+		// The parent may have finished by the time transformError resolves. Register
+		// onDestroy callbacks on the fallback, just like in a regular child renderer.
+		with_ssr_context(this.#context(parent), () => {
+			this.#out.push(Renderer.#serialize_failed_boundary(error));
+			failed(this, error, noop);
+			this.#out.push(BLOCK_CLOSE);
+		});
 	}
 
 	/**
@@ -475,7 +488,7 @@ export class Renderer {
 
 		if (typeof body === 'function') {
 			this.child((renderer) => {
-				const r = new Renderer(this.global, this);
+				const r = (renderer.#discarded = new Renderer(this.global, this));
 				body(r);
 
 				if (this.global.mode === 'async') {
@@ -519,12 +532,24 @@ export class Renderer {
 	 * @param {() => void} fn
 	 */
 	on_destroy(fn) {
-		// Work in a discarded boundary can resume after the render has finished.
-		if (this.global.destroyed) {
-			fn();
-		} else {
-			(this.#on_destroy ??= []).push(fn);
-		}
+		(this.#on_destroy ??= []).push(fn);
+	}
+
+	/** @param {Promise<void>} promise */
+	#track(promise) {
+		this.promise = promise;
+		this.#pending++;
+		this.global.pending.add(promise);
+
+		const done = () => {
+			this.global.pending.delete(promise);
+			if (--this.#pending === 0 && this.#on_settled) {
+				this.#on_settled();
+				this.#on_settled = undefined;
+			}
+		};
+
+		promise.then(done, done);
 	}
 
 	/**
@@ -535,6 +560,8 @@ export class Renderer {
 		copy.type = this.type;
 		copy.#is_title = this.#is_title;
 		copy.#out = this.#out.map((item) => (item instanceof Renderer ? item.copy() : item));
+		copy.#discarded = this.#discarded;
+		copy.#block = this.#block;
 		copy.promise = this.promise;
 		return copy;
 	}
@@ -561,6 +588,8 @@ export class Renderer {
 
 			return item;
 		});
+		this.#discarded = other.#discarded;
+		this.#block = other.#block;
 		this.promise = other.promise;
 		this.type = other.type;
 		this.#is_title = other.#is_title;
@@ -616,21 +645,8 @@ export class Renderer {
 		let first_error;
 		let has_error = false;
 
-		/**
-		 * @param {Renderer} renderer
-		 * @param {Array<() => void>} callbacks callbacks of the enclosing component
-		 */
-		const visit = (renderer, callbacks) => {
-			if (renderer.#is_component_body) callbacks = [];
-			if (renderer.#on_destroy) push_array(callbacks, renderer.#on_destroy);
-
-			const children = renderer.#discarded?.concat(renderer.#out) ?? renderer.#out;
-			for (const child of children) {
-				if (child instanceof Renderer) visit(child, callbacks);
-			}
-
-			if (!renderer.#is_component_body) return;
-
+		/** @param {Iterable<() => void>} callbacks */
+		const destroy = (callbacks) => {
 			for (const cleanup of callbacks) {
 				try {
 					cleanup();
@@ -643,8 +659,48 @@ export class Renderer {
 			}
 		};
 
+		/**
+		 * @param {Renderer} renderer
+		 * @param {Renderer[]} group renderers belonging to the enclosing component
+		 * @param {number} [start] resume at the first child created after teardown began
+		 */
+		const visit = (renderer, group, start) => {
+			// A discarded <option> can still be collecting its body. Don't start a new
+			// failed snippet in place of a branch we've already torn down.
+			renderer.#boundary = null;
+
+			if (start === undefined) {
+				// Pending work must not hold up its ancestors. A parent's cleanup may
+				// itself be what cancels the outstanding task.
+				if (renderer.#is_component_body || renderer.#pending) group = [];
+				if (renderer.#on_destroy || renderer.#pending) group.push(renderer);
+			}
+
+			for (let i = start ?? 0; i < renderer.#out.length; i++) {
+				const child = renderer.#out[i];
+				if (!(child instanceof Renderer)) continue;
+				if (child.#discarded) visit(child.#discarded, group);
+				visit(child, group);
+			}
+
+			if (renderer.#pending) {
+				// Initialization can register more callbacks and create new children after an await.
+				const index = renderer.#out.length;
+				renderer.#on_settled = () => visit(renderer, group, index);
+			} else if (renderer.#is_component_body || start !== undefined) {
+				for (const item of group) {
+					if (item.#on_destroy) destroy(item.#on_destroy);
+				}
+			}
+		};
+
+		const store_cleanup = this.global.store_cleanup;
+		this.global.store_cleanup = null;
+
 		visit(this, []);
-		this.global.destroyed = true;
+		if (store_cleanup) destroy(store_cleanup);
+		// Errors from discarded work can no longer be reported to the caller.
+		suppress_errors = true;
 
 		if (has_error) throw first_error;
 	}
@@ -771,10 +827,12 @@ export class Renderer {
 	 * @returns {Promise<AccumulatedContent>}
 	 */
 	async #collect_content_async(content = { head: '', body: '' }) {
-		await this.promise;
+		if (this.#block) await Promise.all([this.promise, this.#block]);
+		else await this.promise;
 
 		// no danger to sequentially awaiting stuff in here; all of the work is already kicked off
-		for (const item of this.#out) {
+		for (let i = 0; i < this.#out.length; i++) {
+			const item = this.#out[i];
 			if (typeof item === 'string') {
 				content[this.type] += item;
 			} else if (item.#is_title) {
@@ -796,21 +854,18 @@ export class Renderer {
 						// a failed boundary does not render its title
 						this.global.title = title;
 
+						if (!item.#boundary) throw error;
 						const { context, failed, transformError } = item.#boundary;
 
-						let promise = with_ssr_context(context, () => transformError(error));
-						let transformed = await promise;
+						const promise = with_ssr_context(context, () => transformError(error));
+						const transformed = await promise;
+						if (!item.#boundary) throw error;
 
 						// Render the failed snippet instead of the partial children content
-						const failed_renderer = new Renderer(item.global, item);
-						// Keep the failed snippet in the tree for `onDestroy` as well.
-						item.#out.push(failed_renderer);
-						with_ssr_context(context, () => {
-							failed_renderer.#out.push(Renderer.#serialize_failed_boundary(transformed));
-							failed(failed_renderer, transformed, noop);
-							failed_renderer.#out.push(BLOCK_CLOSE);
-						});
-						await failed_renderer.#collect_content_async(content);
+						const fallback = (this.#out[i] = new Renderer(item.global, item));
+						fallback.#discarded = item;
+						fallback.#render_failed(context, failed, transformed);
+						await fallback.#collect_content_async(content);
 					}
 				} else {
 					await item.#collect_content_async(content);
@@ -955,13 +1010,18 @@ export class SSRState {
 	title = '';
 
 	/** @type {Set<Promise<unknown>>} */
-	#pending = new Set();
+	pending = new Set();
 
 	/** @type {AbortController | null} */
 	#controller = null;
 
-	#aborted = false;
-	destroyed = false;
+	/**
+	 * Subscriptions not yet stopped by unsubscribe_stores. Null once teardown starts.
+	 * @type {Set<() => void> | null | undefined}
+	 */
+	store_cleanup;
+
+	aborted = false;
 
 	/**
 	 * `transformError` passed to `render`. Called when an error boundary catches an error.
@@ -990,35 +1050,21 @@ export class SSRState {
 		this.uid = () => `${id_prefix}s${uid++}`;
 	}
 
-	/**
-	 * @template T
-	 * @param {Promise<T>} promise
-	 * @returns {Promise<T>}
-	 */
-	track(promise) {
-		this.#pending.add(promise);
-		promise.then(
-			() => this.#pending.delete(promise),
-			() => this.#pending.delete(promise)
-		);
-		return promise;
-	}
-
 	async settle() {
-		while (this.#pending.size > 0) {
-			await Promise.allSettled([...this.#pending]);
+		while (this.pending.size > 0) {
+			await Promise.allSettled([...this.pending]);
 		}
 	}
 
 	abort() {
-		if (this.#aborted) return;
-		this.#aborted = true;
+		if (this.aborted) return;
+		this.aborted = true;
 		this.#controller?.abort(STALE_REACTION);
 	}
 
 	get_abort_signal() {
 		const controller = (this.#controller ??= new AbortController());
-		if (this.#aborted) controller.abort(STALE_REACTION);
+		if (this.aborted) controller.abort(STALE_REACTION);
 		return controller.signal;
 	}
 }

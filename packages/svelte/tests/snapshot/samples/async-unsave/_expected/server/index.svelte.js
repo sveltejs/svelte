@@ -45,7 +45,7 @@ export default function Async_unsave($$renderer, $$props) {
 			let e;
 			let f;
 
-			var promises = $$renderer.run([
+			var promises = $$renderer.run_block([
 				async () => a = await 1 + 2,
 				() => $$promises[1],
 				async () => {
