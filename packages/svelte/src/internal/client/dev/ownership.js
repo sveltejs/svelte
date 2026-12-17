@@ -19,13 +19,12 @@ export function create_ownership_validator(props) {
 
 	return {
 		/**
-		 * @param {string} prop
 		 * @param {any[]} path
 		 * @param {any} result
 		 * @param {number} line
 		 * @param {number} column
 		 */
-		mutation: (prop, path, result, line, column) => {
+		mutation: (path, result, line, column) => {
 			const name = path[0];
 			if (is_bound_or_unset(props, name) || !parent) {
 				return result;
@@ -43,7 +42,7 @@ export function create_ownership_validator(props) {
 
 			const location = sanitize_location(`${component[FILENAME]}:${line}:${column}`);
 
-			w.ownership_invalid_mutation(name, location, prop, parent[FILENAME]);
+			w.ownership_invalid_mutation(name, location, parent[FILENAME]);
 
 			return result;
 		},
