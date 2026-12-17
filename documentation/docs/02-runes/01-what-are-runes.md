@@ -2,6 +2,8 @@
 title: What are runes?
 ---
 
+Hello!
+
 > [!NOTE] **rune** /ruːn/ _noun_
 >
 > A letter or mark used as a mystical or magic symbol.
