@@ -623,7 +623,7 @@ describe('async', () => {
 		expect(destroyed).toEqual(['fallback', 'late']);
 	});
 
-	test('discarded components finish initialization and blocked subscriptions before cleanup', async () => {
+	test('discarded components finish initialization without starting blocked subscriptions', async () => {
 		const events: string[] = [];
 		const { promise, resolve } = deferred();
 		const component = (renderer: Renderer) => {
@@ -659,7 +659,7 @@ describe('async', () => {
 		expect(events).toEqual([]);
 		resolve();
 		await new Promise((resolve) => setTimeout(resolve, 0));
-		expect(events).toEqual(['subscribe', 'cleanup', 'unsubscribe']);
+		expect(events).toEqual(['cleanup']);
 	});
 
 	test.each(['block', 'option'])(
@@ -750,6 +750,42 @@ describe('async', () => {
 		expect(body).toContain('failed');
 		expect(events).toEqual(['sibling', 'parent']);
 		reject(new Error('discarded'));
+	});
+
+	test('a discarded parent can cancel a child task from onDestroy', async () => {
+		const events: string[] = [];
+		const component = (renderer: Renderer) => {
+			renderer.boundary({ failed: (renderer) => renderer.push('failed') }, (renderer) => {
+				renderer.component((renderer) => {
+					const controller = new AbortController();
+					renderer.on_destroy(() => {
+						events.push('parent');
+						controller.abort();
+					});
+					renderer.component((renderer) => {
+						renderer.push(
+							() =>
+								new Promise((resolve) => {
+									controller.signal.addEventListener('abort', () => {
+										events.push('abort');
+										resolve('');
+									});
+								})
+						);
+					});
+				});
+				return Promise.reject(new Error('boom'));
+			});
+		};
+
+		const { body } = await Renderer.render(
+			component as unknown as Component,
+			{
+				transformError: () => 'error'
+			} as any
+		);
+		expect(body).toContain('failed');
+		expect(events).toEqual(['parent', 'abort']);
 	});
 
 	test('on_destroy callbacks run when an async render rejects', async () => {

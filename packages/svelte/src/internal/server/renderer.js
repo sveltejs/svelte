@@ -13,7 +13,7 @@ import { attributes } from './index.js';
 import { get_render_context, with_render_context, init_render_context } from './render-context.js';
 import { sha256 } from './crypto.js';
 import * as devalue from 'devalue';
-import { has_own_property, is_array, noop, push_array } from '../shared/utils.js';
+import { has_own_property, is_array, noop } from '../shared/utils.js';
 import { escape_html } from '../../escaping.js';
 
 /** @typedef {'head' | 'body'} RendererType */
@@ -228,17 +228,19 @@ export class Renderer {
 	 * @param {(renderer: Renderer) => void} fn
 	 */
 	async(blockers, fn) {
-		let callback = fn;
-
-		if (blockers.length > 0) {
-			const context = ssr_context;
-
-			callback = (renderer) => {
-				return Promise.all(blockers).then(() => with_ssr_context(context, () => fn(renderer)));
-			};
+		if (blockers.length === 0) {
+			this.child(fn);
+			return;
 		}
 
-		this.child(callback);
+		this.child((renderer) => {
+			// Capture the child's context: its callback may itself await and register
+			// cleanup after the parent has been torn down.
+			const context = ssr_context;
+			return Promise.all(blockers).then(() => {
+				if (!this.global.aborted) return with_ssr_context(context, () => fn(renderer));
+			});
+		});
 	}
 
 	/**
@@ -640,52 +642,33 @@ export class Renderer {
 		 * @param {Renderer} renderer
 		 * @param {Renderer[]} group renderers belonging to the enclosing component
 		 * @param {number} [start] resume at the first child created after teardown began
-		 * @returns {void | Promise<void>}
 		 */
 		const visit = (renderer, group, start) => {
 			// A discarded <option> can still be collecting its body. Don't start a new
 			// failed snippet in place of a branch we've already torn down.
 			renderer.#boundary = null;
-			const owns_group = start === undefined && renderer.#is_component_body;
-			if (owns_group) group = [];
-			if (start === undefined && (renderer.#on_destroy || renderer.#pending)) group.push(renderer);
 
-			/** @type {Promise<void>[] | undefined} */
-			let pending;
+			if (start === undefined) {
+				// Pending work must not hold up its ancestors. A parent's cleanup may
+				// itself be what cancels the outstanding task.
+				if (renderer.#is_component_body || renderer.#pending) group = [];
+				if (renderer.#on_destroy || renderer.#pending) group.push(renderer);
+			}
+
 			for (let i = start ?? 0; i < renderer.#out.length; i++) {
 				const child = renderer.#out[i];
 				if (!(child instanceof Renderer)) continue;
-
-				if (child.#discarded) {
-					// Preserve normal callback ordering unless discarded work is still pending.
-					// It may never settle, so don't hold up the fallback or its ancestors.
-					/** @type {Renderer[]} */
-					const discarded = [];
-					const work = visit(child.#discarded, discarded);
-					if (work) work.then(() => destroy(discarded));
-					else push_array(group, discarded);
-				}
-
-				const promise = visit(child, group);
-				if (promise) (pending ??= []).push(promise);
+				if (child.#discarded) visit(child.#discarded, group);
+				visit(child, group);
 			}
 
 			if (renderer.#pending) {
 				// Initialization can register more callbacks and create new children after an await.
 				const index = renderer.#out.length;
-				(pending ??= []).push(
-					new Promise((resolve) => {
-						renderer.#on_settled = () => resolve(visit(renderer, group, index));
-					})
-				);
+				renderer.#on_settled = () => visit(renderer, group, index);
+			} else if (renderer.#is_component_body || start !== undefined) {
+				destroy(group);
 			}
-
-			if (pending) {
-				return Promise.all(pending).then(() => {
-					if (owns_group) destroy(group);
-				});
-			}
-			if (owns_group) destroy(group);
 		};
 
 		visit(this, []);
@@ -1004,7 +987,7 @@ export class SSRState {
 	/** @type {AbortController | null} */
 	#controller = null;
 
-	#aborted = false;
+	aborted = false;
 
 	/**
 	 * `transformError` passed to `render`. Called when an error boundary catches an error.
@@ -1040,14 +1023,14 @@ export class SSRState {
 	}
 
 	abort() {
-		if (this.#aborted) return;
-		this.#aborted = true;
+		if (this.aborted) return;
+		this.aborted = true;
 		this.#controller?.abort(STALE_REACTION);
 	}
 
 	get_abort_signal() {
 		const controller = (this.#controller ??= new AbortController());
-		if (this.#aborted) controller.abort(STALE_REACTION);
+		if (this.aborted) controller.abort(STALE_REACTION);
 		return controller.signal;
 	}
 }

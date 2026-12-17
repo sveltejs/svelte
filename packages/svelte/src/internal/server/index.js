@@ -5,6 +5,7 @@ export { FILENAME, HMR } from '../../constants.js';
 import { attr, clsx, to_class, to_style } from '../shared/attributes.js';
 import { is_promise, noop } from '../shared/utils.js';
 import { subscribe_to_store } from '../../store/utils.js';
+import { get as get_store } from '../../store/shared/index.js';
 import {
 	UNINITIALIZED,
 	ELEMENT_PRESERVE_ATTRIBUTE_CASE,
@@ -256,6 +257,12 @@ export function store_get(store_values, store_name, store) {
 	// we should only reuse the store value in the template
 	if (store_name in store_values && store_values[store_name][0] === store) {
 		return store_values[store_name][2];
+	}
+
+	// Discarded blocks can resume after abort, and onDestroy runs outside the
+	// render context. Neither can rely on a future unsubscribe_stores call.
+	if (!ssr_context?.r || ssr_context.r.global.aborted) {
+		return store == null ? /** @type {V} */ (undefined) : get_store(store);
 	}
 
 	store_values[store_name]?.[1](); // if store was switched, unsubscribe from old store
