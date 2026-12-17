@@ -32,29 +32,32 @@ export default function Async_unsave($$anchor, $$props) {
 			let e;
 			let f;
 
-			var promises = $.run([
-				async () => a = await $.async_derived(async () => await 1 + 2),
-				() => $$promises[1].promise,
-				async () => computed_const = await $.async_derived(async () => {
-					try {
-						const { b = 1 } = (await $.save(obj))();
+			var promises = $.run(
+				[
+					async () => a = await $.async_derived(async () => await 1 + 2),
+					() => $$promises[1].promise,
+					async () => computed_const = await $.async_derived(async () => {
+						try {
+							const { b = 1 } = (await $.save(obj))();
 
-						return { b };
-					} finally {
-						$.unsave();
-					}
-				}),
-				async () => c = await $.async_derived(async () => await 1 + 2),
-				async () => {
-					try {
-						d = (await $.save($.async_derived(async () => await 1 + 2)))();
-						e = (await $.save(3))();
-					} finally {
-						$.unsave();
-					}
-				},
-				async () => f = await 1 + 2
-			]);
+							return { b };
+						} finally {
+							$.unsave();
+						}
+					}),
+					async () => c = await $.async_derived(async () => await 1 + 2),
+					async () => {
+						try {
+							d = (await $.save($.async_derived(async () => await 1 + 2)))();
+							e = (await $.save(3))();
+						} finally {
+							$.unsave();
+						}
+					},
+					async () => f = await 1 + 2
+				],
+				true
+			);
 
 			var p_1 = root();
 			var text_1 = $.only_child(p_1);

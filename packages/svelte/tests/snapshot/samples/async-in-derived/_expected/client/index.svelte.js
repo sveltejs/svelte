@@ -41,24 +41,27 @@ export default function Async_in_derived($$anchor, $$props) {
 			let no1;
 			let no2;
 
-			var promises = $.run([
-				async () => yes1 = await $.async_derived(() => 1),
-				async () => yes2 = await $.async_derived(async () => {
-					try {
-						return foo((await $.save(1))());
-					} finally {
-						$.unsave();
-					}
-				}),
+			var promises = $.run(
+				[
+					async () => yes1 = await $.async_derived(() => 1),
+					async () => yes2 = await $.async_derived(async () => {
+						try {
+							return foo((await $.save(1))());
+						} finally {
+							$.unsave();
+						}
+					}),
 
-				() => no1 = $.derived(() => (async () => {
-					return await 1;
-				})()),
+					() => no1 = $.derived(() => (async () => {
+						return await 1;
+					})()),
 
-				() => no2 = $.derived(() => (async () => {
-					return await 1;
-				})())
-			]);
+					() => no2 = $.derived(() => (async () => {
+						return await 1;
+					})())
+				],
+				true
+			);
 		};
 
 		$.if(node, ($$render) => {
@@ -72,10 +75,13 @@ export default function Async_in_derived($$anchor, $$props) {
 		var consequent_1 = ($$anchor) => {
 			let x;
 
-			var promises_1 = $.run([
-				() => $$promises[2].promise,
-				() => x = $.derived(() => $.get(no2))
-			]);
+			var promises_1 = $.run(
+				[
+					() => $$promises[2].promise,
+					() => x = $.derived(() => $.get(no2))
+				],
+				true
+			);
 		};
 
 		$.if(node_1, ($$render) => {
