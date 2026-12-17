@@ -266,8 +266,8 @@ declare function $effect(fn: () => void | (() => void)): void;
 
 declare namespace $effect {
 	/**
-	 * The `$effect.allowed` rune is an advanced feature that indicates whether an effect or async `$derived` can be created in the current context.
-	 * Effects and async deriveds can only be created in root effects, which are created during component setup, or can be programmatically created via `$effect.root`.
+	 * The `$effect.allowed` rune is an advanced feature that indicates whether an effect can be created in the current context.
+	 * Effects can only be created in root effects, which are created during component setup, or can be programmatically created via `$effect.root`.
 	 *
 	 * Example:
 	 * ```svelte

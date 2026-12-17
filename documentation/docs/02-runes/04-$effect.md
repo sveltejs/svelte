@@ -306,7 +306,7 @@ It is used to implement abstractions like [`createSubscriber`](/docs/svelte/svel
 
 ## `$effect.allowed`
 
-The `$effect.allowed` rune is an advanced feature that indicates whether or not an effect (or [async `$derived`](await-expressions)) can be created — in other words, that we are inside the context of an effect root.
+The `$effect.allowed` rune is an advanced feature that indicates whether or not an effect can be created — in other words, that we are inside the context of an effect root.
 
 ```svelte
 <script>
