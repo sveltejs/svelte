@@ -61,11 +61,7 @@ export function visit_private_assignment(operator, left, right, context, proxy =
 		b.get('value', [b.return(server ? b.call(source) : b.call('$.get', source))]),
 		b.set('value', [b.stmt(write(source, b.id('$$value')))])
 	]);
-	return b.assignment(
-		operator,
-		b.member(target, 'value'),
-		wrap ? b.call('$.proxy', value) : value
-	);
+	return b.assignment(operator, b.member(target, 'value'), wrap ? b.call('$.proxy', value) : value);
 }
 
 /**
