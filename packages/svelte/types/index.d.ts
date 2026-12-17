@@ -512,6 +512,15 @@ declare module 'svelte' {
 	 * @deprecated Use [`$effect`](https://svelte.dev/docs/svelte/$effect) instead
 	 * */
 	export function afterUpdate(fn: () => void): void;
+	/**
+	 * `onAnimationFrame` calls `fn` with the timestamp of each animation frame until the enclosing effect
+	 * re-runs or is destroyed. It must be called inside an effect (e.g. during component initialisation).
+	 *
+	 * The callback does not run during [server-side rendering](https://svelte.dev/docs/svelte/svelte-server#render)
+	 * or in environments without `requestAnimationFrame` and `cancelAnimationFrame`.
+	 *
+	 * */
+	export function onAnimationFrame(fn: (t: number) => void): void;
 	export function hydratable<T>(key: string, fn: () => T): T;
 	/**
 	 * Create a snippet programmatically

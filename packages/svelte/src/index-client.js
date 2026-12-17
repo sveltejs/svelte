@@ -233,6 +233,33 @@ export function afterUpdate(fn) {
 }
 
 /**
+ * `onAnimationFrame` calls `fn` with the timestamp of each animation frame until the enclosing effect
+ * re-runs or is destroyed. It must be called inside an effect (e.g. during component initialisation).
+ *
+ * The callback does not run during [server-side rendering](https://svelte.dev/docs/svelte/svelte-server#render)
+ * or in environments without `requestAnimationFrame` and `cancelAnimationFrame`.
+ *
+ * @param {(t: number) => void} fn
+ * @returns {void}
+ */
+export function onAnimationFrame(fn) {
+	user_effect(() => {
+		if (typeof requestAnimationFrame !== 'function' || typeof cancelAnimationFrame !== 'function') {
+			return;
+		}
+
+		let frame = requestAnimationFrame(function next(t) {
+			frame = requestAnimationFrame(next);
+			fn(t);
+		});
+
+		return () => {
+			cancelAnimationFrame(frame);
+		};
+	});
+}
+
+/**
  * Legacy-mode: Init callbacks object for onMount/beforeUpdate/afterUpdate
  * @param {ComponentContext} context
  */
