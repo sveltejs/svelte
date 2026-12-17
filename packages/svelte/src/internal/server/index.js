@@ -154,6 +154,9 @@ export function attributes(attrs, css_hash, classes, styles, flags = 0, tag) {
 	const lowercase = (flags & ELEMENT_PRESERVE_ATTRIBUTE_CASE) === 0;
 	const is_input = (flags & ELEMENT_IS_INPUT) !== 0 || (is_html && tag === 'input');
 	const names = Object.keys(attrs);
+	// Resolve these once so case-variant defaults cannot cause quadratic scans.
+	const value_key = is_input ? input_attribute_key(attrs, names, 'value') : undefined;
+	const checked_key = is_input ? input_attribute_key(attrs, names, 'checked') : undefined;
 
 	for (let i = 0; i < names.length; i++) {
 		name = names[i];
@@ -182,7 +185,7 @@ export function attributes(attrs, css_hash, classes, styles, flags = 0, tag) {
 		}
 
 		if (is_input && (name === 'value' || name === 'checked')) {
-			if (names[i] !== input_attribute_key(attrs, names, name)) continue;
+			if (names[i] !== (name === 'value' ? value_key : checked_key)) continue;
 		}
 
 		attr_str += attr(name, value, is_html && is_boolean_attribute(name));
