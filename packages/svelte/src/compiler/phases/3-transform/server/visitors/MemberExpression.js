@@ -2,6 +2,7 @@
 /** @import { Context } from '../types.js' */
 import { is_derived_rune } from '../../../../../utils.js';
 import * as b from '#compiler/builders';
+import { visit_private_field } from '../../shared/assignments.js';
 
 /**
  * @param {MemberExpression} node
@@ -12,7 +13,7 @@ export function MemberExpression(node, context) {
 		const field = context.state.state_fields?.get(`#${node.property.name}`);
 
 		if (is_derived_rune(field?.type)) {
-			return b.call(node);
+			return b.call(visit_private_field(node, context));
 		}
 	}
 

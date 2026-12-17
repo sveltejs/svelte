@@ -411,6 +411,12 @@ Declaration tags must be `let` or `const` declarations
 Declaration tags cannot be used in legacy mode
 ```
 
+### derived_invalid_await
+
+```
+Cannot use `await` in the destructuring pattern of a derived declaration. Move the `await` into the derived expression instead
+```
+
 ### derived_invalid_export
 
 ```

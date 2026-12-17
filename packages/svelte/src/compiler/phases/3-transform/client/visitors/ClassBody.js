@@ -60,7 +60,7 @@ export function ClassBody(node, context) {
 			continue;
 		}
 
-		const name = get_name(definition.key);
+		const name = !definition.static && get_name(definition.key);
 		const field = name && /** @type {StateField} */ (state_fields.get(name));
 
 		if (!field) {
@@ -122,7 +122,7 @@ export function build_class_field(name, field, context, state) {
 		? b.call(b.id('$.state', field.value.callee.loc), value)
 		: b.call(
 				'$.derived',
-				field.type === '$derived.by' ? value : b.thunk(/** @type {Expression} */ (value))
+				field.type === '$derived.by' ? value : b.arrow([], /** @type {Expression} */ (value))
 			);
 
 	if (dev) {

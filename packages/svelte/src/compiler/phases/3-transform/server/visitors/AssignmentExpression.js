@@ -6,7 +6,7 @@ import * as b from '#compiler/builders';
 import { build_assignment_value } from '../../../../utils/ast.js';
 import { get_name } from '../../../nodes.js';
 import { get_rune } from '../../../scope.js';
-import { visit_assignment_expression } from '../../shared/assignments.js';
+import { visit_assignment_expression, visit_private_assignment } from '../../shared/assignments.js';
 
 /**
  * @param {AssignmentExpression} node
@@ -28,7 +28,7 @@ function build_assignment(operator, left, right, context) {
 	if (
 		context.state.analysis.runes &&
 		left.type === 'MemberExpression' &&
-		left.object.type === 'ThisExpression' &&
+		(left.object.type === 'ThisExpression' || left.property.type === 'PrivateIdentifier') &&
 		(!left.computed || left.property.type === 'Literal')
 	) {
 		const name = get_name(left.property);
@@ -51,10 +51,7 @@ function build_assignment(operator, left, right, context) {
 				);
 			}
 		} else if (field && is_derived_rune(field.type) && left.property.type === 'PrivateIdentifier') {
-			let value = /** @type {Expression} */ (
-				context.visit(build_assignment_value(operator, left, right))
-			);
-			return b.call(b.member(b.this, name), value);
+			return visit_private_assignment(operator, left, right, context);
 		}
 	}
 

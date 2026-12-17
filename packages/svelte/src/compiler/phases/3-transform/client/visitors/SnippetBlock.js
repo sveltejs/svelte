@@ -44,9 +44,8 @@ export function SnippetBlock(node, context) {
 			id.name = context.state.scope.generate('$$array');
 			transform[id.name] = { read: get_value };
 
-			declarations.push(
-				b.var(id, b.call('$.derived', /** @type {Expression} */ (context.visit(b.thunk(value)))))
-			);
+			const expression = /** @type {Expression} */ (context.visit(b.thunk(value), child_state));
+			declarations.push(b.var(id, b.call('$.derived', expression)));
 		}
 
 		for (const path of paths) {

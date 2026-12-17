@@ -43,7 +43,8 @@ export function CallExpression(node, context) {
 
 	if (is_derived_rune(rune)) {
 		const fn = /** @type {Expression} */ (context.visit(node.arguments[0]));
-		return b.call('$.derived', rune !== '$derived.by' ? b.thunk(fn) : fn);
+		// Keep forward references lazy, even when the argument becomes a call like `source()`.
+		return b.call('$.derived', rune !== '$derived.by' ? b.arrow([], fn) : fn);
 	}
 
 	if (rune === '$state.eager') {
