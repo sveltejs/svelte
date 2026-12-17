@@ -1247,15 +1247,21 @@ function has_batch_record(reaction) {
  * inputs, including those read through other deriveds.
  * @param {Value[] | null} deps
  * @param {Batch} batch
+ * @param {boolean} [global_only] Only a global run can prove a pending record stale.
  */
-export function is_shared_run(deps, batch) {
+export function is_shared_run(deps, batch, global_only = false) {
 	var inputs = new Set(deps);
 	for (const input of inputs) {
 		if (batch.current.has(input) || batch.folded.some((b) => b.current.has(input))) return false;
 		if ((input.f & DERIVED) !== 0) {
-			const run = /** @type {Derived} */ (input);
-			if (view_cache !== null && view_cache.get(run) !== run) return false;
-			for (const dep of run.deps ?? []) inputs.add(dep);
+			const derived = /** @type {Derived} */ (input);
+			const run = view_cache === null ? derived : view_cache.get(derived);
+			if (global_only && run !== derived) return false;
+
+			// For the displayed snapshot, follow the run the view actually read. A
+			// reconnected dependency may not be cached, so check all its edges then.
+			const reads = run && 'deps' in run ? run.deps : derived.edges;
+			for (const dep of reads ?? []) inputs.add(dep);
 		}
 	}
 	return true;
@@ -1264,13 +1270,14 @@ export function is_shared_run(deps, batch) {
 /**
  * Keep the global run, the displayed run and any runs still held by other batches.
  * @param {Reaction} reaction
- * @param {Value[] | null} [committed]
+ * @param {Batch | null} [committing] Only a commit can invalidate other batches' records.
  */
-export function prune_edges(reaction, committed = reaction.deps) {
+export function prune_edges(reaction, committing = null) {
 	var { edges, deps } = reaction;
 	if (edges === deps || edges === null) return;
 
-	var needed = committed === deps ? null : new Set([...(deps ?? []), ...(committed ?? [])]);
+	var displayed = (reaction.f & DERIVED) !== 0 && unpruned.get(/** @type {Derived} */ (reaction));
+	var needed = displayed && displayed !== deps ? new Set([...(deps ?? []), ...displayed]) : null;
 	for (let batch = first_batch; batch !== null; batch = batch.next) {
 		const record = batch.records?.get(reaction);
 		if (!record) continue;
@@ -1278,15 +1285,16 @@ export function prune_edges(reaction, committed = reaction.deps) {
 
 		// Drop cached runs invalidated by a committed write or a derived it changed.
 		const stale =
+			committing !== null &&
 			!batch.is_fork &&
 			!record.ac &&
 			record.deps?.some((dep, i) => {
 				if (batch.current.has(dep)) return false;
-				const value = view_batch?.current.get(dep);
+				const value = committing.current.get(dep);
 				if (value) return value.wv !== record.dv[i];
 
 				const run = view_cache?.get(/** @type {Derived} */ (dep));
-				return run === dep && run.wv !== record.dv[i] && is_shared_run(run.deps, batch);
+				return run === dep && run.wv !== record.dv[i] && is_shared_run(run.deps, batch, true);
 			});
 		if (stale) {
 			batch.records?.delete(reaction);
@@ -1754,6 +1762,13 @@ function reconnect(derived) {
 	derived.f |= CONNECTED;
 
 	if (derived.edges === null) return;
+
+	// A tracked read can reuse a private run computed while disconnected, bypassing
+	// `update_record`. Nested runs checked before reconnection aren't cached yet.
+	if (view_cache !== null && derived.edges !== derived.deps && !unpruned.has(derived)) {
+		const run = view_cache.get(derived);
+		unpruned.set(derived, run && 'deps' in run ? run.deps : derived.edges);
+	}
 
 	for (const dep of derived.edges) {
 		add_reaction(dep, derived);
