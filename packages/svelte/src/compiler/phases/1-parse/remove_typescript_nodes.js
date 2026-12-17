@@ -127,12 +127,12 @@ const visitors = {
 	ClassBody(node, context) {
 		const body = [];
 		for (const _child of node.body) {
-			// index signatures, abstract fields and method overload signatures are type-only
-			if (_child.type === 'TSIndexSignature') continue;
-			if (_child.type === 'PropertyDefinition' && (_child.declare || _child.abstract)) continue;
-			if (_child.type === 'MethodDefinition' && _child.value.type === 'TSDeclareMethod') continue;
-
+			// Visit before stripping type-only members so we still report unsupported decorators
 			const child = context.visit(_child);
+			if (child.type === 'TSIndexSignature') continue;
+			if (child.type === 'PropertyDefinition' && (child.declare || child.abstract)) continue;
+			if (child.type === 'MethodDefinition' && child.value.type === 'TSDeclareMethod') continue;
+
 			body.push(child);
 		}
 		return {
@@ -154,12 +154,6 @@ const visitors = {
 		delete node.implements;
 		delete node.superTypeArguments;
 		delete node.superTypeParameters;
-		return context.next();
-	},
-	MethodDefinition(node, context) {
-		if (node.abstract) {
-			return b.empty;
-		}
 		return context.next();
 	},
 	VariableDeclaration(node, context) {

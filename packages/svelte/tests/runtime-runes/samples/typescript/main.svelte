@@ -68,7 +68,7 @@
 	import type { Foo } from './types';
 	import { type Bar, type Baz } from './types';
 
-	let count = $state(0);
+	let count = $state(new WithTypeOnlyMembers().method(0));
 	const person = {
 		message: 'goodbye'
 	} satisfies Goodbye;
