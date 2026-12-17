@@ -51,14 +51,16 @@ This rune, added in 5.14, causes the surrounding function to be _traced_ in deve
 
 ```svelte
 <script>
-	import { doSomeWork } from './elsewhere';
+	let count = $state(0);
 
 	$effect(() => {
 		+++// $inspect.trace must be the first statement of a function body+++
 		+++$inspect.trace();+++
-		doSomeWork();
+		console.log(count);
 	});
 </script>
+
+<button onclick={() => count++}>Increment</button>
 ```
 
 `$inspect.trace` takes an optional first argument which will be used as the label.
