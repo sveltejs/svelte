@@ -33,4 +33,6 @@ export interface HydratableContext {
 
 export interface RenderContext {
 	hydratable: HydratableContext;
+	/** Subscriptions not yet stopped by unsubscribe_stores. Null once teardown starts. */
+	store_cleanup?: Set<() => void> | null;
 }

@@ -621,18 +621,15 @@ export class Renderer {
 		let first_error;
 		let has_error = false;
 
-		/** @param {Renderer[]} group */
-		const destroy = (group) => {
-			for (const renderer of group) {
-				if (!renderer.#on_destroy) continue;
-				for (const cleanup of renderer.#on_destroy) {
-					try {
-						cleanup();
-					} catch (error) {
-						if (!suppress_errors && !has_error) {
-							first_error = error;
-							has_error = true;
-						}
+		/** @param {Iterable<() => void>} callbacks */
+		const destroy = (callbacks) => {
+			for (const cleanup of callbacks) {
+				try {
+					cleanup();
+				} catch (error) {
+					if (!suppress_errors && !has_error) {
+						first_error = error;
+						has_error = true;
 					}
 				}
 			}
@@ -667,11 +664,18 @@ export class Renderer {
 				const index = renderer.#out.length;
 				renderer.#on_settled = () => visit(renderer, group, index);
 			} else if (renderer.#is_component_body || start !== undefined) {
-				destroy(group);
+				for (const item of group) {
+					if (item.#on_destroy) destroy(item.#on_destroy);
+				}
 			}
 		};
 
+		const context = this.global.mode === 'async' ? get_render_context() : null;
+		const store_cleanup = context?.store_cleanup;
+		if (context) context.store_cleanup = null;
+
 		visit(this, []);
+		if (store_cleanup) destroy(store_cleanup);
 		// Errors from discarded work can no longer be reported to the caller.
 		suppress_errors = true;
 

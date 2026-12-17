@@ -39,6 +39,48 @@ describe('concurrent SSR context isolation', () => {
 		disable_async_mode_flag();
 	});
 
+	test.each([
+		['async helper', 'store', '{await read()}'],
+		['async helper with an awaited store', 'await Promise.resolve(store)', '{await read()}'],
+		[
+			'failed snippet after an async error',
+			'store',
+			`<svelte:boundary>
+				{await Promise.reject('error')}
+				{#snippet failed()}{$s}-{$s}{/snippet}
+			</svelte:boundary>`
+		]
+	])('%s shares a subscription until teardown', async (_, expression, template) => {
+		const Component = compile_server_component(
+			'StoreHelper',
+			`
+			<script>
+				let { store } = $props();
+				const s = ${expression};
+				async function read() {
+					await Promise.resolve();
+					return [$s, $s].join('-');
+				}
+			</script>
+			${template}
+			`
+		);
+
+		let starts = 0;
+		let stops = 0;
+		const store = {
+			subscribe(run: (value: number) => void) {
+				run(++starts);
+				return () => stops++;
+			}
+		};
+
+		const { body } = await render(Component, { props: { store }, transformError: () => 'error' });
+		expect(body).toContain('1-1');
+		expect(starts).toBe(1);
+		expect(stops).toBe(1);
+	});
+
 	test('restores context for static blocks after evaluating computed class keys', async () => {
 		const Component = compile_server_component(
 			'StaticBlock',

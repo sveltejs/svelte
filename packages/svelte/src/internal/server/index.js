@@ -25,6 +25,7 @@ import {
 import { Renderer } from './renderer.js';
 import * as e from './errors.js';
 import { ssr_context, with_ssr_context } from './context.js';
+import { get_optional_render_context } from './render-context.js';
 
 // https://html.spec.whatwg.org/multipage/syntax.html#attributes-2
 // https://infra.spec.whatwg.org/#noncharacter
@@ -259,9 +260,11 @@ export function store_get(store_values, store_name, store) {
 		return store_values[store_name][2];
 	}
 
-	// Discarded blocks can resume after abort, and onDestroy runs outside the
-	// render context. Neither can rely on a future unsubscribe_stores call.
-	if (!ssr_context?.r || ssr_context.r.global.aborted) {
+	// An async helper can lose the component context without leaving the render.
+	// Keep sharing the subscription until teardown, but don't start one afterwards.
+	const state = ssr_context?.r?.global;
+	const context = state?.mode === 'sync' ? null : get_optional_render_context();
+	if (state?.aborted || (!state && !context) || context?.store_cleanup === null) {
 		return store == null ? /** @type {V} */ (undefined) : get_store(store);
 	}
 
@@ -271,7 +274,18 @@ export function store_get(store_values, store_name, store) {
 		store,
 		/** @param {any} v */ (v) => (store_values[store_name][2] = v)
 	);
-	store_values[store_name][1] = unsub;
+	if (context) {
+		// Even with a restored component context (e.g. in a failed snippet),
+		// the component's inline unsubscribe_stores may already have run.
+		const cleanup = (context.store_cleanup ??= new Set());
+		const stop = () => {
+			if (cleanup.delete(stop)) unsub();
+		};
+		cleanup.add(stop);
+		store_values[store_name][1] = stop;
+	} else {
+		store_values[store_name][1] = unsub;
+	}
 	return store_values[store_name][2];
 }
 
