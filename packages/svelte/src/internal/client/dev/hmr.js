@@ -6,12 +6,14 @@ import { block, branch, destroy_effect } from '../reactivity/effects.js';
 import { set, source } from '../reactivity/sources.js';
 import { set_should_intro } from '../render.js';
 import { active_effect, get } from '../runtime.js';
+import { cleanup_styles } from './css.js';
 
 /**
  * @template {(anchor: Comment, props: any) => any} Component
  * @param {Component} fn
+ * @param {import('./css.js').Css} [css]
  */
-export function hmr(fn) {
+export function hmr(fn, css) {
 	/**
 	 * @param {TemplateNode} initial_anchor
 	 * @param {any} props
@@ -30,7 +32,7 @@ export function hmr(fn) {
 			// After a hot update, every version of this component shares the first
 			// version's source. So, `wrapper[HMR]` must be used directly to avoid
 			// referencing the source that no longer receives updates
-			if (component === (component = get(wrapper[HMR].current))) {
+			if (component === (component = get(wrapper[HMR].current).fn)) {
 				return;
 			}
 
@@ -90,18 +92,24 @@ export function hmr(fn) {
 	// @ts-ignore
 	wrapper[HMR] = {
 		fn,
-		current: source(fn),
+		css,
+		current: source({ fn, css }),
 		update: (/** @type {any} */ incoming) => {
 			// This logic ensures that the first version of the component is the one
 			// whose update function and therefore block effect is preserved across updates.
 			// If we don't do this dance and instead just use `incoming` as the new component
 			// and then update, we'll create an ever-growing stack of block effects.
 
-			// Trigger the original block effect
-			set(wrapper[HMR].current, incoming[HMR].fn);
+			var current = wrapper[HMR].current;
+			var { fn, css } = incoming[HMR];
 
-			// Replace the incoming source with the original one
-			incoming[HMR].current = wrapper[HMR].current;
+			if (current.v.css) {
+				cleanup_styles(current.v.css, css);
+			}
+
+			// Trigger the original block effect and share its source with the new wrapper
+			set(current, { fn, css });
+			incoming[HMR].current = current;
 		}
 	};
 

@@ -1,5 +1,5 @@
 import { flushSync } from 'svelte';
-import { HMR, cleanup_styles } from 'svelte/internal/client';
+import { HMR } from 'svelte/internal/client';
 import { test } from '../../test';
 
 const hash = 'svelte-hmr';
@@ -21,11 +21,13 @@ export default test({
 	},
 
 	before_test() {
-		// separately rendered roots can each include the same styles
-		document.head.insertAdjacentHTML(
-			'beforeend',
-			`<style id="${hash}">p.${hash} { color: red; }</style>`
-		);
+		// Simulate a second SSR root with slightly different CSS formatting.
+		if (document.head.querySelector(`#${hash}`)) {
+			document.head.insertAdjacentHTML(
+				'beforeend',
+				`<style id="${hash}">p.${hash} { color: red; }</style>`
+			);
+		}
 	},
 
 	async test({ assert, window }) {
@@ -33,15 +35,18 @@ export default test({
 		const main2 = await load('main2');
 
 		const { head } = window.document;
-		const last = head.appendChild(window.document.createElement('style'));
+		const styles = head.querySelectorAll(`#${hash}`);
+		assert.equal(styles.length, 2);
+		const between = window.document.createElement('style');
+		head.insertBefore(between, styles[1]);
 
-		cleanup_styles(hash);
 		flushSync(() => main[HMR].update(main2));
 
-		for (const style of head.querySelectorAll(`#${hash}`)) {
+		for (const style of styles) {
 			assert.include(style.textContent, 'color: blue');
 		}
 
-		assert.equal(head.lastElementChild, last);
+		assert.equal(between.previousElementSibling, styles[0]);
+		assert.equal(between.nextElementSibling, styles[1]);
 	}
 });

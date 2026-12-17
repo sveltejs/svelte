@@ -414,7 +414,8 @@ export function client_component(analysis, options) {
 		}
 	}
 
-	if (analysis.css.ast !== null && analysis.inject_styles) {
+	const inject_styles = analysis.css.ast !== null && analysis.inject_styles;
+	if (inject_styles) {
 		const hash = b.literal(analysis.css.hash);
 		const code = b.literal(render_stylesheet(analysis.source, analysis, options).code);
 
@@ -517,24 +518,15 @@ export function client_component(analysis, options) {
 	if (options.hmr) {
 		const id = b.id(analysis.name);
 
-		/** @type {ESTree.Statement[]} */
-		const accept_fn_body = [
+		const accept_fn_body = b.block([
 			// Vite passes undefined if the updated module fails to load
-			b.if(b.unary('!', b.id('module')), b.return())
-		];
-
-		if (analysis.css.hash) {
-			// empty existing `<style>` element, in case CSS changed
-			accept_fn_body.push(b.stmt(b.call('$.cleanup_styles', b.literal(analysis.css.hash))));
-		}
-
-		accept_fn_body.push(
+			b.if(b.unary('!', b.id('module')), b.return()),
 			b.stmt(b.call(b.member(b.member(id, b.id('$.HMR'), true), 'update'), b.id('module.default')))
-		);
+		]);
 
 		const hmr = b.block([
-			b.stmt(b.assignment('=', id, b.call('$.hmr', id))),
-			b.stmt(b.call('import.meta.hot.accept', b.arrow([b.id('module')], b.block(accept_fn_body))))
+			b.stmt(b.assignment('=', id, b.call('$.hmr', id, inject_styles ? b.id('$$css') : undefined))),
+			b.stmt(b.call('import.meta.hot.accept', b.arrow([b.id('module')], accept_fn_body)))
 		]);
 
 		body.push(component, b.if(b.id('import.meta.hot'), hmr), b.export_default(b.id(analysis.name)));

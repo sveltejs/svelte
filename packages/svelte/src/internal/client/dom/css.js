@@ -1,12 +1,12 @@
 import { DEV } from 'esm-env';
-import { register_style } from '../dev/css.js';
+import { register_styles } from '../dev/css.js';
 import { effect } from '../reactivity/effects.js';
 import { create_element, append_child, set_text_content } from './operations.js';
 import { active_effect } from '../runtime.js';
 
 /**
  * @param {Node} anchor
- * @param {{ hash: string, code: string }} css
+ * @param {import('../dev/css.js').Css} css
  */
 export function append_styles(anchor, css) {
 	// Use an effect to ensure `anchor` is in the DOM, otherwise getRootNode() will yield wrong results
@@ -35,14 +35,7 @@ export function append_styles(anchor, css) {
 
 		if (DEV) {
 			// without styles rendered on the server, css edits would not show up until a reload
-			for (const element of target.querySelectorAll(selector)) {
-				// refill styles emptied by hmr in place, appending them again would change which rules win
-				if (element.textContent === '') {
-					set_text_content(element, css.code);
-				}
-
-				register_style(css.hash, /** @type {HTMLStyleElement} */ (element));
-			}
+			register_styles(css, target.querySelectorAll(selector));
 		}
 	});
 }
