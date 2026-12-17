@@ -4,7 +4,7 @@
 /** @import { ComponentAnalysis } from '../../../types.js' */
 /** @import { Scope } from '../../../scope.js' */
 import { is_derived_rune, is_state_rune } from '../../../../../utils.js';
-import { build_fallback, extract_paths } from '../../../../utils/ast.js';
+import { build_fallback, extract_paths, extract_state_paths } from '../../../../utils/ast.js';
 import * as b from '#compiler/builders';
 import { get_rune } from '../../../scope.js';
 import { async_arrow } from '../../shared/transform-async.js';
@@ -229,16 +229,9 @@ function create_state_declarators(declarator, scope, value) {
 	}
 
 	const tmp = b.id(scope.generate('tmp'));
-	const { paths, inserts } = extract_paths(declarator.id, tmp);
+	const paths = extract_state_paths(declarator.id, tmp, scope);
 	return [
-		b.declarator(tmp, value), // TODO inject declarator for opts, so we can use it below
-		...inserts.map(({ id, value }) => {
-			id.name = scope.generate('$$array');
-			return b.declarator(id, value);
-		}),
-		...paths.map((path) => {
-			const value = path.expression;
-			return b.declarator(path.node, value);
-		})
+		b.declarator(tmp, value),
+		...paths.map((path) => b.declarator(path.node, path.expression))
 	];
 }

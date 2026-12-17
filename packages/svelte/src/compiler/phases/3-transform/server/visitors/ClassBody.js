@@ -48,7 +48,7 @@ export function ClassBody(node, context) {
 			continue;
 		}
 
-		const name = get_name(definition.key);
+		const name = !definition.static && get_name(definition.key);
 		const field = name && state_fields.get(name);
 
 		if (!field) {

@@ -8,7 +8,7 @@ import { get_name } from '../../nodes.js';
  * @param {Context} context
  */
 export function PropertyDefinition(node, context) {
-	const name = get_name(node.key);
+	const name = !node.static && get_name(node.key);
 	const field = name && context.state.state_fields.get(name);
 
 	if (field && node !== field.node && node.value) {

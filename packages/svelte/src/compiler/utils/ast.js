@@ -252,21 +252,44 @@ export function extract_paths(param, initial) {
 	/** @type {DestructuredAssignment[]} */
 	const paths = [];
 
-	_extract_paths(paths, inserts, param, initial, initial, false);
+	_extract_paths(paths, (id, value) => inserts.push({ id, value }), param, initial, initial, false);
 
 	return { inserts, paths };
 }
 
 /**
+ * State declarations run once. Emit array conversions in binding order so defaults
+ * can reference previous bindings and await in the enclosing scope.
+ * @param {ESTree.Node} param
+ * @param {ESTree.Expression} initial
+ * @param {Scope} scope
+ */
+export function extract_state_paths(param, initial, scope) {
+	/** @type {DestructuredAssignment[]} */
+	const paths = [];
+
+	/**
+	 * @param {ESTree.Identifier} id
+	 * @param {ESTree.Expression} value
+	 */
+	function insert(id, value) {
+		id.name = scope.generate('$$array');
+		_extract_paths(paths, insert, id, value, value, false);
+	}
+
+	return _extract_paths(paths, insert, param, initial, initial, false);
+}
+
+/**
  * @param {DestructuredAssignment[]} paths
- * @param {Array<{ id: ESTree.Identifier, value: ESTree.Expression }>} inserts
+ * @param {(id: ESTree.Identifier, value: ESTree.Expression) => void} insert
  * @param {ESTree.Node} param
  * @param {ESTree.Expression} expression
  * @param {ESTree.Expression} update_expression
  * @param {boolean} has_default_value
  * @returns {DestructuredAssignment[]}
  */
-function _extract_paths(paths, inserts, param, expression, update_expression, has_default_value) {
+function _extract_paths(paths, insert, param, expression, update_expression, has_default_value) {
 	switch (param.type) {
 		case 'Identifier':
 		case 'MemberExpression':
@@ -310,7 +333,7 @@ function _extract_paths(paths, inserts, param, expression, update_expression, ha
 					} else {
 						_extract_paths(
 							paths,
-							inserts,
+							insert,
 							prop.argument,
 							rest_expression,
 							rest_expression,
@@ -326,7 +349,7 @@ function _extract_paths(paths, inserts, param, expression, update_expression, ha
 
 					_extract_paths(
 						paths,
-						inserts,
+						insert,
 						prop.value,
 						object_expression,
 						object_expression,
@@ -348,7 +371,7 @@ function _extract_paths(paths, inserts, param, expression, update_expression, ha
 				param.elements.at(-1)?.type === 'RestElement' ? undefined : b.literal(param.elements.length)
 			);
 
-			inserts.push({ id, value });
+			insert(id, value);
 
 			for (let i = 0; i < param.elements.length; i += 1) {
 				const element = param.elements[i];
@@ -367,7 +390,7 @@ function _extract_paths(paths, inserts, param, expression, update_expression, ha
 						} else {
 							_extract_paths(
 								paths,
-								inserts,
+								insert,
 								element.argument,
 								rest_expression,
 								rest_expression,
@@ -379,7 +402,7 @@ function _extract_paths(paths, inserts, param, expression, update_expression, ha
 
 						_extract_paths(
 							paths,
-							inserts,
+							insert,
 							element,
 							array_expression,
 							array_expression,
@@ -404,7 +427,7 @@ function _extract_paths(paths, inserts, param, expression, update_expression, ha
 					update_expression
 				});
 			} else {
-				_extract_paths(paths, inserts, param.left, fallback_expression, update_expression, true);
+				_extract_paths(paths, insert, param.left, fallback_expression, update_expression, true);
 			}
 
 			break;
@@ -595,7 +618,7 @@ export function build_fallback(expression, fallback) {
 
 /**
  * @param {ESTree.AssignmentOperator} operator
- * @param {ESTree.Identifier | ESTree.MemberExpression} left
+ * @param {ESTree.Expression} left
  * @param {ESTree.Expression} right
  */
 export function build_assignment_value(operator, left, right) {

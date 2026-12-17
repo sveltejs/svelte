@@ -6,7 +6,7 @@ import { get_rune, validate_identifier_name } from '../../scope.js';
 import { ensure_no_module_import_conflict } from './shared/utils.js';
 import * as e from '../../../errors.js';
 import * as w from '../../../warnings.js';
-import { extract_paths } from '../../../utils/ast.js';
+import { extract_paths, has_await_expression } from '../../../utils/ast.js';
 import { equal } from '../../../utils/assert.js';
 import * as b from '#compiler/builders';
 
@@ -20,6 +20,12 @@ export function VariableDeclarator(node, context) {
 	if (context.state.analysis.runes) {
 		const init = node.init;
 		const rune = get_rune(init, context.state.scope);
+
+		// Destructured deriveds use a synchronous getter for each path, even if the RHS is async.
+		if (is_derived_rune(rune) && node.id.type !== 'Identifier' && has_await_expression(node.id)) {
+			e.derived_invalid_await(node.id);
+		}
+
 		const { paths } = extract_paths(node.id, b.id('dummy'));
 
 		for (const path of paths) {
