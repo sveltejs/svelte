@@ -143,10 +143,10 @@ export function ClassBody(node, context) {
 		}
 	}
 
+	context.next({ ...context.state, state_fields });
+
 	for (const [name, field] of state_fields) {
-		if (name[0] === '#') {
-			continue;
-		}
+		if (name[0] === '#' && !field.getter) continue;
 
 		let deconflicted = name.replace(regex_invalid_identifier_chars, '_');
 		while (private_ids.includes(deconflicted)) {
@@ -154,8 +154,7 @@ export function ClassBody(node, context) {
 		}
 
 		private_ids.push(deconflicted);
-		field.key = b.private_id(deconflicted);
+		if (field.getter) field.getter.name = deconflicted;
+		else field.key = b.private_id(deconflicted);
 	}
-
-	context.next({ ...context.state, state_fields });
 }

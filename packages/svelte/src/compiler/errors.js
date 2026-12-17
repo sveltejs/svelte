@@ -910,6 +910,15 @@ export function block_duplicate_clause(node, name) {
 }
 
 /**
+ * Cannot use `await` in a block binding pattern
+ * @param {null | number | NodeLike} node
+ * @returns {never}
+ */
+export function block_invalid_await(node) {
+	e(node, 'block_invalid_await', `Cannot use \`await\` in a block binding pattern\nhttps://svelte.dev/e/block_invalid_await`);
+}
+
+/**
  * {:...} block is invalid at this position (did you forget to close the preceding element or block?)
  * @param {null | number | NodeLike} node
  * @returns {never}

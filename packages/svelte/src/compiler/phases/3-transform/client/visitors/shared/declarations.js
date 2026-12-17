@@ -1,6 +1,8 @@
-/** @import { Identifier } from 'estree' */
-/** @import { ComponentContext, Context } from '../../types' */
-import { is_state_source } from '../../utils.js';
+/** @import { Expression, Identifier, Statement } from 'estree' */
+/** @import { ComponentClientTransformState, ComponentContext, Context } from '../../types' */
+/** @import { DestructuredAssignment } from '../../../../../utils/ast.js' */
+import { dev } from '../../../../../state.js';
+import { create_derived, is_state_source } from '../../utils.js';
 import * as b from '#compiler/builders';
 
 /**
@@ -9,6 +11,34 @@ import * as b from '#compiler/builders';
  */
 export function get_value(node) {
 	return b.call('$.get', node);
+}
+
+/**
+ * Register each binding as we go, so that subsequent defaults in the same
+ * snippet parameter or each block can read it, including inside temporaries.
+ * @param {DestructuredAssignment} path
+ * @param {ComponentContext} context
+ * @param {ComponentClientTransformState} state
+ * @param {Statement[]} declarations
+ */
+export function build_block_binding(path, context, state, declarations) {
+	const id = /** @type {Identifier} */ (path.node);
+	const expression = /** @type {Expression} */ (context.visit(path.expression, state));
+
+	if (path.is_intermediate) {
+		state.transform[id.name] = { read: get_value };
+		declarations.push(b.var(id, create_derived(expression)));
+		return;
+	}
+
+	// Memoize defaults so they are only evaluated once.
+	const fn = b.thunk(expression);
+	const read = path.has_default_value ? get_value : b.call;
+	state.transform[id.name] = { read };
+	declarations.push(b.let(id, path.has_default_value ? b.call('$.derived_safe_equal', fn) : fn));
+
+	// In dev, trigger any 'Cannot access x before initialization' errors eagerly.
+	if (dev) declarations.push(b.stmt(read(b.id(id.name))));
 }
 
 /**

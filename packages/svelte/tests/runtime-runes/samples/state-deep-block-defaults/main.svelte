@@ -13,3 +13,13 @@
 {/snippet}
 
 {@render list(3)}
+
+{#snippet nested({ n, items: [item] = $state.deep([{ n }]) })}
+	<output>{item.n}</output>
+{/snippet}
+
+{@render nested({ n: 4 })}
+
+{#each [{ n: 5 }] as { n, items: [item] = $state.deep([{ n }]) }}
+	<output>{item.n}</output>
+{/each}

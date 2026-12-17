@@ -1,7 +1,11 @@
 /** @import { AST, Binding } from '#compiler' */
 /** @import { Scope } from '../../scope' */
 /** @import { Context } from '../types' */
-import { validate_block_not_empty, validate_opening_tag } from './shared/utils.js';
+import {
+	validate_block_not_empty,
+	validate_opening_tag,
+	visit_block_pattern
+} from './shared/utils.js';
 import * as e from '../../../errors.js';
 
 /**
@@ -17,13 +21,15 @@ export function SnippetBlock(node, context) {
 		validate_opening_tag(node, context.state, '#');
 	}
 
+	context.visit(node.expression);
 	for (const arg of node.parameters) {
 		if (arg.type === 'RestElement') {
 			e.snippet_invalid_rest_parameter(arg);
 		}
+		visit_block_pattern(arg, node.metadata.parameters, context);
 	}
 
-	context.next({ ...context.state, parent_element: null });
+	context.visit(node.body, { ...context.state, parent_element: null });
 
 	const is_top_level = context.path.length === 1 && context.path[0].type === 'Fragment';
 
