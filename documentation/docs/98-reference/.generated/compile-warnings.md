@@ -657,6 +657,14 @@ If the element already has a `class` attribute, use an array to combine it with 
 `<%name%>` will be treated as an HTML element unless it begins with a capital letter
 ```
 
+### const_tag_deprecated
+
+```
+`{@const ...}` is deprecated in runes mode. Use declaration tags with `$derived` instead. You can auto-migrate with `npx sv migrate const`
+```
+
+See [declaration tags](declaration-tags) for more info.
+
 ### css_unused_selector
 
 ```
