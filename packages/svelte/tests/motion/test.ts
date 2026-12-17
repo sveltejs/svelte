@@ -94,6 +94,23 @@ describe('motion', () => {
 	});
 
 	describe('Tween', () => {
+		it.each([
+			{ from: [40, 80], to: [40, 80, 60], halfway: [40, 80, 60] },
+			{ from: { x: 0 }, to: { x: 10, y: 20 }, halfway: { x: 5, y: 20 } },
+			{ from: [null], to: [10], halfway: [10] }
+		])('snaps missing values when tweening from $from to $to', async ({ from, to, halfway }) => {
+			raf.reset();
+			const tween = new Tween(from, { duration: 100 });
+			const done = tween.set(to);
+
+			raf.tick(50);
+			assert.deepEqual(tween.current, halfway);
+
+			raf.tick(101);
+			await done;
+			assert.deepEqual(tween.current, to);
+		});
+
 		it('sets immediately when duration is 0', () => {
 			const size = new Tween(0);
 
