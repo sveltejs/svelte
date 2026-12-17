@@ -20,7 +20,8 @@ export function OnDirective(node, context) {
 	if (parent && is_component_node(parent)) {
 		w.event_directive_deprecated(node, node.name);
 	} else {
-		w.event_directive_deprecated(node, node.name, `on${node.name}`);
+		const capture = node.modifiers.includes('capture') ? 'capture' : '';
+		w.event_directive_deprecated(node, node.name, `on${node.name}${capture}`);
 	}
 
 	if (parent?.type === 'SvelteElement' || parent?.type === 'RegularElement') {

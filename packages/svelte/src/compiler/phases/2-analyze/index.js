@@ -90,6 +90,34 @@ import { mark_subtree_dynamic } from './visitors/shared/fragment.js';
 import * as state from '../../state.js';
 
 /**
+ * @param {AST.Fragment['nodes']} nodes
+ * @param {number} index
+ * @param {boolean} runes
+ * @param {number} [start]
+ */
+function get_template_ignores(nodes, index, runes, start) {
+	const ignores = [];
+
+	for (let i = index; i >= 0; i--) {
+		const prev = nodes[i];
+
+		// At the root, a gap means a <script>, <style> or <svelte:options> was removed.
+		if (start !== undefined) {
+			if (prev.end !== start) break;
+			start = prev.start;
+		}
+
+		if (prev.type === 'Comment') {
+			ignores.push(...extract_svelte_ignore(prev.start + 4 /* '<!--'.length */, prev.data, runes));
+		} else if (prev.type !== 'Text') {
+			break;
+		}
+	}
+
+	return ignores;
+}
+
+/**
  * @type {Visitors}
  */
 const visitors = {
@@ -97,26 +125,16 @@ const visitors = {
 		const parent = path.at(-1);
 
 		/** @type {string[]} */
-		const ignores = [];
+		let ignores = [];
 
 		if (parent?.type === 'Fragment' && node.type !== 'Comment' && node.type !== 'Text') {
 			const idx = parent.nodes.indexOf(/** @type {any} */ (node));
-
-			for (let i = idx - 1; i >= 0; i--) {
-				const prev = parent.nodes[i];
-
-				if (prev.type === 'Comment') {
-					ignores.push(
-						...extract_svelte_ignore(
-							prev.start + 4 /* '<!--'.length */,
-							prev.data,
-							state.analysis.runes
-						)
-					);
-				} else if (prev.type !== 'Text') {
-					break;
-				}
-			}
+			ignores = get_template_ignores(
+				parent.nodes,
+				idx - 1,
+				state.analysis.runes,
+				parent === state.analysis.template.ast ? parent.nodes[idx].start : undefined
+			);
 		} else {
 			const comments = /** @type {any} */ (node).leadingComments;
 
@@ -473,13 +491,6 @@ export function analyze_component(root, source, options) {
 		}
 	}
 
-	if (root.module) {
-		const context = root.module.attributes.find((attribute) => attribute.name === 'context');
-		if (context) {
-			w.script_context_deprecated(context);
-		}
-	}
-
 	const custom_element_from_option = options.customElement({ filename: options.filename });
 	const css = options.css({ filename: options.filename });
 	const custom_renderer = options.experimental.customRenderer({ filename: options.filename });
@@ -714,6 +725,11 @@ export function analyze_component(root, source, options) {
 	}
 
 	if (root.options) {
+		const { start } = root.options;
+		const { nodes } = root.fragment;
+		const index = nodes.findIndex((node) => node.end === start);
+		push_ignore(get_template_ignores(nodes, index, runes, start));
+
 		for (const attribute of root.options.attributes) {
 			if (attribute.name === 'accessors') {
 				w.options_deprecated_accessors(attribute);
@@ -727,6 +743,8 @@ export function analyze_component(root, source, options) {
 				w.options_deprecated_immutable(attribute);
 			}
 		}
+
+		pop_ignore();
 	}
 
 	calculate_blockers(instance, analysis);
@@ -849,6 +867,15 @@ export function analyze_component(root, source, options) {
 		}
 
 		analysis.reactive_statements = order_reactive_statements(analysis.reactive_statements);
+	}
+
+	if (root.module) {
+		const context = root.module.attributes.find((attribute) => attribute.name === 'context');
+		if (context) {
+			// The parser attaches the preceding comment to the script program.
+			ignore_map.set(context, ignore_map.get(module.ast) ?? []);
+			w.script_context_deprecated(context);
+		}
 	}
 
 	for (const node of analysis.module.ast.body) {

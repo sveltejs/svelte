@@ -172,10 +172,75 @@ it.each([undefined, true])('warns about legacy syntax with runes: %s', (runes) =
 	}
 });
 
+it.each([undefined, true])('suggests a capturing event attribute with runes: %s', (runes) => {
+	const { warnings } = compile('<svelte:window on:click|capture={fn} />', {
+		generate: false,
+		runes
+	});
+	assert.include(warnings[0].message, '`onclickcapture`');
+});
+
+it.each([undefined, true])('ignores root attribute deprecations with runes: %s', (runes) => {
+	const { warnings } = compile(
+		`<!-- svelte-ignore script_context_deprecated -->
+			<script context="module"></script>
+			<!-- svelte-ignore options_deprecated_accessors, options_deprecated_immutable -->
+			<svelte:options accessors immutable />`,
+		{ generate: false, runes }
+	);
+	assert.deepEqual(warnings, []);
+});
+
+it.each([undefined, true])(
+	'scopes root attribute ignores to the next tag with runes: %s',
+	(runes) => {
+		const { warnings } = compile(
+			`<!-- svelte-ignore script_context_deprecated, options_deprecated_accessors -->
+			<script context="module"></script>
+			<!-- svelte-ignore options_deprecated_immutable, event_directive_deprecated -->
+			<svelte:options accessors immutable />
+			<button on:click={fn}>click</button>`,
+			{ generate: false, runes }
+		);
+		assert.deepEqual(
+			warnings.map((w) => w.code),
+			['options_deprecated_accessors', 'event_directive_deprecated']
+		);
+	}
+);
+
+it.each([undefined, true])('does not carry ignores across scripts with runes: %s', (runes) => {
+	const { warnings } = compile(
+		`<!-- svelte-ignore script_context_deprecated -->
+			<script></script>
+			<script context="module"></script>`,
+		{ generate: false, runes }
+	);
+	assert.deepEqual(
+		warnings.map((w) => w.code),
+		['script_context_deprecated']
+	);
+});
+
+it.each([undefined, true])(
+	'warns when forwarding a native slot to a component with runes: %s',
+	(runes) => {
+		const { warnings } = compile('<Widget><slot name="title" slot="header" /></Widget>', {
+			generate: false,
+			runes,
+			customElement: true
+		});
+		assert.deepEqual(
+			warnings.map((w) => w.code),
+			['slot_attribute_deprecated']
+		);
+	}
+);
+
 it.each([undefined, true])('preserves native slot interop with runes: %s', (runes) => {
 	const { warnings } = compile(
 		`<Widget slot="prop" />
-			<custom-element><p slot="title">Title</p></custom-element>
+			<custom-element><p slot="title">Title</p><slot name="title" slot="header" /></custom-element>
 			{#if $$slots.item}<slot name="item" />{/if}`,
 		{ generate: false, runes, customElement: true }
 	);
