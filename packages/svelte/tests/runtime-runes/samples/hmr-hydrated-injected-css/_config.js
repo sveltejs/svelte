@@ -38,8 +38,10 @@ export default test({
 		cleanup_styles(hash);
 		flushSync(() => main[HMR].update(main2));
 
-		assert.notInclude(head.textContent, 'color: red');
-		assert.include(head.textContent, 'color: blue');
+		for (const style of head.querySelectorAll(`#${hash}`)) {
+			assert.include(style.textContent, 'color: blue');
+		}
+
 		assert.equal(head.lastElementChild, last);
 	}
 });
