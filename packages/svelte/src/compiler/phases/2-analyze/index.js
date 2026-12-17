@@ -144,7 +144,7 @@ const visitors = {
 				for (const comment of comments) {
 					ignores.push(
 						...extract_svelte_ignore(
-							comment.start + 2 /* '//'.length */,
+							comment.start + (node.type === 'Program' ? '<!--'.length : '//'.length),
 							comment.value,
 							state.analysis.runes
 						)
@@ -889,7 +889,7 @@ export function analyze_component(root, source, options) {
 	if (root.module) {
 		const context = root.module.attributes.find((attribute) => attribute.name === 'context');
 		if (context) {
-			// The parser attaches the preceding comment to the script program.
+			// The parser attaches the preceding comments to the script program.
 			ignore_map.set(context, ignore_map.get(module.ast) ?? []);
 			w.script_context_deprecated(context);
 		}

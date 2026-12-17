@@ -20,8 +20,15 @@ export function OnDirective(node, context) {
 	if (parent && is_component_node(parent)) {
 		w.event_directive_deprecated(node, node.name);
 	} else {
-		const capture = node.modifiers.includes('capture') ? 'capture' : '';
-		w.event_directive_deprecated(node, node.name, `on${node.name}${capture}`);
+		const capture = node.modifiers.includes('capture');
+		const passive = node.modifiers.includes('passive');
+
+		if (passive || node.modifiers.includes('nonpassive')) {
+			const options = `{ passive: ${passive}${capture ? ', capture: true' : ''} }`;
+			w.event_directive_deprecated(node, node.name, undefined, options);
+		} else {
+			w.event_directive_deprecated(node, node.name, `on${node.name}${capture ? 'capture' : ''}`);
+		}
 	}
 
 	if (parent?.type === 'SvelteElement' || parent?.type === 'RegularElement') {

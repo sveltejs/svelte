@@ -180,9 +180,24 @@ it.each([undefined, true])('suggests a capturing event attribute with runes: %s'
 	assert.include(warnings[0].message, '`onclickcapture`');
 });
 
+it.each([undefined, true])('suggests explicit listener options with runes: %s', (runes) => {
+	const { warnings } = compile(
+		`<svelte:window on:touchmove|nonpassive={fn} on:wheel|capture|passive={fn} />`,
+		{ generate: false, runes }
+	);
+	assert.lengthOf(warnings, 2);
+	for (const warning of warnings) {
+		assert.equal(warning.code, 'event_directive_deprecated');
+		assert.include(warning.message, '`on` from `svelte/events`');
+	}
+	assert.include(warnings[0].message, '`{ passive: false }`');
+	assert.include(warnings[1].message, '`{ passive: true, capture: true }`');
+});
+
 it.each([undefined, true])('ignores root attribute deprecations with runes: %s', (runes) => {
 	const { warnings } = compile(
 		`<!-- svelte-ignore script_context_deprecated -->
+			<!-- prettier-ignore -->
 			<script context="module"></script>
 			<!-- svelte-ignore options_deprecated_accessors, options_deprecated_immutable -->
 			<svelte:options accessors immutable />`,
@@ -208,6 +223,30 @@ it.each([undefined, true])(
 		);
 	}
 );
+
+it('applies stacked ignores to both the module script and its contents', () => {
+	const { warnings } = compile(
+		`<!-- svelte-ignore script_context_deprecated -->
+			<!-- svelte-ignore state_referenced_locally -->
+			<script context="module">
+				let x = $state(0);
+				let y = x;
+				x++;
+			</script>`,
+		{ generate: false }
+	);
+	assert.deepEqual(warnings, []);
+});
+
+it('locates unknown codes in stacked script ignores', () => {
+	const source = `<!-- svelte-ignore invalid_code -->
+		<!-- svelte-ignore script_context_deprecated -->
+		<script context="module"></script>`;
+	const { warnings } = compile(source, { generate: false, runes: true });
+	assert.lengthOf(warnings, 1);
+	assert.equal(warnings[0].code, 'unknown_code');
+	assert.equal(warnings[0].start?.character, source.indexOf('invalid_code'));
+});
 
 it.each([undefined, true])('does not carry ignores across scripts with runes: %s', (runes) => {
 	const { warnings } = compile(
@@ -236,6 +275,27 @@ it.each([undefined, true])(
 		);
 	}
 );
+
+it.each([undefined, true])('scopes ignores to the next slot child with runes: %s', (runes) => {
+	const { warnings } = compile(
+		`<Widget>
+			<!-- svelte-ignore svelte_fragment_deprecated -->
+			<svelte:fragment>Default</svelte:fragment>
+			<svelte:fragment slot="header">Title</svelte:fragment>
+			<!-- svelte-ignore svelte_fragment_deprecated -->
+			<svelte:fragment slot="footer">Footer</svelte:fragment>
+			<svelte:fragment>More</svelte:fragment>
+		</Widget>`,
+		{ generate: false, runes }
+	);
+	assert.sameDeepMembers(
+		warnings.map((w) => [w.code, w.start?.line]),
+		[
+			['svelte_fragment_deprecated', 4],
+			['svelte_fragment_deprecated', 7]
+		]
+	);
+});
 
 it.each([undefined, true])('preserves native slot interop with runes: %s', (runes) => {
 	const { warnings } = compile(

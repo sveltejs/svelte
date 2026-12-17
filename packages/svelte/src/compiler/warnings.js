@@ -809,15 +809,18 @@ export function element_invalid_self_closing_tag(node, name) {
 }
 
 /**
- * Using `on:%name%` to listen to the %name% event is deprecated. Use the event attribute `%attribute%` instead
+ * Using `on:%name%` to listen to the %name% event is deprecated. Use `on` from `svelte/events` with `%options%` instead
  * @param {null | NodeLike} node
  * @param {string} name
  * @param {string | undefined | null} [attribute]
+ * @param {string | undefined | null} [options]
  */
-export function event_directive_deprecated(node, name, attribute) {
-	w(node, 'event_directive_deprecated', `${attribute
-		? `Using \`on:${name}\` to listen to the ${name} event is deprecated. Use the event attribute \`${attribute}\` instead`
-		: `Using \`on:${name}\` to listen to component events is deprecated. Use a callback prop instead`}\nhttps://svelte.dev/e/event_directive_deprecated`);
+export function event_directive_deprecated(node, name, attribute, options) {
+	w(node, 'event_directive_deprecated', `${options
+		? `Using \`on:${name}\` to listen to the ${name} event is deprecated. Use \`on\` from \`svelte/events\` with \`${options}\` instead`
+		: attribute
+			? `Using \`on:${name}\` to listen to the ${name} event is deprecated. Use the event attribute \`${attribute}\` instead`
+			: `Using \`on:${name}\` to listen to component events is deprecated. Use a callback prop instead`}\nhttps://svelte.dev/e/event_directive_deprecated`);
 }
 
 /**

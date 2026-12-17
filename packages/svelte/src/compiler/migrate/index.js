@@ -498,7 +498,8 @@ const instance_script = {
 	_(node, { state, next }) {
 		// @ts-expect-error
 		const comments = node.leadingComments;
-		if (comments) {
+		// Leading comments on the program are HTML comments handled by the template visitor.
+		if (comments && node.type !== 'Program') {
 			for (const comment of comments) {
 				if (comment.type === 'Line') {
 					const migrated = migrate_svelte_ignore(comment.value);
