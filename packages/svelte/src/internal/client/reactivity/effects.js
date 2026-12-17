@@ -674,8 +674,8 @@ export function pause_effect(effect, callback, destroy = true) {
 		var context = teardown_context;
 
 		var check = () => {
-			// the effect was destroyed before its outros finished
-			if ((effect.f & DESTROYED) !== 0) return;
+			// an outro cut short can report after the effect was destroyed or resumed
+			if ((effect.f & DESTROYED) !== 0 || (effect.f & INERT) === 0) return;
 
 			if (!--remaining) {
 				var previous_context = teardown_context;
