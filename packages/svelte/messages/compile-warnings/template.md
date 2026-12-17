@@ -1,3 +1,18 @@
+## action_deprecated
+
+> Actions (`use:`) are deprecated. Use attachments (`{@attach ...}`) instead
+
+[Attachments](@attach) are more flexible and composable than actions. If you're using an existing action, you can convert it to an attachment with [`fromAction`](svelte-attachments#fromAction) from `svelte/attachments`:
+
+```svelte
+<script>
+	+++import { fromAction } from 'svelte/attachments';+++
+</script>
+
+<div ---use:foo--- +++{@attach fromAction(foo)}+++></div>
+<div ---use:bar={value}--- +++{@attach fromAction(bar, () => value)}+++></div>
+```
+
 ## attribute_avoid_is
 
 > The "is" attribute is not supported cross-browser and should be avoided
@@ -18,6 +33,14 @@
 
 > Quoted attributes on components and custom elements will be stringified in a future version of Svelte. If this isn't what you want, remove the quotes
 
+## await_block_deprecated
+
+> `{#await ...}` blocks are deprecated when `experimental.async` is enabled. Use `await` expressions instead
+
+With `experimental.async` enabled, you can use [`await` expressions](await-expressions) directly in your markup. To show a loading state or handle errors, wrap the content in a [`<svelte:boundary>`](svelte-boundary) with `pending` or `failed` snippets.
+
+Unlike the pending branch of an `{#await ...}` block, a `pending` snippet is only shown when the boundary is first created. For subsequent updates, use [`$effect.pending()`]($effect#$effect.pending).
+
 ## bind_invalid_each_rest
 
 > The rest operator (...) will create a new object and binding '%name%' with the original object will not work
@@ -25,6 +48,22 @@
 ## block_empty
 
 > Empty block
+
+## class_directive_deprecated
+
+> `class:` directives are deprecated. Use a `class` attribute with an object or array instead
+
+Since Svelte 5.16, the [`class` attribute](class#Attributes-Objects-and-arrays) accepts objects and arrays. Use an object to toggle one or more classes:
+
+```svelte
+<div ---class:active class:disabled={!enabled}--- +++class={{ active, disabled: !enabled }}+++>...</div>
+```
+
+If the element already has a `class` attribute, use an array to combine it with the conditional classes:
+
+```svelte
+<div ---class="card" class:selected--- +++class={['card', { selected }]}+++>...</div>
+```
 
 ## component_name_lowercase
 

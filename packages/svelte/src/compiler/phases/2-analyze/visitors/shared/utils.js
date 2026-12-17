@@ -1,4 +1,4 @@
-/** @import { AssignmentExpression, Expression, Literal, Node, Pattern, Super, UpdateExpression, VariableDeclarator } from 'estree' */
+/** @import { AssignmentExpression, Expression, ForOfStatement, Literal, Node, Pattern, Super, UpdateExpression, VariableDeclarator } from 'estree' */
 /** @import { AST, Binding } from '#compiler' */
 /** @import { AnalysisState, Context } from '../../types' */
 /** @import { Scope } from '../../../scope' */
@@ -15,7 +15,7 @@ import { get_rune } from '../../../scope.js';
 import { get_name } from '../../../nodes.js';
 
 /**
- * @param {AssignmentExpression | UpdateExpression | AST.BindDirective} node
+ * @param {AssignmentExpression | UpdateExpression | ForOfStatement | AST.BindDirective} node
  * @param {Pattern | Expression} argument
  * @param {Context} context
  */

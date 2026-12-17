@@ -1,5 +1,5 @@
 import * as fs from 'node:fs';
-import { it, assert } from 'vitest';
+import { it, assert, vi } from 'vitest';
 import { compile, compileModule } from 'svelte/compiler';
 import { try_load_json } from '../helpers.js';
 import { suite, type BaseTest } from '../suite.js';
@@ -147,3 +147,21 @@ it('errors if namespace is provided but unrecognised', () => {
 		});
 	}, /namespace should be one of "html", "mathml" or "svg"/);
 });
+
+it.each([4, 5] as const)(
+	'warns once when compatibility.componentApi is set to %i',
+	async (componentApi) => {
+		// Each value must be the first one seen by the compiler.
+		vi.resetModules();
+		const { compile } = await import('svelte/compiler');
+
+		function warnings(componentApi?: 4 | 5) {
+			return compile('', { compatibility: { componentApi } }).warnings.map((w) => w.code);
+		}
+
+		assert.deepEqual(warnings(), []);
+		assert.deepEqual(warnings(componentApi), ['options_deprecated_component_api']);
+		assert.deepEqual(warnings(4), []);
+		assert.deepEqual(warnings(5), []);
+	}
+);
