@@ -111,12 +111,12 @@ it.each([
 		'items'
 	],
 	[
-		'<script>let n = 1;</script><button onclick={() => n++}>Next</button>{[1, 2, 3].map(x => x * n).join(",")}',
+		'<script>let n = 1; const scale = x => x * n;</script><button onclick={() => n++}>{scale(2)}</button>',
 		'n'
 	],
 	[
-		'<script>let n = 1; const scale = x => x * n;</script><button onclick={() => n++}>{[1, 2].map(scale)}</button>',
-		'n'
+		'<script>import { Counter } from "./counter.svelte.js"; let counter = new Counter();</script><button onclick={() => counter = new Counter()}>{counter.value}</button>',
+		'counter'
 	],
 	['<script>let n = 0;</script><button onclick={() => n++}>{(() => n)()}</button>', 'n'],
 	[
@@ -146,16 +146,18 @@ it.each([
 it.each([
 	'<p>Hello</p>',
 	'<script>import { counter } from "./state.svelte.js";</script>{counter.value}',
+	'<script>import { SvelteURL } from "svelte/reactivity"; const url = new SvelteURL("https://example.com/");</script><input bind:value={url.pathname}><output>{url.href}</output>',
+	'<script>import { Counter } from "./counter.svelte.js"; let counter = new Counter();</script><button onclick={() => counter.value++}>{counter.value}</button>',
 	'<script>import { count } from "./stores.js";</script>{$count}',
 	'<script>import { writable } from "svelte/store"; let count = writable(0);</script>{$count}',
 	'<script>import { writable } from "svelte/store"; let count = writable(0);</script><button onclick={() => count = writable($count + 1)}>Next</button>',
 	'<script module>import { writable } from "svelte/store"; let count = writable(0);</script>{$count}',
 	'<script module>let n = 0;</script><button onclick={() => n++}>{n}</button>',
 	'<script>let n = 0;</script>{Promise.resolve().then(() => n++)}',
-	'<script>let n = 0;</script><button onclick={() => [1, 2].map(x => n += x)}>Next</button>',
-	'<script>let n = 1; const scale = x => x * n;</script><button onclick={() => { n++; [1, 2].map(scale); }}>Next</button>',
-	'<script>let n = 0;</script>{[1, 2].map(x => n = x)}',
-	'<script>let n = 0;</script><button onclick={() => n++}>{[1].map(function* () { yield n; })}</button>',
+	'<script>import { stream } from "./stream.js"; let n = 0;</script><button onclick={() => n++}>{stream.map(x => x * n)}</button>',
+	'<script>import { stream } from "./stream.js"; let n = 0; const scale = x => x * n;</script><button onclick={() => n++}>{stream.map(scale)}</button>',
+	'<script>let n = 0;</script>{(() => n = 1)()}',
+	'<script>let n = 0;</script><button onclick={() => n++}>{(function* () { yield n; })()}</button>',
 	'<script>let n = 0; function set(v) { n = v; }</script><button onclick={() => n++}>Next</button><input bind:value={() => 0, set}>',
 	'<script>let n = 0;</script><input bind:value={() => 0, v => n = v}>',
 	'{#each [1, 2] as item}<!-- svelte-ignore legacy_mode_deprecated --><input bind:value={item}>{/each}',
