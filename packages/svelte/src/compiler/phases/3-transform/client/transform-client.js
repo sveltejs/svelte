@@ -524,7 +524,7 @@ export function client_component(analysis, options) {
 		];
 
 		if (analysis.css.hash) {
-			// remove existing `<style>` element, in case CSS changed
+			// empty existing `<style>` element, in case CSS changed
 			accept_fn_body.push(b.stmt(b.call('$.cleanup_styles', b.literal(analysis.css.hash))));
 		}
 

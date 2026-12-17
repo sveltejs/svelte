@@ -20,20 +20,26 @@ export default test({
 		cssHash: () => hash
 	},
 
+	before_test() {
+		// separately rendered roots can each include the same styles
+		document.head.insertAdjacentHTML(
+			'beforeend',
+			`<style id="${hash}">p.${hash} { color: red; }</style>`
+		);
+	},
+
 	async test({ assert, window }) {
 		const main = await load('main');
 		const main2 = await load('main2');
 
-		const styles = () =>
-			Array.from(window.document.head.querySelectorAll('style'), (style) => style.textContent);
-
-		assert.equal(styles().length, 1);
-		assert.include(styles()[0], 'color: red');
+		const { head } = window.document;
+		const last = head.appendChild(window.document.createElement('style'));
 
 		cleanup_styles(hash);
 		flushSync(() => main[HMR].update(main2));
 
-		assert.equal(styles().length, 1);
-		assert.include(styles()[0], 'color: blue');
+		assert.notInclude(head.textContent, 'color: red');
+		assert.include(head.textContent, 'color: blue');
+		assert.equal(head.lastElementChild, last);
 	}
 });

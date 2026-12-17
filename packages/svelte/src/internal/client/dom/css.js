@@ -23,7 +23,8 @@ export function append_styles(anchor, css) {
 
 		// Always querying the DOM is roughly the same perf as additionally checking for presence in a map first assuming
 		// that you'll get cache hits half of the time, so we just always query the dom for simplicity and code savings.
-		var style = /** @type {HTMLStyleElement | null} */ (target.querySelector('#' + css.hash));
+		var selector = 'style#' + css.hash;
+		var style = target.querySelector(selector);
 
 		if (!style) {
 			style = create_element('style');
@@ -33,9 +34,16 @@ export function append_styles(anchor, css) {
 			append_child(target, style);
 		}
 
-		// without styles rendered on the server, css edits would not show up until a reload
 		if (DEV) {
-			register_style(css.hash, style);
+			// refill styles emptied by hmr in place, appending them again would change which rules win
+			if (style.textContent === '') {
+				set_text_content(style, css.code);
+			}
+
+			// without styles rendered on the server, css edits would not show up until a reload
+			for (const element of target.querySelectorAll(selector)) {
+				register_style(css.hash, /** @type {HTMLStyleElement} */ (element));
+			}
 		}
 	});
 }
