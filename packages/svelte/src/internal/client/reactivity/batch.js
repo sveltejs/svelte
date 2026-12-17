@@ -296,8 +296,7 @@ export class Batch {
 	folded = [];
 
 	/**
-	 * If every effect scheduled by this update is offscreen, the pending batch
-	 * whose view contains them. Treat it like an earlier writer of the same state.
+	 * The pending batch whose offscreen async work this update reruns.
 	 * @type {Batch | null}
 	 */
 	#parent = null;
@@ -676,27 +675,8 @@ export class Batch {
 			}
 		}
 
-		// An update that only affects pending branches belongs to the view that
-		// created them. Otherwise it would commit immediately and restart their work.
-		if (
-			async_mode_flag &&
-			!this.started &&
-			this.prev !== null &&
-			!this.is_fork &&
-			this.#scheduled.length > 0 &&
-			this.#scheduled.every((e) => this.is_skipped(e))
-		) {
-			for (let b = first_batch; b !== null && b !== this; b = b.next) {
-				if (
-					!b.is_fork &&
-					!b.#committed &&
-					b.#unskipped_branches !== null &&
-					this.#scheduled.every((e) => !b.is_skipped(e))
-				) {
-					this.#parent = b;
-					break;
-				}
-			}
+		if (async_mode_flag && !this.started && this.prev !== null && !this.is_fork) {
+			this.#parent = this.#find_parent();
 		}
 
 		this.started = true;
@@ -1036,9 +1016,49 @@ export class Batch {
 		}
 	}
 
+	// Only updates confined to offscreen content can wait for a pending branch.
+	// Look for the latest async run that read one of our writes, not just a batch
+	// that selected the branch: an each item can represent different values in
+	// different batches. Synchronous updates and fork-only readers don't count.
+	#find_parent() {
+		if (!this.#scheduled.length || !this.#scheduled.every((e) => this.is_skipped(e))) return null;
+
+		/** @type {Set<Effect> | undefined} */
+		var checked;
+
+		for (var b = this.prev; b !== null; b = b.prev) {
+			if (b.is_fork || b.#committed || b.async_deriveds === null) continue;
+
+			for (const effect of this.#scheduled) {
+				if (!b.async_deriveds.has(effect) || checked?.has(effect) || b.is_skipped(effect)) continue;
+
+				// Only the latest run represents the current item. An edit to an older
+				// item can commit normally and revalidate the batches that still need it.
+				var deps = new Set(b.records?.get(effect)?.deps);
+				for (const dep of deps) {
+					if (this.current.has(dep)) return b;
+					if ((dep.f & DERIVED) !== 0) {
+						var derived = /** @type {Derived} */ (dep);
+						for (const d of (b.get_record(derived) ?? derived).deps ?? []) deps.add(d);
+					}
+				}
+
+				(checked ??= new Set()).add(effect);
+			}
+		}
+
+		return null;
+	}
+
+	#get_parent() {
+		var parent = this.#parent && merge_target(this.#parent);
+		return parent?.linked && !parent.#committed ? parent : null;
+	}
+
 	#find_earlier_batch() {
+		var parent = async_mode_flag && this.#get_parent();
 		for (var batch = this.prev; batch !== null; batch = batch.prev) {
-			if (!batch.is_fork && this.#intersects(batch)) return batch;
+			if (!batch.is_fork && (batch === parent || this.#intersects(batch))) return batch;
 		}
 
 		return null;
@@ -1046,14 +1066,6 @@ export class Batch {
 
 	/** @param {Batch} batch */
 	#intersects(batch) {
-		if (
-			async_mode_flag &&
-			this.#parent !== null &&
-			merge_target(this.#parent) === batch &&
-			!batch.#committed
-		)
-			return true;
-
 		for (const source of this.current.keys()) {
 			if (batch.current.has(source)) return true;
 		}
@@ -1544,6 +1556,11 @@ export class Batch {
 		batch_values = new Map(this.current);
 		view_cache = new Map();
 
+		// Inherit the writes and branch selections together. A guard can depend on
+		// writes folded into the parent, even if we don't intersect them directly.
+		var parent = this.#get_parent();
+		var inherited = parent?.folded.length ? new Set(parent.folded.map(merge_target)) : null;
+
 		// ...and undo changes belonging to other batches unless they intersect
 		for (let batch = first_batch; batch !== null; batch = batch.next) {
 			if (batch === this || batch.is_fork) continue;
@@ -1553,7 +1570,10 @@ export class Batch {
 			// effects of the earlier batch in case they are merged.
 			// As a result you can think of batch_values as having the latest values of all intersecting
 			// batches up until this batch.
-			if (batch.id < this.id && this.#intersects(batch)) {
+			if (
+				batch.id < this.id &&
+				(batch === parent || inherited?.has(batch) || this.#intersects(batch))
+			) {
 				this.folded.push(batch);
 			} else {
 				for (const [source, previous] of batch.previous) {
