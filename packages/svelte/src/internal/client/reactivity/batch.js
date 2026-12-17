@@ -867,7 +867,7 @@ export class Batch {
 				for (const derived of unpruned.keys()) {
 					const run = view_cache === null ? derived : view_cache.get(derived);
 					if (!run || !('deps' in run)) continue;
-					if (current_batch !== null && !is_shared_run(run, current_batch)) continue;
+					if (current_batch !== null && !is_shared_run(run.deps, current_batch)) continue;
 					if (run === derived) unpruned.delete(derived);
 					else unpruned.set(derived, run.deps);
 					prune_edges(derived, run.deps);

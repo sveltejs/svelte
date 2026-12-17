@@ -1014,13 +1014,25 @@ function update_record(reaction, flags, length, value, error) {
 		tracking &&
 		(flags & DERIVED) !== 0 &&
 		first_batch !== null &&
-		edges !== null
+		// Even the very first run can be displayed without becoming the global run.
+		(edges !== null || should_record)
 	) {
 		defer ||= current_batch !== null || view_batch === null;
 		if (defer && (read !== deps || edges !== deps)) {
 			const derived = /** @type {Derived} */ (reaction);
 			displayed = unpruned.get(derived);
-			if (displayed === undefined) unpruned.set(derived, deps);
+
+			// A user effect can first read a private run after the render snapshot.
+			// Keep that run too, unless it already sees the next batch's writes.
+			if (
+				should_record &&
+				current_batch !== view_batch &&
+				(current_batch === null || is_shared_run(read, current_batch))
+			) {
+				unpruned.set(derived, read);
+			} else if (displayed === undefined) {
+				unpruned.set(derived, deps);
+			}
 		}
 	}
 
@@ -1060,17 +1072,16 @@ function update_record(reaction, flags, length, value, error) {
 			}
 		}
 
-		var next = keep ? Array.from(added) : read;
+		// As in `prune_edges`, removing an edge can disconnect this very derived.
+		reaction.edges = keep ? Array.from(added) : read;
 
 		for (dep of edges ?? []) {
 			if (!added.delete(dep)) remove_reaction(reaction, dep);
 		}
 
-		if (tracking) {
+		if (tracking && (reaction.f & CONNECTED) !== 0) {
 			for (dep of added) (dep.reactions ??= []).push(reaction);
 		}
-
-		reaction.edges = next;
 	}
 
 	if (should_record) {
@@ -1234,11 +1245,11 @@ function has_batch_record(reaction) {
  * A computed value in the committing view needn't apply to a pending batch. Only
  * use it across batches if the other batch doesn't override any of its
  * inputs, including those read through other deriveds.
- * @param {Derived | DerivedRecord} derived
+ * @param {Value[] | null} deps
  * @param {Batch} batch
  */
-export function is_shared_run(derived, batch) {
-	var inputs = new Set(derived.deps);
+export function is_shared_run(deps, batch) {
+	var inputs = new Set(deps);
 	for (const input of inputs) {
 		if (batch.current.has(input) || batch.folded.some((b) => b.current.has(input))) return false;
 		if ((input.f & DERIVED) !== 0) {
@@ -1275,7 +1286,7 @@ export function prune_edges(reaction, committed = reaction.deps) {
 				if (value) return value.wv !== record.dv[i];
 
 				const run = view_cache?.get(/** @type {Derived} */ (dep));
-				return run === dep && run.wv !== record.dv[i] && is_shared_run(run, batch);
+				return run === dep && run.wv !== record.dv[i] && is_shared_run(run.deps, batch);
 			});
 		if (stale) {
 			batch.records?.delete(reaction);
@@ -1285,15 +1296,18 @@ export function prune_edges(reaction, committed = reaction.deps) {
 		}
 	}
 
-	// Usually `deps` is a prefix of `edges`, so there's no need to build a set.
+	// Publish the pruned edges first. If a dependency reversed direction, disconnecting
+	// its last reader can recurse back here and must not follow the removed edge again.
 	var length = deps?.length ?? 0;
+	reaction.edges = needed && needed.size > length ? Array.from(needed) : deps;
+
+	// Usually `deps` is a prefix of `edges`, so there's no need to build a set.
 	for (var i = 0; i < edges.length; i++) {
 		var dep = edges[i];
 		if (dep === deps?.[i]) continue;
 		if (i < length) needed ??= new Set(deps);
 		if (!needed?.has(dep)) remove_reaction(reaction, dep);
 	}
-	reaction.edges = needed && needed.size > length ? Array.from(needed) : deps;
 }
 
 /**
