@@ -2,6 +2,7 @@
 /** @import { Context } from '../types' */
 import { validate_block_not_empty, validate_opening_tag } from './shared/utils.js';
 import * as e from '../../../errors.js';
+import * as w from '../../../warnings.js';
 import { mark_subtree_dynamic } from './shared/fragment.js';
 
 /**
@@ -9,6 +10,10 @@ import { mark_subtree_dynamic } from './shared/fragment.js';
  * @param {Context} context
  */
 export function AwaitBlock(node, context) {
+	if (context.state.options.experimental.async) {
+		w.await_block_deprecated(node);
+	}
+
 	validate_block_not_empty(node.pending, context);
 	validate_block_not_empty(node.then, context);
 	validate_block_not_empty(node.catch, context);

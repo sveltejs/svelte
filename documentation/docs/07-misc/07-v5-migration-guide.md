@@ -582,7 +582,7 @@ import App from './App.svelte'
 export default app;
 ```
 
-If this component is not under your control, you can use the `compatibility.componentApi` compiler option for auto-applied backwards compatibility, which means code using `new Component(...)` keeps working without adjustments (note that this adds a bit of overhead to each component). This will also add `$set` and `$on` methods for all component instances you get through `bind:this`.
+If you depend on a library that still uses `new Component(...)`, check for an updated version. As a temporary workaround, you can set the deprecated `compatibility.componentApi` compiler option to `4` to keep that code working without adjustments. This adds a bit of overhead to each component and also adds `$set` and `$on` methods to component instances you get through `bind:this`.
 
 ```js
 /// svelte.config.js
@@ -862,6 +862,12 @@ In Svelte 4, you were allowed to write HTML code that would be repaired by the b
 Svelte 5 is more strict about the HTML structure and will throw a compiler error in cases where the browser would repair the DOM.
 
 ## Other breaking changes
+
+### Legacy component bindings during teardown
+
+In legacy mode, when a parent uses `bind:` to read a child's `export const`, the binding can be cleared before the parent's `onDestroy` callback runs. In [this example](/playground/e7886cdc76d14523bec2b84ea5ace46f?version=5.60.2), the callback reads `null` in Svelte 5 and the exported value in Svelte 4.
+
+If cleanup needs the value, save it while the child is mounted. For a child that mounts with its parent, capture the value in [`onMount`](/docs/svelte/lifecycle-hooks#onMount) and return the cleanup function from `onMount`.
 
 ### Stricter `@const` assignment validation
 
