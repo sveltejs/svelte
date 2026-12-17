@@ -28,7 +28,7 @@ export function AwaitBlock(node, context) {
 				.match(/{(\s*):then\s+$/);
 
 			if (match && match[1] !== '') {
-				e.block_unexpected_character({ start: start - 10, end: start }, ':');
+				e.block_unexpected_character({ start: start - 10, end: start }, { character: ':' });
 			}
 		}
 
@@ -39,7 +39,7 @@ export function AwaitBlock(node, context) {
 				.match(/{(\s*):catch\s+$/);
 
 			if (match && match[1] !== '') {
-				e.block_unexpected_character({ start: start - 10, end: start }, ':');
+				e.block_unexpected_character({ start: start - 10, end: start }, { character: ':' });
 			}
 		}
 	}

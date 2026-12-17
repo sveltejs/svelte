@@ -11,7 +11,7 @@ import { mark_subtree_dynamic } from './shared/fragment.js';
  */
 export function OnDirective(node, context) {
 	if (custom_renderer) {
-		e.incompatible_with_custom_renderer(node, '`on:`');
+		e.incompatible_with_custom_renderer(node, { message: '`on:`' });
 	}
 
 	if (context.state.analysis.runes) {
@@ -19,7 +19,7 @@ export function OnDirective(node, context) {
 
 		// Don't warn on component events; these might not be under the author's control so the warning would be unactionable
 		if (parent_type === 'RegularElement' || parent_type === 'SvelteElement') {
-			w.event_directive_deprecated(node, node.name);
+			w.event_directive_deprecated(node, { name: node.name });
 		}
 	}
 
