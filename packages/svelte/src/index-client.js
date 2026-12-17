@@ -243,7 +243,7 @@ export function afterUpdate(fn) {
  */
 export function onAnimationFrame(fn) {
 	if (component_context === null) {
-		lifecycle_outside_component('onAnimationFrame');
+		e.lifecycle_outside_component('onAnimationFrame');
 	}
 
 	user_effect(() => {
