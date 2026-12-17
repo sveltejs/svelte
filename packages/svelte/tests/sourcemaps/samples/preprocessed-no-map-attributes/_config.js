@@ -7,5 +7,5 @@ export default test({
 		}
 	],
 	client: [],
-	preprocessed: ['<script', 'console.log(name);', '<div>{name}</div>']
+	preprocessed: ['<script', 'console.log(name);', 'sourceMappingURL', '<div>{name}</div>']
 });

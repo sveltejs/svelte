@@ -205,7 +205,10 @@ function processed_tag_to_code(
 		original_tag_open.length + source.source.length
 	);
 
-	parse_attached_sourcemap(processed, tag_name);
+	// Only look for a sourcemap if the preprocessor could have added one.
+	if (processed.code !== source.source) {
+		parse_attached_sourcemap(processed, tag_name);
+	}
 	const content_code =
 		!processed.map && processed.code === source.source
 			? build_mapped_code(processed.code, original_tag_open.length)
@@ -226,9 +229,7 @@ function parse_tag_attributes(str) {
 	/** @type {RegExpMatchArray | null} */
 	let match;
 	while ((match = attribute_pattern.exec(str)) !== null) {
-		const name = match[1];
-		const value = match[2] || match[3] || match[4];
-		attrs[name] = !value || value;
+		attrs[match[1]] = match[2] ?? match[3] ?? match[4] ?? true;
 	}
 
 	return attrs;
@@ -241,7 +242,14 @@ function stringify_tag_attributes(attributes) {
 	if (!attributes) return;
 
 	let value = Object.entries(attributes)
-		.map(([key, value]) => (value === true ? key : `${key}="${value}"`))
+		.map(([key, value]) => {
+			if (value === true) return key;
+			if (typeof value === 'string' && value.includes('"')) {
+				if (!value.includes("'")) return `${key}='${value}'`;
+				value = value.replaceAll('"', '&quot;');
+			}
+			return `${key}="${value}"`;
+		})
 		.join(' ');
 	if (value) {
 		value = ' ' + value;
@@ -278,20 +286,25 @@ async function process_tag(tag_name, preprocessor, source) {
 	async function process_single_tag(tag_with_content, attributes = '', content = '', tag_offset) {
 		const no_change = () =>
 			MappedCode.from_source(slice_source(tag_with_content, tag_offset, source));
-		if (!attributes && !content) return no_change();
+		if (tag_with_content.startsWith('<!--')) return no_change();
 		const processed = await preprocessor({
-			content: content || '',
-			attributes: parse_tag_attributes(attributes || ''),
+			content,
+			attributes: parse_tag_attributes(attributes),
 			markup,
 			filename
 		});
 		if (!processed) return no_change();
 		if (processed.dependencies) dependencies.push(...processed.dependencies);
 		const generated_attributes = stringify_tag_attributes(processed.attributes);
-		const attributes_changed =
-			generated_attributes !== undefined &&
-			generated_attributes !== stringify_tag_attributes(parse_tag_attributes(attributes));
-		if (!processed.map && !attributes_changed && processed.code === content) return no_change();
+		if (!processed.map && processed.code === content) {
+			// The preprocessor may have mutated the attributes it received.
+			if (
+				generated_attributes === undefined ||
+				generated_attributes === stringify_tag_attributes(parse_tag_attributes(attributes))
+			) {
+				return no_change();
+			}
+		}
 		return processed_tag_to_code(
 			processed,
 			tag_name,
