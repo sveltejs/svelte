@@ -33,11 +33,11 @@ const INVALID_ATTR_NAME_CHAR_REGEX =
 /**
  * @param {Renderer} renderer
  * @param {string} tag
- * @param {() => void} attributes_fn
- * @param {() => void} children_fn
+ * @param {(tag: string) => Record<string, unknown> | void} attributes_fn
+ * @param {() => void} [children_fn]
  * @returns {void}
  */
-export function element(renderer, tag, attributes_fn = noop, children_fn = noop) {
+export function element(renderer, tag, attributes_fn = noop, children_fn) {
 	renderer.push('<!---->');
 
 	if (tag) {
@@ -45,11 +45,16 @@ export function element(renderer, tag, attributes_fn = noop, children_fn = noop)
 			e.dynamic_element_invalid_tag(tag);
 		}
 		renderer.push(`<${tag}`);
-		attributes_fn();
+		const attrs = attributes_fn(tag);
 		renderer.push(`>`);
 
 		if (!is_void(tag)) {
-			children_fn();
+			const content = tag === 'textarea' && attrs ? textarea_value(attrs, !!children_fn) : null;
+			if (content != null) {
+				renderer.push(content);
+			} else {
+				children_fn?.();
+			}
 			if (!is_raw_text_element(tag)) {
 				renderer.push(EMPTY_COMMENT);
 			}
@@ -123,11 +128,12 @@ export function css_props(renderer, is_html, props, component, dynamic = false) 
  * @param {Record<string, unknown>} attrs
  * @param {string} [css_hash]
  * @param {Record<string, boolean>} [classes]
- * @param {Record<string, string>} [styles]
+ * @param {Record<string, string> | [Record<string, string>, Record<string, string>]} [styles]
  * @param {number} [flags]
+ * @param {string} [tag]
  * @returns {string}
  */
-export function attributes(attrs, css_hash, classes, styles, flags = 0) {
+export function attributes(attrs, css_hash, classes, styles, flags = 0, tag) {
 	if (styles) {
 		attrs.style = to_style(attrs.style, styles);
 	}
@@ -146,10 +152,10 @@ export function attributes(attrs, css_hash, classes, styles, flags = 0) {
 
 	const is_html = (flags & ELEMENT_IS_NAMESPACED) === 0;
 	const lowercase = (flags & ELEMENT_PRESERVE_ATTRIBUTE_CASE) === 0;
-	const is_input = (flags & ELEMENT_IS_INPUT) !== 0;
+	const is_input = (flags & ELEMENT_IS_INPUT) !== 0 || (is_html && tag === 'input');
 	const names = Object.keys(attrs);
 
-	outer: for (let i = 0; i < names.length; i++) {
+	for (let i = 0; i < names.length; i++) {
 		name = names[i];
 		// omit functions, internal svelte properties and invalid attribute names
 		if (typeof attrs[name] === 'function') continue;
@@ -164,22 +170,90 @@ export function attributes(attrs, css_hash, classes, styles, flags = 0) {
 		// omit event handler attributes
 		if (lower.length > 2 && lower.startsWith('on')) continue;
 
-		if (is_input) {
-			if (name === 'defaultvalue' || name === 'defaultchecked') {
-				// value/checked takes precedence over defaultValue/defaultChecked
+		if (tag === 'textarea' && is_value_property(names[i], value)) continue;
+
+		if (name === 'defaultvalue' || name === 'defaultchecked') {
+			if (is_input) {
 				name = name === 'defaultvalue' ? 'value' : 'checked';
-				if (name in attrs) continue;
-				// We're checking prior entries as well because "name in attrs" is not enough as the attributes may have different casing
-				for (let j = 0; j < names.length; j++) {
-					if (names[j].toLowerCase() === name) continue outer;
-				}
+			} else if (tag && !tag.includes('-')) {
+				// Other native elements don't have corresponding HTML attributes.
+				continue;
 			}
+		}
+
+		if (is_input && (name === 'value' || name === 'checked')) {
+			if (names[i] !== input_attribute_key(attrs, names, name)) continue;
 		}
 
 		attr_str += attr(name, value, is_html && is_boolean_attribute(name));
 	}
 
 	return attr_str;
+}
+
+/**
+ * Only emit one attribute. The client applies differently cased keys in object
+ * order, but a non-nullish property wins over an attribute or default.
+ * @param {Record<string, unknown>} attrs
+ * @param {string[]} names
+ * @param {'value' | 'checked'} name
+ */
+function input_attribute_key(attrs, names, name) {
+	let property;
+	let attribute;
+	let fallback;
+
+	for (const key of names) {
+		const lower = key.toLowerCase();
+		if (lower === name && attrs[key] != null) {
+			if (key === 'value' || typeof attrs[key] !== 'string') {
+				property = key;
+			} else {
+				attribute = key;
+			}
+		} else if (lower === 'default' + name) {
+			fallback = key;
+		}
+	}
+
+	return property ?? attribute ?? fallback;
+}
+
+/**
+ * String values with other casings (e.g. `VALUE`) are set as attributes,
+ * not properties, by the client spread handler.
+ * @param {string} name
+ * @param {unknown} value
+ */
+function is_value_property(name, value) {
+	return name === 'value' || (typeof value !== 'string' && name.toLowerCase() === 'value');
+}
+
+/**
+ * Get the initial text for a textarea from its merged props.
+ * @param {Record<string, unknown>} attrs
+ * @param {boolean} [has_children]
+ * @param {unknown} [bound_value] takes precedence over a `value` from the spread, regardless of order
+ * @returns {string | null}
+ */
+export function textarea_value(attrs, has_children = false, bound_value) {
+	let value;
+	let default_value;
+
+	for (const name of Object.keys(attrs)) {
+		if (is_value_property(name, attrs[name])) {
+			value = attrs[name];
+		} else if (name.toLowerCase() === 'defaultvalue') {
+			default_value = attrs[name];
+		}
+	}
+
+	value = bound_value ?? value ?? (has_children ? null : default_value);
+	if (value == null || typeof value === 'function') return null;
+
+	const content = escape_html(value);
+	// HTML parsing discards the first newline immediately after the opening tag.
+	return /^[\n\r]/.test(content) ? '\n' + content : content;
 }
 
 /**
