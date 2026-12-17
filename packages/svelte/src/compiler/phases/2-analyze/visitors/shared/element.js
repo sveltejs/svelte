@@ -4,6 +4,7 @@ import { get_attribute_expression, is_expression_attribute } from '../../../../u
 import { regex_illegal_attribute_character } from '../../../patterns.js';
 import * as e from '../../../../errors.js';
 import * as w from '../../../../warnings.js';
+import { custom_renderer } from '../../../../state.js';
 import {
 	validate_attribute,
 	validate_attribute_name,
@@ -29,6 +30,7 @@ const EVENT_MODIFIERS = [
  */
 export function validate_element(node, context) {
 	let has_animate_directive = false;
+	let has_class_directive = false;
 
 	/** @type {AST.TransitionDirective | null} */
 	let in_transition = null;
@@ -73,12 +75,12 @@ export function validate_element(node, context) {
 				validate_slot_attribute(context, attribute);
 			}
 
-			if (attribute.name === 'is') {
+			if (attribute.name === 'is' && !custom_renderer) {
 				w.attribute_avoid_is(attribute);
 			}
 
 			const correct_name = react_attributes.get(attribute.name);
-			if (correct_name) {
+			if (correct_name && !custom_renderer) {
 				w.attribute_invalid_property_name(attribute, attribute.name, correct_name);
 			}
 
@@ -124,6 +126,10 @@ export function validate_element(node, context) {
 
 			if (attribute.intro) in_transition = attribute;
 			if (attribute.outro) out_transition = attribute;
+		} else if (attribute.type === 'ClassDirective' && !has_class_directive) {
+			// Multiple class directives are replaced by a single class attribute.
+			w.class_directive_deprecated(attribute);
+			has_class_directive = true;
 		} else if (attribute.type === 'OnDirective') {
 			let has_passive_modifier = false;
 			let conflicting_passive_modifier = '';

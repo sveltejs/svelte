@@ -127,10 +127,13 @@ const visitors = {
 	ClassBody(node, context) {
 		const body = [];
 		for (const _child of node.body) {
+			// Visit before stripping type-only members so we still report unsupported decorators
 			const child = context.visit(_child);
-			if (child.type !== 'PropertyDefinition' || !child.declare) {
-				body.push(child);
-			}
+			if (child.type === 'TSIndexSignature') continue;
+			if (child.type === 'PropertyDefinition' && (child.declare || child.abstract)) continue;
+			if (child.type === 'MethodDefinition' && child.value.type === 'TSDeclareMethod') continue;
+
+			body.push(child);
 		}
 		return {
 			...node,
@@ -151,12 +154,6 @@ const visitors = {
 		delete node.implements;
 		delete node.superTypeArguments;
 		delete node.superTypeParameters;
-		return context.next();
-	},
-	MethodDefinition(node, context) {
-		if (node.abstract) {
-			return b.empty;
-		}
 		return context.next();
 	},
 	VariableDeclaration(node, context) {
