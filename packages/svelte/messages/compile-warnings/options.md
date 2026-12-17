@@ -4,9 +4,11 @@
 
 ## options_deprecated_component_api
 
-> `compatibility.componentApi: 4` is deprecated. Use `mount` or `hydrate` on the client and `render` on the server instead
+> The `compatibility.componentApi` option has been deprecated. Remove it once you have migrated to `mount`, `hydrate` or `render`
 
-The `compatibility.componentApi` option lets Svelte 5 components emulate the Svelte 4 component API. Before removing it, [migrate code that instantiates components](v5-migration-guide#Components-are-no-longer-classes) or update any dependencies that still use the class-based API.
+If you set `compatibility.componentApi` to `5`, you can remove it without changing anything else. This is the default.
+
+If you set it to `4`, first [migrate code that instantiates components](v5-migration-guide#Components-are-no-longer-classes) to use `mount` or `hydrate` on the client and `render` on the server. Update any dependencies that still use the class-based API.
 
 ## options_deprecated_immutable
 
