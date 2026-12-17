@@ -2,11 +2,19 @@ import { flushSync } from 'svelte';
 import { test } from '../../test';
 
 export default test({
-	mode: ['client'],
 	async test({ assert, target, raf }) {
-		const [hide, hide_nested, hide_unguarded, hide_restored, reverse, remove, bring_back] =
-			target.querySelectorAll('button');
-		const [outro, nested, restored, unguarded, animation, reversal] =
+		const [
+			hide,
+			hide_nested,
+			hide_unguarded,
+			hide_restored,
+			hide_failing_first,
+			hide_cleanup,
+			reverse,
+			remove,
+			bring_back
+		] = target.querySelectorAll('button');
+		const [outro, nested, restored, failing_first, cleanup, unguarded, animation, reversal] =
 			target.querySelectorAll('output');
 
 		flushSync(() => hide.click());
@@ -17,15 +25,26 @@ export default test({
 		flushSync(() => hide_nested.click());
 		await Promise.resolve();
 		assert.htmlEqual(nested.innerHTML, '');
+		// @ts-expect-error
+		assert.deepEqual(globalThis.nested_errors, ['out failed']);
 
 		// the branch comes back while leaving, so the sibling outro cut short must not remove it
 		flushSync(() => hide_restored.click());
 		await Promise.resolve();
 		assert.htmlEqual(restored.innerHTML, '<div><p>out failed</p></div>');
 
-		// without a boundary the error is thrown, but the element still goes
+		// the failing outro comes first, so its sibling is destroyed before its own outro starts
+		flushSync(() => hide_failing_first.click());
+		await Promise.resolve();
+		assert.htmlEqual(failing_first.innerHTML, '');
+		// @ts-expect-error
+		assert.deepEqual(globalThis.removed_outros, []);
+
+		// only the `out:` function is guarded, not what runs once a branch has finished leaving
+		assert.throws(() => flushSync(() => hide_cleanup.click()), 'cleanup failed');
+
+		// without a boundary, the error is thrown
 		assert.throws(() => flushSync(() => hide_unguarded.click()), 'out failed');
-		assert.htmlEqual(unguarded.innerHTML, '');
 
 		for (const div of animation.querySelectorAll('div')) {
 			// @ts-expect-error

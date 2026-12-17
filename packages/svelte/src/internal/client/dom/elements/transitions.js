@@ -5,7 +5,7 @@ import { active_effect, untrack } from '../../runtime.js';
 import { loop } from '../../loop.js';
 import { should_intro } from '../../render.js';
 import { TRANSITION_GLOBAL, TRANSITION_IN, TRANSITION_OUT } from '../../../../constants.js';
-import { BLOCK_EFFECT, REACTION_RAN, EFFECT_TRANSPARENT } from '#client/constants';
+import { BLOCK_EFFECT, DESTROYED, REACTION_RAN, EFFECT_TRANSPARENT } from '#client/constants';
 import { queue_micro_task } from '../task.js';
 import { without_reactive_context } from './bindings/shared.js';
 import { invoke_error_boundary } from '../../error-handling.js';
@@ -302,35 +302,42 @@ export function transition(flags, element, get_fn, get_params) {
 				return;
 			}
 
+			// the boundary that owns this element failed before its outro could start
+			if ((e.f & DESTROYED) !== 0) {
+				fn?.();
+				return;
+			}
+
 			element.inert = true;
-			outro_callback = fn;
 
 			try {
-				outro = animate(
-					element,
-					get_options(),
-					intro,
-					0,
-					() => {
-						dispatch_event(element, 'outrostart');
-					},
-					() => {
-						outro_callback = undefined;
-						dispatch_event(element, 'outroend');
-						fn?.();
-					}
-				);
+				var options = get_options();
 			} catch (error) {
-				outro_callback = undefined;
+				// outros start outside the effect that owns them, so report the error to its boundary
+				// ourselves. If one handles it, let the element go as if it had no outro, but only once
+				// the boundary has handled it: letting it go can destroy the boundary, if the boundary
+				// is inside the branch that is leaving, and the error would be lost
+				invoke_error_boundary(error, e);
+				if (fn) queue_micro_task(fn);
+				return;
+			}
 
-				// outros run outside the effect that owns them, so report the error to its
-				// boundary ourselves, and let the element go as if it had no outro
-				try {
-					invoke_error_boundary(error, e);
-				} finally {
+			outro_callback = fn;
+
+			outro = animate(
+				element,
+				options,
+				intro,
+				0,
+				() => {
+					dispatch_event(element, 'outrostart');
+				},
+				() => {
+					outro_callback = undefined;
+					dispatch_event(element, 'outroend');
 					fn?.();
 				}
-			}
+			);
 		},
 		stop: () => {
 			intro?.abort();
