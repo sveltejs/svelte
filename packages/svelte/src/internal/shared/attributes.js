@@ -227,15 +227,11 @@ export function to_style(value, styles) {
 		}
 
 		if (value) {
-			// strip comments; surrounding whitespace is handled by the trims below (which is much faster than doing it through regex)
-			value = String(value)
-				.replaceAll(/\/\*.*?\*\//g, '')
-				.trim();
+			value = String(value).trim();
 
 			/** @type {boolean | '"' | "'"} */
 			var in_str = false;
 			var in_apo = 0;
-			var in_comment = false;
 
 			var reserved_names = [];
 
@@ -247,49 +243,43 @@ export function to_style(value, styles) {
 			}
 
 			var start_index = 0;
-			var name_index = -1;
+			var property = '';
+			var name = null;
 
 			const len = value.length;
-			for (var i = 0; i < len; i++) {
+			for (var i = 0; i <= len; i++) {
 				var c = value[i];
 
-				if (in_comment) {
-					if (c === '/' && value[i - 1] === '*') {
-						in_comment = false;
-					}
-				} else if (in_str) {
+				if (in_str) {
 					if (in_str === c) {
 						in_str = false;
 					}
 				} else if (c === '/' && value[i + 1] === '*') {
-					in_comment = true;
+					// Omit comments from both the property name and the emitted declaration.
+					var end = value.indexOf('*/', i + 2);
+					if (end === -1) break;
+
+					property += value.slice(start_index, i);
+					i = end + 1;
+					start_index = i + 1;
 				} else if (c === '"' || c === "'") {
 					in_str = c;
 				} else if (c === '(') {
 					in_apo++;
 				} else if (c === ')') {
 					in_apo--;
-				}
-
-				if (!in_comment && in_str === false && in_apo === 0) {
-					if (c === ':' && name_index === -1) {
-						name_index = i;
-					} else if (c === ';' || i === len - 1) {
-						if (name_index !== -1) {
-							var name = to_css_name(value.substring(start_index, name_index).trim());
-
-							if (!reserved_names.includes(name)) {
-								if (c !== ';') {
-									i++;
-								}
-
-								var property = value.substring(start_index, i).trim();
-								new_style += ' ' + property + ';';
-							}
+				} else if (in_apo === 0) {
+					if (c === ':' && name === null) {
+						name = to_css_name((property + value.slice(start_index, i)).trim());
+					} else if (c === ';' || i === len) {
+						if (name !== null && !reserved_names.includes(name)) {
+							property += value.slice(start_index, i);
+							new_style += ' ' + property.trim() + ';';
 						}
 
 						start_index = i + 1;
-						name_index = -1;
+						property = '';
+						name = null;
 					}
 				}
 			}
