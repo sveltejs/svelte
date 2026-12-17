@@ -1,4 +1,4 @@
-/** @import { BlockStatement } from 'estree' */
+/** @import { BlockStatement, Pattern } from 'estree' */
 /** @import { AST } from '#compiler' */
 /** @import { ComponentContext } from '../types.js' */
 import { dev } from '../../../../state.js';
@@ -11,7 +11,10 @@ import * as b from '#compiler/builders';
 export function SnippetBlock(node, context) {
 	let fn = b.function_declaration(
 		node.expression,
-		[b.id('$$renderer'), ...node.parameters],
+		[
+			b.id('$$renderer'),
+			...node.parameters.map((param) => /** @type {Pattern} */ (context.visit(param)))
+		],
 		/** @type {BlockStatement} */ (context.visit(node.body))
 	);
 
