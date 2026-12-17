@@ -12,9 +12,17 @@ function run_tasks() {
 	const now = raf.now();
 
 	raf.tasks.forEach((task) => {
-		if (!task.c(now)) {
+		try {
+			if (!task.c(now)) {
+				raf.tasks.delete(task);
+				task.f();
+			}
+		} catch (error) {
 			raf.tasks.delete(task);
-			task.f();
+			// Rethrow after the other tasks have run and the next frame has been scheduled.
+			queueMicrotask(() => {
+				throw error;
+			});
 		}
 	});
 
@@ -25,7 +33,7 @@ function run_tasks() {
 
 /**
  * Creates a new task that runs on each raf frame
- * until it returns a falsy value or is aborted
+ * until it returns a falsy value, throws or is aborted
  * @param {TaskCallback} callback
  * @returns {Task}
  */
