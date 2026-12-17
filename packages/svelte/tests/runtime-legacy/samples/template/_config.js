@@ -1,3 +1,4 @@
+import { COMMENT_NODE } from '#client/constants';
 import { ok, test } from '../../test';
 
 export default test({
@@ -17,7 +18,7 @@ export default test({
 		<div>foo</div>
    	    `
 		);
-		const content = /** @type {DocumentFragment} */ (template.content.cloneNode(true));
+		const content = template.ownerDocument.importNode(template.content, true);
 		const div = content.children[0];
 		assert.htmlEqual(
 			div.outerHTML,
@@ -41,7 +42,7 @@ export default test({
 		// get all childNodes of template3 except comments
 		let childNodes = [];
 		for (const node of template3.content.childNodes) {
-			if (node.nodeType !== 8) {
+			if (node.nodeType !== COMMENT_NODE) {
 				childNodes.push(/** @type {Element} */ (node));
 			}
 		}

@@ -62,7 +62,7 @@ Enforce that `autofocus` is not used on elements. Autofocusing elements can caus
 ### a11y_click_events_have_key_events
 
 ```
-Visible, non-interactive elements with a click event must be accompanied by a keyboard event handler. Consider whether an interactive element such as `<button type="button">` or `<a>` might be more appropriate
+Visible, non-interactive element `<%element%>` with a click event must be accompanied by a keyboard event handler. Consider whether an interactive element such as `<button type="button">` or `<a>` might be more appropriate
 ```
 
 Enforce that visible, non-interactive elements with an `onclick` event are accompanied by a keyboard event handler.
@@ -81,7 +81,7 @@ Coding for the keyboard is important for users with physical disabilities who ca
 ### a11y_consider_explicit_label
 
 ```
-Buttons and links should either contain text or have an `aria-label` or `aria-labelledby` attribute
+Buttons and links should either contain text or have an `aria-label`, `aria-labelledby` or `title` attribute
 ```
 
 ### a11y_distracting_elements
@@ -360,7 +360,7 @@ Enforce that heading elements (`h1`, `h2`, etc.) and anchors have content and th
 '%event%' event must be accompanied by '%accompanied_by%' event
 ```
 
-Enforce that `onmouseover` and `onmouseout` are accompanied by `onfocus` and `onblur`, respectively. This helps to ensure that any functionality triggered by these mouse events is also accessible to keyboard users.
+Enforce that `onmouseover` and `onmouseout` are accompanied by `onfocus` (or `onfocusin`) and `onblur` (or `onfocusout`), respectively. This helps to ensure that any functionality triggered by these mouse events is also accessible to keyboard users.
 
 ```svelte
 <!-- A11y: onmouseover must be accompanied by onfocus -->
@@ -556,6 +556,23 @@ Elements with ARIA roles must use a valid, non-abstract ARIA role. A reference t
 <div role="toooltip"></div>
 ```
 
+### action_deprecated
+
+```
+Actions (`use:`) are deprecated. Use attachments (`{@attach ...}`) instead
+```
+
+[Attachments](@attach) are more flexible and composable than actions. If you're using an existing action, you can convert it to an attachment with [`fromAction`](svelte-attachments#fromAction) from `svelte/attachments`:
+
+```svelte
+<script>
+	+++import { fromAction } from 'svelte/attachments';+++
+</script>
+
+<div ---use:foo--- +++{@attach fromAction(foo)}+++></div>
+<div ---use:bar={value}--- +++{@attach fromAction(bar, () => value)}+++></div>
+```
+
 ### attribute_avoid_is
 
 ```
@@ -586,6 +603,24 @@ Attributes should not contain ':' characters to prevent ambiguity with Svelte di
 Quoted attributes on components and custom elements will be stringified in a future version of Svelte. If this isn't what you want, remove the quotes
 ```
 
+### await_block_deprecated
+
+```
+`{#await ...}` blocks are deprecated when `experimental.async` is enabled. Use `await` expressions instead
+```
+
+With `experimental.async` enabled, you can use [`await` expressions](await-expressions) directly in your markup. To show a loading state or handle errors, wrap the content in a [`<svelte:boundary>`](svelte-boundary) with `pending` or `failed` snippets.
+
+Unlike the pending branch of an `{#await ...}` block, a `pending` snippet is only shown when the boundary is first created. For subsequent updates, use [`$effect.pending()`]($effect#$effect.pending).
+
+### bidirectional_control_characters
+
+```
+A bidirectional control character was detected in your code. These characters can be used to alter the visual direction of your code and could have unintended consequences
+```
+
+Bidirectional control characters can alter the direction in which text appears to be in. For example, via control characters, you can make `defabc` look like `abcdef`. As a result, if you were to unknowingly copy and paste some code that has these control characters, they may alter the behavior of your code in ways you did not intend. See [trojansource.codes](https://trojansource.codes/) for more information.
+
 ### bind_invalid_each_rest
 
 ```
@@ -596,6 +631,24 @@ The rest operator (...) will create a new object and binding '%name%' with the o
 
 ```
 Empty block
+```
+
+### class_directive_deprecated
+
+```
+`class:` directives are deprecated. Use a `class` attribute with an object or array instead
+```
+
+Since Svelte 5.16, the [`class` attribute](class#Attributes-Objects-and-arrays) accepts objects and arrays. Use an object to toggle one or more classes:
+
+```svelte
+<div ---class:active class:disabled={!enabled}--- +++class={{ active, disabled: !enabled }}+++>...</div>
+```
+
+If the element already has a `class` attribute, use an array to combine it with the conditional classes:
+
+```svelte
+<div ---class="card" class:selected--- +++class={['card', { selected }]}+++>...</div>
 ```
 
 ### component_name_lowercase
@@ -624,6 +677,31 @@ In some situations a selector may target an element that is not 'visible' to the
 </style>
 ```
 
+### custom_element_props_identifier
+
+```
+Using a rest element or a non-destructured declaration with `$props()` means that Svelte can't infer what properties to expose when creating a custom element. Consider destructuring all the props or explicitly specifying the `customElement.props` option.
+```
+
+### element_implicitly_closed
+
+```
+This element is implicitly closed by the following `%tag%`, which can cause an unexpected DOM structure. Add an explicit `%closing%` to avoid surprises.
+```
+
+In HTML, some elements are implicitly closed by another element. For example, you cannot nest a `<p>` inside another `<p>`:
+
+```html
+<!-- this HTML... -->
+<p><p>hello</p>
+
+<!-- results in this DOM structure -->
+<p></p>
+<p>hello</p>
+```
+
+Similarly, a parent element's closing tag will implicitly close all child elements, even if the `</` was a typo and you meant to create a _new_ element. To avoid ambiguity, it's always a good idea to have an explicit closing tag.
+
 ### element_invalid_self_closing_tag
 
 ```
@@ -646,11 +724,11 @@ In HTML, there's [no such thing as a self-closing tag](https://jakearchibald.com
 </div>
 ```
 
-Some templating languages (including Svelte) will 'fix' HTML by turning `<span />` into `<span></span>`. Others adhere to the spec. Both result in ambiguity and confusion when copy-pasting code between different contexts, and as such Svelte prompts you to resolve the ambiguity directly by having an explicit closing tag.
+Some templating languages (including Svelte) will 'fix' HTML by turning `<span />` into `<span></span>`. Others adhere to the spec. Both result in ambiguity and confusion when copy-pasting code between different contexts, so Svelte prompts you to resolve the ambiguity directly by having an explicit closing tag.
 
 To automate this, run the dedicated migration:
 
-```bash
+```sh
 npx sv migrate self-closing-tags
 ```
 
@@ -734,6 +812,16 @@ To fix this, wrap your variable declaration with `$state`.
 The `accessors` option has been deprecated. It will have no effect in runes mode
 ```
 
+### options_deprecated_component_api
+
+```
+The `compatibility.componentApi` option has been deprecated. Remove it once you have migrated to `mount`, `hydrate` or `render`
+```
+
+If you set `compatibility.componentApi` to `5`, you can remove it without changing anything else. This is the default.
+
+If you set it to `4`, first [migrate code that instantiates components](v5-migration-guide#Components-are-no-longer-classes) to use `mount` or `hydrate` on the client and `render` on the server. Update any dependencies that still use the class-based API.
+
 ### options_deprecated_immutable
 
 ```
@@ -809,7 +897,7 @@ Reassignments of module-level declarations will not cause reactive statements to
 ### script_unknown_attribute
 
 ```
-Unrecognized attribute — should be one of `generics`, `lang` or `module`. If this exists for a preprocessor, ensure that the preprocessor removes it
+Unrecognised attribute — should be one of `generics`, `lang` or `module`. If this exists for a preprocessor, ensure that the preprocessor removes it
 ```
 
 ### slot_element_deprecated
@@ -832,7 +920,18 @@ This warning is thrown when the compiler detects the following:
 - ...and later reassigned...
 - ...and referenced in the same scope
 
-This 'breaks the link' to the original state declaration. For example, if you pass the state to a function, the function loses access to the state once it is reassigned:
+This 'breaks the link' to the original state declaration. For example, the `double` declaration here only runs with the initial value of `count`:
+
+```svelte
+<script>
+	let count = $state(0);
+	let double = count * 2;
+</script>
+```
+
+To keep it in sync, it should be `$derived(count * 2)`.
+
+If you pass state to a function, the function loses access to the state once it is reassigned:
 
 ```svelte
 <!--- file: Parent.svelte --->

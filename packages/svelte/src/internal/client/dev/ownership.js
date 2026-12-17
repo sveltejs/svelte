@@ -1,7 +1,7 @@
 /** @typedef {{ file: string, line: number, column: number }} Location */
 
 import { get_descriptor } from '../../shared/utils.js';
-import { LEGACY_PROPS, STATE_SYMBOL } from '../constants.js';
+import { LEGACY_PROPS, STATE_SYMBOL } from '#client/constants';
 import { FILENAME } from '../../../constants.js';
 import { component_context } from '../context.js';
 import * as w from '../warnings.js';
@@ -19,30 +19,30 @@ export function create_ownership_validator(props) {
 
 	return {
 		/**
-		 * @param {string} prop
 		 * @param {any[]} path
 		 * @param {any} result
 		 * @param {number} line
 		 * @param {number} column
 		 */
-		mutation: (prop, path, result, line, column) => {
+		mutation: (path, result, line, column) => {
 			const name = path[0];
 			if (is_bound_or_unset(props, name) || !parent) {
 				return result;
 			}
 
-			let value = props[name];
+			/** @type {any} */
+			let value = props;
 
-			for (let i = 1; i < path.length - 1; i++) {
+			for (let i = 0; i < path.length - 1; i++) {
+				value = value[path[i]];
 				if (!value?.[STATE_SYMBOL]) {
 					return result;
 				}
-				value = value[path[i]];
 			}
 
 			const location = sanitize_location(`${component[FILENAME]}:${line}:${column}`);
 
-			w.ownership_invalid_mutation(name, location, prop, parent[FILENAME]);
+			w.ownership_invalid_mutation(name, location, parent[FILENAME]);
 
 			return result;
 		},

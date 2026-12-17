@@ -1,8 +1,15 @@
-/** @import { AssignmentExpression, AssignmentOperator, Expression, Node, Pattern } from 'estree' */
+/** @import { AssignmentExpression, AssignmentOperator, Expression, ForOfStatement, Node, Pattern, Statement } from 'estree' */
 /** @import { Context as ClientContext } from '../client/types.js' */
 /** @import { Context as ServerContext } from '../server/types.js' */
-import { extract_paths, is_expression_async } from '../../../utils/ast.js';
-import * as b from '../../../utils/builders.js';
+import { walk } from 'zimmerframe';
+import {
+	extract_identifiers,
+	extract_paths,
+	has_await_expression,
+	is_expression_async
+} from '../../../utils/ast.js';
+import * as b from '#compiler/builders';
+import { async_arrow } from './transform-async.js';
 
 /**
  * @template {ClientContext | ServerContext} Context
@@ -23,8 +30,14 @@ export function visit_assignment_expression(node, context, build_assignment) {
 
 		let changed = false;
 
-		const assignments = extract_paths(node.left).map((path) => {
-			const value = path.expression?.(rhs);
+		const { inserts, paths } = extract_paths(node.left, rhs);
+
+		for (const { id } of inserts) {
+			id.name = context.state.scope.generate('$$array');
+		}
+
+		const assignments = paths.map((path) => {
+			const value = path.expression;
 
 			let assignment = build_assignment('=', path.node, value, context);
 			if (assignment !== null) changed = true;
@@ -45,22 +58,37 @@ export function visit_assignment_expression(node, context, build_assignment) {
 		}
 
 		const is_standalone = /** @type {Node} */ (context.path.at(-1)).type.endsWith('Statement');
+
+		if (inserts.length > 0 || should_cache) {
+			/** @type {Statement[]} */
+			const statements = [
+				...inserts.map(({ id, value }) => b.var(id, value)),
+				...assignments.map(b.stmt)
+			];
+
+			if (!is_standalone) {
+				// this is part of an expression, we need the sequence to end with the value
+				statements.push(b.return(rhs));
+			}
+
+			const async =
+				is_expression_async(value) ||
+				assignments.some((assignment) => is_expression_async(assignment));
+
+			const iife =
+				async && context.state.is_instance && context.state.scope.function_depth === 1
+					? async_arrow(b.block(statements), [rhs])
+					: b.arrow([rhs], b.block(statements), async);
+			const call = b.call(iife, value);
+
+			return async ? b.await(call) : call;
+		}
+
 		const sequence = b.sequence(assignments);
 
 		if (!is_standalone) {
 			// this is part of an expression, we need the sequence to end with the value
 			sequence.expressions.push(rhs);
-		}
-
-		if (should_cache) {
-			// the right hand side is a complex expression, wrap in an IIFE to cache it
-			const iife = b.arrow([rhs], sequence);
-
-			const iife_is_async =
-				is_expression_async(value) ||
-				assignments.some((assignment) => is_expression_async(assignment));
-
-			return iife_is_async ? b.await(b.call(b.async(iife), value)) : b.call(iife, value);
 		}
 
 		return sequence;
@@ -71,4 +99,60 @@ export function visit_assignment_expression(node, context, build_assignment) {
 	}
 
 	return build_assignment(node.operator, node.left, node.right, context);
+}
+
+/**
+ * Move complex loop targets into the body so they run with context restored,
+ * and assignments to reactive bindings go through the usual assignment transform.
+ * @param {ForOfStatement} node
+ * @param {ClientContext | ServerContext} context
+ */
+export function visit_for_of_statement(node, context) {
+	const { left } = node;
+	const target = left.type === 'VariableDeclaration' ? left.declarations[0].id : left;
+	const lexical = left.type === 'VariableDeclaration' && left.kind !== 'var';
+	if (
+		!node.await ||
+		!context.state.is_instance ||
+		context.state.scope.function_depth !== 1 ||
+		(lexical && target.type === 'Identifier')
+	) {
+		context.next();
+		return;
+	}
+
+	const value = b.id('$$value');
+	/** @type {Statement} */
+	let init;
+	if (lexical) {
+		init = b.declaration(left.kind, [b.declarator(target, value)]);
+	} else if (
+		(target.type === 'ArrayPattern' || target.type === 'ObjectPattern') &&
+		has_await_expression(target)
+	) {
+		// Keep awaited defaults in the loop's async scope. The normal destructuring
+		// transform can move them into a separate async function. Use setters so
+		// native destructuring still writes reactive bindings in evaluation order.
+		const ids = new Set(extract_identifiers(target));
+		const pattern = walk(/** @type {Node} */ (target), null, {
+			Identifier(node) {
+				if (ids.has(node) && context.state.scope.get(node.name)?.kind !== 'normal') {
+					const setter = b.set('value', [b.stmt(b.assignment('=', node, b.id('$$value')))]);
+					return b.member(b.object([setter]), 'value');
+				}
+			}
+		});
+		init = b.stmt(b.assignment('=', /** @type {Pattern} */ (pattern), value));
+	} else {
+		init = b.stmt(b.assignment('=', target, value));
+	}
+	return b.for_of(
+		b.const(value, null),
+		/** @type {Expression} */ (context.visit(node.right)),
+		b.block([
+			/** @type {Statement} */ (context.visit(init)),
+			/** @type {Statement} */ (context.visit(node.body))
+		]),
+		true
+	);
 }

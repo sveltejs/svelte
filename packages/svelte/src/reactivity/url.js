@@ -1,4 +1,6 @@
-import { source, set } from '../internal/client/reactivity/sources.js';
+import { DEV } from 'esm-env';
+import { state, check_mutation, unchecked_set } from '../internal/client/reactivity/sources.js';
+import { tag } from '../internal/client/dev/tracing.js';
 import { get } from '../internal/client/runtime.js';
 import { REPLACE, SvelteURLSearchParams } from './url-search-params.js';
 
@@ -10,15 +12,42 @@ export function get_current_url() {
 	return current_url;
 }
 
+/**
+ * A reactive version of the built-in [`URL`](https://developer.mozilla.org/en-US/docs/Web/API/URL) object.
+ * Reading properties of the URL (such as `url.href` or `url.pathname`) in an [effect](https://svelte.dev/docs/svelte/$effect) or [derived](https://svelte.dev/docs/svelte/$derived)
+ * will cause it to be re-evaluated as necessary when the URL changes.
+ *
+ * The `searchParams` property is an instance of [SvelteURLSearchParams](https://svelte.dev/docs/svelte/svelte-reactivity#SvelteURLSearchParams).
+ *
+ * [Example](https://svelte.dev/playground/5a694758901b448c83dc40dc31c71f2a):
+ *
+ * ```svelte
+ * <script>
+ * 	import { SvelteURL } from 'svelte/reactivity';
+ *
+ * 	const url = new SvelteURL('https://example.com/path');
+ * </script>
+ *
+ * <!-- changes to these... -->
+ * <input bind:value={url.protocol} />
+ * <input bind:value={url.hostname} />
+ * <input bind:value={url.pathname} />
+ *
+ * <hr />
+ *
+ * <!-- will update `href` and vice versa -->
+ * <input bind:value={url.href} size="65" />
+ * ```
+ */
 export class SvelteURL extends URL {
-	#protocol = source(super.protocol);
-	#username = source(super.username);
-	#password = source(super.password);
-	#hostname = source(super.hostname);
-	#port = source(super.port);
-	#pathname = source(super.pathname);
-	#hash = source(super.hash);
-	#search = source(super.search);
+	#protocol = state(super.protocol);
+	#username = state(super.username);
+	#password = state(super.password);
+	#hostname = state(super.hostname);
+	#port = state(super.port);
+	#pathname = state(super.pathname);
+	#hash = state(super.hash);
+	#search = state(super.search);
 	#searchParams;
 
 	/**
@@ -28,6 +57,17 @@ export class SvelteURL extends URL {
 	constructor(url, base) {
 		url = new URL(url, base);
 		super(url);
+
+		if (DEV) {
+			tag(this.#protocol, 'SvelteURL.protocol');
+			tag(this.#username, 'SvelteURL.username');
+			tag(this.#password, 'SvelteURL.password');
+			tag(this.#hostname, 'SvelteURL.hostname');
+			tag(this.#port, 'SvelteURL.port');
+			tag(this.#pathname, 'SvelteURL.pathname');
+			tag(this.#hash, 'SvelteURL.hash');
+			tag(this.#search, 'SvelteURL.search');
+		}
 
 		current_url = this;
 		this.#searchParams = new SvelteURLSearchParams(url.searchParams);
@@ -39,8 +79,9 @@ export class SvelteURL extends URL {
 	}
 
 	set hash(value) {
+		check_mutation(this.#hash);
 		super.hash = value;
-		set(this.#hash, super.hash);
+		unchecked_set(this.#hash, super.hash);
 	}
 
 	get host() {
@@ -50,9 +91,10 @@ export class SvelteURL extends URL {
 	}
 
 	set host(value) {
+		check_mutation(this.#hostname);
 		super.host = value;
-		set(this.#hostname, super.hostname);
-		set(this.#port, super.port);
+		unchecked_set(this.#hostname, super.hostname);
+		unchecked_set(this.#port, super.port);
 	}
 
 	get hostname() {
@@ -60,8 +102,9 @@ export class SvelteURL extends URL {
 	}
 
 	set hostname(value) {
+		check_mutation(this.#hostname);
 		super.hostname = value;
-		set(this.#hostname, super.hostname);
+		unchecked_set(this.#hostname, super.hostname);
 	}
 
 	get href() {
@@ -77,15 +120,16 @@ export class SvelteURL extends URL {
 	}
 
 	set href(value) {
+		check_mutation(this.#protocol);
 		super.href = value;
-		set(this.#protocol, super.protocol);
-		set(this.#username, super.username);
-		set(this.#password, super.password);
-		set(this.#hostname, super.hostname);
-		set(this.#port, super.port);
-		set(this.#pathname, super.pathname);
-		set(this.#hash, super.hash);
-		set(this.#search, super.search);
+		unchecked_set(this.#protocol, super.protocol);
+		unchecked_set(this.#username, super.username);
+		unchecked_set(this.#password, super.password);
+		unchecked_set(this.#hostname, super.hostname);
+		unchecked_set(this.#port, super.port);
+		unchecked_set(this.#pathname, super.pathname);
+		unchecked_set(this.#hash, super.hash);
+		unchecked_set(this.#search, super.search);
 		this.#searchParams[REPLACE](super.searchParams);
 	}
 
@@ -94,8 +138,9 @@ export class SvelteURL extends URL {
 	}
 
 	set password(value) {
+		check_mutation(this.#password);
 		super.password = value;
-		set(this.#password, super.password);
+		unchecked_set(this.#password, super.password);
 	}
 
 	get pathname() {
@@ -103,8 +148,9 @@ export class SvelteURL extends URL {
 	}
 
 	set pathname(value) {
+		check_mutation(this.#pathname);
 		super.pathname = value;
-		set(this.#pathname, super.pathname);
+		unchecked_set(this.#pathname, super.pathname);
 	}
 
 	get port() {
@@ -112,8 +158,9 @@ export class SvelteURL extends URL {
 	}
 
 	set port(value) {
+		check_mutation(this.#port);
 		super.port = value;
-		set(this.#port, super.port);
+		unchecked_set(this.#port, super.port);
 	}
 
 	get protocol() {
@@ -121,8 +168,11 @@ export class SvelteURL extends URL {
 	}
 
 	set protocol(value) {
+		check_mutation(this.#protocol);
 		super.protocol = value;
-		set(this.#protocol, super.protocol);
+		unchecked_set(this.#protocol, super.protocol);
+		// changing the protocol can clear the port when it matches the new scheme's default
+		unchecked_set(this.#port, super.port);
 	}
 
 	get search() {
@@ -130,8 +180,9 @@ export class SvelteURL extends URL {
 	}
 
 	set search(value) {
+		check_mutation(this.#search);
 		super.search = value;
-		set(this.#search, value);
+		unchecked_set(this.#search, super.search);
 		this.#searchParams[REPLACE](super.searchParams);
 	}
 
@@ -140,8 +191,9 @@ export class SvelteURL extends URL {
 	}
 
 	set username(value) {
+		check_mutation(this.#username);
 		super.username = value;
-		set(this.#username, super.username);
+		unchecked_set(this.#username, super.username);
 	}
 
 	get origin() {

@@ -2,6 +2,7 @@
 // to de-opt (this occurs often when using popular extensions).
 export var is_array = Array.isArray;
 export var index_of = Array.prototype.indexOf;
+export var includes = Array.prototype.includes;
 export var array_from = Array.from;
 export var object_keys = Object.keys;
 export var define_property = Object.defineProperty;
@@ -11,6 +12,7 @@ export var object_prototype = Object.prototype;
 export var array_prototype = Array.prototype;
 export var get_prototype_of = Object.getPrototypeOf;
 export var is_extensible = Object.isExtensible;
+export var has_own_property = Object.prototype.hasOwnProperty;
 
 /**
  * @param {any} thing
@@ -47,8 +49,20 @@ export function run_all(arr) {
 }
 
 /**
- * TODO replace with Promise.withResolvers once supported widely enough
+ * `array.push(...items)` overflows the stack for large `items`.
  * @template T
+ * @param {T[]} array
+ * @param {T[]} items
+ */
+export function push_array(array, items) {
+	for (var i = 0; i < items.length; i++) {
+		array.push(items[i]);
+	}
+}
+
+/**
+ * TODO replace with Promise.withResolvers once supported widely enough
+ * @template [T=void]
  */
 export function deferred() {
 	/** @type {(value: T) => void} */
@@ -80,4 +94,69 @@ export function fallback(value, fallback, lazy = false) {
 			? /** @type {() => V} */ (fallback)()
 			: /** @type {V} */ (fallback)
 		: value;
+}
+
+/**
+ * When encountering a situation like `let [a, b, c] = $derived(blah())`,
+ * we need to stash an intermediate value that `a`, `b`, and `c` derive
+ * from, in case it's an iterable
+ * @template T
+ * @param {ArrayLike<T> | Iterable<T>} value
+ * @param {number} [n]
+ * @returns {Array<T>}
+ */
+export function to_array(value, n) {
+	// return arrays unchanged
+	if (Array.isArray(value)) {
+		return value;
+	}
+
+	// if `n` is unspecified (indicates a rest element, which means
+	// we're not concerned about unbounded iterables) convert to an
+	// array with `Array.from`
+	if (n === undefined) {
+		return Array.from(value);
+	}
+
+	// if value is array-like but not iterable, copy at most `n` values
+	if (!(Symbol.iterator in Object(value))) {
+		const length = Math.min(n, /** @type {ArrayLike<T>} */ (value).length);
+		return Array.from({ length }, (_, i) => /** @type {ArrayLike<T>} */ (value)[i]);
+	}
+
+	// otherwise, populate an array with `n` values
+
+	/** @type {T[]} */
+	const array = [];
+
+	for (const element of /** @type {Iterable<T>} */ (value)) {
+		array.push(element);
+		if (array.length === n) break;
+	}
+
+	return array;
+}
+
+/**
+ * @param {Record<string | symbol, unknown>} obj
+ * @param {Array<string | symbol>} keys
+ * @returns {Record<string | symbol, unknown>}
+ */
+export function exclude_from_object(obj, keys) {
+	/** @type {Record<string | symbol, unknown>} */
+	var result = {};
+
+	for (var key in obj) {
+		if (!keys.includes(key) && has_own_property.call(obj, key)) {
+			result[key] = obj[key];
+		}
+	}
+
+	for (var symbol of Object.getOwnPropertySymbols(obj)) {
+		if (Object.propertyIsEnumerable.call(obj, symbol) && !keys.includes(symbol)) {
+			result[symbol] = obj[symbol];
+		}
+	}
+
+	return result;
 }

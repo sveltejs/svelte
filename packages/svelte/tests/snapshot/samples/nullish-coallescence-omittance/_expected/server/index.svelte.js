@@ -1,8 +1,9 @@
 import * as $ from 'svelte/internal/server';
 
-export default function Nullish_coallescence_omittance($$payload) {
+export default function Nullish_coallescence_omittance($$renderer, $$props) {
 	let name = 'world';
 	let count = 0;
+	let { value } = $$props;
 
-	$$payload.out += `<h1>Hello, ${$.escape(name)}!</h1> <b>${$.escape(1 ?? 'stuff')}${$.escape(2 ?? 'more stuff')}${$.escape(3 ?? 'even more stuff')}</b> <button>Count is ${$.escape(count)}</button> <h1>Hello, ${$.escape(name ?? 'earth' ?? null)}</h1>`;
+	$$renderer.push(`<h1>Hello, world!</h1> <b>123</b> <button>Count is ${$.escape(count)}</button> <h1>Hello, world</h1> <div${$.attr('title', `Hello, world ${$.stringify(count)}  1  ${typeof value} ${$.stringify(value)}`)}></div>`);
 }

@@ -1,39 +1,98 @@
 /** @import { LegacyRoot } from './types/legacy-nodes.js' */
-/** @import { CompileOptions, CompileResult, ValidatedCompileOptions, ModuleCompileOptions } from '#compiler' */
+/** @import { CompileOptions, CompileResult, ValidatedCompileOptions, ModuleCompileOptions, ParseOptions } from '#compiler' */
 /** @import { AST } from './public.js' */
 import { walk as zimmerframe_walk } from 'zimmerframe';
 import { convert } from './legacy.js';
-import { parse as parse_acorn } from './phases/1-parse/acorn.js';
-import { parse as _parse } from './phases/1-parse/index.js';
+import { parse as _parse, Parser } from './phases/1-parse/index.js';
 import { remove_typescript_nodes } from './phases/1-parse/remove_typescript_nodes.js';
+import { parse_stylesheet } from './phases/1-parse/read/style.js';
 import { analyze_component, analyze_module } from './phases/2-analyze/index.js';
 import { transform_component, transform_module } from './phases/3-transform/index.js';
 import { validate_component_options, validate_module_options } from './validate-options.js';
 import * as state from './state.js';
+import * as e from './errors.js';
 export { default as preprocess } from './preprocess/index.js';
+export { print } from './print/index.js';
 
 /**
- * `compile` converts your `.svelte` source code into a JavaScript module that exports a component
+ * `compile` converts your `.svelte` source code into a JavaScript module that exports a component.
  *
- * @param {string} source The component source code
- * @param {CompileOptions} options The compiler options
+ * @overload
+ * @param {string} source
+ * @param {CompileOptions & { modernAst?: true }} options
+ * @returns {CompileResult}
+ */
+/**
+ * @deprecated Use `modernAst: true` to get the modern AST instead of the legacy AST.
+ * @overload
+ * @param {string} source
+ * @param {CompileOptions & { modernAst: false }} options
+ * @returns {CompileResult}
+ */
+/**
+ * `compile` converts your `.svelte` source code into a JavaScript module that exports a component.
+ *
+ * @overload
+ * @param {string} source
+ * @param {CompileOptions} options
+ * @returns {CompileResult}
+ */
+/**
+ * @param {string} source
+ * @param {CompileOptions} options
  * @returns {CompileResult}
  */
 export function compile(source, options) {
 	source = remove_bom(source);
-	state.reset_warning_filter(options.warningFilter);
+	state.reset({ warning: options.warningFilter, filename: options.filename });
+
 	const validated = validate_component_options(options, '');
-	state.reset(source, validated);
 
 	let parsed = _parse(source);
 
-	const { customElement: customElementOptions, ...parsed_options } = parsed.options || {};
+	const {
+		customElement: customElementOptions,
+		customRenderer: custom_renderer,
+		...parsed_options
+	} = parsed.options || {};
+
+	// resolve the per-component custom renderer, taking `<svelte:options customRenderer={...} />`
+	// into account. The normalized option is always a function returning `string | null | undefined`
+	// (see `validate-options.js`). A string opts in to a specific renderer module, `null`
+	// opts out to plain DOM (while keeping the feature enabled) and an absent option inherits whatever
+	// the global option resolves to.
+	let custom_renderer_option = validated.experimental.customRenderer;
+
+	if (custom_renderer !== undefined) {
+		// the feature is a global compiler option — a component can only override the renderer it uses
+		// (or opt out) when `experimental.customRenderer` is enabled. Otherwise nothing pushes a
+		// renderer, so allowing `<svelte:options customRenderer>` would silently do the wrong thing.
+		if (!options.experimental?.customRenderer && parsed.options?.attributes) {
+			for (const attribute of parsed.options.attributes) {
+				if (attribute.name === 'customRenderer') {
+					e.svelte_options_customrenderer_disabled(attribute);
+				}
+			}
+		}
+
+		if (typeof custom_renderer === 'string') {
+			custom_renderer_option = () => custom_renderer;
+		} else if (custom_renderer === null) {
+			custom_renderer_option = () => null;
+		}
+	}
 
 	/** @type {ValidatedCompileOptions} */
 	const combined_options = {
 		...validated,
 		...parsed_options,
-		customElementOptions
+		customElementOptions,
+		css: 'css' in parsed_options ? () => parsed_options.css ?? 'external' : validated.css,
+		runes: 'runes' in parsed_options ? () => parsed_options.runes : validated.runes,
+		experimental: {
+			...validated.experimental,
+			customRenderer: custom_renderer_option
+		}
 	};
 
 	if (parsed.metadata.ts) {
@@ -43,6 +102,11 @@ export function compile(source, options) {
 			instance: parsed.instance && remove_typescript_nodes(parsed.instance),
 			module: parsed.module && remove_typescript_nodes(parsed.module)
 		};
+		if (combined_options.customElementOptions?.extend) {
+			combined_options.customElementOptions.extend = remove_typescript_nodes(
+				combined_options.customElementOptions?.extend
+			);
+		}
 	}
 
 	const analysis = analyze_component(parsed, source, combined_options);
@@ -60,57 +124,74 @@ export function compile(source, options) {
  */
 export function compileModule(source, options) {
 	source = remove_bom(source);
-	state.reset_warning_filter(options.warningFilter);
+	state.reset({ warning: options.warningFilter, filename: options.filename });
 	const validated = validate_module_options(options, '');
-	state.reset(source, validated);
 
-	const analysis = analyze_module(parse_acorn(source, false), validated);
+	const analysis = analyze_module(source, validated);
 	return transform_module(analysis, source, validated);
 }
 
 /**
- * The parse function parses a component, returning only its abstract syntax tree.
- *
- * The `modern` option (`false` by default in Svelte 5) makes the parser return a modern AST instead of the legacy AST.
- * `modern` will become `true` by default in Svelte 6, and the option will be removed in Svelte 7.
+ * Parses a component and returns its abstract syntax tree.
  *
  * @overload
  * @param {string} source
- * @param {{ filename?: string; modern: true; loose?: boolean }} options
+ * @param {ParseOptions & { modern: true }} options
  * @returns {AST.Root}
  */
-
 /**
- * The parse function parses a component, returning only its abstract syntax tree.
+ * @deprecated Use `modern: true` to get the modern AST instead of the legacy AST.
+ * @overload
+ * @param {string} source
+ * @param {ParseOptions & { modern: false }} options
+ * @returns {Record<string, any>}
+ */
+/**
+ * Parses a component and returns its abstract syntax tree.
  *
- * The `modern` option (`false` by default in Svelte 5) makes the parser return a modern AST instead of the legacy AST.
- * `modern` will become `true` by default in Svelte 6, and the option will be removed in Svelte 7.
+ * Pass `modern: true` to get the modern AST instead of the deprecated legacy AST.
+ * `modern` will default to `true` in Svelte 6 and the option will be removed in Svelte 7.
  *
  * @overload
  * @param {string} source
- * @param {{ filename?: string; modern?: false; loose?: boolean }} [options]
+ * @param {ParseOptions} [options]
  * @returns {Record<string, any>}
  */
-
 /**
- * The parse function parses a component, returning only its abstract syntax tree.
- *
- * The `modern` option (`false` by default in Svelte 5) makes the parser return a modern AST instead of the legacy AST.
- * `modern` will become `true` by default in Svelte 6, and the option will be removed in Svelte 7.
- *
- * The `loose` option, available since 5.13.0, tries to always return an AST even if the input will not successfully compile.
- *
  * @param {string} source
- * @param {{ filename?: string; rootDir?: string; modern?: boolean; loose?: boolean }} [options]
+ * @param {ParseOptions} [options]
  * @returns {AST.Root | LegacyRoot}
  */
-export function parse(source, { filename, rootDir, modern, loose } = {}) {
+export function parse(source, { modern, loose } = {}) {
 	source = remove_bom(source);
-	state.reset_warning_filter(() => false);
-	state.reset(source, { filename: filename ?? '(unknown)', rootDir });
+	state.reset({ warning: () => false, filename: undefined });
 
 	const ast = _parse(source, loose);
 	return to_public_ast(source, ast, modern);
+}
+
+/**
+ * The parseCss function parses a CSS stylesheet, returning its abstract syntax tree.
+ *
+ * @param {string} source The CSS source code
+ * @returns {AST.CSS.StyleSheetFile}
+ */
+export function parseCss(source) {
+	source = remove_bom(source);
+	state.reset({ warning: () => false, filename: undefined });
+
+	state.set_source(source);
+
+	const parser = Parser.forCss(source);
+	const children = parse_stylesheet(parser);
+
+	return {
+		type: 'StyleSheetFile',
+		start: 0,
+		end: source.length,
+		children,
+		comments: parser.css_comments
+	};
 }
 
 /**

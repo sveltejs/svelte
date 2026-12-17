@@ -1,18 +1,11 @@
-/** @import { AnimateFn, Animation, AnimationConfig, EachItem, Effect, TransitionFn, TransitionManager } from '#client' */
+/** @import { AnimateFn, Animation, AnimationConfig, EachItem, Effect, EffectNodes, TransitionFn, TransitionManager } from '#client' */
 import { noop, is_function } from '../../../shared/utils.js';
 import { effect } from '../../reactivity/effects.js';
-import {
-	active_effect,
-	active_reaction,
-	set_active_effect,
-	set_active_reaction,
-	untrack
-} from '../../runtime.js';
+import { active_effect, untrack } from '../../runtime.js';
 import { loop } from '../../loop.js';
 import { should_intro } from '../../render.js';
-import { current_each_item } from '../blocks/each.js';
 import { TRANSITION_GLOBAL, TRANSITION_IN, TRANSITION_OUT } from '../../../../constants.js';
-import { BLOCK_EFFECT, EFFECT_RAN, EFFECT_TRANSPARENT } from '../../constants.js';
+import { BLOCK_EFFECT, REACTION_RAN, EFFECT_TRANSPARENT } from '#client/constants';
 import { queue_micro_task } from '../task.js';
 import { without_reactive_context } from './bindings/shared.js';
 
@@ -72,6 +65,14 @@ function css_to_keyframe(css) {
 /** @param {number} t */
 const linear = (t) => t;
 
+/** @type {Effect | null} */
+let animation_effect_override = null;
+
+/** @param {Effect | null} v */
+export function set_animation_effect_override(v) {
+	animation_effect_override = v;
+}
+
 /**
  * Called inside keyed `{#each ...}` blocks (as `$.animation(...)`). This creates an animation manager
  * and attaches it to the block, so that moves can be animated following reconciliation.
@@ -81,7 +82,8 @@ const linear = (t) => t;
  * @param {(() => P) | null} get_params
  */
 export function animation(element, get_fn, get_params) {
-	var item = /** @type {EachItem} */ (current_each_item);
+	var effect = animation_effect_override ?? /** @type {Effect} */ (active_effect);
+	var nodes = /** @type {EffectNodes} */ (effect.nodes);
 
 	/** @type {DOMRect} */
 	var from;
@@ -94,8 +96,12 @@ export function animation(element, get_fn, get_params) {
 
 	/** @type {null | { position: string, width: string, height: string, transform: string }} */
 	var original_styles = null;
+	/** Captured pre-absolute size, set by `capture_size`, consumed by `set_position`. */
+	var frozen_width = '';
+	/** Captured pre-absolute size, set by `capture_size`, consumed by `set_position`. */
+	var frozen_height = '';
 
-	item.a ??= {
+	nodes.a ??= {
 		element,
 		measure() {
 			from = this.element.getBoundingClientRect();
@@ -113,47 +119,70 @@ export function animation(element, get_fn, get_params) {
 			) {
 				const options = get_fn()(this.element, { from, to }, get_params?.());
 
-				animation = animate(this.element, options, undefined, 1, () => {
-					animation?.abort();
-					animation = undefined;
-				});
+				animation = animate(
+					this.element,
+					options,
+					undefined,
+					1,
+					() => {},
+					() => {
+						animation?.abort();
+						animation = undefined;
+					}
+				);
 			}
 		},
-		fix() {
+		capture_size() {
+			original_styles = null;
+
 			// If an animation is already running, transforming the element is likely to fail,
 			// because the styles applied by the animation take precedence. In the case of crossfade,
 			// that means the `translate(...)` of the crossfade transition overrules the `translate(...)`
 			// we would apply below, leading to the element jumping somewhere to the top left.
-			if (element.getAnimations().length) return;
+			if (this.element.getAnimations().length) return;
 
 			// It's important to destructure these to get fixed values - the object itself has getters,
-			// and changing the style to 'absolute' can for example influence the width.
-			var { position, width, height } = getComputedStyle(element);
+			// and changing the style to 'absolute' can for example influence the width. We also have
+			// to capture this BEFORE any sibling has been mutated, so that the recorded dimensions
+			// reflect the original layout (matters in flex/grid containers).
+			var { position, width, height } = getComputedStyle(this.element);
 
-			if (position !== 'absolute' && position !== 'fixed') {
-				var style = /** @type {HTMLElement | SVGElement} */ (element).style;
+			if (position === 'absolute' || position === 'fixed') return;
 
-				original_styles = {
-					position: style.position,
-					width: style.width,
-					height: style.height,
-					transform: style.transform
-				};
+			var style = /** @type {HTMLElement | SVGElement} */ (this.element).style;
 
-				style.position = 'absolute';
-				style.width = width;
-				style.height = height;
-				var to = element.getBoundingClientRect();
+			original_styles = {
+				position: style.position,
+				width: style.width,
+				height: style.height,
+				transform: style.transform
+			};
+			frozen_width = width;
+			frozen_height = height;
+		},
+		set_position() {
+			if (original_styles === null) return;
 
-				if (from.left !== to.left || from.top !== to.top) {
-					var transform = `translate(${from.left - to.left}px, ${from.top - to.top}px)`;
-					style.transform = style.transform ? `${style.transform} ${transform}` : transform;
-				}
+			var style = /** @type {HTMLElement | SVGElement} */ (this.element).style;
+
+			style.position = 'absolute';
+			style.width = frozen_width;
+			style.height = frozen_height;
+		},
+		set_transform() {
+			if (original_styles === null) return;
+
+			var to = this.element.getBoundingClientRect();
+
+			if (from.left !== to.left || from.top !== to.top) {
+				var style = /** @type {HTMLElement | SVGElement} */ (this.element).style;
+				var translate = `translate(${from.left - to.left}px, ${from.top - to.top}px)`;
+				style.transform = style.transform ? `${style.transform} ${translate}` : translate;
 			}
 		},
 		unfix() {
 			if (original_styles) {
-				var style = /** @type {HTMLElement | SVGElement} */ (element).style;
+				var style = /** @type {HTMLElement | SVGElement} */ (this.element).style;
 
 				style.position = original_styles.position;
 				style.width = original_styles.width;
@@ -167,7 +196,7 @@ export function animation(element, get_fn, get_params) {
 	// when an animation manager already exists, if the tag changes. in that case, we need to
 	// swap out the element rather than creating a new manager, in case it happened at the same
 	// moment as a reconciliation
-	item.a.element = element;
+	nodes.a.element = element;
 }
 
 /**
@@ -186,6 +215,7 @@ export function transition(flags, element, get_fn, get_params) {
 	var is_outro = (flags & TRANSITION_OUT) !== 0;
 	var is_both = is_intro && is_outro;
 	var is_global = (flags & TRANSITION_GLOBAL) !== 0;
+	var intro_pending = is_intro && should_intro;
 
 	/** @type {'in' | 'out' | 'both'} */
 	var direction = is_both ? 'both' : is_intro ? 'in' : 'out';
@@ -209,27 +239,21 @@ export function transition(flags, element, get_fn, get_params) {
 	var outro;
 
 	function get_options() {
-		var previous_reaction = active_reaction;
-		var previous_effect = active_effect;
-		set_active_reaction(null);
-		set_active_effect(null);
-		try {
+		return without_reactive_context(() => {
 			// If a transition is still ongoing, we use the existing options rather than generating
 			// new ones. This ensures that reversible transitions reverse smoothly, rather than
 			// jumping to a new spot because (for example) a different `duration` was used
 			return (current_options ??= get_fn()(element, get_params?.() ?? /** @type {P} */ ({}), {
 				direction
 			}));
-		} finally {
-			set_active_reaction(previous_reaction);
-			set_active_effect(previous_effect);
-		}
+		});
 	}
 
 	/** @type {TransitionManager} */
 	var transition = {
 		is_global,
 		in() {
+			intro_pending = false;
 			element.inert = inert;
 
 			if (!is_intro) {
@@ -244,17 +268,24 @@ export function transition(flags, element, get_fn, get_params) {
 				intro?.abort();
 			}
 
-			dispatch_event(element, 'introstart');
+			intro = animate(
+				element,
+				get_options(),
+				outro,
+				1,
+				() => {
+					dispatch_event(element, 'introstart');
+				},
+				() => {
+					dispatch_event(element, 'introend');
 
-			intro = animate(element, get_options(), outro, 1, () => {
-				dispatch_event(element, 'introend');
+					// Ensure we cancel the animation to prevent leaking
+					intro?.abort();
+					intro = current_options = undefined;
 
-				// Ensure we cancel the animation to prevent leaking
-				intro?.abort();
-				intro = current_options = undefined;
-
-				element.style.overflow = overflow;
-			});
+					element.style.overflow = overflow;
+				}
+			);
 		},
 		out(fn) {
 			if (!is_outro) {
@@ -265,12 +296,19 @@ export function transition(flags, element, get_fn, get_params) {
 
 			element.inert = true;
 
-			dispatch_event(element, 'outrostart');
-
-			outro = animate(element, get_options(), intro, 0, () => {
-				dispatch_event(element, 'outroend');
-				fn?.();
-			});
+			outro = animate(
+				element,
+				get_options(),
+				intro,
+				0,
+				() => {
+					dispatch_event(element, 'outrostart');
+				},
+				() => {
+					dispatch_event(element, 'outroend');
+					fn?.();
+				}
+			);
 		},
 		stop: () => {
 			intro?.abort();
@@ -278,34 +316,31 @@ export function transition(flags, element, get_fn, get_params) {
 		}
 	};
 
-	var e = /** @type {Effect} */ (active_effect);
+	var e = /** @type {Effect & { nodes: EffectNodes }} */ (active_effect);
 
-	(e.transitions ??= []).push(transition);
+	(e.nodes.t ??= []).push(transition);
 
 	// if this is a local transition, we only want to run it if the parent (branch) effect's
 	// parent (block) effect is where the state change happened. we can determine that by
 	// looking at whether the block effect is currently initializing
-	if (is_intro && should_intro) {
-		var run = is_global;
+	if (intro_pending && !is_global) {
+		var block = /** @type {Effect | null} */ (e.parent);
 
-		if (!run) {
-			var block = /** @type {Effect | null} */ (e.parent);
-
-			// skip over transparent blocks (e.g. snippets, else-if blocks)
-			while (block && (block.f & EFFECT_TRANSPARENT) !== 0) {
-				while ((block = block.parent)) {
-					if ((block.f & BLOCK_EFFECT) !== 0) break;
-				}
+		// skip over transparent blocks (e.g. snippets, else-if blocks)
+		while (block && (block.f & EFFECT_TRANSPARENT) !== 0) {
+			while ((block = block.parent)) {
+				if ((block.f & BLOCK_EFFECT) !== 0) break;
 			}
-
-			run = !block || (block.f & EFFECT_RAN) !== 0;
 		}
 
-		if (run) {
-			effect(() => {
-				untrack(() => transition.in());
-			});
-		}
+		intro_pending = !block || (block.f & REACTION_RAN) !== 0;
+	}
+
+	if (intro_pending) {
+		effect(() => {
+			// Resuming an offscreen branch may have already started the intro.
+			if (intro_pending) untrack(() => transition.in());
+		});
 	}
 }
 
@@ -315,11 +350,13 @@ export function transition(flags, element, get_fn, get_params) {
  * @param {AnimationConfig | ((opts: { direction: 'in' | 'out' }) => AnimationConfig)} options
  * @param {Animation | undefined} counterpart The corresponding intro/outro to this outro/intro
  * @param {number} t2 The target `t` value — `1` for intro, `0` for outro
+ * @param {(() => void)} on_begin Called just before beginning the animation
  * @param {(() => void)} on_finish Called after successfully completing the animation
  * @returns {Animation}
  */
-function animate(element, options, counterpart, t2, on_finish) {
+function animate(element, options, counterpart, t2, on_begin, on_finish) {
 	var is_intro = t2 === 1;
+	var aborted = false;
 
 	if (is_function(options)) {
 		// In the case of a deferred transition (such as `crossfade`), `option` will be
@@ -327,12 +364,11 @@ function animate(element, options, counterpart, t2, on_finish) {
 		// once the DOM has been updated...
 		/** @type {Animation} */
 		var a;
-		var aborted = false;
 
 		queue_micro_task(() => {
 			if (aborted) return;
 			var o = options({ direction: is_intro ? 'in' : 'out' });
-			a = animate(element, o, counterpart, t2, on_finish);
+			a = animate(element, o, counterpart, t2, on_begin, on_finish);
 		});
 
 		// ...but we want to do so without using `async`/`await` everywhere, so
@@ -342,112 +378,140 @@ function animate(element, options, counterpart, t2, on_finish) {
 				aborted = true;
 				a?.abort();
 			},
-			deactivate: () => a.deactivate(),
-			reset: () => a.reset(),
-			t: () => a.t()
+			deactivate: () => a?.deactivate(),
+			reset: () => a?.reset(),
+			t: () => a?.t() ?? 1 - t2
 		};
 	}
 
 	counterpart?.deactivate();
 
-	if (!options?.duration) {
-		on_finish();
+	const { delay = 0, duration = 0, css, tick, easing = linear } = options ?? {};
 
-		return {
-			abort: noop,
-			deactivate: noop,
-			reset: noop,
-			t: () => t2
-		};
-	}
-
-	const { delay = 0, css, tick, easing = linear } = options;
-
-	var keyframes = [];
-
-	if (is_intro && counterpart === undefined) {
-		if (tick) {
-			tick(0, 1); // TODO put in nested effect, to avoid interleaved reads/writes?
-		}
-
-		if (css) {
-			var styles = css_to_keyframe(css(0, 1));
-			keyframes.push(styles, styles);
-		}
-	}
+	/** @type {globalThis.Animation} */
+	var animation;
 
 	var get_t = () => 1 - t2;
 
-	// create a dummy animation that lasts as long as the delay (but with whatever devtools
-	// multiplier is in effect). in the common case that it is `0`, we keep it anyway so that
-	// the CSS keyframes aren't created until the DOM is updated
-	var animation = element.animate(keyframes, { duration: delay });
+	function finish() {
+		get_t = () => t2;
+		tick?.(t2, 1 - t2);
+		on_finish();
+	}
 
-	animation.onfinish = () => {
+	function start() {
+		on_begin();
+
 		// for bidirectional transitions, we start from the current position,
 		// rather than doing a full intro/outro
 		var t1 = counterpart?.t() ?? 1 - t2;
 		counterpart?.abort();
 
 		var delta = t2 - t1;
-		var duration = /** @type {number} */ (options.duration) * Math.abs(delta);
+		var d = duration * Math.abs(delta);
+
+		// Treat NaN (e.g. from a zero-size FLIP rect) like a zero-duration animation.
+		if (!d) {
+			if (css && !is_intro) {
+				var keyframe = css_to_keyframe(css(t2, 1 - t2));
+				animation = element.animate([keyframe], { duration: 0, fill: 'forwards' });
+			}
+
+			finish();
+			return;
+		}
+
 		var keyframes = [];
 
-		if (duration > 0) {
-			/**
-			 * Whether or not the CSS includes `overflow: hidden`, in which case we need to
-			 * add it as an inline style to work around a Safari <18 bug
-			 * TODO 6.0 remove this, if possible
-			 */
-			var needs_overflow_hidden = false;
+		/**
+		 * Whether or not the CSS includes `overflow: hidden`, in which case we need to
+		 * add it as an inline style to work around a Safari <18 bug
+		 * TODO 6.0 remove this, if possible
+		 */
+		var needs_overflow_hidden = false;
 
-			if (css) {
-				var n = Math.ceil(duration / (1000 / 60)); // `n` must be an integer, or we risk missing the `t2` value
+		if (css) {
+			var n = Math.ceil(d / (1000 / 60)); // `n` must be an integer, or we risk missing the `t2` value
 
-				for (var i = 0; i <= n; i += 1) {
-					var t = t1 + delta * easing(i / n);
-					var styles = css_to_keyframe(css(t, 1 - t));
-					keyframes.push(styles);
+			for (var i = 0; i <= n; i += 1) {
+				var t = t1 + delta * easing(i / n);
+				var styles = css_to_keyframe(css(t, 1 - t));
+				keyframes.push(styles);
 
-					needs_overflow_hidden ||= styles.overflow === 'hidden';
-				}
-			}
-
-			if (needs_overflow_hidden) {
-				/** @type {HTMLElement} */ (element).style.overflow = 'hidden';
-			}
-
-			get_t = () => {
-				var time = /** @type {number} */ (
-					/** @type {globalThis.Animation} */ (animation).currentTime
-				);
-
-				return t1 + delta * easing(time / duration);
-			};
-
-			if (tick) {
-				loop(() => {
-					if (animation.playState !== 'running') return false;
-
-					var t = get_t();
-					tick(t, 1 - t);
-
-					return true;
-				});
+				needs_overflow_hidden ||= styles.overflow === 'hidden';
 			}
 		}
 
-		animation = element.animate(keyframes, { duration, fill: 'forwards' });
+		if (needs_overflow_hidden) {
+			/** @type {HTMLElement} */ (element).style.overflow = 'hidden';
+		}
 
-		animation.onfinish = () => {
-			get_t = () => t2;
-			tick?.(t2, 1 - t2);
-			on_finish();
+		get_t = () => {
+			var time = /** @type {number} */ (
+				/** @type {globalThis.Animation} */ (animation).currentTime
+			);
+
+			return t1 + delta * easing(time / d);
 		};
-	};
+
+		if (tick) {
+			loop(() => {
+				if (animation.playState !== 'running') return false;
+
+				var t = get_t();
+				tick(t, 1 - t);
+
+				return true;
+			});
+		}
+
+		animation = element.animate(keyframes, { duration: d, fill: 'forwards' });
+		animation.onfinish = finish;
+	}
+
+	if (!duration && !delay) {
+		start();
+	} else {
+		// wait a microtask before applying the initial styles and creating the dummy animation,
+		// so that transitions created in the same batch (e.g. on nested elements) all measure
+		// the DOM first (#18421). this still happens before the next paint, so the element
+		// won't be rendered without styles applied (#14732)
+		queue_micro_task(() => {
+			if (aborted) return;
+
+			var keyframes = [];
+
+			if (is_intro && counterpart === undefined) {
+				if (tick) {
+					tick(0, 1); // TODO put in nested effect, to avoid interleaved reads/writes?
+				}
+
+				if (css) {
+					var styles = css_to_keyframe(css(0, 1));
+					keyframes.push(styles, styles);
+				}
+			}
+
+			// create a dummy animation that lasts as long as the delay (but with whatever devtools
+			// multiplier is in effect). in the common case that it is `0`, we keep it anyway so that
+			// the CSS keyframes aren't created until the DOM is updated
+			//
+			// fill forwards to prevent the element from rendering without styles applied
+			// see https://github.com/sveltejs/svelte/issues/14732
+			animation = element.animate(keyframes, { duration: delay, fill: 'forwards' });
+
+			animation.onfinish = () => {
+				// remove dummy animation from the stack to prevent conflict with main animation
+				animation.cancel();
+				start();
+			};
+		});
+	}
 
 	return {
 		abort: () => {
+			aborted = true;
+
 			if (animation) {
 				animation.cancel();
 				// This prevents memory leaks in Chromium

@@ -65,7 +65,7 @@ export function render_stylesheet(source, analysis, options) {
 
 	merge_with_preprocessor_map(css, options, css.map.sources[0]);
 
-	if (dev && options.css === 'injected' && css.code) {
+	if (dev && analysis.inject_styles && css.code) {
 		css.code += `\n/*# sourceMappingURL=${css.map.toUrl()} */`;
 	}
 
@@ -100,22 +100,54 @@ const visitors = {
 	Declaration(node, { state }) {
 		const property = node.property && remove_css_prefix(node.property.toLowerCase());
 		if (property === 'animation' || property === 'animation-name') {
+			const source = state.code.original;
 			let index = node.start + node.property.length + 1;
 			let name = '';
 
-			while (index < state.code.original.length) {
-				const character = state.code.original[index];
+			while (index < source.length) {
+				const character = source[index];
 
-				if (regex_css_name_boundary.test(character)) {
+				if (character === '\\') {
+					// an escaped character, e.g. the `!` in `a\!b`, is part of the name
+					name += source.slice(index, index + 2);
+					index += 2;
+					continue;
+				}
+
+				if (character === '"' || character === "'") {
+					// a string can contain characters that would otherwise be boundaries
+					let end = index + 1;
+					while (end < source.length && source[end] !== character) {
+						end += source[end] === '\\' ? 2 : 1;
+					}
+
+					name += source.slice(index, end + 1);
+					index = end + 1;
+					continue;
+				}
+
+				const comment = character === '/' && source[index + 1] === '*';
+
+				if (comment || character === '!' || regex_css_name_boundary.test(character)) {
 					if (state.keyframes.includes(name)) {
 						state.code.prependRight(index - name.length, `${state.hash}-`);
 					}
 
-					if (character === ';' || character === '}') {
+					// a `!` at this point can only be the start of `!important`,
+					// which ends the value, so there are no more names to find
+					if (character === ';' || character === '}' || character === '!') {
 						break;
 					}
 
 					name = '';
+
+					if (comment) {
+						const end = source.indexOf('*/', index + 2);
+						if (end === -1) break;
+
+						index = end + 2;
+						continue;
+					}
 				} else {
 					name += character;
 				}
@@ -170,7 +202,11 @@ const visitors = {
 		if (node.metadata.is_global_block) {
 			const selector = node.prelude.children[0];
 
-			if (selector.children.length === 1 && selector.children[0].selectors.length === 1) {
+			if (
+				node.prelude.children.length === 1 &&
+				selector.children.length === 1 &&
+				selector.children[0].selectors.length === 1
+			) {
 				// `:global {...}`
 				if (state.minify) {
 					state.code.remove(node.start, node.block.start + 1);
@@ -178,6 +214,7 @@ const visitors = {
 				} else {
 					state.code.prependRight(node.start, '/* ');
 					state.code.appendLeft(node.block.start + 1, '*/');
+					escape_comment_close({ start: node.start, end: node.block.start + 1 }, state.code);
 
 					state.code.prependRight(node.block.end - 1, '/*');
 					state.code.appendLeft(node.block.end, '*/');
@@ -192,9 +229,12 @@ const visitors = {
 		next();
 	},
 	SelectorList(node, { state, next, path }) {
+		const parent = path.at(-1);
+
 		// Only add comments if we're not inside a complex selector that itself is unused or a global block
 		if (
-			!is_in_global_block(path) &&
+			(!is_in_global_block(path) ||
+				(node.children.length > 1 && parent?.type === 'Rule' && parent.metadata.is_global_block)) &&
 			!path.find((n) => n.type === 'ComplexSelector' && !n.metadata.used)
 		) {
 			const children = node.children;
@@ -208,19 +248,20 @@ const visitors = {
 
 				if (selector.metadata.used === pruning) {
 					if (pruning) {
-						let i = selector.start;
-						while (state.code.original[i] !== ',') i--;
+						const i = find_comma(state.code.original, last);
 
 						if (state.minify) {
 							state.code.remove(prune_start, has_previous_used ? i : i + 1);
 						} else {
-							state.code.appendRight(has_previous_used ? i : i + 1, '*/');
+							const end = has_previous_used ? i : i + 1;
+							state.code.appendRight(end, '*/');
+							escape_comment_close({ start: prune_start, end }, state.code);
 						}
 					} else {
+						prune_start = selector.start;
+
 						if (i === 0) {
-							if (state.minify) {
-								prune_start = selector.start;
-							} else {
+							if (!state.minify) {
 								state.code.prependRight(selector.start, '/* (unused) ');
 							}
 						} else {
@@ -247,6 +288,7 @@ const visitors = {
 					state.code.remove(prune_start, last);
 				} else {
 					state.code.appendLeft(last, '*/');
+					escape_comment_close({ start: prune_start, end: last }, state.code);
 				}
 			}
 		}
@@ -256,7 +298,6 @@ const visitors = {
 
 		// if this selector list belongs to a rule, require a specificity bump for the
 		// first scoped selector but only if we're at the top level
-		let parent = path.at(-1);
 		if (parent?.type === 'Rule') {
 			specificity = { bumped: false };
 
@@ -282,13 +323,24 @@ const visitors = {
 				const global = /** @type {AST.CSS.PseudoClassSelector} */ (relative_selector.selectors[0]);
 				remove_global_pseudo_class(global, relative_selector.combinator, context.state);
 
-				if (
-					node.metadata.rule?.metadata.parent_rule &&
-					global.args === null &&
-					relative_selector.combinator === null
-				) {
-					// div { :global.x { ... } } becomes div { &.x { ... } }
-					context.state.code.prependRight(global.start, '&');
+				const parent_rule = node.metadata.rule?.metadata.parent_rule;
+				if (parent_rule && global.args === null) {
+					if (relative_selector.combinator === null) {
+						// div { :global.x { ... } } becomes div { &.x { ... } }
+						context.state.code.prependRight(global.start, '&');
+					}
+
+					// In case of multiple :global selectors in a selector list we gotta delete the comma, too, but only if
+					// the next selector is used; if it's unused then the comma deletion happens as part of removal of that next selector
+					if (
+						parent_rule.prelude.children.length > 1 &&
+						node.children.length === node.children.findIndex((s) => s === relative_selector) - 1
+					) {
+						const next_selector = parent_rule.prelude.children.find((s) => s.start > global.end);
+						if (next_selector && next_selector.metadata.used) {
+							context.state.code.update(global.end, next_selector.start, '');
+						}
+					}
 				}
 				continue;
 			} else {
@@ -338,7 +390,11 @@ const visitors = {
 						continue;
 					}
 
-					if (selector.type === 'TypeSelector' && selector.name === '*') {
+					if (
+						selector.type === 'TypeSelector' &&
+						selector.name === '*' &&
+						selector.namespace === undefined
+					) {
 						context.state.code.update(selector.start, selector.end, modifier);
 					} else {
 						context.state.code.appendLeft(selector.end, modifier);
@@ -357,11 +413,13 @@ const visitors = {
 		if (node.name === 'is' || node.name === 'where' || node.name === 'has' || node.name === 'not') {
 			context.next();
 		}
+	},
+	PseudoElementSelector() {
+		// Functional pseudo-element arguments are not scoped as selectors.
 	}
 };
 
 /**
- *
  * @param {Array<AST.CSS.Node>} path
  */
 function is_in_global_block(path) {
@@ -380,11 +438,14 @@ function remove_global_pseudo_class(selector, combinator, state) {
 			// div :global.x becomes div.x
 			while (/\s/.test(state.code.original[start - 1])) start--;
 		}
-		state.code.remove(start, selector.start + ':global'.length);
+
+		// update(...), not remove(...) because there could be a closing unused comment at the end
+		state.code.update(start, selector.start + ':global'.length, '');
 	} else {
+		// Preserve any closing unused comment at the end of the selector
 		state.code
 			.remove(selector.start, selector.start + ':global('.length)
-			.remove(selector.end - 1, selector.end);
+			.update(selector.end - 1, selector.end, '');
 	}
 }
 
@@ -433,29 +494,35 @@ function is_used(rule) {
 }
 
 /**
- *
- * @param {AST.CSS.Rule} node
+ * Finds the comma between two selectors in a list. It skips comments like
+ * the parser does, because they can contain commas too
+ * @param {string} css
+ * @param {number} start the end of the previous selector
+ */
+function find_comma(css, start) {
+	let i = start;
+
+	while (css[i] !== ',') {
+		if (css.startsWith('/*', i)) {
+			i = css.indexOf('*/', i + 2) + 2;
+		} else {
+			i++;
+		}
+	}
+
+	return i;
+}
+
+/**
+ * Escape all comment terminators in text that will be wrapped in a generated comment.
+ * CSS strings and escapes have no meaning inside that comment.
+ * @param {{ start: number; end: number }} node
  * @param {MagicString} code
  */
 function escape_comment_close(node, code) {
-	let escaped = false;
-	let in_comment = false;
-
-	for (let i = node.start; i < node.end; i++) {
-		if (escaped) {
-			escaped = false;
-		} else {
-			const char = code.original[i];
-			if (in_comment) {
-				if (char === '*' && code.original[i + 1] === '/') {
-					code.prependRight(++i, '\\');
-					in_comment = false;
-				}
-			} else if (char === '\\') {
-				escaped = true;
-			} else if (char === '/' && code.original[++i] === '*') {
-				in_comment = true;
-			}
+	for (let i = node.start; i < node.end - 1; i++) {
+		if (code.original[i] === '*' && code.original[i + 1] === '/') {
+			code.prependRight(++i, '\\');
 		}
 	}
 }

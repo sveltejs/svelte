@@ -2,6 +2,7 @@
 /** @import { Context } from '../types' */
 import { validate_block_not_empty, validate_opening_tag } from './shared/utils.js';
 import * as e from '../../../errors.js';
+import * as w from '../../../warnings.js';
 import { mark_subtree_dynamic } from './shared/fragment.js';
 
 /**
@@ -9,6 +10,10 @@ import { mark_subtree_dynamic } from './shared/fragment.js';
  * @param {Context} context
  */
 export function AwaitBlock(node, context) {
+	if (context.state.options.experimental.async) {
+		w.await_block_deprecated(node);
+	}
+
 	validate_block_not_empty(node.pending, context);
 	validate_block_not_empty(node.then, context);
 	validate_block_not_empty(node.catch, context);
@@ -41,5 +46,8 @@ export function AwaitBlock(node, context) {
 
 	mark_subtree_dynamic(context.path);
 
-	context.next();
+	context.visit(node.expression, { ...context.state, expression: node.metadata.expression });
+	if (node.pending) context.visit(node.pending);
+	if (node.then) context.visit(node.then);
+	if (node.catch) context.visit(node.catch);
 }

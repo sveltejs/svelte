@@ -14,6 +14,7 @@
 
 	class Foo<T> {
 		public name: string;
+		declare bar: string;
 		x = 'x' as const;
 		constructor(name: string) {
 			this.name = name;
@@ -24,7 +25,21 @@
 
 	abstract class MyAbstractClass {
 		abstract x(): void;
+		abstract z: number;
 		y() {}
+	}
+	class WithTypeOnlyMembers {
+		[key: string]: any;
+		method(a: string): string;
+		method(a: number): number;
+		method(a: any) {
+			return a;
+		}
+	}
+	class Subclass extends Foo<string> {
+		constructor(value: string) {
+			super(value);
+		}
 	}
 
 	declare const declared_const: number;
@@ -53,7 +68,7 @@
 	import type { Foo } from './types';
 	import { type Bar, type Baz } from './types';
 
-	let count = $state(0);
+	let count = $state(new WithTypeOnlyMembers().method(0));
 	const person = {
 		message: 'goodbye'
 	} satisfies Goodbye;

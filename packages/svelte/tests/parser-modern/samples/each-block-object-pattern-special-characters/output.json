@@ -79,7 +79,6 @@
 								},
 								"name": "y"
 							},
-							"kind": "init",
 							"value": {
 								"type": "AssignmentPattern",
 								"start": 14,
@@ -127,7 +126,8 @@
 									"value": "z",
 									"raw": "'z'"
 								}
-							}
+							},
+							"kind": "init"
 						}
 					]
 				}
@@ -170,11 +170,11 @@
 					"loc": {
 						"start": {
 							"line": 3,
-							"column": 13
+							"column": 12
 						},
 						"end": {
 							"line": 3,
-							"column": 24
+							"column": 23
 						}
 					},
 					"properties": [
@@ -185,11 +185,11 @@
 							"loc": {
 								"start": {
 									"line": 3,
-									"column": 15
+									"column": 14
 								},
 								"end": {
 									"line": 3,
-									"column": 22
+									"column": 21
 								}
 							},
 							"method": false,
@@ -202,16 +202,15 @@
 								"loc": {
 									"start": {
 										"line": 3,
-										"column": 15
+										"column": 14
 									},
 									"end": {
 										"line": 3,
-										"column": 16
+										"column": 15
 									}
 								},
 								"name": "y"
 							},
-							"kind": "init",
 							"value": {
 								"type": "AssignmentPattern",
 								"start": 47,
@@ -219,11 +218,11 @@
 								"loc": {
 									"start": {
 										"line": 3,
-										"column": 15
+										"column": 14
 									},
 									"end": {
 										"line": 3,
-										"column": 22
+										"column": 21
 									}
 								},
 								"left": {
@@ -233,11 +232,11 @@
 									"loc": {
 										"start": {
 											"line": 3,
-											"column": 15
+											"column": 14
 										},
 										"end": {
 											"line": 3,
-											"column": 16
+											"column": 15
 										}
 									},
 									"name": "y"
@@ -249,17 +248,18 @@
 									"loc": {
 										"start": {
 											"line": 3,
-											"column": 19
+											"column": 18
 										},
 										"end": {
 											"line": 3,
-											"column": 22
+											"column": 21
 										}
 									},
 									"value": "{",
 									"raw": "'{'"
 								}
-							}
+							},
+							"kind": "init"
 						}
 					]
 				}
@@ -302,11 +302,11 @@
 					"loc": {
 						"start": {
 							"line": 5,
-							"column": 13
+							"column": 12
 						},
 						"end": {
 							"line": 5,
-							"column": 24
+							"column": 23
 						}
 					},
 					"properties": [
@@ -317,11 +317,11 @@
 							"loc": {
 								"start": {
 									"line": 5,
-									"column": 15
+									"column": 14
 								},
 								"end": {
 									"line": 5,
-									"column": 22
+									"column": 21
 								}
 							},
 							"method": false,
@@ -334,16 +334,15 @@
 								"loc": {
 									"start": {
 										"line": 5,
-										"column": 15
+										"column": 14
 									},
 									"end": {
 										"line": 5,
-										"column": 16
+										"column": 15
 									}
 								},
 								"name": "y"
 							},
-							"kind": "init",
 							"value": {
 								"type": "AssignmentPattern",
 								"start": 80,
@@ -351,11 +350,11 @@
 								"loc": {
 									"start": {
 										"line": 5,
-										"column": 15
+										"column": 14
 									},
 									"end": {
 										"line": 5,
-										"column": 22
+										"column": 21
 									}
 								},
 								"left": {
@@ -365,11 +364,11 @@
 									"loc": {
 										"start": {
 											"line": 5,
-											"column": 15
+											"column": 14
 										},
 										"end": {
 											"line": 5,
-											"column": 16
+											"column": 15
 										}
 									},
 									"name": "y"
@@ -381,17 +380,18 @@
 									"loc": {
 										"start": {
 											"line": 5,
-											"column": 19
+											"column": 18
 										},
 										"end": {
 											"line": 5,
-											"column": 22
+											"column": 21
 										}
 									},
 									"value": "]",
 									"raw": "']'"
 								}
-							}
+							},
+							"kind": "init"
 						}
 					]
 				}
@@ -434,11 +434,11 @@
 					"loc": {
 						"start": {
 							"line": 7,
-							"column": 13
+							"column": 12
 						},
 						"end": {
 							"line": 7,
-							"column": 29
+							"column": 28
 						}
 					},
 					"properties": [
@@ -449,11 +449,11 @@
 							"loc": {
 								"start": {
 									"line": 7,
-									"column": 15
+									"column": 14
 								},
 								"end": {
 									"line": 7,
-									"column": 27
+									"column": 26
 								}
 							},
 							"method": false,
@@ -466,16 +466,15 @@
 								"loc": {
 									"start": {
 										"line": 7,
-										"column": 15
+										"column": 14
 									},
 									"end": {
 										"line": 7,
-										"column": 16
+										"column": 15
 									}
 								},
 								"name": "y"
 							},
-							"kind": "init",
 							"value": {
 								"type": "AssignmentPattern",
 								"start": 113,
@@ -483,11 +482,11 @@
 								"loc": {
 									"start": {
 										"line": 7,
-										"column": 15
+										"column": 14
 									},
 									"end": {
 										"line": 7,
-										"column": 27
+										"column": 26
 									}
 								},
 								"left": {
@@ -497,11 +496,11 @@
 									"loc": {
 										"start": {
 											"line": 7,
-											"column": 15
+											"column": 14
 										},
 										"end": {
 											"line": 7,
-											"column": 16
+											"column": 15
 										}
 									},
 									"name": "y"
@@ -513,11 +512,11 @@
 									"loc": {
 										"start": {
 											"line": 7,
-											"column": 19
+											"column": 18
 										},
 										"end": {
 											"line": 7,
-											"column": 27
+											"column": 26
 										}
 									},
 									"expressions": [
@@ -528,11 +527,11 @@
 											"loc": {
 												"start": {
 													"line": 7,
-													"column": 22
+													"column": 21
 												},
 												"end": {
 													"line": 7,
-													"column": 25
+													"column": 24
 												}
 											},
 											"expressions": [],
@@ -544,11 +543,11 @@
 													"loc": {
 														"start": {
 															"line": 7,
-															"column": 23
+															"column": 22
 														},
 														"end": {
 															"line": 7,
-															"column": 24
+															"column": 23
 														}
 													},
 													"value": {
@@ -568,11 +567,11 @@
 											"loc": {
 												"start": {
 													"line": 7,
-													"column": 20
+													"column": 19
 												},
 												"end": {
 													"line": 7,
-													"column": 20
+													"column": 19
 												}
 											},
 											"value": {
@@ -588,11 +587,11 @@
 											"loc": {
 												"start": {
 													"line": 7,
-													"column": 26
+													"column": 25
 												},
 												"end": {
 													"line": 7,
-													"column": 26
+													"column": 25
 												}
 											},
 											"value": {
@@ -603,7 +602,8 @@
 										}
 									]
 								}
-							}
+							},
+							"kind": "init"
 						}
 					]
 				}
@@ -646,11 +646,11 @@
 					"loc": {
 						"start": {
 							"line": 9,
-							"column": 13
+							"column": 12
 						},
 						"end": {
 							"line": 9,
-							"column": 32
+							"column": 31
 						}
 					},
 					"properties": [
@@ -661,11 +661,11 @@
 							"loc": {
 								"start": {
 									"line": 9,
-									"column": 15
+									"column": 14
 								},
 								"end": {
 									"line": 9,
-									"column": 30
+									"column": 29
 								}
 							},
 							"method": false,
@@ -678,16 +678,15 @@
 								"loc": {
 									"start": {
 										"line": 9,
-										"column": 15
+										"column": 14
 									},
 									"end": {
 										"line": 9,
-										"column": 16
+										"column": 15
 									}
 								},
 								"name": "y"
 							},
-							"kind": "init",
 							"value": {
 								"type": "AssignmentPattern",
 								"start": 151,
@@ -695,11 +694,11 @@
 								"loc": {
 									"start": {
 										"line": 9,
-										"column": 15
+										"column": 14
 									},
 									"end": {
 										"line": 9,
-										"column": 30
+										"column": 29
 									}
 								},
 								"left": {
@@ -709,11 +708,11 @@
 									"loc": {
 										"start": {
 											"line": 9,
-											"column": 15
+											"column": 14
 										},
 										"end": {
 											"line": 9,
-											"column": 16
+											"column": 15
 										}
 									},
 									"name": "y"
@@ -725,11 +724,11 @@
 									"loc": {
 										"start": {
 											"line": 9,
-											"column": 19
+											"column": 18
 										},
 										"end": {
 											"line": 9,
-											"column": 30
+											"column": 29
 										}
 									},
 									"expressions": [
@@ -740,11 +739,11 @@
 											"loc": {
 												"start": {
 													"line": 9,
-													"column": 22
+													"column": 21
 												},
 												"end": {
 													"line": 9,
-													"column": 28
+													"column": 27
 												}
 											},
 											"expressions": [],
@@ -756,11 +755,11 @@
 													"loc": {
 														"start": {
 															"line": 9,
-															"column": 23
+															"column": 22
 														},
 														"end": {
 															"line": 9,
-															"column": 27
+															"column": 26
 														}
 													},
 													"value": {
@@ -780,11 +779,11 @@
 											"loc": {
 												"start": {
 													"line": 9,
-													"column": 20
+													"column": 19
 												},
 												"end": {
 													"line": 9,
-													"column": 20
+													"column": 19
 												}
 											},
 											"value": {
@@ -800,11 +799,11 @@
 											"loc": {
 												"start": {
 													"line": 9,
-													"column": 29
+													"column": 28
 												},
 												"end": {
 													"line": 9,
-													"column": 29
+													"column": 28
 												}
 											},
 											"value": {
@@ -815,12 +814,14 @@
 										}
 									]
 								}
-							}
+							},
+							"kind": "init"
 						}
 					]
 				}
 			}
 		]
 	},
-	"options": null
+	"options": null,
+	"comments": []
 }

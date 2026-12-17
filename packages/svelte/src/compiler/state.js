@@ -17,10 +17,30 @@ export let warnings = [];
 export let filename;
 
 /**
+ * This is the fallback used when no filename is specified.
+ */
+export const UNKNOWN_FILENAME = '(unknown)';
+
+/**
+ * The name of the component that is used in the `export default function ...` statement.
+ */
+export let component_name = '<unknown>';
+
+/**
  * The original source code
  * @type {string}
  */
 export let source;
+
+/**
+ * The source code split into lines, initialized when a diagnostic needs a code frame
+ * @type {string[] | undefined}
+ */
+let source_lines;
+
+export function get_source_lines() {
+	return (source_lines ??= source.split('\n'));
+}
 
 /**
  * True if compiling with `dev: true`
@@ -28,13 +48,40 @@ export let source;
  */
 export let dev;
 
-export let locator = getLocator('', { offsetLine: 1 });
+export let runes = false;
+
+/**
+ * The custom renderer for the component currently being compiled:
+ * - `string`: the renderer module path (the component uses a custom renderer)
+ * - `null`: the custom renderer feature is enabled but this component renders to the DOM
+ * - `undefined`: the custom renderer feature is off
+ * @type {string | null | undefined}
+ */
+export let custom_renderer = undefined;
+
+/** @type {(index: number) => Location} */
+export let locator;
+
+/** @param {string} value */
+export function set_source(value) {
+	source = value;
+	source_lines = undefined;
+
+	const l = getLocator(source, { offsetLine: 1 });
+
+	locator = (i) => {
+		const loc = l(i);
+		if (!loc) throw new Error('An impossible situation occurred');
+
+		return loc;
+	};
+}
 
 /**
  * @param {AST.SvelteNode & { start?: number | undefined }} node
  */
 export function locate_node(node) {
-	const loc = /** @type {Location} */ (locator(/** @type {number} */ (node.start)));
+	const loc = locator(/** @type {number} */ (node.start));
 	return `${sanitize_location(filename)}:${loc?.line}:${loc.column}`;
 }
 
@@ -56,28 +103,42 @@ export let ignore_stack = [];
 export let ignore_map = new Map();
 
 /**
+ * Cached snapshot of the ignore_stack. Only re-created when the stack changes
+ * (i.e. when push_ignore or pop_ignore is called), avoiding a structuredClone
+ * on every node visit during analysis.
+ * @type {Set<string>[] | null}
+ */
+let cached_ignore_snapshot = null;
+
+/**
+ * Returns a snapshot of the current ignore_stack, reusing a cached copy
+ * when the stack hasn't changed since the last call.
+ * @returns {Set<string>[]}
+ */
+export function get_ignore_snapshot() {
+	if (cached_ignore_snapshot === null) {
+		cached_ignore_snapshot = ignore_stack.map((s) => new Set(s));
+	}
+	return cached_ignore_snapshot;
+}
+
+/**
  * @param {string[]} ignores
  */
 export function push_ignore(ignores) {
 	const next = new Set([...(ignore_stack.at(-1) || []), ...ignores]);
 	ignore_stack.push(next);
+	cached_ignore_snapshot = null;
 }
 
 export function pop_ignore() {
 	ignore_stack.pop();
-}
-
-/**
- *
- * @param {(warning: Warning) => boolean} fn
- */
-export function reset_warning_filter(fn = () => true) {
-	warning_filter = fn;
+	cached_ignore_snapshot = null;
 }
 
 /**
  * @param {AST.SvelteNode | NodeLike} node
- * @param {import('../constants.js').IGNORABLE_RUNTIME_WARNINGS[number]} code
+ * @param {typeof import('../constants.js').IGNORABLE_RUNTIME_WARNINGS[number]} code
  * @returns
  */
 export function is_ignored(node, code) {
@@ -85,23 +146,46 @@ export function is_ignored(node, code) {
 }
 
 /**
- * @param {string} _source
- * @param {{ dev?: boolean; filename: string; rootDir?: string }} options
+ * Call this to reset the compiler state. Should be called before each compilation.
+ * @param {{ warning?: (warning: Warning) => boolean; filename: string | undefined }} state
  */
-export function reset(_source, options) {
-	source = _source;
-	const root_dir = options.rootDir?.replace(/\\/g, '/');
-	filename = options.filename.replace(/\\/g, '/');
+export function reset(state) {
+	dev = false;
+	runes = false;
+	custom_renderer = undefined;
+	component_name = UNKNOWN_FILENAME;
+	source = '';
+	source_lines = undefined;
+	filename = (state.filename ?? UNKNOWN_FILENAME).replace(/\\/g, '/');
+	warning_filter = state.warning ?? (() => true);
+	warnings = [];
+}
 
-	dev = !!options.dev;
+/**
+ * Adjust the compiler state based on the provided state object.
+ * Call this after parsing and basic analysis happened.
+ * @param {{
+ *   dev: boolean;
+ *   component_name?: string;
+ *   rootDir?: string;
+ *   runes: boolean;
+ *   custom_renderer?: string | null | undefined;
+ * }} state
+ */
+export function adjust(state) {
+	const root_dir = state.rootDir?.replace(/\\/g, '/');
+
+	dev = state.dev;
+	runes = state.runes;
+	custom_renderer = state.custom_renderer;
+	component_name = state.component_name ?? UNKNOWN_FILENAME;
 
 	if (typeof root_dir === 'string' && filename.startsWith(root_dir)) {
 		// make filename relative to rootDir
 		filename = filename.replace(root_dir, '').replace(/^[/\\]/, '');
 	}
 
-	locator = getLocator(source, { offsetLine: 1 });
-	warnings = [];
 	ignore_stack = [];
-	ignore_map.clear();
+	ignore_map = new Map(); // faster than .clear()
+	cached_ignore_snapshot = null;
 }

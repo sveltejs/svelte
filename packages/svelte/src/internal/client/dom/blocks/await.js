@@ -1,34 +1,37 @@
 /** @import { Effect, Source, TemplateNode } from '#client' */
-import { DEV } from 'esm-env';
 import { is_promise } from '../../../shared/utils.js';
-import { block, branch, pause_effect, resume_effect } from '../../reactivity/effects.js';
+import { block } from '../../reactivity/effects.js';
 import { internal_set, mutable_source, source } from '../../reactivity/sources.js';
-import { flushSync, set_active_effect, set_active_reaction } from '../../runtime.js';
 import {
 	hydrate_next,
-	hydrate_node,
 	hydrating,
-	remove_nodes,
+	skip_nodes,
 	set_hydrate_node,
 	set_hydrating
 } from '../hydration.js';
 import { queue_micro_task } from '../task.js';
+import { get_node_value, should_defer_append } from '../operations.js';
 import { HYDRATION_START_ELSE, UNINITIALIZED } from '../../../../constants.js';
-import {
-	component_context,
-	is_runes,
-	set_component_context,
-	set_dev_current_component_function
-} from '../../context.js';
+import { ASYNC, DESTROYED, EFFECT_PRESERVED } from '#client/constants';
+import { is_runes } from '../../context.js';
+import { Batch, current_batch, flushSync, is_flushing_sync } from '../../reactivity/batch.js';
+import { BranchManager } from './branches.js';
+import { capture, merge_target, unset_context } from '../../reactivity/async.js';
+import { DEV } from 'esm-env';
+import { active_effect } from '../../runtime.js';
+import { invoke_error_boundary } from '../../error-handling.js';
+import { async_mode_flag } from '../../../flags/index.js';
 
 const PENDING = 0;
 const THEN = 1;
 const CATCH = 2;
 
+/** @typedef {typeof PENDING | typeof THEN | typeof CATCH} AwaitState */
+
 /**
  * @template V
  * @param {TemplateNode} node
- * @param {(() => Promise<V>)} get_input
+ * @param {(() => any)} get_input
  * @param {null | ((anchor: Node) => void)} pending_fn
  * @param {null | ((anchor: Node, value: Source<V>) => void)} then_fn
  * @param {null | ((anchor: Node, error: unknown) => void)} catch_fn
@@ -39,152 +42,239 @@ export function await_block(node, get_input, pending_fn, then_fn, catch_fn) {
 		hydrate_next();
 	}
 
-	var anchor = node;
 	var runes = is_runes();
-	var active_component_context = component_context;
 
-	/** @type {any} */
-	var component_function = DEV ? component_context?.function : null;
+	var v = /** @type {V} */ (UNINITIALIZED);
+	var value = runes ? source(v) : mutable_source(v, false, false);
+	var error = runes ? source(v) : mutable_source(v, false, false);
 
-	/** @type {V | Promise<V> | typeof UNINITIALIZED} */
-	var input = UNINITIALIZED;
+	// like the result of an async expression, the states of a run belong to the batch
+	// that holds them: another batch's commit doesn't overwrite them (see `BatchValue#async`)
+	value.f |= ASYNC;
+	error.f |= ASYNC;
 
-	/** @type {Effect | null} */
-	var pending_effect;
-
-	/** @type {Effect | null} */
-	var then_effect;
-
-	/** @type {Effect | null} */
-	var catch_effect;
-
-	var input_source = (runes ? source : mutable_source)(/** @type {V} */ (undefined));
-	var error_source = (runes ? source : mutable_source)(undefined);
-	var resolved = false;
-
-	/**
-	 * @param {PENDING | THEN | CATCH} state
-	 * @param {boolean} restore
-	 */
-	function update(state, restore) {
-		resolved = true;
-
-		if (restore) {
-			set_active_effect(effect);
-			set_active_reaction(effect); // TODO do we need both?
-			set_component_context(active_component_context);
-			if (DEV) set_dev_current_component_function(component_function);
-		}
-
-		try {
-			if (state === PENDING && pending_fn) {
-				if (pending_effect) resume_effect(pending_effect);
-				else pending_effect = branch(() => pending_fn(anchor));
-			}
-
-			if (state === THEN && then_fn) {
-				if (then_effect) resume_effect(then_effect);
-				else then_effect = branch(() => then_fn(anchor, input_source));
-			}
-
-			if (state === CATCH && catch_fn) {
-				if (catch_effect) resume_effect(catch_effect);
-				else catch_effect = branch(() => catch_fn(anchor, error_source));
-			}
-
-			if (state !== PENDING && pending_effect) {
-				pause_effect(pending_effect, () => (pending_effect = null));
-			}
-
-			if (state !== THEN && then_effect) {
-				pause_effect(then_effect, () => (then_effect = null));
-			}
-
-			if (state !== CATCH && catch_effect) {
-				pause_effect(catch_effect, () => (catch_effect = null));
-			}
-		} finally {
-			if (restore) {
-				if (DEV) set_dev_current_component_function(null);
-				set_component_context(null);
-				set_active_reaction(null);
-				set_active_effect(null);
-
-				// without this, the DOM does not update until two ticks after the promise
-				// resolves, which is unexpected behaviour (and somewhat irksome to test)
-				flushSync();
-			}
-		}
+	if (DEV) {
+		value.label = '{#await ...} value';
+		error.label = '{#await ...} error';
 	}
 
-	var effect = block(() => {
-		if (input === (input = get_input())) return;
+	var branches = new BranchManager(node);
+
+	/** The latest run of the block in the real world */
+	var current = {};
+
+	/**
+	 * The latest run of the block in each fork that ran it. Once the fork is committed, that's a run of the real
+	 * world (and so are its later runs), until a later run in the real world supersedes it (`null`)
+	 * @type {Map<Batch, {} | null>}
+	 */
+	var forks = new Map();
+
+	/** @param {Batch} batch */
+	var commit = (batch) => {
+		var run = forks.get(batch);
+		if (run) current = run;
+		forks.delete(batch);
+	};
+
+	/** @param {Batch} batch */
+	var discard = (batch) => {
+		forks.delete(batch);
+	};
+
+	/**
+	 * @param {{}} run
+	 * @param {Batch} batch
+	 */
+	var is_latest = (run, batch) => {
+		if (!async_mode_flag) return run === current;
+
+		if (forks.has(batch)) return forks.get(batch) === run;
+		if (run !== current) return false;
+
+		// a fork that was committed since supersedes it
+		for (const [b, r] of forks) {
+			if (!b.is_fork && r !== null) return false;
+		}
+
+		return true;
+	};
+
+	/**
+	 * The batch that the states of a run in `batch` go into, if they aren't their own batch: the fork, so that they
+	 * don't show before it's committed — and once it is, the batch it became, so that they land along with the rest
+	 * of its changes while those are pending (its later runs, too: they replace the states it holds)
+	 * @param {Batch} batch
+	 */
+	var owner = (batch) => {
+		if (!async_mode_flag) return null;
+
+		var target = merge_target(batch);
+		return forks.has(batch) && target.linked ? target : null;
+	};
+
+	block(() => {
+		var effect = /** @type {Effect} */ (active_effect);
+		var batch = /** @type {Batch} */ (current_batch);
+		var input = get_input();
+		var run = {};
+
+		// (not the first run, which creates the block for every batch's view, see `should_defer_append`)
+		var fork = async_mode_flag && batch.is_fork && should_defer_append();
+
+		if (async_mode_flag && (fork || forks.has(batch))) {
+			forks.set(batch, run);
+			batch.oncommit(commit);
+			batch.ondiscard(discard);
+		}
+
+		if (!fork) {
+			if (async_mode_flag) {
+				for (const b of forks.keys()) {
+					if (!b.is_fork && b !== batch) forks.set(b, null);
+				}
+			}
+
+			current = run;
+		}
 
 		/** Whether or not there was a hydration mismatch. Needs to be a `let` or else it isn't treeshaken out */
-		// @ts-ignore coercing `anchor` to a `Comment` causes TypeScript and Prettier to fight
-		let mismatch = hydrating && is_promise(input) === (anchor.data === HYDRATION_START_ELSE);
+		// @ts-ignore coercing `node` to a `Comment` causes TypeScript and Prettier to fight
+		let mismatch =
+			hydrating && is_promise(input) === (get_node_value(node) === HYDRATION_START_ELSE);
 
 		if (mismatch) {
 			// Hydration mismatch: remove everything inside the anchor and start fresh
-			anchor = remove_nodes();
-
-			set_hydrate_node(anchor);
+			set_hydrate_node(skip_nodes());
 			set_hydrating(false);
-			mismatch = true;
 		}
 
 		if (is_promise(input)) {
-			var promise = input;
+			var restore = capture();
+			var resolved = false;
+			var sync = true;
 
-			resolved = false;
+			/**
+			 * @param {(set: (source: Source, value: any) => void) => void} fn
+			 */
+			const resolve = (fn) => {
+				if ((effect.f & DESTROYED) !== 0 || !is_latest(run, batch)) return;
 
-			promise.then(
-				(value) => {
-					if (promise !== input) return;
-					// we technically could use `set` here since it's on the next microtick
-					// but let's use internal_set for consistency and just to be safe
-					internal_set(input_source, value);
-					update(THEN, true);
-				},
-				(error) => {
-					if (promise !== input) return;
-					// we technically could use `set` here since it's on the next microtick
-					// but let's use internal_set for consistency and just to be safe
-					internal_set(error_source, error);
-					update(CATCH, true);
-					if (!catch_fn) {
-						// Rethrow the error if no catch block exists
-						throw error_source.v;
+				if (sync && hydrating) {
+					// Wait until hydration is complete before switching from the server's pending branch.
+					queueMicrotask(() => resolve(fn));
+					return;
+				}
+
+				resolved = true;
+
+				var target = owner(batch);
+
+				// A synchronous thenable settles inside the running block, not in a continuation.
+				// Keep its context and batch intact for the rest of the branch being created.
+				if (sync) {
+					try {
+						fn(
+							target === null
+								? internal_set
+								: (source, v) => /** @type {Batch} */ (target).capture(source, v, source.equals(v))
+						);
+					} catch (error) {
+						invoke_error_boundary(error, effect);
 					}
+
+					return;
+				}
+
+				if (target !== null) {
+					var previous = current_batch;
+					restore(target);
+
+					try {
+						fn((source, v) => /** @type {Batch} */ (target).capture(source, v, source.equals(v)));
+					} catch (error) {
+						invoke_error_boundary(error, effect);
+					} finally {
+						unset_context(false);
+						target.flush();
+						if (previous?.linked) previous.activate();
+					}
+
+					return;
+				}
+
+				// We don't want to restore the previous batch here; {#await} blocks don't follow the async logic
+				// we have elsewhere, instead pending/resolve/fail states are each their own batch so to speak.
+				restore(null);
+				// ...but it might still be set here. That means a `save(...)` has restored it — but that batch will
+				// likely already have been committed by the time it resolves, and this resolve should be processed
+				// in a separate batch. We're not using batch.deactivate()/activate() above because get_input()
+				// could write to sources, which would then incorrectly create a new batch or could mess with
+				// async_derived expecting a current_batch to exist.
+				if (current_batch === batch) {
+					batch.deactivate();
+				}
+				// Make sure we have a batch, since the branch manager expects one to exist
+				Batch.ensure();
+
+				try {
+					fn(internal_set);
+				} catch (error) {
+					invoke_error_boundary(error, effect);
+				} finally {
+					unset_context(false);
+
+					// without this, the DOM does not update until two ticks after the promise
+					// resolves, which is unexpected behaviour (and somewhat irksome to test)
+					if (!is_flushing_sync) flushSync();
+				}
+			};
+
+			input.then(
+				(v) => {
+					resolve((set) => {
+						set(value, v);
+						branches.ensure(THEN, then_fn && ((target) => then_fn(target, value)));
+					});
+				},
+				(e) => {
+					resolve((set) => {
+						set(error, e);
+						branches.ensure(CATCH, catch_fn && ((target) => catch_fn(target, error)));
+
+						if (!catch_fn) {
+							// Rethrow the error if no catch block exists
+							throw e;
+						}
+					});
 				}
 			);
 
+			sync = false;
+
 			if (hydrating) {
-				if (pending_fn) {
-					pending_effect = branch(() => pending_fn(anchor));
-				}
+				branches.ensure(PENDING, pending_fn);
 			} else {
 				// Wait a microtask before checking if we should show the pending state as
-				// the promise might have resolved by the next microtask.
+				// the promise might have resolved by then
 				queue_micro_task(() => {
-					if (!resolved) update(PENDING, true);
+					if (!resolved) {
+						resolve(() => {
+							branches.ensure(PENDING, pending_fn);
+						});
+					}
 				});
 			}
 		} else {
-			internal_set(input_source, input);
-			update(THEN, false);
+			if (owner(batch) === batch) batch.capture(value, input, value.equals(input));
+			else internal_set(value, input);
+
+			branches.ensure(THEN, then_fn && ((target) => then_fn(target, value)));
 		}
 
 		if (mismatch) {
 			// continue in hydration mode
 			set_hydrating(true);
 		}
-
-		// Set the input to something else, in order to disable the promise callbacks
-		return () => (input = UNINITIALIZED);
-	});
-
-	if (hydrating) {
-		anchor = hydrate_node;
-	}
+	}, EFFECT_PRESERVED); // states are selected asynchronously: keep the effect even without dependencies
 }
