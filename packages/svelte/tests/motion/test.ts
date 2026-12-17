@@ -122,6 +122,22 @@ describe('motion', () => {
 			assert.equal(size.current, 10);
 		});
 
+		it('cancels all pending custom tweens when setting immediately from null', () => {
+			raf.reset();
+			const size = new Tween<number | null>(null);
+			const options: TweenOptions<number | null> = {
+				interpolate: (_, b) => () => b
+			};
+
+			size.set(10, options);
+			size.set(20, options);
+			size.set(30);
+			assert.equal(size.current, 30);
+
+			raf.tick(1);
+			assert.equal(size.current, 30);
+		});
+
 		it.each(['constructor', 'set'])(
 			'interpolates from null with a custom interpolator passed to %s',
 			(method) => {
