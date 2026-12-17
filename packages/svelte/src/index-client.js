@@ -238,7 +238,7 @@ export function afterUpdate(fn) {
  * `onAnimationFrame` does not run inside [server-side components](https://svelte.dev/docs/svelte/svelte-server#render).
  *
  * @template T
- * @param {() => NotFunction<T> | Promise<NotFunction<T>> | (() => any)} fn
+ * @param {(t: number) => NotFunction<T> | Promise<NotFunction<T>> | ((t: number) => any)} fn
  * @returns {void}
  */
 export function onAnimationFrame(fn) {
@@ -247,9 +247,9 @@ export function onAnimationFrame(fn) {
 	}
 
 	user_effect(() => {
-		let frame = requestAnimationFrame(function next() {
+		let frame = requestAnimationFrame(function next(t) {
 			frame = requestAnimationFrame(next);
-			fn();
+			fn(t);
 		});
 
 		return () => {
