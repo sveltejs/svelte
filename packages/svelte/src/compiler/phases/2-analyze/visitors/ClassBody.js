@@ -45,12 +45,13 @@ export function ClassBody(node, context) {
 	 * @param {PropertyDefinition | AssignmentExpression} node
 	 * @param {Expression | PrivateIdentifier} key
 	 * @param {Expression | null | undefined} value
+	 * @param {import('../../scope.js').Scope} [scope]
 	 */
-	function handle(node, key, value) {
+	function handle(node, key, value, scope = context.state.scope) {
 		const name = get_name(key);
 		if (name === null) return;
 
-		const rune = get_rune(value, context.state.scope);
+		const rune = get_rune(value, scope);
 
 		if (rune && is_state_creation_rune(rune)) {
 			if (state_fields.has(name)) {
@@ -68,6 +69,7 @@ export function ClassBody(node, context) {
 			state_fields.set(name, {
 				node,
 				type: rune,
+				proxy: rune === '$state' || rune === '$state.deep' || rune === '$derived.deep',
 				// @ts-expect-error for public state this is filled out in a moment
 				key: key.type === 'PrivateIdentifier' ? key : null,
 				value: /** @type {CallExpression} */ (value)
@@ -124,9 +126,12 @@ export function ClassBody(node, context) {
 	}
 
 	if (constructor) {
+		const scope = context.state.scopes.get(constructor.value);
 		for (const statement of constructor.value.body.body) {
 			if (statement.type !== 'ExpressionStatement') continue;
 			if (statement.expression.type !== 'AssignmentExpression') continue;
+
+			if (statement.expression.operator !== '=') continue;
 
 			const { left, right } = statement.expression;
 
@@ -134,7 +139,7 @@ export function ClassBody(node, context) {
 			if (left.object.type !== 'ThisExpression') continue;
 			if (left.computed && left.property.type !== 'Literal') continue;
 
-			handle(statement.expression, left.property, right);
+			handle(statement.expression, left.property, right, scope);
 		}
 	}
 

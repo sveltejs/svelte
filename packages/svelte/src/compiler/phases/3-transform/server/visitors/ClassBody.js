@@ -1,5 +1,6 @@
 /** @import { CallExpression, ClassBody, MethodDefinition, PropertyDefinition, StaticBlock } from 'estree' */
 /** @import { Context } from '../types.js' */
+import { is_derived_rune, is_state_rune } from '../../../../../utils.js';
 import * as b from '#compiler/builders';
 import { get_name } from '../../../nodes.js';
 
@@ -27,11 +28,7 @@ export function ClassBody(node, context) {
 		}
 
 		// insert backing fields for stuff declared in the constructor
-		if (
-			field &&
-			field.node.type === 'AssignmentExpression' &&
-			(field.type === '$derived' || field.type === '$derived.by')
-		) {
+		if (field && field.node.type === 'AssignmentExpression' && is_derived_rune(field.type)) {
 			const member = b.member(b.this, field.key);
 
 			body.push(
@@ -51,7 +48,7 @@ export function ClassBody(node, context) {
 			continue;
 		}
 
-		const name = get_name(definition.key);
+		const name = !definition.static && get_name(definition.key);
 		const field = name && state_fields.get(name);
 
 		if (!field) {
@@ -59,7 +56,7 @@ export function ClassBody(node, context) {
 			continue;
 		}
 
-		if (name[0] === '#' || field.type === '$state' || field.type === '$state.raw') {
+		if (name[0] === '#' || is_state_rune(field.type)) {
 			body.push(/** @type {PropertyDefinition} */ (context.visit(definition, child_state)));
 		} else if (field.node === definition) {
 			// $derived / $derived.by

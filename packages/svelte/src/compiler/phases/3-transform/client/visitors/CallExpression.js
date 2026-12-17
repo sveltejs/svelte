@@ -20,41 +20,10 @@ export function CallExpression(node, context) {
 		case '$effect.tracking':
 			return b.call('$.effect_tracking');
 
-		// transform state field assignments in constructors
-		case '$state':
-		case '$state.raw': {
-			/** @type {Expression | undefined} */
-			let value = undefined;
-
-			if (arg) {
-				value = /** @type {Expression} */ (context.visit(arg));
-
-				if (
-					rune === '$state' &&
-					should_proxy(/** @type {Expression} */ (arg), context.state.scope)
-				) {
-					value = b.call('$.proxy', value);
-				}
-			}
-
-			const callee = b.id('$.state', node.callee.loc);
-			return b.call(callee, value);
-		}
-
-		case '$derived': {
-			const fn = /** @type {Expression} */ (
-				context.visit(arg, {
-					...context.state,
-					in_async: false
-				})
-			);
-
-			return b.call('$.derived', b.thunk(fn));
-		}
-
-		case '$derived.by': {
-			const fn = /** @type {Expression} */ (context.visit(arg));
-			return b.call('$.derived', fn);
+		case '$state.deep': {
+			if (!arg) return b.void0;
+			const value = /** @type {Expression} */ (context.visit(arg));
+			return should_proxy(value, context.state.scope) ? b.call('$.proxy', value) : value;
 		}
 
 		case '$state.eager':

@@ -2,6 +2,7 @@
 /** @import { Context } from '../types' */
 import { object } from '../../../../utils/ast.js';
 import * as b from '#compiler/builders';
+import { visit_private_field } from '../../shared/assignments.js';
 import { validate_mutation } from './shared/utils.js';
 
 /**
@@ -20,7 +21,7 @@ export function UpdateExpression(node, context) {
 		if (node.prefix) fn += '_pre';
 
 		/** @type {Expression[]} */
-		const args = [argument];
+		const args = [visit_private_field(argument, context)];
 		if (node.operator === '--') {
 			args.push(b.literal(-1));
 		}

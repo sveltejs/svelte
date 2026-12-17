@@ -126,6 +126,15 @@ export function declaration_duplicate_module_import(node) {
 }
 
 /**
+ * Cannot use `await` in the destructuring pattern of a derived declaration. Move the `await` into the derived expression instead
+ * @param {null | number | NodeLike} node
+ * @returns {never}
+ */
+export function derived_invalid_await(node) {
+	e(node, 'derived_invalid_await', `Cannot use \`await\` in the destructuring pattern of a derived declaration. Move the \`await\` into the derived expression instead\nhttps://svelte.dev/e/derived_invalid_await`);
+}
+
+/**
  * Cannot export derived state from a module. To expose the current derived value, export a function returning its value
  * @param {null | number | NodeLike} node
  * @returns {never}

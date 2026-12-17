@@ -1,8 +1,10 @@
-/** @import { AssignmentExpression, AssignmentOperator, Expression, ForOfStatement, Node, Pattern, Statement } from 'estree' */
+/** @import { AssignmentExpression, AssignmentOperator, Expression, ForOfStatement, LogicalOperator, MemberExpression, Node, Pattern, Statement } from 'estree' */
 /** @import { Context as ClientContext } from '../client/types.js' */
 /** @import { Context as ServerContext } from '../server/types.js' */
 import { walk } from 'zimmerframe';
+import { should_proxy } from '../../scope.js';
 import {
+	build_assignment_value,
 	extract_identifiers,
 	extract_paths,
 	has_await_expression,
@@ -10,6 +12,57 @@ import {
 } from '../../../utils/ast.js';
 import * as b from '#compiler/builders';
 import { async_arrow } from './transform-async.js';
+
+/**
+ * Visit the receiver without turning the private field itself into a read.
+ * @param {MemberExpression} node
+ * @param {ClientContext | ServerContext} context
+ */
+export function visit_private_field(node, context) {
+	return { ...node, object: /** @type {Expression} */ (context.visit(node.object)) };
+}
+
+/**
+ * @param {AssignmentOperator} operator
+ * @param {MemberExpression} left
+ * @param {Expression} right
+ * @param {ClientContext | ServerContext} context
+ * @param {boolean} proxy
+ */
+export function visit_private_assignment(operator, left, right, context, proxy = false) {
+	const field = visit_private_field(left, context);
+	const value = /** @type {Expression} */ (context.visit(right));
+	const server = context.state.options.generate === 'server';
+	const logical = operator === '||=' || operator === '&&=' || operator === '??=';
+	const wrap = proxy && (operator === '=' || logical) && should_proxy(value, context.state.scope);
+
+	/**
+	 * @param {MemberExpression} target
+	 * @param {Expression} value
+	 */
+	function write(target, value) {
+		return server ? b.call(target, value) : b.call('$.set', target, value, wrap && b.true);
+	}
+
+	if (operator === '=') return write(field, value);
+
+	if (field.object.type === 'ThisExpression' || field.object.type === 'Identifier') {
+		const read = /** @type {Expression} */ (context.visit(left));
+		return logical
+			? b.logical(/** @type {LogicalOperator} */ (operator.slice(0, -1)), read, write(field, value))
+			: write(field, build_assignment_value(operator, read, value));
+	}
+
+	// Evaluate a complex receiver just once. Keep the native compound assignment
+	// so the RHS can still short-circuit, await or yield in the enclosing scope.
+	const source = b.member(b.this, 'source');
+	const target = b.object([
+		b.prop('init', b.id('source'), field),
+		b.get('value', [b.return(server ? b.call(source) : b.call('$.get', source))]),
+		b.set('value', [b.stmt(write(source, b.id('$$value')))])
+	]);
+	return b.assignment(operator, b.member(target, 'value'), wrap ? b.call('$.proxy', value) : value);
+}
 
 /**
  * @template {ClientContext | ServerContext} Context
@@ -62,7 +115,9 @@ export function visit_assignment_expression(node, context, build_assignment) {
 		if (inserts.length > 0 || should_cache) {
 			/** @type {Statement[]} */
 			const statements = [
-				...inserts.map(({ id, value }) => b.var(id, value)),
+				...inserts.map(({ id, value }) =>
+					b.var(id, /** @type {Expression} */ (context.visit(value)))
+				),
 				...assignments.map(b.stmt)
 			];
 
@@ -73,6 +128,7 @@ export function visit_assignment_expression(node, context, build_assignment) {
 
 			const async =
 				is_expression_async(value) ||
+				inserts.some(({ value }) => is_expression_async(value)) ||
 				assignments.some((assignment) => is_expression_async(assignment));
 
 			const iife =
