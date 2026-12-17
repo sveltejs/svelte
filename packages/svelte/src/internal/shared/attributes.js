@@ -1,6 +1,5 @@
 import { escape_html } from '../../escaping.js';
-import { clsx as _clsx } from 'clsx';
-import { has_own_property } from './utils.js';
+import { has_own_property, is_array } from './utils.js';
 
 /**
  * `<div translate={false}>` should be rendered as `<div translate="no">` and _not_
@@ -36,19 +35,118 @@ export function attr(name, value, is_boolean = false) {
 }
 
 /**
- * Small wrapper around clsx to preserve Svelte's (weird) handling of falsy values.
- * TODO Svelte 6 revisit this, and likely turn all falsy values into the empty string (what clsx also does)
- * @param  {any} value
+ * Preserve Svelte's historical handling of falsy values at the top level.
+ * TODO Svelte 6 revisit this, and likely turn all falsy values into the empty string
+ * @param {any} value
  */
 export function clsx(value) {
-	if (typeof value === 'object') {
-		return _clsx(value);
-	} else {
-		return value ?? '';
-	}
+	return typeof value === 'object' ? merge_classes(value) : (value ?? '');
 }
 
-const whitespace = [...' \t\n\r\f\u00a0\u000b\ufeff'];
+const whitespace = /[ \t\n\r\f\v\u00a0\ufeff]+/;
+
+/**
+ * Like clsx, but `false` can remove classes added earlier, even across nested arrays.
+ * Index occurrences so each token is added and removed at most once, rather than
+ * scanning the accumulated string for every removal (including repeated misses).
+ * @param {any} value
+ * @returns {string}
+ */
+function merge_classes(value) {
+	/** @type {string[]} */
+	var parts = [];
+	/** @type {Map<string, number[]>} */
+	var classes = new Map();
+
+	/** @param {string} part */
+	function append(part) {
+		var index = parts.length;
+		parts.push(part);
+
+		if (!whitespace.test(part)) {
+			var occurrences = classes.get(part);
+			if (occurrences) occurrences.push(index);
+			else classes.set(part, [index]);
+		}
+	}
+
+	function pop() {
+		parts.pop();
+		while (parts[parts.length - 1] === '') parts.pop();
+	}
+
+	/** @param {any} value */
+	function visit(value) {
+		if (!value) return;
+
+		if (typeof value === 'string' || typeof value === 'number') {
+			if (parts.length) append(' ');
+			// Keep separators as individual parts so removing a class consumes just
+			// one adjacent separator, without copying the remaining class string.
+			for (var part of ('' + value).match(
+				/[^ \t\n\r\f\v\u00a0\ufeff]+|[ \t\n\r\f\v\u00a0\ufeff]/g
+			) || []) {
+				append(part);
+			}
+		} else if (is_array(value)) {
+			for (var i = 0; i < value.length; i++) {
+				visit(value[i]);
+			}
+		} else if (typeof value === 'object') {
+			for (var key in value) {
+				var enabled = value[key];
+				if (enabled && key) {
+					visit(key);
+				} else if (enabled === false) {
+					for (var name of key.split(whitespace)) {
+						var occurrences = classes.get(name);
+						if (!occurrences) continue;
+						classes.delete(name);
+						for (var index of occurrences) {
+							if (index < parts.length - 2) {
+								// A non-final class always has a separator immediately after it.
+								parts[index] = parts[index + 1] = '';
+							} else {
+								// Pop the class and one separator, skipping deleted parts.
+								// If the class is last, this takes the preceding separator.
+								pop();
+								pop();
+							}
+						}
+					}
+				}
+			}
+		}
+	}
+
+	visit(value);
+	return parts.join('');
+}
+
+/**
+ * @param {string} classname
+ * @param {string} key
+ */
+function remove_class(classname, key) {
+	var a = 0;
+
+	while ((a = classname.indexOf(key, a)) >= 0) {
+		var b = a + key.length;
+
+		if (
+			(a === 0 || whitespace.test(classname[a - 1])) &&
+			(b === classname.length || whitespace.test(classname[b]))
+		) {
+			// Remove the following separator, or the preceding one for the last class.
+			if (b === classname.length) return classname.substring(0, a - 1);
+			classname = classname.substring(0, a) + classname.substring(b + 1);
+		} else {
+			a = b;
+		}
+	}
+
+	return classname;
+}
 
 /**
  * @param {any} value
@@ -68,21 +166,7 @@ export function to_class(value, hash, directives) {
 			if (directives[key]) {
 				classname = classname ? classname + ' ' + key : key;
 			} else if (classname.length) {
-				var len = key.length;
-				var a = 0;
-
-				while ((a = classname.indexOf(key, a)) >= 0) {
-					var b = a + len;
-
-					if (
-						(a === 0 || whitespace.includes(classname[a - 1])) &&
-						(b === classname.length || whitespace.includes(classname[b]))
-					) {
-						classname = (a === 0 ? '' : classname.substring(0, a)) + classname.substring(b + 1);
-					} else {
-						a = b;
-					}
-				}
+				classname = remove_class(classname, key);
 			}
 		}
 	}

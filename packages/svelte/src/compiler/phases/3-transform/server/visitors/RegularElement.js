@@ -3,11 +3,16 @@
 /** @import { ComponentContext, ComponentServerTransformState } from '../types.js' */
 /** @import { Scope } from '../../../scope.js' */
 import { is_void } from '../../../../../utils.js';
-import { dev, locator } from '../../../../state.js';
+import { dev, locator, custom_renderer } from '../../../../state.js';
 import * as b from '#compiler/builders';
 import { clean_nodes, determine_namespace_for_children } from '../../utils.js';
 import { build_element_attributes, prepare_element_spread_object } from './shared/element.js';
-import { process_children, build_template, PromiseOptimiser } from './shared/utils.js';
+import {
+	process_children,
+	build_template,
+	PromiseOptimiser,
+	empty_comment
+} from './shared/utils.js';
 import { is_customizable_select_element } from '../../../nodes.js';
 
 /**
@@ -92,7 +97,7 @@ export function RegularElement(node, context) {
 		context.visit(node, state);
 	}
 
-	if (dev) {
+	if (dev && !is_special) {
 		const location = locator(node.start);
 		state.template.push(
 			b.stmt(
@@ -108,7 +113,7 @@ export function RegularElement(node, context) {
 	}
 
 	if (is_select_special) {
-		const inner_state = { ...state, template: [], init: [] };
+		const inner_state = { ...state, template: [...state.template], init: [] };
 		process_children(trimmed, { ...context, state: inner_state });
 
 		const fn = b.arrow(
@@ -118,7 +123,7 @@ export function RegularElement(node, context) {
 
 		const [attributes, ...rest] = prepare_element_spread_object(node, context, optimiser.transform);
 
-		if (is_customizable_select_element(node)) {
+		if (is_customizable_select_element(node) && !custom_renderer) {
 			rest.push(b.true);
 		}
 
@@ -138,7 +143,7 @@ export function RegularElement(node, context) {
 				node.metadata.synthetic_value_node.metadata.expression
 			);
 		} else {
-			const inner_state = { ...state, template: [], init: [] };
+			const inner_state = { ...state, template: [...state.template], init: [] };
 			process_children(trimmed, { ...context, state: inner_state });
 
 			/** @type {import('estree').Statement[]} */
@@ -165,7 +170,7 @@ export function RegularElement(node, context) {
 
 		const [attributes, ...rest] = prepare_element_spread_object(node, context, optimiser.transform);
 
-		if (is_customizable_select_element(node)) {
+		if (is_customizable_select_element(node) && !custom_renderer) {
 			rest.push(b.true);
 		}
 
@@ -199,10 +204,14 @@ export function RegularElement(node, context) {
 			)
 		);
 	} else {
-		// For optgroup or select with rich content, add hydration marker at the start
+		// For optgroup or select with rich content, add a hydration marker at the end
 		process_children(trimmed, { ...context, state });
-		if ((name === 'optgroup' || name === 'select') && is_customizable_select_element(node)) {
-			state.template.push(b.literal('<!>'));
+		if (
+			(name === 'optgroup' || name === 'select') &&
+			is_customizable_select_element(node) &&
+			!custom_renderer
+		) {
+			state.template.push(empty_comment);
 		}
 	}
 
