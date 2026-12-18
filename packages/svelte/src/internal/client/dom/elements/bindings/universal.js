@@ -1,4 +1,6 @@
 import { render_effect, teardown } from '../../../reactivity/effects.js';
+import { untrack } from '../../../runtime.js';
+import { hydrating } from '../../hydration.js';
 import { listen } from './shared.js';
 
 /**
@@ -72,31 +74,47 @@ export function bind_property(property, event_name, element, set, get) {
  * @returns {void}
  */
 export function bind_dialog_open(dialog, get, set = get) {
-	var handler = () => set(dialog.open);
+	// The last state that the binding and the dialog agreed on
+	var open = dialog.open;
 
-	dialog.addEventListener('toggle', handler);
+	var update = () => {
+		if (open !== dialog.open) {
+			set((open = dialog.open));
+		}
+	};
+
 	// browsers without the toggle event for dialogs still fire close
-	dialog.addEventListener('close', handler);
+	listen(dialog, ['toggle', 'close'], update, false);
+
+	// If the dialog was already opened (by an action, for example), or if it was
+	// opened or closed before hydration, keep it that way and update the binding
+	if ((hydrating || open) && open !== !!untrack(get)) {
+		set(open);
+	}
 
 	var initial = true;
 
 	render_effect(() => {
 		var value = !!get();
 
-		if (value === dialog.open) {
-			initial = false;
-			return;
+		if (value !== dialog.open) {
+			if (!value) {
+				dialog.close();
+			} else if (initial) {
+				// The first value is applied like SSR's `open` attribute. `show()` would run before the
+				// dialog is in the document and fire a `toggle` event that hydration doesn't
+				dialog.open = true;
+			} else {
+				dialog.show();
+			}
 		}
 
-		// The first value is applied like SSR's `open` attribute. `show()` would run before the
-		// dialog is in the document and fire a `toggle` event that hydration doesn't
-		if (initial) {
-			initial = false;
-			dialog.toggleAttribute('open', value);
-		} else if (value) {
-			dialog.show();
-		} else {
-			dialog.close();
+		initial = false;
+		open = dialog.open;
+
+		// `show()` does nothing if a `beforetoggle` listener cancels it
+		if (value !== open) {
+			untrack(() => set(open));
 		}
 	});
 }
