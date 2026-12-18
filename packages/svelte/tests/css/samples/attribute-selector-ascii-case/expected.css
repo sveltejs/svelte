@@ -1,0 +1,6 @@
+	input[autocomplete="on" I].svelte-xyz { color: red; }
+	my-label[text$="Σ"].svelte-xyz { color: red; }
+	/* (unused) p[text="été"] { color: blue; }*/
+	/* (unused) p[lang="en" S] { color: blue; }*/
+	span[class~="selected" I].svelte-xyz { color: red; }
+	/* (unused) :is([autocomplete="on"], [autocomplete="off"]) { color: blue; }*/

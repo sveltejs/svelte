@@ -153,6 +153,21 @@ const css_visitors = {
 
 		node.metadata.is_global = node.selectors.length >= 1 && is_global(node);
 
+		if (node.selectors.some((selector) => selector.type === 'AttributeSelector')) {
+			for (const ancestor of context.path) {
+				if (ancestor.type !== 'PseudoClassSelector') continue;
+				if (ancestor.name === 'where') break;
+				if (
+					(ancestor.name === 'is' || ancestor.name === 'has') &&
+					ancestor.args !== null &&
+					ancestor.args.children.length > 1
+				) {
+					node.metadata.specificity_owner = context.path.find((n) => n.type === 'ComplexSelector');
+					break;
+				}
+			}
+		}
+
 		if (
 			node.selectors.length >= 1 &&
 			node.selectors.every(
