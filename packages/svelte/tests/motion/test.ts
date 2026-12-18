@@ -1,9 +1,11 @@
 // @vitest-environment jsdom
 import '../helpers.js'; // for the matchMedia polyfill
-import { describe, it, assert } from 'vitest';
+import { describe, it, assert, vi } from 'vitest';
 import { get } from 'svelte/store';
 import { spring, tweened, Spring, Tween, type TweenOptions } from 'svelte/motion';
 import { raf } from '../animation-helpers.js';
+
+vi.mock('esm-env', async (importEnv) => ({ ...(await importEnv()), BROWSER: true }));
 
 describe('motion', () => {
 	describe('spring', () => {
@@ -89,6 +91,22 @@ describe('motion', () => {
 			await done;
 			assert.equal(get(size), 100);
 		});
+
+		it.each([0, 50])(
+			'cancels all older tweens when a snap takes effect after %ims',
+			async (delay) => {
+				raf.reset();
+				const size = tweened(0, { duration: 0 });
+				size.set(1, { delay: 100 });
+				size.set(2, { delay: 200 });
+				const done = size.set(3, { delay });
+
+				raf.tick(delay);
+				await done;
+				raf.tick(200);
+				assert.equal(get(size), 3);
+			}
+		);
 
 		it('does not interpolate a delayed zero-duration tween', async () => {
 			raf.reset();

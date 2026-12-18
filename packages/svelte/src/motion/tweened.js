@@ -8,7 +8,8 @@ import { is_date } from './utils.js';
 import { set, state } from '../internal/client/reactivity/sources.js';
 import { tag } from '../internal/client/dev/tracing.js';
 import { get, render_effect } from 'svelte/internal/client';
-import { DEV } from 'esm-env';
+import { custom_renderers_flag } from '../internal/flags/index.js';
+import { BROWSER, DEV } from 'esm-env';
 
 /**
  * @template T
@@ -79,6 +80,19 @@ function get_interpolator(a, b) {
 }
 
 /**
+ * Several tweens can be pending if set is called again before the next frame.
+ * @param {Set<Task>} tasks
+ * @param {Task} [task]
+ */
+function abort_previous(tasks, task) {
+	for (const previous of tasks) {
+		if (previous === task) break;
+		previous.abort();
+		tasks.delete(previous);
+	}
+}
+
+/**
  * A tweened store in Svelte is a special type of store that provides smooth transitions between state values over time.
  *
  * @deprecated Use [`Tween`](https://svelte.dev/docs/svelte/svelte-motion#Tween) instead
@@ -89,8 +103,8 @@ function get_interpolator(a, b) {
  */
 export function tweened(value, defaults = {}) {
 	const store = writable(value);
-	/** @type {Task} */
-	let task;
+	/** @type {Set<Task>} */
+	const tasks = new Set();
 	let target_value = value;
 	/**
 	 * @param {T} new_value
@@ -100,12 +114,10 @@ export function tweened(value, defaults = {}) {
 		target_value = new_value;
 
 		if (value == null) {
+			abort_previous(tasks);
 			store.set((value = new_value));
 			return Promise.resolve();
 		}
-
-		/** @type {Task | null} */
-		let previous_task = task;
 
 		let started = false;
 		let {
@@ -115,12 +127,10 @@ export function tweened(value, defaults = {}) {
 			interpolate = get_interpolator
 		} = { ...defaults, ...opts };
 
-		if (duration === 0 && delay <= 0) {
-			if (previous_task) {
-				previous_task.abort();
-				previous_task = null;
-			}
-			store.set((value = target_value));
+		if (duration === 0 && (delay <= 0 || (!BROWSER && !custom_renderers_flag))) {
+			abort_previous(tasks);
+			// During SSR there are no frames. Keep the initial value for hydration if delayed.
+			if (delay <= 0) store.set((value = new_value));
 			return Promise.resolve();
 		}
 
@@ -128,20 +138,18 @@ export function tweened(value, defaults = {}) {
 
 		/** @type {(t: number) => T} */
 		let fn;
-		task = loop((now) => {
+		const task = loop((now) => {
 			if (now < start) return true;
 			if (!started) {
+				started = true;
+				abort_previous(tasks, task);
 				if (duration !== 0) fn = interpolate(/** @type {any} */ (value), new_value);
 				if (typeof duration === 'function')
 					duration = duration(/** @type {any} */ (value), new_value);
-				started = true;
-			}
-			if (previous_task) {
-				previous_task.abort();
-				previous_task = null;
 			}
 			const elapsed = now - start;
 			if (duration === 0 || elapsed > /** @type {number} */ (duration)) {
+				tasks.delete(task);
 				store.set((value = new_value));
 				return false;
 			}
@@ -149,6 +157,7 @@ export function tweened(value, defaults = {}) {
 			store.set((value = fn(easing(elapsed / duration))));
 			return true;
 		});
+		tasks.add(task);
 		return task.promise;
 	}
 	return {
@@ -228,16 +237,6 @@ export class Tween {
 		return tween;
 	}
 
-	/** @param {Task} [task] */
-	#abort_previous(task) {
-		// Several tweens can be pending if set is called again before the next frame.
-		for (const previous of this.#tasks) {
-			if (previous === task) break;
-			previous.abort();
-			this.#tasks.delete(previous);
-		}
-	}
-
 	/**
 	 * Sets `tween.target` to `value` and returns a `Promise` that resolves if and when `tween.current` catches up to it.
 	 *
@@ -257,7 +256,7 @@ export class Tween {
 		} = { ...this.#defaults, ...options };
 
 		if (duration === 0 || (this.#current.v == null && interpolate === get_interpolator)) {
-			this.#abort_previous();
+			abort_previous(this.#tasks);
 			set(this.#current, value);
 			return Promise.resolve();
 		}
@@ -275,7 +274,7 @@ export class Tween {
 
 			if (!started) {
 				started = true;
-				this.#abort_previous(task);
+				abort_previous(this.#tasks, task);
 
 				const prev = this.#current.v;
 
