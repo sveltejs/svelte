@@ -1,27 +1,19 @@
 <script lang="ts">
 	let count = $state(0);
-	let focused = $state(false);
 
 	let resolvers: Array<() => void> = [];
-	let input: HTMLInputElement;
 
-	function push(value: number) {
-		const { promise, resolve } = Promise.withResolvers<number>();
+	function push<T>(value: T) {
+		const { promise, resolve } = Promise.withResolvers<T>();
 		resolvers.push(() => resolve(value));
 		return promise;
 	}
 </script>
 
-<button
-	onclick={() => {
-		input?.focus();
-		resolvers.shift()?.();
-	}}>shift</button
->
-<output>{focused}</output>
+<button onclick={() => resolvers.shift()?.()}>shift</button>
 
 <svelte:boundary>
-	<input bind:this={input} type="number" bind:value={count} bind:focused />
+	<input type="number" bind:value={count} />
 	<p>{await push(count)}</p>
 
 	{#snippet pending()}

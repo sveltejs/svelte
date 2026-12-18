@@ -88,11 +88,16 @@ export function is_selected(values, value) {
 
 /**
  * Whether `element` has focus. Inside a shadow root, `document.activeElement`
- * is the shadow host, so ask the element's own root instead.
+ * is the shadow host, so ask the element's own root instead. Only a connected element's
+ * root is a document or shadow root: a detached one's may be a `<form>`, whose named
+ * getter can return a control called `activeElement`.
  * @param {Element} element
  */
 export function is_focused(element) {
-	return /** @type {Document | ShadowRoot} */ (element.getRootNode()).activeElement === element;
+	return (
+		element.isConnected &&
+		/** @type {Document | ShadowRoot} */ (element.getRootNode()).activeElement === element
+	);
 }
 
 /**
