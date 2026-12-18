@@ -420,18 +420,10 @@ export class Boundary {
 		this.is_pending = false;
 		if (async_mode_flag) pending_boundaries.delete(this);
 
-		/** @type {{ error: unknown } | null} */
-		var thrown = null;
-
 		if (this.#pending_effect) {
-			try {
-				pause_effect(this.#pending_effect, () => {
-					this.#pending_effect = null;
-				});
-			} catch (error) {
-				// an `out:` function of the pending snippet threw, which still removed it
-				thrown = { error };
-			}
+			pause_effect(this.#pending_effect, () => {
+				this.#pending_effect = null;
+			});
 		}
 
 		if (this.#offscreen_fragment) {
@@ -444,8 +436,11 @@ export class Boundary {
 				if (custom_renderers_flag) pop_renderer(previous_renderer);
 			}
 		}
+	}
 
-		if (thrown !== null) throw thrown.error;
+	/** Whether `error()` handles an error rather than passing it on */
+	handles_errors() {
+		return boundaries_used && !!(this.#props.onerror || this.#props.failed);
 	}
 
 	/**

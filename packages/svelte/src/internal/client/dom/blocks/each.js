@@ -80,40 +80,32 @@ function pause_effects(state, to_destroy, controlled_anchor) {
 	/** @type {EachOutroGroup} */
 	var group;
 
-	/** @type {unknown[]} */
-	var errors = [];
-
 	for (var i = 0; i < length; i++) {
 		let effect = to_destroy[i];
 
-		// an `out:` function can throw, which mustn't stop the other rows from leaving
-		try {
-			pause_effect(
-				effect,
-				() => {
-					if (group) {
-						group.pending.delete(effect);
-						group.done.add(effect);
+		pause_effect(
+			effect,
+			() => {
+				if (group) {
+					group.pending.delete(effect);
+					group.done.add(effect);
 
-						if (group.pending.size === 0) {
-							var groups = /** @type {Set<EachOutroGroup>} */ (state.outrogroups);
+					if (group.pending.size === 0) {
+						var groups = /** @type {Set<EachOutroGroup>} */ (state.outrogroups);
 
-							destroy_effects(state, array_from(group.done));
-							groups.delete(group);
+						destroy_effects(state, array_from(group.done));
+						groups.delete(group);
 
-							if (groups.size === 0) {
-								state.outrogroups = null;
-							}
+						if (groups.size === 0) {
+							state.outrogroups = null;
 						}
-					} else {
-						done.push(effect);
 					}
-				},
-				false
-			);
-		} catch (error) {
-			errors.push(error);
-		}
+				} else {
+					done.push(effect);
+				}
+			},
+			false
+		);
 	}
 
 	if (done.length === length) {
@@ -135,13 +127,7 @@ function pause_effects(state, to_destroy, controlled_anchor) {
 			state.items.clear();
 		}
 
-		try {
-			destroy_effects(state, to_destroy, !fast_path);
-		} catch (error) {
-			// keep the error of the `out:` function first
-			if (errors.length === 0) throw error;
-			errors.push(error);
-		}
+		destroy_effects(state, to_destroy, !fast_path);
 	} else {
 		group = {
 			pending: new Set(to_destroy),
@@ -154,17 +140,6 @@ function pause_effects(state, to_destroy, controlled_anchor) {
 		}
 
 		(state.outrogroups ??= new Set()).add(group);
-	}
-
-	if (errors.length > 0) {
-		for (i = 1; i < errors.length; i += 1) {
-			let error = errors[i];
-			queueMicrotask(() => {
-				throw error;
-			});
-		}
-
-		throw errors[0];
 	}
 }
 
@@ -337,16 +312,7 @@ export function each(node, flags, get_collection, get_key, render_fn, fallback_f
 			var array = get(each_array);
 
 			state.fallback = fallback;
-
-			/** @type {{ error: unknown } | null} */
-			var thrown = null;
-
-			try {
-				reconcile(state, array, anchor, flags, get_key);
-			} catch (error) {
-				// an `out:` function of a removed item threw, which still removed it
-				thrown = { error };
-			}
+			reconcile(state, array, anchor, flags, get_key);
 
 			if (fallback !== null) {
 				if (array.length === 0) {
@@ -357,26 +323,14 @@ export function each(node, flags, get_collection, get_key, render_fn, fallback_f
 						move(fallback, null, anchor);
 					}
 				} else {
-					try {
-						pause_effect(fallback, () => {
-							// TODO only null out if no pending batch needs it,
-							// otherwise re-add `fallback.fragment` and move the
-							// effect into it
-							fallback = null;
-						});
-					} catch (error) {
-						if (thrown === null) {
-							thrown = { error };
-						} else {
-							queueMicrotask(() => {
-								throw error;
-							});
-						}
-					}
+					pause_effect(fallback, () => {
+						// TODO only null out if no pending batch needs it,
+						// otherwise re-add `fallback.fragment` and move the
+						// effect into it
+						fallback = null;
+					});
 				}
 			}
-
-			if (thrown !== null) throw thrown.error;
 		} finally {
 			if (custom_renderers_flag) pop_renderer(previous_renderer);
 		}

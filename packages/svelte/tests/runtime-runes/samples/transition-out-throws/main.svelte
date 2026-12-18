@@ -9,21 +9,30 @@
 	let rows = $state([1]);
 	let broken = $state(false);
 
+	let mounted = $state(true);
+	let caught = $state(true);
 	let host: HTMLElement;
 	let unmounted = $state('');
 
-	function remount() {
+	$effect(() => {
+		if (!mounted) return;
 		const child = mount(Child, { target: host });
-		unmount(child, { outro: true }).then(
-			() => (unmounted = 'resolved'),
-			(error) => (unmounted = error.message)
-		);
-	}
+
+		return () => {
+			unmount(child, { outro: true }).then(
+				() => (unmounted = 'resolved'),
+				(error) => (unmounted = error.message)
+			);
+		};
+	});
 
 	function load() {
 		if (broken) throw new Error('load failed');
 		return 'loaded';
 	}
+
+	let cleanup = $state(true);
+	let cleanup_armed = false;
 
 	function out_fails(node: Element, item?: number) {
 		if (item === 2) return fade(node, { duration: 100 });
@@ -34,8 +43,15 @@
 <button onclick={() => (show = false)}>hide</button>
 <button onclick={() => (items = [3])}>remove</button>
 <button onclick={() => count++}>count</button>
-<button onclick={remount}>unmount</button>
+<button onclick={() => (mounted = false)}>unmount</button>
 <button onclick={() => (rows = [])}>clear</button>
+<button onclick={() => (caught = false)}>hide caught</button>
+<button
+	onclick={() => {
+		cleanup_armed = true;
+		cleanup = false;
+	}}>hide cleanup</button
+>
 
 <output>
 	{#if show}<p out:out_fails>{count}</p>{/if}
@@ -51,7 +67,7 @@
 <output>{unmounted}</output>
 
 <output>
-	{#each rows as row (row)}<p out:out_fails>{row}</p>{:else}<p>empty</p>{/each}
+	{#each rows as row (row)}<p out:out_fails>{row}</p>{:else}<p {@attach (node) => node.classList.add('attached')}>empty</p>{/each}
 </output>
 
 <output>
@@ -70,4 +86,27 @@
 			>
 		{/snippet}
 	</svelte:boundary>
+</output>
+
+<output>
+	<svelte:boundary>
+		{#if caught}<p out:out_fails>shown</p>{/if}
+
+		{#snippet failed(error)}
+			<p>{(error as Error).message}</p>
+		{/snippet}
+	</svelte:boundary>
+</output>
+
+<output>
+	{#if cleanup}
+		<p out:fade={{ duration: 0 }}>shown</p>
+		<p
+			{@attach () => () => {
+				if (cleanup_armed) throw new Error('cleanup failed');
+			}}
+		>
+			sibling
+		</p>
+	{/if}
 </output>

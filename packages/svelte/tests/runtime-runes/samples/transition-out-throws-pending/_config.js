@@ -17,11 +17,12 @@ export default test({
 		process.on('uncaughtException', (error) => errors.push(error.message));
 
 		try {
-			// the error from the pending snippet's `out:` is still thrown, but the content shows
+			// the error from the pending snippet's `out:` is still thrown, but the content shows and its effects run
 			resolve.click();
 			for (let i = 0; i < 5; i++) await tick();
 			assert.htmlEqual(output.innerHTML, '<p>done</p>');
 			assert.deepEqual(errors, ['out failed']);
+			assert.equal(target.querySelector('span')?.textContent, 'ran');
 		} finally {
 			process.removeAllListeners('uncaughtException');
 			for (const listener of listeners)
