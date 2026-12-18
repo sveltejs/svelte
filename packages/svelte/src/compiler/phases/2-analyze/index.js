@@ -11,6 +11,7 @@ import * as w from '../../warnings.js';
 import {
 	extract_identifiers,
 	has_await_expression,
+	is_event_attribute,
 	is_primitive,
 	object,
 	unwrap_pattern
@@ -18,7 +19,7 @@ import {
 import * as b from '#compiler/builders';
 import { ScopeRoot, create_scopes, get_rune, set_scope } from '../scope.js';
 import check_graph_for_cycles from '../../utils/check_graph_for_cycles.js';
-import { create_attribute, is_custom_element_node } from '../nodes.js';
+import { create_attribute, is_component_node, is_custom_element_node } from '../nodes.js';
 import { analyze_css } from './css/css-analyze.js';
 import { prune } from './css/css-prune.js';
 import { hash, is_rune } from '../../../utils.js';
@@ -529,6 +530,9 @@ export function analyze_component(root, source, options) {
 		custom_renderer: custom_renderer
 	});
 
+	const props = module.scope.references.get('$$props')?.[0].node;
+	const rest_props = module.scope.references.get('$$restProps')?.[0].node;
+
 	// TODO remove all the ?? stuff, we don't need it now that we're validating the config
 	/** @type {ComponentAnalysis} */
 	const analysis = {
@@ -540,29 +544,9 @@ export function analyze_component(root, source, options) {
 		comments: root.comments,
 		elements: [],
 		runes,
-		// if we are not in runes mode but we have no reserved references ($$props, $$restProps)
-		// and no `export let` we might be in a wannabe runes component that is using runes in an external
-		// module...we need to fallback to the runic behavior
-		maybe_runes:
-			!runes &&
-			// if they explicitly disabled runes, use the legacy behavior
-			runes_option !== false &&
-			![...module.scope.references.keys()].some((name) =>
-				['$$props', '$$restProps'].includes(name)
-			) &&
-			!instance.ast.body.some(
-				(node) =>
-					node.type === 'LabeledStatement' ||
-					(node.type === 'ExportNamedDeclaration' &&
-						((node.declaration &&
-							node.declaration.type === 'VariableDeclaration' &&
-							node.declaration.kind === 'let') ||
-							node.specifiers.some(
-								(specifier) =>
-									specifier.local.type === 'Identifier' &&
-									instance.scope.get(specifier.local.name)?.declaration_kind === 'let'
-							)))
-			),
+		// Components without explicit legacy syntax may use runes from external modules.
+		// We also check for reactive statements and exported `let`s below.
+		maybe_runes: !runes && runes_option !== false && !props && !rest_props,
 		tracing: false,
 		classes: new Map(),
 		immutable: runes || options.immutable,
@@ -613,9 +597,17 @@ export function analyze_component(root, source, options) {
 		}
 	};
 
+	/** @type {ESTree.ExportNamedDeclaration | ESTree.LabeledStatement | ESTree.Identifier | undefined} */
+	let legacy_node;
+
 	if (!runes) {
 		// every exported `let` or `var` declaration becomes a prop, everything else becomes an export
 		for (const node of instance.ast.body) {
+			if (node.type === 'LabeledStatement') {
+				analysis.maybe_runes = false;
+				if (node.label.name === '$') legacy_node ??= node;
+			}
+
 			if (node.type !== 'ExportNamedDeclaration') continue;
 
 			analysis.needs_props = true;
@@ -637,6 +629,9 @@ export function analyze_component(root, source, options) {
 							}
 						}
 					} else {
+						legacy_node ??= node;
+						if (node.declaration.kind === 'let') analysis.maybe_runes = false;
+
 						for (const declarator of node.declaration.declarations) {
 							for (const id of extract_identifiers(declarator.id)) {
 								const binding = /** @type {Binding} */ (instance.scope.get(id.name));
@@ -647,16 +642,17 @@ export function analyze_component(root, source, options) {
 				}
 			} else {
 				for (const specifier of node.specifiers) {
-					if (specifier.local.type !== 'Identifier' || specifier.exported.type !== 'Identifier') {
-						continue;
-					}
+					if (specifier.local.type !== 'Identifier') continue;
 
 					const binding = instance.scope.get(specifier.local.name);
+					if (binding?.declaration_kind === 'let') analysis.maybe_runes = false;
+					if (specifier.exported.type !== 'Identifier') continue;
 
 					if (
 						binding &&
 						(binding.declaration_kind === 'var' || binding.declaration_kind === 'let')
 					) {
+						legacy_node ??= node;
 						binding.kind = 'bindable_prop';
 
 						if (specifier.exported.name !== specifier.local.name) {
@@ -747,15 +743,8 @@ export function analyze_component(root, source, options) {
 	calculate_blockers(instance, analysis);
 
 	if (analysis.runes) {
-		const props_refs = module.scope.references.get('$$props');
-		if (props_refs) {
-			e.legacy_props_invalid(props_refs[0].node);
-		}
-
-		const rest_props_refs = module.scope.references.get('$$restProps');
-		if (rest_props_refs) {
-			e.legacy_rest_props_invalid(rest_props_refs[0].node);
-		}
+		if (props) e.legacy_props_invalid(props);
+		if (rest_props) e.legacy_rest_props_invalid(rest_props);
 
 		for (const { ast, scope, scopes } of [module, instance, template]) {
 			/** @type {AnalysisState} */
@@ -782,43 +771,9 @@ export function analyze_component(root, source, options) {
 
 		// warn on any nonstate declarations that are a) reassigned and b) referenced in the template
 		for (const scope of [module.scope, instance.scope]) {
-			outer: for (const [name, binding] of scope.declarations) {
-				if (binding.kind === 'normal' && binding.reassigned) {
-					inner: for (const { path } of binding.references) {
-						if (path[0].type !== 'Fragment') continue;
-						for (let i = 1; i < path.length; i += 1) {
-							const type = path[i].type;
-							if (
-								type === 'FunctionDeclaration' ||
-								type === 'FunctionExpression' ||
-								type === 'ArrowFunctionExpression'
-							) {
-								continue inner;
-							}
-							// bind:this doesn't need to be a state reference if it will never change
-							if (
-								type === 'BindDirective' &&
-								/** @type {AST.BindDirective} */ (path[i]).name === 'this'
-							) {
-								for (let j = i - 1; j >= 0; j -= 1) {
-									const type = path[j].type;
-									if (
-										type === 'IfBlock' ||
-										type === 'EachBlock' ||
-										type === 'AwaitBlock' ||
-										type === 'KeyBlock'
-									) {
-										w.non_reactive_update(binding.node, { name });
-										continue outer;
-									}
-								}
-								continue inner;
-							}
-						}
-
-						w.non_reactive_update(binding.node, { name });
-						continue outer;
-					}
+			for (const [name, binding] of scope.declarations) {
+				if (binding.kind === 'normal' && binding.reassigned && is_referenced_in_template(binding)) {
+					w.non_reactive_update(binding.node, { name });
 				}
 			}
 		}
@@ -849,6 +804,32 @@ export function analyze_component(root, source, options) {
 			walk(/** @type {AST.SvelteNode} */ (ast), state, visitors);
 		}
 
+		// Prefer explicit legacy syntax over implicit reactivity, regardless of source order.
+		for (const ref of [props, rest_props]) {
+			if (ref && (ref.start ?? Infinity) < (legacy_node?.start ?? Infinity)) {
+				legacy_node = ref;
+			}
+		}
+
+		if (!legacy_node && !analysis.legacy_each_assignment && runes_option !== false) {
+			// Only suggest `$state` for reassignments. Mutated properties may already be reactive.
+			search: for (const scope of [instance.scope, module.scope]) {
+				for (const [name, binding] of scope.declarations) {
+					if (binding.kind !== 'state' || !binding.reassigned) continue;
+
+					// The synthetic `$store` binding always belongs to the instance.
+					const subscription = instance.scope.declarations.get(`$${name}`);
+					if (
+						is_referenced_in_template(binding) ||
+						(subscription?.kind === 'store_sub' && is_referenced_in_template(subscription))
+					) {
+						legacy_node = binding.node;
+						break search;
+					}
+				}
+			}
+		}
+
 		for (const [name, binding] of instance.scope.declarations) {
 			if (
 				(binding.kind === 'prop' || binding.kind === 'bindable_prop') &&
@@ -861,6 +842,39 @@ export function analyze_component(root, source, options) {
 					w.export_let_unused(binding.node, { name });
 				}
 			}
+		}
+
+		if (runes_option === false) {
+			const attribute = root.options?.attributes.find((a) => a.name === 'runes');
+			if (attribute && root.options) {
+				ignore_map.set(attribute, [get_options_ignores(root.fragment.nodes, root.options.start)]);
+			}
+
+			w.legacy_mode_deprecated(attribute ?? null, {
+				suggestion: attribute
+					? 'Remove `runes={false}` from `<svelte:options>`'
+					: 'Remove the `runes: false` compiler option'
+			});
+		} else if (legacy_node?.type === 'LabeledStatement') {
+			w.legacy_mode_deprecated(legacy_node, {
+				suggestion: 'Replace `$:` statements with `$derived(...)` or `$effect(...)`'
+			});
+		} else if (legacy_node?.type === 'ExportNamedDeclaration') {
+			w.legacy_mode_deprecated(legacy_node, {
+				suggestion: 'Declare props with `$props()` instead of exporting variables'
+			});
+		} else if (legacy_node) {
+			w.legacy_mode_deprecated(legacy_node, {
+				suggestion:
+					legacy_node === props || legacy_node === rest_props
+						? `Replace \`${legacy_node.name}\` with \`$props()\``
+						: `Declare \`${legacy_node.name}\` with \`$state(...)\` to make it reactive`
+			});
+		} else if (analysis.legacy_each_assignment) {
+			w.legacy_mode_deprecated(analysis.legacy_each_assignment, {
+				suggestion:
+					'Assign or bind to the array by index (e.g. `items[i]`) instead of the each block argument'
+			});
 		}
 
 		analysis.reactive_statements = order_reactive_statements(analysis.reactive_statements);
@@ -991,6 +1005,77 @@ export function analyze_component(root, source, options) {
 	// analysis.stylesheet.warn_on_unused_selectors(analysis);
 
 	return analysis;
+}
+
+/**
+ * The parser removes `<svelte:options>` before the template walk records ignores.
+ * Only consider adjacent comments, not ones before a removed script or style tag.
+ * @param {AST.Fragment['nodes']} nodes
+ * @param {number} start
+ */
+function get_options_ignores(nodes, start) {
+	const ignores = [];
+	for (let i = nodes.findLastIndex((node) => node.end === start); i >= 0; i--) {
+		const prev = nodes[i];
+		if (prev.end !== start) break;
+		if (prev.type === 'Comment') {
+			ignores.push(...extract_svelte_ignore(prev.start + 4, prev.data, false));
+		} else if (prev.type !== 'Text' || prev.data.trim()) {
+			break;
+		}
+		start = prev.start;
+	}
+	return new Set(ignores);
+}
+
+/**
+ * Whether the template references this binding directly, without crossing a function boundary.
+ * @param {Binding} binding
+ */
+function is_referenced_in_template(binding) {
+	return binding.references.some(({ node: ref, path }) => {
+		if (path[0].type !== 'Fragment') return false;
+
+		for (let i = 1; i < path.length; i++) {
+			const node = path[i];
+			if (
+				node.type === 'FunctionDeclaration' ||
+				node.type === 'FunctionExpression' ||
+				node.type === 'ArrowFunctionExpression'
+			) {
+				return false;
+			}
+
+			// In runes mode, `bind:this` needs state if the element can change.
+			if (node.type === 'BindDirective' && node.name === 'this') {
+				return (
+					state.runes &&
+					path.some(
+						({ type }) =>
+							type === 'IfBlock' ||
+							type === 'EachBlock' ||
+							type === 'AwaitBlock' ||
+							type === 'KeyBlock'
+					)
+				);
+			}
+
+			// Only warn about legacy state for reactive reads, not one-time reads or writes.
+			if (
+				!state.runes &&
+				(node.type === 'DeclarationTag' ||
+					node.type === 'OnDirective' ||
+					(node.type === 'Attribute' &&
+						is_event_attribute(node) &&
+						!is_component_node(path[i - 1])) ||
+					(node.type === 'AssignmentExpression' && node.operator === '=' && node.left === ref))
+			) {
+				return false;
+			}
+		}
+
+		return true;
+	});
 }
 
 /**

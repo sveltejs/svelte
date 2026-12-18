@@ -96,7 +96,10 @@ const { test, run } = suite<CssTest>(async (config, cwd) => {
 	const ssr_warnings = load_warnings(`${cwd}/_output/server/input.svelte.warnings.json`);
 	const expected_warnings = (config.warnings || []).map(normalize_warning);
 	assert.deepEqual(dom_warnings, ssr_warnings);
-	assert.deepEqual(dom_warnings.map(normalize_warning), expected_warnings);
+	assert.deepEqual(
+		dom_warnings.filter((w: Warning) => w.code !== 'legacy_mode_deprecated'),
+		expected_warnings
+	);
 
 	assert.equal(dom_css.trim().replace(/\r\n/g, '\n'), (expected.css ?? '').trim());
 });

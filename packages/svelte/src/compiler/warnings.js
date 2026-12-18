@@ -86,6 +86,7 @@ export const codes = [
 	'a11y_unknown_role',
 	'bidirectional_control_characters',
 	'legacy_code',
+	'legacy_mode_deprecated',
 	'unknown_code',
 	'options_deprecated_accessors',
 	'options_deprecated_component_api',
@@ -524,6 +525,15 @@ export function bidirectional_control_characters(node, values) {
  */
 export function legacy_code(node, values) {
 	w(node, 'legacy_code', `${`\`${values.code}\` is no longer valid — please use \`${values.suggestion}\` instead`}\nhttps://svelte.dev/e/${'legacy_code'}`);
+}
+
+/**
+ * Legacy mode is deprecated. %suggestion%
+ * @param {null | NodeLike} node
+ * @param {{ "suggestion": string }} values
+ */
+export function legacy_mode_deprecated(node, values) {
+	w(node, 'legacy_mode_deprecated', `${`Legacy mode is deprecated. ${values.suggestion}`}\nhttps://svelte.dev/e/${'legacy_mode_deprecated'}`);
 }
 
 /**

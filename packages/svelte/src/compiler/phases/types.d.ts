@@ -1,8 +1,10 @@
 import type { AST, Binding, StateField } from '#compiler';
 import type {
+	AssignmentExpression,
 	CallExpression,
 	ClassBody,
 	ClassDeclaration,
+	ForOfStatement,
 	FunctionDeclaration,
 	Identifier,
 	LabeledStatement,
@@ -10,6 +12,7 @@ import type {
 	Pattern,
 	Program,
 	Statement,
+	UpdateExpression,
 	VariableDeclaration,
 	VariableDeclarator
 } from 'estree';
@@ -99,6 +102,11 @@ export interface ComponentAnalysis extends Analysis {
 	custom_element: boolean | AST.SvelteOptions['customElement'];
 	/** If `true`, should append styles through JavaScript */
 	inject_styles: boolean;
+	legacy_each_assignment?:
+		| AssignmentExpression
+		| UpdateExpression
+		| ForOfStatement
+		| AST.BindDirective;
 	reactive_statements: Map<LabeledStatement, ReactiveStatement>;
 	/** Identifiers that make up the `bind:group` expression -> internal group binding name */
 	binding_groups: Map<[key: string, bindings: Array<Binding | null>], Identifier>;
