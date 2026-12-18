@@ -1,4 +1,5 @@
-/** @import { Expression, MethodDefinition, PrivateIdentifier, PropertyDefinition, SourceLocation } from 'estree' */
+/** @import { Expression, MemberExpression, PrivateIdentifier, PropertyDefinition, SourceLocation } from 'estree' */
+/** @import { StateFields } from './types.js' */
 /** @import { AST, Binding } from '#compiler' */
 import * as b from '#compiler/builders';
 import * as e from '../errors.js';
@@ -185,29 +186,26 @@ export class ExpressionMetadata {
  * @param {Expression | PrivateIdentifier} node
  */
 export function get_name(node) {
-	// Escape an initial # so that public ['#x'] and private #x never share a key.
-	if (node.type === 'Literal') return String(node.value).replace(/^#/, '##');
+	if (node.type === 'Literal') return String(node.value);
 	if (node.type === 'PrivateIdentifier') return '#' + node.name;
 	if (node.type === 'Identifier') return node.name;
 
 	return null;
 }
 
-/** @param {string} key */
-export function class_key_name(key) {
-	return key.startsWith('##') ? key.slice(1) : key;
-}
-
 /**
- * Match class members by name when possible. Keep dynamic keys distinct by
- * using the node itself.
- * @template {PropertyDefinition | MethodDefinition} T
- * @param {T} node
- * @returns {string | T}
+ * @param {StateFields | null} fields
+ * @param {PropertyDefinition | MemberExpression} node
  */
-export function get_class_key(node) {
-	if (node.computed && (node.key.type !== 'Literal' || 'regex' in node.key)) return node;
-	return /** @type {string} */ (get_name(node.key));
+export function get_state_field(fields, node) {
+	if (!fields || (node.type === 'PropertyDefinition' && node.static)) return;
+	const key = node.type === 'PropertyDefinition' ? node.key : node.property;
+	if (key.type === 'PrivateIdentifier') return fields.private.get(key.name);
+	if (node.computed && key.type !== 'Literal') {
+		return node.type === 'PropertyDefinition' ? fields.public.get(node) : undefined;
+	}
+	const name = get_name(key);
+	return name === null ? undefined : fields.public.get(name);
 }
 
 /**

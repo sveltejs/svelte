@@ -608,8 +608,6 @@ class Evaluation {
 		if (this.values.size > 1 || typeof this.value === 'symbol') {
 			this.is_known = false;
 		}
-
-		current_evaluations.delete(expression);
 	}
 }
 
@@ -815,7 +813,11 @@ export class Scope {
 		const current = current_evaluations.get(expression);
 		if (current) return current;
 
-		return new Evaluation(this, expression, values);
+		try {
+			return new Evaluation(this, expression, values);
+		} finally {
+			current_evaluations.delete(expression);
+		}
 	}
 }
 
@@ -1496,11 +1498,11 @@ export function is_inspect_tag(node, scope) {
 }
 
 /**
- * Returns the name of the rune if the given expression is a `CallExpression` using a rune.
+ * Return the path of a global reference, or null for a local binding.
  * @param {Expression | Super} node
  * @param {Scope} scope
  */
-function get_global_keypath(node, scope) {
+export function get_global_keypath(node, scope) {
 	let n = node;
 
 	let joined = '';

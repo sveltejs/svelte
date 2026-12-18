@@ -14,7 +14,7 @@ export function UpdateExpression(node, context) {
 	if (
 		argument.type === 'MemberExpression' &&
 		argument.property.type === 'PrivateIdentifier' &&
-		context.state.state_fields.has('#' + argument.property.name)
+		context.state.state_fields?.private.has(argument.property.name)
 	) {
 		let fn = '$.update';
 		if (node.prefix) fn += '_pre';

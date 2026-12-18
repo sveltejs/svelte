@@ -14,7 +14,6 @@ export function PropertyDefinition(node, context) {
 		if (rune === '$state' || rune === '$state.raw') {
 			return {
 				...node,
-				key: node.computed ? /** @type {Expression} */ (context.visit(node.key)) : node.key,
 				value:
 					node.value.arguments.length === 0
 						? null

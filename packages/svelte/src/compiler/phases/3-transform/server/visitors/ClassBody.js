@@ -1,8 +1,8 @@
-/** @import { CallExpression, ClassBody, MethodDefinition, PropertyDefinition, StaticBlock } from 'estree' */
+/** @import { CallExpression, ClassBody, Expression, MethodDefinition, PropertyDefinition, StaticBlock } from 'estree' */
 /** @import { Context } from '../types.js' */
 import * as b from '#compiler/builders';
 import { class_keys } from '../../utils.js';
-import { class_key_name, get_class_key } from '../../../nodes.js';
+import { get_state_field } from '../../../nodes.js';
 
 /**
  * @param {ClassBody} node
@@ -22,13 +22,11 @@ export function ClassBody(node, context) {
 
 	const child_state = { ...context.state, state_fields };
 
-	for (const [id, field] of state_fields) {
-		if (typeof id !== 'string' || (id[0] === '#' && id[1] !== '#')) continue;
-		const name = class_key_name(id);
+	for (const [name, field] of state_fields.public) {
+		if (typeof name !== 'string') continue;
 
 		// insert backing fields for stuff declared in the constructor
 		if (
-			field &&
 			field.node.type === 'AssignmentExpression' &&
 			(field.type === '$derived' || field.type === '$derived.by')
 		) {
@@ -51,20 +49,20 @@ export function ClassBody(node, context) {
 			continue;
 		}
 
-		const name = get_class_key(definition);
-		const field = !definition.static && state_fields.get(name);
-
-		if (!field) {
-			body.push(/** @type {PropertyDefinition} */ (context.visit(definition, child_state)));
-			continue;
-		}
+		const field = get_state_field(state_fields, definition);
 
 		if (
+			!field ||
 			definition.key.type === 'PrivateIdentifier' ||
 			field.type === '$state' ||
 			field.type === '$state.raw'
 		) {
-			body.push(/** @type {PropertyDefinition} */ (context.visit(definition, child_state)));
+			const property = /** @type {PropertyDefinition} */ (context.visit(definition, child_state));
+			// The initializer belongs to the inner class, but the key is evaluated outside it.
+			if (field && definition.computed && field.node === definition) {
+				property.key = /** @type {Expression} */ (context.visit(definition.key));
+			}
+			body.push(property);
 		} else if (field.node === definition) {
 			// $derived / $derived.by
 			const member = b.member(b.this, field.key);

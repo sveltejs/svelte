@@ -13,5 +13,5 @@ export interface TransformState {
 	/** `true` if we're transforming the contents of `<script>` */
 	readonly is_instance: boolean;
 
-	readonly state_fields: StateFields;
+	readonly state_fields: StateFields | null;
 }

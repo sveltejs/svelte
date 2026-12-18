@@ -12,7 +12,7 @@ import {
 import * as w from '../../../../warnings.js';
 import * as b from '#compiler/builders';
 import { get_rune } from '../../../scope.js';
-import { get_name } from '../../../nodes.js';
+import { get_state_field } from '../../../nodes.js';
 
 /**
  * @param {AssignmentExpression | UpdateExpression | ForOfStatement | AST.BindDirective} node
@@ -44,12 +44,7 @@ export function validate_assignment(node, argument, context) {
 	}
 
 	if (argument.type === 'MemberExpression' && argument.object.type === 'ThisExpression') {
-		const name =
-			argument.computed && argument.property.type !== 'Literal'
-				? null
-				: get_name(argument.property);
-
-		const field = name !== null && context.state.state_fields?.get(name);
+		const field = get_state_field(context.state.state_fields, argument);
 
 		// check we're not assigning to a state field before its declaration in the constructor
 		if (field && field.node.type === 'AssignmentExpression' && node !== field.node) {

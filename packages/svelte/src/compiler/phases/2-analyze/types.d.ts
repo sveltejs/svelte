@@ -30,7 +30,7 @@ export interface AnalysisState {
 	expression: ExpressionMetadata | null;
 
 	/** Used to analyze class state */
-	state_fields: StateFields;
+	state_fields: StateFields | null;
 
 	function_depth: number;
 

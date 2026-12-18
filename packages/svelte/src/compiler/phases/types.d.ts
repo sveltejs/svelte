@@ -17,7 +17,10 @@ import type {
 import type { Scope, ScopeRoot } from './scope.js';
 import type { ExpressionMetadata } from './nodes.js';
 
-export type StateFields = Map<string | PropertyDefinition, StateField>;
+export interface StateFields {
+	public: Map<string | PropertyDefinition, StateField>;
+	private: Map<string, StateField>;
+}
 
 export interface Js {
 	ast: Program;

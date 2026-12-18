@@ -3,7 +3,7 @@
 /** @import { Context, ServerTransformState } from '../types.js' */
 import * as b from '#compiler/builders';
 import { build_assignment_value } from '../../../../utils/ast.js';
-import { get_name } from '../../../nodes.js';
+import { get_state_field } from '../../../nodes.js';
 import { get_rune } from '../../../scope.js';
 import { visit_assignment_expression } from '../../shared/assignments.js';
 
@@ -27,11 +27,9 @@ function build_assignment(operator, left, right, context) {
 	if (
 		context.state.analysis.runes &&
 		left.type === 'MemberExpression' &&
-		left.object.type === 'ThisExpression' &&
-		!left.computed
+		left.object.type === 'ThisExpression'
 	) {
-		const name = get_name(left.property);
-		const field = name && context.state.state_fields.get(name);
+		const field = get_state_field(context.state.state_fields, left);
 
 		// special case — state declaration in class constructor
 		if (field && field.node.type === 'AssignmentExpression' && left === field.node.left) {
@@ -57,7 +55,7 @@ function build_assignment(operator, left, right, context) {
 			let value = /** @type {Expression} */ (
 				context.visit(build_assignment_value(operator, left, right))
 			);
-			return b.call(b.member(b.this, name), value);
+			return b.call(left, value);
 		}
 	}
 
