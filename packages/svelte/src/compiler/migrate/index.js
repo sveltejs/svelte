@@ -1228,11 +1228,10 @@ const template = {
 			state.str.overwrite(node.end - node.name.length - 1, node.end - 1, expression);
 		}
 		let this_pos = state.str.original.lastIndexOf('this', node.expression.start);
-		while (!state.str.original.charAt(this_pos - 1).trim()) this_pos--;
 		let end_pos = state.str.original.indexOf('}', node.expression.end) + 1;
 		// remove the closing quote of a quoted value, like `this="{Component}"`
 		if (/['"]/.test(state.str.original[end_pos])) end_pos++;
-		state.str.remove(this_pos, end_pos);
+		remove_attribute(state, node, this_pos, end_pos);
 	},
 	SvelteFragment(node, { state, path, next }) {
 		migrate_slot_usage(node, path, state);
@@ -1251,7 +1250,7 @@ const template = {
 		next();
 	},
 	SlotElement(node, { state, path, next, visit }) {
-		migrate_slot_usage(node, path, state);
+		const snippet_end = migrate_slot_usage(node, path, state);
 
 		if (state.analysis.custom_element) return;
 		let name;
@@ -1389,6 +1388,8 @@ const template = {
 				`{@render ${state.analysis.uses_props ? `${state.names.props}.` : ''}${name}?.(${slot_props})}`
 			);
 		}
+
+		if (snippet_end) state.str.appendLeft(node.end, snippet_end);
 	},
 	Comment(node, { state }) {
 		const migrated = migrate_svelte_ignore(node.data);
@@ -1439,6 +1440,32 @@ const template = {
 };
 
 /**
+ * @param {State} state
+ * @param {AST.ElementLike} node
+ * @param {number} start
+ * @param {number} end
+ */
+function remove_attribute(state, node, start, end) {
+	const original_start = start;
+	const source = state.str.original;
+	const suffix = state.str.slice(end, node.fragment.nodes[0]?.start ?? node.end);
+
+	// Check the current suffix, since another transform may already have removed attributes.
+	// Keep a separator if the next token doesn't provide one of its own.
+	if (/[\s>]/.test(suffix[0]) || suffix.startsWith('/>')) {
+		while (start > 0 && /\s/.test(source[start - 1])) start--;
+
+		// A newline after a line comment is significant, even inside a tag.
+		const comment = state.analysis.comments.find(
+			(comment) => comment.type === 'Line' && comment.end >= start && comment.end < original_start
+		);
+		if (comment) start = comment.end + 1;
+	}
+
+	state.str.remove(start, end);
+}
+
+/**
  * @param {AST.RegularElement | AST.SvelteElement | AST.SvelteComponent | AST.Component | AST.SlotElement | AST.SvelteFragment} node
  * @param {AST.SvelteNode[]} path
  * @param {State} state
@@ -1460,7 +1487,8 @@ function migrate_slot_usage(node, path, state) {
 
 	// if we stop the transform because the name is not correct we don't want to
 	// remove the let directive and they could come before the name
-	let removal_queue = [];
+	/** @type {Array<AST.Attribute | AST.LetDirective>} */
+	let attributes_to_remove = [];
 
 	for (let attribute of node.attributes) {
 		if (
@@ -1494,11 +1522,7 @@ function migrate_slot_usage(node, path, state) {
 					}
 				}
 			}
-			// flush the queue after we found the name
-			for (let remove_let of removal_queue) {
-				remove_let();
-			}
-			state.str.remove(attribute.start, attribute.end);
+			attributes_to_remove.push(attribute);
 		}
 		if (attribute.type === 'LetDirective') {
 			snippet_props.push(
@@ -1507,15 +1531,20 @@ function migrate_slot_usage(node, path, state) {
 						? `: ${state.str.original.substring(/** @type {number} */ (attribute.expression.start), /** @type {number} */ (attribute.expression.end))}`
 						: '')
 			);
-			// we just add to the queue to remove them after we found if we need to migrate or we bail
-			removal_queue.push(() => state.str.remove(attribute.start, attribute.end));
+			attributes_to_remove.push(attribute);
 		}
 	}
 
-	if (removal_queue.length > 0) {
-		for (let remove_let of removal_queue) {
-			remove_let();
+	for (let i = 0; i < attributes_to_remove.length; i++) {
+		let start = attributes_to_remove[i].start;
+		let end = attributes_to_remove[i].end;
+
+		while (i + 1 < attributes_to_remove.length && attributes_to_remove[i + 1].start === end) {
+			i++;
+			end = attributes_to_remove[i].end;
 		}
+
+		remove_attribute(state, node, start, end);
 	}
 
 	if (node.type === 'SvelteFragment' && node.fragment.nodes.length > 0) {
@@ -1590,7 +1619,7 @@ function migrate_slot_usage(node, path, state) {
 		}
 	} else {
 		// Named slot or `svelte:fragment`: wrap element itself in a snippet
-		state.str.prependLeft(
+		state.str.appendLeft(
 			node.start,
 			`{#snippet ${snippet_name}(${props})}\n${state.indent.repeat(path.length - 2)}`
 		);
@@ -1600,13 +1629,13 @@ function migrate_slot_usage(node, path, state) {
 				[node.end, state.str.original.length]
 			]
 		});
-		const str = `\n${state.indent.repeat(path.length - 2)}{/snippet}`;
+		const snippet_end = `\n${state.indent.repeat(path.length - 2)}{/snippet}`;
 
-		if (node.type === 'SlotElement') {
-			state.str.appendRight(node.end, str);
-		} else {
-			state.str.appendLeft(node.end, str);
-		}
+		// Replacing a forwarded <slot> with a render tag can erase the closing snippet.
+		// Defer it until after the replacement, but keep it on the left of the next sibling.
+		if (node.type === 'SlotElement' && !state.analysis.custom_element) return snippet_end;
+
+		state.str.appendLeft(node.end, snippet_end);
 	}
 }
 

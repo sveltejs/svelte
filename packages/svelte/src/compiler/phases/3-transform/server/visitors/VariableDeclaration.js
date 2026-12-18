@@ -6,6 +6,7 @@
 import { build_fallback, extract_paths } from '../../../../utils/ast.js';
 import * as b from '#compiler/builders';
 import { get_rune } from '../../../scope.js';
+import { async_arrow } from '../../shared/transform-async.js';
 import { walk } from 'zimmerframe';
 
 /**
@@ -18,12 +19,7 @@ export function VariableDeclaration(node, context) {
 
 	if (context.state.analysis.runes) {
 		for (const declarator of node.declarations) {
-			const init = declarator.init;
-			const rune = get_rune(init, context.state.scope);
-			if (!rune || rune === '$effect.tracking' || rune === '$effect.root') {
-				declarations.push(/** @type {VariableDeclarator} */ (context.visit(declarator)));
-				continue;
-			}
+			const rune = get_rune(declarator.init, context.state.scope);
 
 			if (rune === '$props.id') {
 				// skip
@@ -81,32 +77,33 @@ export function VariableDeclaration(node, context) {
 				continue;
 			}
 
-			const args = /** @type {CallExpression} */ (init).arguments;
-			const value = args.length > 0 ? /** @type {Expression} */ (context.visit(args[0])) : b.void0;
+			if (rune === '$state' || rune === '$state.raw') {
+				const init = /** @type {CallExpression} */ (declarator.init);
+				const value = /** @type {Expression} */ (context.visit(init));
+				declarations.push(...create_state_declarators(declarator, context.state.scope, value));
+				continue;
+			}
 
 			if (rune === '$derived' || rune === '$derived.by') {
-				const is_async =
-					rune === '$derived' &&
-					context.state.analysis.async_deriveds.has(
-						/** @type {CallExpression} */ (declarator.init)
-					);
+				const call = /** @type {CallExpression} */ (declarator.init);
+				const arg = /** @type {Expression} */ (call.arguments[0]);
+				const value = /** @type {Expression} */ (context.visit(arg));
+				const is_async = rune === '$derived' && context.state.analysis.async_deriveds.has(call);
 
+				// Don't unthunk `() => b()` — a later derived may not be initialized yet.
 				let init = is_async
-					? b.await(b.call('$.async_derived', b.thunk(value, true)))
-					: b.call('$.derived', rune === '$derived' ? b.thunk(value) : value);
+					? b.await(b.call('$.async_derived', async_arrow(value)))
+					: b.call('$.derived', rune === '$derived' ? b.arrow([], value) : value);
 
 				if (declarator.id.type === 'Identifier') {
 					declarations.push(
 						b.declarator(/** @type {Pattern} */ (context.visit(declarator.id)), init)
 					);
 				} else {
-					const call = /** @type {CallExpression} */ (declarator.init);
+					// Use the original argument since the extracted paths are visited below.
+					let rhs = arg;
 
-					// - cannot be a SpreadElement because refused during analysis
-					// - use args[0] rather than value to avoid visiting twice (above in const value = ... and below in for-ofs)
-					let rhs = /** @type {Expression} */ (call.arguments[0]);
-
-					if (rune === '$derived.by' || call.arguments[0].type !== 'Identifier') {
+					if (rune === '$derived.by' || arg.type !== 'Identifier') {
 						const id = b.id(context.state.scope.generate('$$d'));
 
 						rhs = b.call(id);
@@ -135,12 +132,7 @@ export function VariableDeclaration(node, context) {
 				continue;
 			}
 
-			if (declarator.id.type === 'Identifier') {
-				declarations.push(b.declarator(declarator.id, value));
-				continue;
-			}
-
-			declarations.push(...create_state_declarators(declarator, context.state.scope, value));
+			declarations.push(/** @type {VariableDeclarator} */ (context.visit(declarator)));
 		}
 	} else {
 		for (const declarator of node.declarations) {

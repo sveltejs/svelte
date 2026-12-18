@@ -12,7 +12,7 @@ import { check_global_event_reference } from './shared/utils.js';
  */
 export function SvelteBody(node, context) {
 	if (custom_renderer) {
-		e.incompatible_with_custom_renderer(node, '`<svelte:body>`');
+		e.incompatible_with_custom_renderer(node, { message: '`<svelte:body>`' });
 	}
 
 	disallow_children(node);

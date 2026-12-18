@@ -23,7 +23,7 @@ import {
 } from '../../utils.js';
 import { Renderer } from './renderer.js';
 import * as e from './errors.js';
-import { ssr_context } from './context.js';
+import { ssr_context, with_ssr_context } from './context.js';
 
 // https://html.spec.whatwg.org/multipage/syntax.html#attributes-2
 // https://infra.spec.whatwg.org/#noncharacter
@@ -42,7 +42,7 @@ export function element(renderer, tag, attributes_fn = noop, children_fn = noop)
 
 	if (tag) {
 		if (!REGEX_VALID_TAG_NAME.test(tag)) {
-			e.dynamic_element_invalid_tag(tag);
+			e.dynamic_element_invalid_tag({ tag });
 		}
 		renderer.push(`<${tag}`);
 		attributes_fn();
@@ -136,7 +136,8 @@ export function attributes(attrs, css_hash, classes, styles, flags = 0) {
 		attrs.class = clsx(attrs.class);
 	}
 
-	if (css_hash || classes) {
+	// As with set_class, omit the attribute if merging removed the last class.
+	if (css_hash || classes || attrs.class === '') {
 		attrs.class = to_class(attrs.class, css_hash, classes);
 	}
 
@@ -196,6 +197,8 @@ export function spread_props(props) {
 		for (key of Object.keys(obj)) {
 			const desc = Object.getOwnPropertyDescriptor(obj, key);
 			if (desc) {
+				// Later props must be able to override this property.
+				desc.configurable = true;
 				Object.defineProperty(merged_props, key, desc);
 			} else {
 				merged_props[key] = obj[key];
@@ -470,7 +473,8 @@ export { attr, clsx };
 
 export { html } from './blocks/html.js';
 
-export { save } from './context.js';
+export { for_await } from '../shared/context.js';
+export { save, save_context, unsave } from './context.js';
 
 export { push_element, pop_element, validate_snippet_args } from './dev.js';
 
@@ -545,7 +549,7 @@ export function update_derived_pre(derived, d = 1) {
  * @param {()=>T} fn
  */
 export function async_derived(fn) {
-	return Promise.resolve(fn()).then((value) => {
+	return Promise.resolve(with_ssr_context(ssr_context, fn)).then((value) => {
 		return () => value;
 	});
 }
