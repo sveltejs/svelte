@@ -808,9 +808,10 @@ export function component_name_lowercase(node, values) {
 /**
  * `{@const ...}` is deprecated in runes mode. Use declaration tags with `$derived` instead. You can auto-migrate with `npx sv migrate const`
  * @param {null | NodeLike} node
+ * @param {void} values
  */
-export function const_tag_deprecated(node) {
-	w(node, 'const_tag_deprecated', `\`{@const ...}\` is deprecated in runes mode. Use declaration tags with \`$derived\` instead. You can auto-migrate with \`npx sv migrate const\`\nhttps://svelte.dev/e/const_tag_deprecated`);
+export function const_tag_deprecated(node, values) {
+	w(node, 'const_tag_deprecated', `${`\`{@const ...}\` is deprecated in runes mode. Use declaration tags with \`$derived\` instead. You can auto-migrate with \`npx sv migrate const\``}\nhttps://svelte.dev/e/${'const_tag_deprecated'}`);
 }
 
 /**
