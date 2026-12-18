@@ -5,7 +5,6 @@
 import { is_event_attribute, is_text_attribute } from '../../../../../utils/ast.js';
 import { binding_properties } from '../../../../bindings.js';
 import { is_custom_element_node } from '../../../../nodes.js';
-import { regex_starts_with_newline } from '../../../../patterns.js';
 import * as b from '#compiler/builders';
 import {
 	ELEMENT_IS_INPUT,
@@ -47,41 +46,35 @@ export function build_element_attributes(node, context, transform, tag) {
 	/** @type {Expression | null} */
 	let content = null;
 
-	/** @type {Expression | undefined} */
-	let bound_value;
-
 	const is_html = !node.metadata.svg && !node.metadata.mathml;
 	const is_textarea = is_html && node.type === 'RegularElement' && node.name === 'textarea';
+	const is_spread_input =
+		is_html &&
+		node.type === 'RegularElement' &&
+		node.name === 'input' &&
+		node.metadata.has_spread &&
+		!is_custom_element_node(node);
 
-	// Decide before processing `value`, since a subsequent spread or default can affect it.
-	let has_spread =
-		is_textarea &&
-		(node.metadata.has_spread ||
-			node.attributes.some(
-				(attribute) =>
-					attribute.type === 'Attribute' && attribute.name.toLowerCase() === 'defaultvalue'
-			));
+	/** @type {Expression | undefined} */
+	let bound_value;
+	/** @type {Expression | undefined} */
+	let bound_checked;
+	/** @type {Expression | undefined} */
+	let textarea_default;
+
+	let has_spread = node.type === 'RegularElement' && node.metadata.has_spread;
 	let events_to_capture = new Set();
 
 	for (const attribute of node.attributes) {
 		if (attribute.type === 'Attribute') {
 			const lower = attribute.name.toLowerCase();
-			if (attribute.name === 'value') {
-				if (is_textarea && !has_spread) {
-					if (
-						attribute.value !== true &&
-						Array.isArray(attribute.value) &&
-						attribute.value[0].type === 'Text' &&
-						regex_starts_with_newline.test(attribute.value[0].data)
-					) {
-						// Two or more leading newlines are required to restore the leading newline immediately after `<textarea>`.
-						// see https://html.spec.whatwg.org/multipage/syntax.html#element-restrictions
-						// also see related code in analysis phase
-						attribute.value[0].data = '\n' + attribute.value[0].data;
-					}
-
-					content = b.call('$.escape', build_attribute_value(attribute.value, context, transform));
-				} else if (node.name !== 'select') {
+			if (is_textarea && !has_spread && attribute.name === 'defaultValue') {
+				// Keep unrelated static attributes on the normal serialization path.
+				textarea_default = build_attribute_value(attribute.value, context, transform, false, true);
+			} else if (is_textarea && !has_spread && lower === 'value') {
+				bound_value = build_attribute_value(attribute.value, context, transform, false, true);
+			} else if (attribute.name === 'value') {
+				if (node.name !== 'select') {
 					if (tag && is_html) has_spread = true;
 					// omit value attribute for select elements, it's irrelevant for the initially selected value and has no
 					// effect on the selected value after the user interacts with the select element (the value _property_ does, but not the attribute)
@@ -98,8 +91,10 @@ export function build_element_attributes(node, context, transform, tag) {
 				}
 			} else if (
 				is_html &&
-				(lower === 'defaultvalue' || lower === 'defaultchecked') &&
-				(tag || node.name === 'input' || (is_textarea && lower === 'defaultvalue'))
+				(tag
+					? lower === 'defaultvalue' || lower === 'defaultchecked'
+					: (attribute.name === 'defaultValue' && (node.name === 'input' || is_textarea)) ||
+						(attribute.name === 'defaultChecked' && node.name === 'input'))
 			) {
 				// Defaults are properties, not attributes. Resolve them with the current
 				// value/checked at runtime, when a dynamic tag is also known.
@@ -155,8 +150,10 @@ export function build_element_attributes(node, context, transform, tag) {
 			if (attribute.name === 'innerHTML') {
 				// innerHTML is the only binding we don't escape
 				content = expression;
-			} else if (attribute.name === 'value' && is_textarea && has_spread) {
+			} else if (attribute.name === 'value' && (is_textarea || is_spread_input)) {
 				bound_value = expression;
+			} else if (attribute.name === 'checked' && is_spread_input) {
+				bound_checked = expression;
 			} else if (
 				is_content_editable_binding(attribute.name) ||
 				(attribute.name === 'value' && node.name === 'textarea')
@@ -238,20 +235,22 @@ export function build_element_attributes(node, context, transform, tag) {
 				b.call('$.attributes', attrs, ...args, tag ?? b.literal('textarea'))
 			);
 			if (tag) {
-				// $.element knows the tag and whether there are children after trimming.
+				// $.element knows the actual tag.
 				template.push(b.return(attrs));
 			} else {
-				content = b.call(
-					'$.textarea_value',
-					attrs,
-					node.fragment.nodes.length > 0 && b.true,
-					bound_value
-				);
+				content = b.call('$.textarea_value', attrs, bound_value);
 			}
 		} else {
-			template.push(b.call('$.attributes', object, ...args));
+			template.push(b.call('$.attributes', object, ...args, undefined, bound_value, bound_checked));
 		}
 	} else {
+		if (is_textarea) {
+			// Static children supply the current value when there's no spread.
+			if (node.fragment.nodes.length > 0) textarea_default = undefined;
+			if (bound_value || textarea_default) {
+				content = b.call('$.textarea_content', bound_value, textarea_default);
+			}
+		}
 		const css_hash = node.metadata.scoped ? context.state.analysis.css.hash : null;
 
 		for (const attribute of /** @type {Array<AST.Attribute | TransformedAttribute>} */ (
