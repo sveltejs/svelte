@@ -249,9 +249,13 @@ export class Boundary {
 	 * Creates the `reset` function for a failed boundary, along with a function
 	 * that invokes `onerror` with it (if provided)
 	 * @param {unknown} error
+	 * @param {(error: unknown) => void} [forward] passes an error thrown by `onerror` on to the parent boundary
 	 * @returns {{ reset: () => void, invoke_onerror: () => void }}
 	 */
-	#create_reset(error) {
+	#create_reset(
+		error,
+		forward = (err) => invoke_error_boundary(err, this.#effect && this.#effect.parent)
+	) {
 		var did_reset = false;
 		var calling_on_error = false;
 
@@ -288,7 +292,7 @@ export class Boundary {
 				this.#props.onerror?.(error, reset);
 				calling_on_error = false;
 			} catch (err) {
-				invoke_error_boundary(err, this.#effect && this.#effect.parent);
+				forward(err);
 			}
 		};
 
@@ -463,8 +467,11 @@ export class Boundary {
 		});
 	}
 
-	/** @param {unknown} error */
-	error(error) {
+	/**
+	 * @param {unknown} error
+	 * @param {() => void} [handled] called once the error has been handled
+	 */
+	error(error, handled) {
 		if (error === HYDRATION_ERROR) {
 			throw error;
 		}
@@ -482,17 +489,19 @@ export class Boundary {
 			if (this.#failed_effect) current_batch.skip_effect(this.#failed_effect);
 
 			current_batch.oncommit(() => {
-				if (!this.#is_destroyed()) this.#handle_error(error);
+				if (this.#is_destroyed()) handled?.();
+				else this.#handle_error(error, handled);
 			});
 		} else {
-			this.#handle_error(error);
+			this.#handle_error(error, handled);
 		}
 	}
 
 	/**
 	 * @param {unknown} error
+	 * @param {() => void} [handled]
 	 */
-	#handle_error(error) {
+	#handle_error(error, handled) {
 		// Only reachable from `error()` after the check above, so unreachable without `boundaries_used`.
 		// This guard exists so that bundlers can drop the body (rollup can't remove unused class members)
 		if (!boundaries_used) return;
@@ -525,11 +534,29 @@ export class Boundary {
 
 		let failed = this.#props.failed;
 
+		/**
+		 * Passes an error on to the parent boundary, which then lets `handled` know once it has
+		 * handled that error instead of this boundary
+		 * @param {unknown} e
+		 */
+		const forward = (e) => {
+			var callback = handled;
+			handled = undefined;
+
+			try {
+				invoke_error_boundary(e, this.#effect && this.#effect.parent, callback);
+			} catch (error) {
+				// no boundary took it
+				callback?.();
+				throw error;
+			}
+		};
+
 		/** @param {unknown} transformed_error */
 		const handle_error_result = (transformed_error) => {
 			if (this.#is_destroyed()) return;
 
-			const { reset, invoke_onerror } = this.#create_reset(transformed_error);
+			const { reset, invoke_onerror } = this.#create_reset(transformed_error, forward);
 
 			invoke_onerror();
 
@@ -551,15 +578,28 @@ export class Boundary {
 							);
 						});
 					} catch (error) {
-						invoke_error_boundary(error, /** @type {Effect} */ (this.#effect.parent));
+						forward(error);
 						return null;
 					}
 				});
 			}
 		};
 
+		/** @param {() => void} fn */
+		const finish = (fn) => {
+			try {
+				fn();
+			} finally {
+				// unless an error was passed on to the parent boundary, which calls it instead
+				handled?.();
+			}
+		};
+
 		queue_micro_task(() => {
-			if (this.#is_destroyed()) return;
+			if (this.#is_destroyed()) {
+				handled?.();
+				return;
+			}
 
 			// Run the error through the API-level transformError transform (e.g. SvelteKit's handleError)
 			/** @type {unknown} */
@@ -567,7 +607,7 @@ export class Boundary {
 			try {
 				result = this.transform_error(error);
 			} catch (e) {
-				invoke_error_boundary(e, this.#effect && this.#effect.parent);
+				forward(e);
 				return;
 			}
 
@@ -578,13 +618,13 @@ export class Boundary {
 			) {
 				// transformError returned a Promise — wait for it
 				/** @type {any} */ (result).then(
-					handle_error_result,
-					/** @param {unknown} e */
-					(e) => invoke_error_boundary(e, this.#effect && this.#effect.parent)
+					/** @param {unknown} transformed_error */
+					(transformed_error) => finish(() => handle_error_result(transformed_error)),
+					forward
 				);
 			} else {
 				// Synchronous result — handle immediately
-				handle_error_result(result);
+				finish(() => handle_error_result(result));
 			}
 		});
 	}

@@ -315,10 +315,10 @@ export function transition(flags, element, get_fn, get_params) {
 			} catch (error) {
 				// outros start outside the effect that owns them, so report the error to its boundary
 				// ourselves. If one handles it, let the element go as if it had no outro, but only once
-				// the boundary has handled it: letting it go can destroy the boundary, if the boundary
-				// is inside the branch that is leaving, and the error would be lost
-				invoke_error_boundary(error, e);
-				if (fn) queue_micro_task(fn);
+				// the boundary has handled it, which takes a while if `transformError` is async: letting
+				// it go can destroy the boundary, if the boundary is inside the branch that is leaving,
+				// and the error would be lost. So a `transformError` that never settles keeps it around
+				invoke_error_boundary(error, e, fn);
 				return;
 			}
 
