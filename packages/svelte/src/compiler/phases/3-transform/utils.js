@@ -16,7 +16,7 @@ import { dev } from '../../state.js';
 import * as b from '#compiler/builders';
 
 /**
- * Getter and setter keys are evaluated consecutively at class definition time.
+ * Getter and setter keys are evaluated consecutively, so all classes can share one temporary.
  * Cache the coerced key, not just the expression, since coercion can have side effects.
  * @param {import('estree').PropertyDefinition} field
  * @param {import('./client/types').Context | import('./server/types').Context} context
@@ -26,8 +26,13 @@ export function class_keys(field, context) {
 		return [field.key, field.key];
 	}
 
-	const key = context.state.scope.root.unique('key');
-	context.state.hoisted.push(b.var(key));
+	const { shared, scope, hoisted } = context.state;
+	if (!shared.class_key) {
+		shared.class_key = scope.root.unique('key');
+		hoisted.push(b.var(shared.class_key));
+	}
+
+	const key = shared.class_key;
 	const expression = /** @type {Expression} */ (context.visit(field.key));
 	const value = is_primitive(expression) ? expression : b.call('$.to_property_key', expression);
 	return [b.assignment('=', key, value), key];

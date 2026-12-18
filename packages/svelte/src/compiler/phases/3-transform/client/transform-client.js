@@ -144,6 +144,7 @@ export function client_component(analysis, options) {
 		scope: analysis.module.scope,
 		scopes: analysis.module.scopes,
 		is_instance: false,
+		shared: {},
 		hoisted: [b.import_all('$', 'svelte/internal/client'), ...analysis.instance_body.hoisted],
 		templates: new Map(),
 		node: /** @type {any} */ (null), // populated by the root node
@@ -767,6 +768,7 @@ export function client_module(analysis, options) {
 		transform: {},
 		in_constructor: false,
 		in_async: false,
+		shared: {},
 		hoisted: [b.import_all('$', 'svelte/internal/client')],
 		is_instance: false
 	};

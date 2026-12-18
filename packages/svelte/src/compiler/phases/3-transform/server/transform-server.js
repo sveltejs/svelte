@@ -116,6 +116,7 @@ export function server_component(analysis, options) {
 		options,
 		scope: analysis.module.scope,
 		scopes: analysis.module.scopes,
+		shared: {},
 		hoisted: [b.import_all('$', 'svelte/internal/server'), ...analysis.instance_body.hoisted],
 		legacy_reactive_statements: new Map(),
 		// these are set inside the `Fragment` visitor, and cannot be used until then
@@ -444,6 +445,7 @@ export function server_module(analysis, options) {
 		// transform state as well as component transform state
 		legacy_reactive_statements: new Map(),
 		state_fields: null,
+		shared: {},
 		hoisted: [b.import_all('$', 'svelte/internal/server')],
 		is_instance: false
 	};
