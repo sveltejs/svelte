@@ -169,6 +169,20 @@ export default test({
 		await tick();
 		assert.equal(word.value, 'A');
 
+		// a batch that rendered while work inside a pending boundary is still in flight
+		// can receive a clear later
+		const panel = target.querySelectorAll('input')[5];
+		panel.focus();
+		type(panel, 'a');
+		await tick();
+		type(panel, 'ab');
+		await tick();
+		panel.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+		await tick();
+		await tick();
+		assert.equal(panel.value, '');
+		word.focus();
+
 		// the same in the other direction, where the batch's view differs from the typed text
 		instance.toggle();
 		await tick();

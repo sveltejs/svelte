@@ -18,14 +18,35 @@ import { merge_target } from '../../../reactivity/async.js';
  */
 export function bind_value(input, get, set = get) {
 	var batches = new WeakSet();
-	/** @type {Batch | null} The batch of the most recent `input` event */
+	/**
+	 * The batch of the most recent `input` event, until it can no longer receive merges
+	 * or another batch renders while the input is focused
+	 * @type {Batch | null}
+	 */
 	var latest = null;
 	/** @type {unknown} The value in the batch of the most recent `input` event */
 	var latest_value;
 	/** Number of `input` events whose correction after `tick()` has not run yet */
 	var correcting = 0;
-	/** Whether another batch rendered since the most recent `input` event, or there was none */
-	var outdated = true;
+
+	// don't keep the batch alive once nothing can merge into it anymore
+	function release() {
+		if (latest === null) return;
+
+		var batch = merge_target(latest);
+
+		if (!batch.linked) {
+			latest = null;
+		} else {
+			// it stays linked while work inside a pending boundary is in flight
+			batch.oncommit(release_later);
+			batch.ondiscard(release_later);
+		}
+	}
+
+	function release_later() {
+		queue_micro_task(release);
+	}
 
 	listen_to_event_and_reset_event(input, 'input', async (is_reset) => {
 		if (DEV && input.type === 'checkbox') {
@@ -43,7 +64,6 @@ export function bind_value(input, get, set = get) {
 			latest = current_batch;
 			// read in the batch's own view, which is how its render effect will see it
 			latest_value = current_batch.with_view(() => untrack(get));
-			outdated = false;
 		}
 
 		// Because `{#each ...}` blocks work by updating sources inside the flush,
@@ -52,6 +72,7 @@ export function bind_value(input, get, set = get) {
 		correcting++;
 		await tick();
 		correcting--;
+		release();
 
 		// Respect any validation in accessors
 		if (value !== (value = get())) {
@@ -99,8 +120,17 @@ export function bind_value(input, get, set = get) {
 		}
 
 		var value = get();
+		var focused = input === document.activeElement;
+		var is_latest = false;
 
-		if (input === document.activeElement) {
+		if (latest !== null) {
+			is_latest = view_batch === merge_target(latest);
+
+			// another batch rendered into the focused input (see below)
+			if (focused && !is_latest) latest = null;
+		}
+
+		if (focused) {
 			// Never rewrite the contents of a focused input. We can get here if, for example,
 			// an update is deferred because of async work depending on the input:
 			//
@@ -113,13 +143,9 @@ export function bind_value(input, get, set = get) {
 			// event (for example `query = ''`), so it is newer than what the user typed, unless
 			// an older batch committed in between: code reacting to it (for example an `$effect`)
 			// may have computed the value from older state.
-			if (!outdated && view_batch !== merge_target(/** @type {Batch} */ (latest))) {
-				outdated = true;
-			}
-
 			if (
 				batches.has(/** @type {Batch} */ (view_batch)) &&
-				(outdated || correcting > 0 || value === latest_value)
+				(!is_latest || correcting > 0 || value === latest_value)
 			) {
 				return;
 			}

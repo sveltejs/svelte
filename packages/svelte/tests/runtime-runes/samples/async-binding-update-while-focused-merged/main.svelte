@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { getAbortSignal } from 'svelte';
 	let query = $state('');
 	let upper = $state('');
 	let short = $state('');
@@ -45,6 +46,15 @@
 
 	export function finish(key: string) {
 		later.get(key)?.();
+	}
+
+	let panel = $state('');
+	let shown = $state(false);
+
+	function fetch_results(value: string, signal: AbortSignal) {
+		return new Promise<string>((_, reject) => {
+			signal.addEventListener('abort', () => reject(signal.reason));
+		});
 	}
 
 	export function release() {
@@ -107,3 +117,18 @@
 		<i>loading...</i>
 	{/snippet}
 </svelte:boundary>
+
+<input
+	bind:value={panel}
+	oninput={() => (shown = true)}
+	onkeydown={(e) => e.key === 'Escape' && (panel = '')}
+/>
+{#if shown}
+	<svelte:boundary>
+		<u>{panel === '' ? '' : await fetch_results(panel, getAbortSignal())}</u>
+
+		{#snippet pending()}
+			<u>loading...</u>
+		{/snippet}
+	</svelte:boundary>
+{/if}
