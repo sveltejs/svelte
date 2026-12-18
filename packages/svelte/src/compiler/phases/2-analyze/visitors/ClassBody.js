@@ -18,15 +18,19 @@ export function ClassBody(node, context) {
 		return;
 	}
 
-	// A generated private name must not hide a private name from an enclosing class.
+	// Share visible names across the traversal, but only check declarations in this class.
+	const private_names = context.state.private_names ?? new Set();
+	/** @type {string[]} */
+	const introduced = [];
 	/** @type {Map<string, PropertyDefinition | MethodDefinition | null>} */
 	const private_ids = new Map();
-	for (const ancestor of [...context.path, node]) {
-		if (ancestor.type !== 'ClassBody') continue;
-		for (const member of ancestor.body) {
-			if (member.type !== 'StaticBlock' && member.key.type === 'PrivateIdentifier') {
-				private_ids.set(member.key.name, ancestor === node ? member : null);
-			}
+	for (const member of node.body) {
+		if (member.type === 'StaticBlock' || member.key.type !== 'PrivateIdentifier') continue;
+		const name = member.key.name;
+		private_ids.set(name, member);
+		if (!private_names.has(name)) {
+			private_names.add(name);
+			introduced.push(name);
 		}
 	}
 
@@ -82,7 +86,7 @@ export function ClassBody(node, context) {
 			typeof name === 'string' && name && name !== 'constructor'
 				? name.replace(regex_invalid_identifier_chars, '_')
 				: `_${index++}`;
-		while (private_ids.has(id)) id = '_' + id;
+		while (private_names.has(id) || private_ids.has(id)) id = '_' + id;
 		private_ids.set(id, null);
 		state_fields.public.set(name, { node, type: rune, key: b.private_id(id), value: call });
 	}
@@ -132,5 +136,9 @@ export function ClassBody(node, context) {
 		}
 	}
 
-	context.next({ ...context.state, state_fields });
+	try {
+		context.next({ ...context.state, state_fields, private_names });
+	} finally {
+		for (const name of introduced) private_names.delete(name);
+	}
 }
