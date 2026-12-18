@@ -7,7 +7,7 @@
 <output>
 	<svelte:boundary>
 		{#if data}
-			{@const id = data.id}
+			{const id = $derived(data.id)}
 			<p>{$state.eager(id)}</p>
 		{/if}
 		{#snippet failed(error)}

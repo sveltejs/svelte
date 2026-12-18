@@ -2,7 +2,7 @@
 import '../helpers.js'; // for the matchMedia polyfill
 import { describe, it, assert } from 'vitest';
 import { get } from 'svelte/store';
-import { spring, tweened, Spring, Tween } from 'svelte/motion';
+import { spring, tweened, Spring, Tween, type TweenOptions } from 'svelte/motion';
 import { raf as svelte_raf } from 'svelte/internal/client';
 import { raf } from '../animation-helpers.js';
 
@@ -150,6 +150,68 @@ describe('motion', () => {
 			run_frame(30);
 			assert.equal(size.current, 300);
 		});
+
+		it('stops an animation running behind a delayed one when a retargeted one throws', () => {
+			const run_frame = use_manual_frames();
+			const size = new Tween(0, { duration: 1000 });
+
+			size.set(100);
+			size.set(150, { delay: 500 });
+			size.set(200, {
+				interpolate: () => {
+					throw new Error('interpolate failed');
+				}
+			});
+			assert.throws(() => run_frame(10), 'interpolate failed');
+
+			size.set(300, { duration: 0 });
+			run_frame(20);
+			run_frame(2000);
+			assert.equal(size.current, 300);
+		});
+
+		it.each([null, undefined])('sets immediately from %s by default', (initial) => {
+			raf.reset();
+			const size = new Tween<number | null | undefined>(initial);
+
+			size.set(10);
+			assert.equal(size.current, 10);
+
+			raf.tick(1);
+			assert.equal(size.current, 10);
+		});
+
+		it('cancels all pending custom tweens when setting immediately from null', () => {
+			raf.reset();
+			const size = new Tween<number | null>(null);
+			const options: TweenOptions<number | null> = {
+				interpolate: (_, b) => () => b
+			};
+
+			size.set(10, options);
+			size.set(20, options);
+			size.set(30);
+			assert.equal(size.current, 30);
+
+			raf.tick(1);
+			assert.equal(size.current, 30);
+		});
+
+		it.each(['constructor', 'set'])(
+			'interpolates from null with a custom interpolator passed to %s',
+			(method) => {
+				raf.reset();
+				const options: TweenOptions<number | null> = {
+					duration: 100,
+					interpolate: (a, b) => (t) => (a ?? 0) * (1 - t) + (b ?? 0) * t
+				};
+				const size = new Tween<number | null>(null, method === 'constructor' ? options : undefined);
+
+				size.set(100, method === 'set' ? options : undefined);
+				raf.tick(50);
+				assert.equal(size.current, 50);
+			}
+		);
 	});
 
 	it('tweened stops the previous animation when a retargeted one throws', () => {
@@ -168,6 +230,25 @@ describe('motion', () => {
 
 		size.set(300, { duration: 0 });
 		run_frame(30);
+		assert.equal(get(size), 300);
+	});
+
+	it('tweened stops an animation running behind a delayed one when a retargeted one throws', () => {
+		const run_frame = use_manual_frames();
+		const size = tweened(0, { duration: 1000 });
+
+		size.set(100);
+		size.set(150, { delay: 500 });
+		size.set(200, {
+			interpolate: () => {
+				throw new Error('interpolate failed');
+			}
+		});
+		assert.throws(() => run_frame(10), 'interpolate failed');
+
+		size.set(300, { duration: 0 });
+		run_frame(20);
+		run_frame(2000);
 		assert.equal(get(size), 300);
 	});
 

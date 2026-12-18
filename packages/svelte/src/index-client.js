@@ -26,7 +26,7 @@ if (DEV) {
 						return value;
 					}
 
-					e.rune_outside_svelte(rune);
+					e.rune_outside_svelte({ rune });
 				},
 				set: (v) => {
 					value = v;
@@ -90,7 +90,7 @@ export function getAbortSignal() {
  */
 export function onMount(fn) {
 	if (component_context === null) {
-		e.lifecycle_outside_component('onMount');
+		e.lifecycle_outside_component({ name: 'onMount' });
 	}
 
 	if (legacy_mode_flag && component_context.l !== null) {
@@ -114,7 +114,7 @@ export function onMount(fn) {
  */
 export function onDestroy(fn) {
 	if (component_context === null) {
-		e.lifecycle_outside_component('onDestroy');
+		e.lifecycle_outside_component({ name: 'onDestroy' });
 	}
 
 	onMount(() => () => untrack(fn));
@@ -157,7 +157,7 @@ function create_custom_event(type, detail, { bubbles = false, cancelable = false
 export function createEventDispatcher() {
 	const active_component_context = component_context;
 	if (active_component_context === null) {
-		e.lifecycle_outside_component('createEventDispatcher');
+		e.lifecycle_outside_component({ name: 'createEventDispatcher' });
 	}
 
 	/**
@@ -199,11 +199,11 @@ export function createEventDispatcher() {
  */
 export function beforeUpdate(fn) {
 	if (component_context === null) {
-		e.lifecycle_outside_component('beforeUpdate');
+		e.lifecycle_outside_component({ name: 'beforeUpdate' });
 	}
 
 	if (component_context.l === null) {
-		e.lifecycle_legacy_only('beforeUpdate');
+		e.lifecycle_legacy_only({ name: 'beforeUpdate' });
 	}
 
 	init_update_callbacks(component_context).b.push(fn);
@@ -222,14 +222,41 @@ export function beforeUpdate(fn) {
  */
 export function afterUpdate(fn) {
 	if (component_context === null) {
-		e.lifecycle_outside_component('afterUpdate');
+		e.lifecycle_outside_component({ name: 'afterUpdate' });
 	}
 
 	if (component_context.l === null) {
-		e.lifecycle_legacy_only('afterUpdate');
+		e.lifecycle_legacy_only({ name: 'afterUpdate' });
 	}
 
 	init_update_callbacks(component_context).a.push(fn);
+}
+
+/**
+ * `onAnimationFrame` calls `fn` with the timestamp of each animation frame until the enclosing effect
+ * re-runs or is destroyed. It must be called inside an effect (e.g. during component initialisation).
+ *
+ * The callback does not run during [server-side rendering](https://svelte.dev/docs/svelte/svelte-server#render)
+ * or in environments without `requestAnimationFrame` and `cancelAnimationFrame`.
+ *
+ * @param {(t: number) => void} fn
+ * @returns {void}
+ */
+export function onAnimationFrame(fn) {
+	user_effect(() => {
+		if (typeof requestAnimationFrame !== 'function' || typeof cancelAnimationFrame !== 'function') {
+			return;
+		}
+
+		let frame = requestAnimationFrame(function next(t) {
+			frame = requestAnimationFrame(next);
+			fn(t);
+		});
+
+		return () => {
+			cancelAnimationFrame(frame);
+		};
+	});
 }
 
 /**
