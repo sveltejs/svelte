@@ -40,9 +40,21 @@ jobs:
         with:
           node-version: ${{ matrix.node-version }}
       - run: pnpm playwright install chromium
-      - run: pnpm test
+      - name: Run tests
+        id: suite
+        run: >-
+          pnpm test --reporter=./vitest-reporter.js
+          --reporter=json --outputFile.json=vitest-results.json
         env:
           CI: true
+      - name: Show failed cases on ${{ matrix.os }} with Node ${{ matrix.node-version }}
+        if: ${{ !cancelled() && steps.suite.outcome == 'failure' && hashFiles('vitest-results.json') != '' }}
+        continue-on-error: true
+        uses: Mattbusel/throng/actions/test-summary@5fc62f88f474d9072680c1f35a4ecf9566f3611a
+        with:
+          report: vitest-results.json
+          comment: 'false'
+          token: ''
   TestNoAsync:
     permissions: {}
     runs-on: ubuntu-latest
