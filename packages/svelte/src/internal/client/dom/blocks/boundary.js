@@ -120,6 +120,9 @@ export class Boundary {
 	/** @type {Effect | null} */
 	#failed_effect = null;
 
+	/** How often the boundary has failed, so that `reset` can tell if it failed again meanwhile */
+	#failures = 0;
+
 	/** @type {DocumentFragment | null} */
 	#offscreen_fragment = null;
 
@@ -274,9 +277,14 @@ export class Boundary {
 			}
 
 			if (this.#failed_effect !== null) {
+				var failures = this.#failures;
+
 				pause_effect(this.#failed_effect, () => {
 					this.#failed_effect = null;
 				});
+
+				// the outro of the failed snippet can throw, which makes the boundary fail again
+				if (this.#failures !== failures) return;
 			}
 
 			this.#run(() => {
@@ -505,6 +513,8 @@ export class Boundary {
 		// Only reachable from `error()` after the check above, so unreachable without `boundaries_used`.
 		// This guard exists so that bundlers can drop the body (rollup can't remove unused class members)
 		if (!boundaries_used) return;
+
+		this.#failures += 1;
 
 		if (async_mode_flag && this.is_pending) {
 			this.is_pending = false;

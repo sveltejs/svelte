@@ -190,6 +190,10 @@ export function animation(element, get_fn, get_params) {
 				style.height = original_styles.height;
 				style.transform = original_styles.transform;
 			}
+		},
+		stop() {
+			animation?.abort();
+			animation = undefined;
 		}
 	};
 

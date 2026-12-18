@@ -147,6 +147,8 @@ export interface AnimationManager {
 	set_transform: () => void;
 	/** Unfix the element position if the outro is aborted */
 	unfix: () => void;
+	/** Called inside `destroy_effect` */
+	stop: () => void;
 }
 
 export interface Animation {

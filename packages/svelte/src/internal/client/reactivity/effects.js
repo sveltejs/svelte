@@ -574,6 +574,8 @@ export function destroy_effect(effect, remove_dom = true) {
 			}
 		}
 
+		effect.nodes?.a?.stop();
+
 		execute_effect_teardown(effect);
 	} finally {
 		// nothing below interacts with the renderer
