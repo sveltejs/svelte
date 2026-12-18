@@ -9,7 +9,6 @@ import { set, state } from '../internal/client/reactivity/sources.js';
 import { tag } from '../internal/client/dev/tracing.js';
 import { get, render_effect } from 'svelte/internal/client';
 import { custom_renderers_flag } from '../internal/flags/index.js';
-import { noop } from '../internal/shared/utils.js';
 import { BROWSER, DEV } from 'esm-env';
 
 /**
@@ -104,7 +103,7 @@ function abort_previous(tasks, task) {
  */
 export function tweened(value, defaults = {}) {
 	const store = writable(value);
-	/** @type {Set<Task & { delay?: number }>} */
+	/** @type {Set<Task>} */
 	const tasks = new Set();
 	let target_value = value;
 	/**
@@ -112,15 +111,6 @@ export function tweened(value, defaults = {}) {
 	 * @param {TweenOptions<T>} [opts]
 	 */
 	function set(new_value, opts) {
-		target_value = new_value;
-
-		if (value == null) {
-			abort_previous(tasks);
-			store.set((value = new_value));
-			return Promise.resolve();
-		}
-
-		let started = false;
 		let {
 			delay = 0,
 			duration = 400,
@@ -128,37 +118,21 @@ export function tweened(value, defaults = {}) {
 			interpolate = get_interpolator
 		} = { ...defaults, ...opts };
 
-		if (duration === 0 && delay <= 0) {
+		// SSR has no animation frames, so only apply zero-duration updates, ignoring delay.
+		if (!BROWSER && !custom_renderers_flag) {
+			if (duration !== 0) return Promise.resolve();
+			delay = 0;
+		}
+
+		target_value = new_value;
+
+		if (value == null || (duration === 0 && delay <= 0)) {
 			abort_previous(tasks);
 			store.set((value = new_value));
 			return Promise.resolve();
 		}
 
-		if (duration === 0 && !BROWSER && !custom_renderers_flag) {
-			// SSR has no frames. Keep earlier snaps that would finish before this one,
-			// but cancel any later snaps or unfinished animations.
-			for (const previous of tasks) {
-				if (previous.delay !== undefined && previous.delay <= delay) continue;
-				previous.abort();
-				tasks.delete(previous);
-			}
-
-			// Preserve the initial value for synchronous renders, but apply the
-			// update before an awaited set resumes.
-			/** @type {Task & { delay: number }} */
-			const task = {
-				delay,
-				abort: noop,
-				promise: Promise.resolve().then(() => {
-					// Like an aborted frame task, an interrupted set never resolves.
-					if (!tasks.delete(task)) return new Promise(noop);
-					store.set((value = new_value));
-				})
-			};
-			tasks.add(task);
-			return task.promise;
-		}
-
+		let started = false;
 		const start = raf.now() + delay;
 
 		/** @type {(t: number) => T} */
