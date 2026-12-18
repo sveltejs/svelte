@@ -5,7 +5,7 @@ import * as b from '#compiler/builders';
 import { build_assignment_value } from '../../../../utils/ast.js';
 import { get_state_field } from '../../../nodes.js';
 import { get_rune } from '../../../scope.js';
-import { visit_assignment_expression } from '../../shared/assignments.js';
+import { assign_state_field, visit_assignment_expression } from '../../shared/assignments.js';
 
 /**
  * @param {AssignmentExpression} node
@@ -36,16 +36,10 @@ function build_assignment(operator, left, right, context) {
 			const rune = get_rune(right, context.state.scope);
 
 			if (rune) {
-				const key =
-					left.property.type === 'PrivateIdentifier' || rune === '$state' || rune === '$state.raw'
-						? left.property
-						: field.key;
-
-				return b.assignment(
-					operator,
-					b.member(b.this, key, key.type === 'Literal'),
-					/** @type {Expression} */ (context.visit(right))
-				);
+				const value = /** @type {Expression} */ (context.visit(right));
+				return rune === '$state' || rune === '$state.raw'
+					? b.assignment(operator, left, value)
+					: assign_state_field(left, field.key, value, context);
 			}
 		} else if (
 			field &&

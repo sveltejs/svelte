@@ -20,6 +20,7 @@ import type { ExpressionMetadata } from './nodes.js';
 export interface StateFields {
 	public: Map<string | PropertyDefinition, StateField>;
 	private: Map<string, StateField>;
+	has_computed_declaration: boolean;
 }
 
 export interface Js {

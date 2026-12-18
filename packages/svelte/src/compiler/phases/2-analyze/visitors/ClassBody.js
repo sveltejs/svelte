@@ -31,7 +31,7 @@ export function ClassBody(node, context) {
 	}
 
 	/** @type {StateFields} */
-	const state_fields = { public: new Map(), private: new Map() };
+	const state_fields = { public: new Map(), private: new Map(), has_computed_declaration: false };
 	context.state.analysis.classes.set(node, state_fields);
 
 	/** @type {Map<string, string>} */
@@ -91,6 +91,7 @@ export function ClassBody(node, context) {
 		if (child.type === 'StaticBlock') continue;
 		if (child.type === 'PropertyDefinition') {
 			if (child.static) continue;
+			if (child.computed && !child.value) state_fields.has_computed_declaration = true;
 			handle(child, child.key, child.value);
 		} else if (child.kind === 'constructor') {
 			constructor = child;
@@ -128,30 +129,6 @@ export function ClassBody(node, context) {
 			if (left.computed && left.property.type !== 'Literal') continue;
 
 			handle(statement.expression, left.property, right);
-		}
-
-		// An empty [key] declaration must not shadow a constructor-generated accessor.
-		for (const field of node.body) {
-			if (field.type !== 'PropertyDefinition' || field.static || !field.computed || field.value) {
-				continue;
-			}
-			let key = field.key;
-			if (key.type === 'Identifier') {
-				const binding = context.state.scope.get(key.name);
-				if (
-					binding?.declaration_kind !== 'const' ||
-					binding.kind !== 'normal' ||
-					binding.initial?.type !== 'Literal' ||
-					(binding.scope === context.state.scope &&
-						/** @type {number} */ (binding.node.start) > /** @type {number} */ (field.start))
-				) {
-					continue;
-				}
-				key = binding.initial;
-			}
-			if (key.type !== 'Literal' || 'regex' in key) continue;
-			const state = state_fields.public.get(String(key.value));
-			if (state?.node.type === 'AssignmentExpression') state_fields.public.set(field, state);
 		}
 	}
 

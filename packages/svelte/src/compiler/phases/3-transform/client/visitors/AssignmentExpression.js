@@ -11,7 +11,7 @@ import {
 import { dev, locate_node } from '../../../../state.js';
 import { build_getter } from '../utils.js';
 import { should_proxy, get_rune } from '../../../scope.js';
-import { visit_assignment_expression } from '../../shared/assignments.js';
+import { assign_state_field, visit_assignment_expression } from '../../shared/assignments.js';
 import { validate_mutation } from './shared/utils.js';
 import { get_name, get_state_field } from '../../../nodes.js';
 
@@ -72,7 +72,7 @@ function build_assignment(operator, left, right, context) {
 						);
 					}
 
-					return b.assignment(operator, b.member(b.this, field.key), value);
+					return assign_state_field(left, field.key, value, context);
 				}
 			}
 
