@@ -34,5 +34,11 @@
 			"column": 8,
 			"line": 12
 		}
+	},
+	{
+		"code": "action_deprecated",
+		"message": "Actions (`use:`) are deprecated. Use attachments (`{@attach ...}`) instead",
+		"start": { "line": 13, "column": 5 },
+		"end": { "line": 13, "column": 17 }
 	}
 ]

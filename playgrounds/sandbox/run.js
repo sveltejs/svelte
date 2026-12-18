@@ -134,7 +134,7 @@ for (const generate of /** @type {const} */ (['client', 'server'])) {
 
 		if (compiled) {
 			for (const warning of compiled.warnings) {
-				console.warn(warning.code);
+				console.warn(warning.message);
 				console.warn(warning.frame);
 			}
 

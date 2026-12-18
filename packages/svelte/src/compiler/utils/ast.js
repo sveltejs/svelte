@@ -608,6 +608,42 @@ export function build_assignment_value(operator, left, right) {
 }
 
 /**
+ * Returns `true` if `node` is statically guaranteed to evaluate to a primitive value
+ * (so coercing operators cannot invoke `valueOf`, `toString`, or `Symbol.toPrimitive`).
+ * @param {AST.SvelteNode} node
+ * @returns {boolean}
+ */
+export function is_primitive(node) {
+	switch (node.type) {
+		case 'Literal':
+			return !('regex' in node);
+
+		case 'UnaryExpression':
+		case 'BinaryExpression':
+		case 'TemplateLiteral':
+		case 'UpdateExpression':
+			return true;
+
+		case 'AwaitExpression':
+			return is_primitive(node.argument);
+
+		case 'ConditionalExpression':
+			return is_primitive(node.consequent) && is_primitive(node.alternate);
+
+		case 'LogicalExpression':
+			return is_primitive(node.left) && is_primitive(node.right);
+
+		case 'SequenceExpression': {
+			const last = node.expressions.at(-1);
+			return last !== undefined && is_primitive(last);
+		}
+
+		default:
+			return false;
+	}
+}
+
+/**
  * @param {ESTree.Node} node
  */
 export function has_await_expression(node) {
@@ -618,6 +654,14 @@ export function has_await_expression(node) {
 			has_await = true;
 			context.stop();
 		},
+		ForOfStatement(node, context) {
+			if (node.await) {
+				has_await = true;
+				context.stop();
+			} else {
+				context.next();
+			}
+		},
 		// don't traverse into these
 		FunctionDeclaration() {},
 		FunctionExpression() {},
@@ -625,12 +669,4 @@ export function has_await_expression(node) {
 	});
 
 	return has_await;
-}
-
-/**
- * Turns `await ...` to `(await $.save(...))()`
- * @param {ESTree.Expression} expression
- */
-export function save(expression) {
-	return b.call(b.await(b.call('$.save', expression)));
 }

@@ -2,7 +2,7 @@
 import '../helpers.js'; // for the matchMedia polyfill
 import { describe, it, assert } from 'vitest';
 import { get } from 'svelte/store';
-import { spring, tweened, Tween } from 'svelte/motion';
+import { spring, tweened, Spring, Tween, type TweenOptions } from 'svelte/motion';
 import { raf } from '../animation-helpers.js';
 
 describe('motion', () => {
@@ -12,6 +12,48 @@ describe('motion', () => {
 
 			size.set(100);
 			assert.equal(get(size), 100);
+		});
+
+		it.each([false, true])('reaches the target after a hard set with soft=%s', async (soft) => {
+			raf.reset();
+			const size = spring(0);
+
+			size.set(100);
+			raf.tick(16);
+			assert.isAbove(get(size), 0);
+			assert.isBelow(get(size), 100);
+
+			await size.set(10, { hard: true });
+			assert.equal(get(size), 10);
+
+			const completed_value = size.set(20, { soft }).then(() => get(size));
+
+			for (let time = 32; time <= 10000; time += 16) {
+				raf.tick(time);
+				await Promise.resolve();
+			}
+
+			assert.deepEqual(
+				{ value: get(size), completed_value: await completed_value },
+				{ value: 20, completed_value: 20 }
+			);
+		});
+	});
+
+	describe('Spring', () => {
+		it('preserves momentum when set while moving', () => {
+			raf.reset();
+			const size = new Spring(0);
+
+			size.set(100);
+			raf.tick(16);
+			raf.tick(32);
+			raf.tick(48);
+			const current = size.current;
+
+			size.set(-100, { preserveMomentum: 1000 });
+			raf.tick(64);
+			assert.isAbove(size.current, current);
 		});
 	});
 
@@ -52,6 +94,23 @@ describe('motion', () => {
 	});
 
 	describe('Tween', () => {
+		it.each([
+			{ from: [40, 80], to: [40, 80, 60], halfway: [40, 80, 60] },
+			{ from: { x: 0 }, to: { x: 10, y: 20 }, halfway: { x: 5, y: 20 } },
+			{ from: [null], to: [10], halfway: [10] }
+		])('snaps missing values when tweening from $from to $to', async ({ from, to, halfway }) => {
+			raf.reset();
+			const tween = new Tween(from, { duration: 100 });
+			const done = tween.set(to);
+
+			raf.tick(50);
+			assert.deepEqual(tween.current, halfway);
+
+			raf.tick(101);
+			await done;
+			assert.deepEqual(tween.current, to);
+		});
+
 		it('sets immediately when duration is 0', () => {
 			const size = new Tween(0);
 
@@ -68,6 +127,49 @@ describe('motion', () => {
 			raf.tick(1);
 			assert.equal(boolean.current, true);
 		});
+
+		it.each([null, undefined])('sets immediately from %s by default', (initial) => {
+			raf.reset();
+			const size = new Tween<number | null | undefined>(initial);
+
+			size.set(10);
+			assert.equal(size.current, 10);
+
+			raf.tick(1);
+			assert.equal(size.current, 10);
+		});
+
+		it('cancels all pending custom tweens when setting immediately from null', () => {
+			raf.reset();
+			const size = new Tween<number | null>(null);
+			const options: TweenOptions<number | null> = {
+				interpolate: (_, b) => () => b
+			};
+
+			size.set(10, options);
+			size.set(20, options);
+			size.set(30);
+			assert.equal(size.current, 30);
+
+			raf.tick(1);
+			assert.equal(size.current, 30);
+		});
+
+		it.each(['constructor', 'set'])(
+			'interpolates from null with a custom interpolator passed to %s',
+			(method) => {
+				raf.reset();
+				const options: TweenOptions<number | null> = {
+					duration: 100,
+					interpolate: (a, b) => (t) => (a ?? 0) * (1 - t) + (b ?? 0) * t
+				};
+				const size = new Tween<number | null>(null, method === 'constructor' ? options : undefined);
+
+				size.set(100, method === 'set' ? options : undefined);
+				raf.tick(50);
+				assert.equal(size.current, 50);
+			}
+		);
 	});
 
 	it('updates correctly when initialized with a `null`-ish value', () => {

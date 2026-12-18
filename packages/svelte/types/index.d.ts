@@ -37,9 +37,8 @@ declare module 'svelte' {
 			: {});
 
 	/**
-	 * This was the base class for Svelte components in Svelte 4. Svelte 5+ components
-	 * are completely different under the hood. For typing, use `Component` instead.
-	 * To instantiate components, use `mount` instead.
+	 * @deprecated This was the base class for Svelte components in Svelte 4. Use `Component` for typing
+	 * and `mount` or `hydrate` to instantiate components.
 	 * See [migration guide](https://svelte.dev/docs/svelte/v5-migration-guide#Components-are-no-longer-classes) for more info.
 	 */
 	export class SvelteComponent<
@@ -119,29 +118,34 @@ declare module 'svelte' {
 	/**
 	 * Can be used to create strongly typed Svelte components.
 	 *
-	 * #### Example:
+	 * ### Example:
 	 *
-	 * You have component library on npm called `component-library`, from which
+	 * You have a component library on npm called `component-library`, from which
 	 * you export a component called `MyComponent`. For Svelte+TypeScript users,
 	 * you want to provide typings. Therefore you create a `index.d.ts`:
+	 *
 	 * ```ts
 	 * import type { Component } from 'svelte';
 	 * export declare const MyComponent: Component<{ foo: string }> {}
 	 * ```
+	 *
 	 * Typing this makes it possible for IDEs like VS Code with the Svelte extension
 	 * to provide intellisense and to use the component like this in a Svelte file
 	 * with TypeScript:
+	 *
 	 * ```svelte
 	 * <script lang="ts">
 	 * 	import { MyComponent } from "component-library";
 	 * </script>
+	 *
 	 * <MyComponent foo={'bar'} />
 	 * ```
 	 */
 	export interface Component<
 		Props extends Record<string, any> = {},
 		Exports extends Record<string, any> = {},
-		Bindings extends keyof Props | '' = string
+		// Deliberately not keyof Props because it could produce giant unions and then TS throws, see https://github.com/sveltejs/language-tools/pull/3267 for more info
+		Bindings extends PropertyKey = string
 	> {
 		/**
 		 * @param internal An internal object used by Svelte. Do not use or modify.
@@ -299,6 +303,7 @@ declare module 'svelte' {
 		cancelable?: boolean;
 	}
 
+	/** @deprecated Use callback props or `$host()` instead. */
 	export interface EventDispatcher<EventMap extends Record<string, any>> {
 		// Implementation notes:
 		// - undefined extends X instead of X extends undefined makes this work better with both strict and nonstrict mode
@@ -315,7 +320,35 @@ declare module 'svelte' {
 	/**
 	 * Defines the options accepted by the `mount()` function.
 	 */
-	export type MountOptions<Props extends Record<string, any> = Record<string, any>> = {
+	type MountRenderer = {
+		createFragment(): object;
+		createElement(name: string): object;
+		createText(data: string): object;
+		createComment(data: string): object;
+	};
+
+	type MountRendererTarget<Renderer> = Renderer extends {
+		createFragment(): infer TFragment;
+		createElement(name: string): infer TElement;
+	}
+		? TFragment | TElement
+		: never;
+
+	type MountRendererAnchor<Renderer> = Renderer extends {
+		createElement(name: string): infer TElement;
+		createText(data: string): infer TTextNode;
+		createComment(data: string): infer TComment;
+	}
+		? TElement | TTextNode | TComment
+		: never;
+
+	/**
+	 * Options for `mount()`.
+	 *
+	 * When mounting into the DOM, `target` is a `Document`, `Element`, or `ShadowRoot`.
+	 * Pass an optional `anchor` node inside `target` to mount immediately before it.
+	 */
+	type MountDOMOptions = {
 		/**
 		 * Target element where the component will be mounted.
 		 */
@@ -324,6 +357,27 @@ declare module 'svelte' {
 		 * Optional node inside `target`. When specified, it is used to render the component immediately before it.
 		 */
 		anchor?: Node;
+		/** Custom renderer to use instead of the DOM. */
+		renderer?: undefined;
+	};
+
+	// Implementation note: `Renderer extends undefined` needs to be checked first, because without
+	// `strictNullChecks`, `undefined` is assignable to everything (and would therefore extend `MountRenderer`)
+	export type MountOptions<
+		Props extends Record<string, any> = Record<string, any>,
+		Renderer = undefined
+	> = (Renderer extends undefined
+		? MountDOMOptions
+		: Renderer extends MountRenderer
+			? {
+					/** Custom renderer to use instead of the DOM. */
+					renderer: Renderer;
+					/** Target node where the component will be mounted. */
+					target: MountRendererTarget<Renderer>;
+					/** Optional node inside `target`. When specified, it is used to render the component immediately before it. */
+					anchor?: MountRendererAnchor<Renderer>;
+				}
+			: MountDOMOptions) & {
 		/**
 		 * Allows the specification of events.
 		 * @deprecated Use callback props instead.
@@ -344,18 +398,18 @@ declare module 'svelte' {
 		 */
 		transformError?: (error: unknown) => unknown | Promise<unknown>;
 	} & ({} extends Props
-		? {
-				/**
-				 * Component properties.
-				 */
-				props?: Props;
-			}
-		: {
-				/**
-				 * Component properties.
-				 */
-				props: Props;
-			});
+			? {
+					/**
+					 * Component properties.
+					 */
+					props?: Props;
+				}
+			: {
+					/**
+					 * Component properties.
+					 */
+					props: Props;
+				});
 
 	/**
 	 * Represents work that is happening off-screen, such as data being preloaded
@@ -375,7 +429,7 @@ declare module 'svelte' {
 	/**
 	 * Returns an [`AbortSignal`](https://developer.mozilla.org/en-US/docs/Web/API/AbortSignal) that aborts when the current [derived](https://svelte.dev/docs/svelte/$derived) or [effect](https://svelte.dev/docs/svelte/$effect) re-runs or is destroyed.
 	 *
-	 * Must be called while a derived or effect is running.
+	 * Must be called while a derived or effect is running, before anything is awaited.
 	 *
 	 * ```svelte
 	 * <script>
@@ -458,6 +512,15 @@ declare module 'svelte' {
 	 * @deprecated Use [`$effect`](https://svelte.dev/docs/svelte/$effect) instead
 	 * */
 	export function afterUpdate(fn: () => void): void;
+	/**
+	 * `onAnimationFrame` calls `fn` with the timestamp of each animation frame until the enclosing effect
+	 * re-runs or is destroyed. It must be called inside an effect (e.g. during component initialisation).
+	 *
+	 * The callback does not run during [server-side rendering](https://svelte.dev/docs/svelte/svelte-server#render)
+	 * or in environments without `requestAnimationFrame` and `cancelAnimationFrame`.
+	 *
+	 * */
+	export function onAnimationFrame(fn: (t: number) => void): void;
 	export function hydratable<T>(key: string, fn: () => T): T;
 	/**
 	 * Create a snippet programmatically
@@ -471,6 +534,7 @@ declare module 'svelte' {
 	/**
 	 * Synchronously flush any pending updates.
 	 * Returns void if no callback is provided, otherwise returns the result of calling the callback.
+	 * During guarded runtime phases, the callback runs without draining pending work.
 	 * */
 	export function flushSync<T = void>(fn?: (() => T) | undefined): T;
 	/**
@@ -539,28 +603,20 @@ declare module 'svelte' {
 	 * Transitions will play during the initial render unless the `intro` option is set to `false`.
 	 *
 	 * */
-	export function mount<Props extends Record<string, any>, Exports extends Record<string, any>>(component: ComponentType<SvelteComponent<Props>> | Component<Props, Exports, any>, options: MountOptions<Props>): Exports;
+	export function mount<Props extends Record<string, any>, Exports extends Record<string, any>, Renderer = undefined>(component: ComponentType<SvelteComponent<Props>> | Component<Props, Exports, any>, options: MountOptions<Props, Renderer>): Exports;
 	/**
-	 * Hydrates a component on the given target and returns the exports and potentially the props (if compiled with `accessors: true`) of the component
+	 * Hydrates a component on the given target and returns the exports and potentially the props (if compiled with `accessors: true`) of the component.
+	 * Transitions will not play during hydration unless the `intro` option is set to `true`.
 	 *
 	 * */
-	export function hydrate<Props extends Record<string, any>, Exports extends Record<string, any>>(component: ComponentType<SvelteComponent<Props>> | Component<Props, Exports, any>, options: {} extends Props ? {
-		target: Document | Element | ShadowRoot;
+	export function hydrate<Props extends Record<string, any>, Exports extends Record<string, any>, Renderer = undefined>(component: ComponentType<SvelteComponent<Props>> | Component<Props, Exports, any>, options: Pick<MountOptions, "target" | "events" | "context" | "transformError"> & {
+		intro?: boolean;
+		recover?: boolean;
+	} & ({} extends Props ? {
 		props?: Props;
-		events?: Record<string, (e: any) => any>;
-		context?: Map<any, any>;
-		intro?: boolean;
-		recover?: boolean;
-		transformError?: (error: unknown) => unknown;
 	} : {
-		target: Document | Element | ShadowRoot;
 		props: Props;
-		events?: Record<string, (e: any) => any>;
-		context?: Map<any, any>;
-		intro?: boolean;
-		recover?: boolean;
-		transformError?: (error: unknown) => unknown;
-	}): Exports;
+	})): Exports;
 	/**
 	 * Unmounts a component that was previously mounted using `mount` or `hydrate`.
 	 *
@@ -580,7 +636,7 @@ declare module 'svelte' {
 	 * */
 	export function unmount(component: Record<string, any>, options?: {
 		outro?: boolean;
-	} | undefined): Promise<void>;
+	}): Promise<void>;
 	/**
 	 * Returns a promise that resolves once any pending state changes have been applied.
 	 * */
@@ -638,6 +694,8 @@ declare module 'svelte/action' {
 	 * 	};
 	 * }
 	 * ```
+	 *
+	 * @deprecated Use [attachments](https://svelte.dev/docs/svelte/@attach) instead. They can return a cleanup function directly.
 	 */
 	export interface ActionReturn<
 		Parameter = undefined,
@@ -667,6 +725,8 @@ declare module 'svelte/action' {
 	 *
 	 * You can return an object with methods `update` and `destroy` from the function and type which additional attributes and events it has.
 	 * See interface `ActionReturn` for more details.
+	 *
+	 * @deprecated Use `Attachment` from `svelte/attachments` instead. See [attachments](https://svelte.dev/docs/svelte/@attach).
 	 */
 	export interface Action<
 		Element = HTMLElement,
@@ -805,6 +865,8 @@ declare module 'svelte/attachments' {
 	 * 	};
 	 * }
 	 * ```
+	 *
+	 * @deprecated Use [attachments](https://svelte.dev/docs/svelte/@attach) instead. They can return a cleanup function directly.
 	 */
 	interface ActionReturn<
 		Parameter = undefined,
@@ -834,6 +896,8 @@ declare module 'svelte/attachments' {
 	 *
 	 * You can return an object with methods `update` and `destroy` from the function and type which additional attributes and events it has.
 	 * See interface `ActionReturn` for more details.
+	 *
+	 * @deprecated Use `Attachment` from `svelte/attachments` instead. See [attachments](https://svelte.dev/docs/svelte/@attach).
 	 */
 	interface Action<
 		Element = HTMLElement,
@@ -859,10 +923,21 @@ declare module 'svelte/compiler' {
 	import type { Location } from 'locate-character';
 	import type { default as ts } from 'esrap/languages/ts';
 	/**
-	 * `compile` converts your `.svelte` source code into a JavaScript module that exports a component
+	 * `compile` converts your `.svelte` source code into a JavaScript module that exports a component.
 	 *
-	 * @param source The component source code
-	 * @param options The compiler options
+	 * */
+	export function compile(source: string, options: CompileOptions & {
+		modernAst?: true;
+	}): CompileResult;
+	/**
+	 * @deprecated Use `modernAst: true` to get the modern AST instead of the legacy AST.
+	 * */
+	export function compile(source: string, options: CompileOptions & {
+		modernAst: false;
+	}): CompileResult;
+	/**
+	 * `compile` converts your `.svelte` source code into a JavaScript module that exports a component.
+	 *
 	 * */
 	export function compile(source: string, options: CompileOptions): CompileResult;
 	/**
@@ -872,29 +947,26 @@ declare module 'svelte/compiler' {
 	 * */
 	export function compileModule(source: string, options: ModuleCompileOptions): CompileResult;
 	/**
-	 * The parse function parses a component, returning only its abstract syntax tree.
-	 *
-	 * The `modern` option (`false` by default in Svelte 5) makes the parser return a modern AST instead of the legacy AST.
-	 * `modern` will become `true` by default in Svelte 6, and the option will be removed in Svelte 7.
+	 * Parses a component and returns its abstract syntax tree.
 	 *
 	 * */
-	export function parse(source: string, options: {
-		filename?: string;
+	export function parse(source: string, options: ParseOptions & {
 		modern: true;
-		loose?: boolean;
 	}): AST.Root;
 	/**
-	 * The parse function parses a component, returning only its abstract syntax tree.
+	 * @deprecated Use `modern: true` to get the modern AST instead of the legacy AST.
+	 * */
+	export function parse(source: string, options: ParseOptions & {
+		modern: false;
+	}): Record<string, any>;
+	/**
+	 * Parses a component and returns its abstract syntax tree.
 	 *
-	 * The `modern` option (`false` by default in Svelte 5) makes the parser return a modern AST instead of the legacy AST.
-	 * `modern` will become `true` by default in Svelte 6, and the option will be removed in Svelte 7.
+	 * Pass `modern: true` to get the modern AST instead of the deprecated legacy AST.
+	 * `modern` will default to `true` in Svelte 6 and the option will be removed in Svelte 7.
 	 *
 	 * */
-	export function parse(source: string, options?: {
-		filename?: string;
-		modern?: false;
-		loose?: boolean;
-	} | undefined): Record<string, any>;
+	export function parse(source: string, options?: ParseOptions | undefined): Record<string, any>;
 	/**
 	 * The parseCss function parses a CSS stylesheet, returning its abstract syntax tree.
 	 *
@@ -1024,6 +1096,23 @@ declare module 'svelte/compiler' {
 		hash: (input: string) => string;
 	}) => string;
 
+	export interface ParseOptions {
+		/** @deprecated This option is unused and will be removed in Svelte 6. */
+		filename?: string;
+		/**
+		 * Try to return an AST even if the input will not successfully compile.
+		 * @since 5.13.0
+		 */
+		loose?: boolean;
+		/**
+		 * If `true`, returns the modern version of the AST. The legacy AST (`false`) is deprecated.
+		 * Will become `true` by default in Svelte 6, and the option will be removed in Svelte 7.
+		 *
+		 * @default false
+		 */
+		modern?: boolean;
+	}
+
 	export interface CompileOptions extends ModuleCompileOptions {
 		/**
 		 * Sets the name of the resulting JavaScript class (though the compiler will rename it if it would otherwise conflict with other variables in scope).
@@ -1065,6 +1154,8 @@ declare module 'svelte/compiler' {
 		 * This is always `'injected'` when compiling with `customElement` mode.
 		 *
 		 * You can also pass a function that receives `{ filename }` and returns either `'injected'` or `'external'`.
+		 *
+		 * @default 'external'
 		 */
 		css?: 'injected' | 'external' | ((options: { filename: string }) => 'injected' | 'external');
 		/**
@@ -1108,7 +1199,7 @@ declare module 'svelte/compiler' {
 		 */
 		runes?: boolean | undefined | ((options: { filename: string }) => boolean | undefined);
 		/**
-		 *  If `true`, exposes the Svelte major version in the browser by adding it to a `Set` stored in the global `window.__svelte.v`.
+		 *  If `true`, exposes the Svelte major version in the browser by adding it to a `Set` stored in the global `globalThis.__svelte.v`.
 		 *
 		 * @default true
 		 */
@@ -1118,9 +1209,10 @@ declare module 'svelte/compiler' {
 		 */
 		compatibility?: {
 			/**
-			 * Applies a transformation so that the default export of Svelte files can still be instantiated the same way as in Svelte 4 —
-			 * as a class when compiling for the browser (as though using `createClassComponent(MyComponent, {...})` from `svelte/legacy`)
+			 * When set to `4`, applies a transformation so that the default export of Svelte files can still be instantiated the same way as in Svelte 4 —
+			 * as a class when compiling for the browser (as though using `createClassComponent({ component: MyComponent, ...options })` from `svelte/legacy`)
 			 * or as an object with a `.render(...)` method when compiling for the server
+			 * @deprecated Use `mount` or `hydrate` on the client and `render` on the server instead.
 			 * @default 5
 			 */
 			componentApi?: 4 | 5;
@@ -1151,7 +1243,7 @@ declare module 'svelte/compiler' {
 		 */
 		hmr?: boolean;
 		/**
-		 * If `true`, returns the modern version of the AST.
+		 * If `true`, returns the modern version of the AST. The legacy AST (`false`) is deprecated.
 		 * Will become `true` by default in Svelte 6, and the option will be removed in Svelte 7.
 		 *
 		 * @default false
@@ -1198,6 +1290,16 @@ declare module 'svelte/compiler' {
 			 * @since 5.36
 			 */
 			async?: boolean;
+			/**
+			 * Enables custom renderers to be specified with `<svelte:options customRenderer="path/to/renderer/module" />`. Can be:
+			 *
+			 * - `true`, allowing components to individually opt in
+			 * - a string that points to a default custom renderer module: a package name, an alias or an absolute path (not a relative path, since every component imports it). Individual components can override the default, or opt out with `<svelte:options customRenderer={null} />`
+			 * - a function that receives a `{ filename }` object and returns a custom renderer module path (resolved relative to that component, if relative), or `null` if the component should use the DOM
+			 *
+			 * A custom renderer module's default export must be an object created with `createRenderer`.
+			 */
+			customRenderer?: true | string | ((options: { filename: string }) => string | null);
 		};
 	}
 	/**
@@ -1247,6 +1349,7 @@ declare module 'svelte/compiler' {
 			preserveWhitespace?: boolean;
 			namespace?: Namespace;
 			css?: 'injected';
+			customRenderer?: string | null;
 			customElement?: {
 				tag?: string;
 				shadow?: 'open' | 'none' | ObjectExpression | undefined;
@@ -1312,7 +1415,10 @@ declare module 'svelte/compiler' {
 			declaration: VariableDeclaration;
 		}
 
-		/** A `{@debug ...}` tag */
+		/**
+		 * A `{@debug ...}` tag
+		 * @deprecated Use `$inspect(...)` instead.
+		 */
 		export interface DebugTag extends BaseNode {
 			type: 'DebugTag';
 			identifiers: Identifier[];
@@ -1651,7 +1757,7 @@ declare module 'svelte/compiler' {
 	 * */
 	export function preprocess(source: string, preprocessor: PreprocessorGroup | PreprocessorGroup[], options?: {
 		filename?: string;
-	} | undefined): Promise<Processed>;
+	}): Promise<Processed>;
 	/**
 	 * `print` converts a Svelte AST node back into Svelte source code.
 	 * It is primarily intended for tools that parse and transform components using the compiler’s modern AST representation.
@@ -1676,7 +1782,7 @@ declare module 'svelte/compiler' {
 	export function migrate(source: string, { filename, use_ts }?: {
 		filename?: string;
 		use_ts?: boolean;
-	} | undefined): {
+	}): {
 		code: string;
 	};
 	type ICompileDiagnostic = {
@@ -2067,7 +2173,7 @@ declare module 'svelte/legacy' {
 	 * Function to create a `bubble` function that mimic the behavior of `on:click` without handler available in svelte 4.
 	 * @deprecated Use this only as a temporary solution to migrate your automatically delegated events in Svelte 5.
 	 */
-	export function createBubbler(): (type: string) => (event: Event) => boolean;
+	export function createBubbler(): ( type: string) => ( event: Event) => boolean;
 	/**
 	 * Support using the component as both a class and function during the transition period
 	 */
@@ -2186,7 +2292,7 @@ declare module 'svelte/motion' {
 	 * </script>
 	 *
 	 * <input type="range" bind:value={spring.target} />
-	 * <input type="range" bind:value={spring.current} disabled />
+	 * <input type="range" value={spring.current} disabled />
 	 * ```
 	 * @since 5.8.0
 	 */
@@ -2282,13 +2388,13 @@ declare module 'svelte/motion' {
 	 *
 	 * @deprecated Use [`Spring`](https://svelte.dev/docs/svelte/svelte-motion#Spring) instead
 	 * */
-	export function spring<T = any>(value?: T | undefined, opts?: SpringOptions | undefined): Spring<T>;
+	export function spring<T = any>(value?: T, opts?: SpringOptions): Spring<T>;
 	/**
 	 * A tweened store in Svelte is a special type of store that provides smooth transitions between state values over time.
 	 *
 	 * @deprecated Use [`Tween`](https://svelte.dev/docs/svelte/svelte-motion#Tween) instead
 	 * */
-	export function tweened<T>(value?: T | undefined, defaults?: TweenOptions<T> | undefined): Tweened<T>;
+	export function tweened<T>(value?: T, defaults?: TweenOptions<T>): Tweened<T>;
 	/**
 	 * A wrapper for a value that tweens smoothly to its target value. Changes to `tween.target` will cause `tween.current` to
 	 * move towards it over time, taking account of the `delay`, `duration` and `easing` options.
@@ -2301,7 +2407,7 @@ declare module 'svelte/motion' {
 	 * </script>
 	 *
 	 * <input type="range" bind:value={tween.target} />
-	 * <input type="range" bind:value={tween.current} disabled />
+	 * <input type="range" value={tween.current} disabled />
 	 * ```
 	 * @since 5.8.0
 	 */
@@ -2319,17 +2425,17 @@ declare module 'svelte/motion' {
 		 * 	const tween = Tween.of(() => number);
 		 * </script>
 		 * ```
-		 * 
+		 *
 		 */
-		static of<U>(fn: () => U, options?: TweenOptions<U> | undefined): Tween<U>;
-		
+		static of<U>(fn: () => U, options?: TweenOptions<U>): Tween<U>;
+
 		constructor(value: T, options?: TweenOptions<T>);
 		/**
 		 * Sets `tween.target` to `value` and returns a `Promise` that resolves if and when `tween.current` catches up to it.
 		 *
 		 * If `options` are provided, they will override the tween's defaults.
 		 * */
-		set(value: T, options?: TweenOptions<T> | undefined): Promise<void>;
+		set(value: T, options?: TweenOptions<T>): Promise<void>;
 		get current(): T;
 		set target(v: T);
 		get target(): T;
@@ -2373,7 +2479,7 @@ declare module 'svelte/reactivity' {
 	 * ```
 	 */
 	export class SvelteDate extends Date {
-		
+
 		constructor(...params: any[]);
 		#private;
 	}
@@ -2409,12 +2515,12 @@ declare module 'svelte/reactivity' {
 	 * {#if monkeys.has('🙊')}<p>speak no evil</p>{/if}
 	 * ```
 	 *
-	 * 
+	 *
 	 */
 	export class SvelteSet<T> extends Set<T> {
-		
+
 		constructor(value?: Iterable<T> | null | undefined);
-		
+
 		add(value: T): this;
 		#private;
 	}
@@ -2460,16 +2566,16 @@ declare module 'svelte/reactivity' {
 	 * {/if}
 	 * ```
 	 *
-	 * 
+	 *
 	 */
 	export class SvelteMap<K, V> extends Map<K, V> {
-		
+
 		constructor(value?: Iterable<readonly [K, V]> | null | undefined);
-		
+
 		getOrInsert(key: K, value: V): V;
-		
-		getOrInsertComputed(key: K, callbackFn: (key: K) => V): V;
-		
+
+		getOrInsertComputed(key: K, callback: (key: K) => V): V;
+
 		set(key: K, value: V): this;
 		#private;
 	}
@@ -2532,7 +2638,7 @@ declare module 'svelte/reactivity' {
 	 * ```
 	 */
 	export class SvelteURLSearchParams extends URLSearchParams {
-		
+
 		[REPLACE](params: URLSearchParams): void;
 		#private;
 	}
@@ -2559,7 +2665,7 @@ declare module 'svelte/reactivity' {
 		 * @param query A media query string
 		 * @param fallback Fallback value for the server
 		 */
-		constructor(query: string, fallback?: boolean | undefined);
+		constructor(query: string, fallback?: boolean);
 	}
 	/**
 	 * Returns a `subscribe` function that integrates external event-based systems with Svelte's reactivity.
@@ -2608,8 +2714,8 @@ declare module 'svelte/reactivity' {
 	 */
 	export function createSubscriber(start: (update: () => void) => (() => void) | void): () => void;
 	class ReactiveValue<T> {
-		
-		constructor(fn: () => T, onsubscribe: (update: () => void) => void);
+
+		constructor(fn: () => T, onsubscribe: (update: () => void) => (() => void) | void);
 		get current(): T;
 		#private;
 	}
@@ -2673,11 +2779,173 @@ declare module 'svelte/reactivity/window' {
 		get current(): number | undefined;
 	};
 	class ReactiveValue<T> {
-		
-		constructor(fn: () => T, onsubscribe: (update: () => void) => void);
+
+		constructor(fn: () => T, onsubscribe: (update: () => void) => (() => void) | void);
 		get current(): T;
 		#private;
 	}
+
+	export {};
+}
+
+declare module 'svelte/renderer' {
+	/**
+	 * A custom renderer. `N` describes the types of the renderer's nodes, for example:
+	 *
+	 * ```ts
+	 * const renderer: Renderer<{ fragment: MyFragment; element: MyElement; text: MyText; comment: MyComment }> = ...
+	 * ```
+	 */
+	export type Renderer<N extends RendererNodes = RendererNodes> = {
+		/** Creates a fragment, a container for multiple nodes. Inserting a fragment should insert all of its children. */
+		createFragment(): N['fragment'];
+
+		/** Creates an element with the given name. */
+		createElement(name: string): N['element'];
+
+		/** Creates a text node with the given text. */
+		createText(data: string): N['text'];
+
+		/**
+		 * Creates a comment node with the given data.
+		 * This is often used as an anchor for inserting elements; it doesn't necessarily need to be rendered.
+		 */
+		createComment(data: string): N['comment'];
+
+		/** Return the type of the node: `'fragment'`, `'element'`, `'text'` or `'comment'`. */
+		getNodeType(node: N[NodeType]): NodeType;
+
+		/** Return the text of a text node, or the data of a comment. */
+		getText(node: N['text'] | N['comment']): string | null;
+
+		/** Return the value of the attribute with the given name on the element, or null if it doesn't exist. */
+		getAttribute(element: N['element'], name: string): string | null;
+
+		/** Set the attribute with the given name and value on the element. */
+		setAttribute(element: N['element'], key: string, value: any): void;
+
+		/** Remove the attribute with the given name from the element. */
+		removeAttribute(element: N['element'], name: string): void;
+
+		/** Return true if the element has an attribute with the given name. */
+		hasAttribute(element: N['element'], name: string): boolean;
+
+		/** Set the text of a text node. */
+		setText(node: N['text'], text: string): void;
+
+		/** Return the first child of the element or fragment, or null if it has no children. */
+		getFirstChild(element: N['element'] | N['fragment']): N[NodeType] | null;
+
+		/** Return the last child of the element or fragment, or null if it has no children. */
+		getLastChild(element: N['element'] | N['fragment']): N[NodeType] | null;
+
+		/** Return the next sibling of the node, or null if it has no next sibling. */
+		getNextSibling(node: N['element'] | N['text'] | N['comment']): N[NodeType] | null;
+
+		/**
+		 * Insert the node into the parent before the anchor, or at the end if the anchor is `null`.
+		 * Inserting a fragment should insert its children (and leave the fragment empty).
+		 */
+		insert(
+			parent: N['element'] | N['fragment'],
+			node: N[NodeType],
+			anchor: N['element'] | N['text'] | N['comment'] | null
+		): void;
+
+		/** Remove the node from the tree. */
+		remove(node: N['element'] | N['text'] | N['comment']): void;
+
+		/** Return the parent of the node, or null if it has no parent. */
+		getParent(node: N['element'] | N['text'] | N['comment']): N[NodeType] | null;
+
+		/** Add an event listener of the given type and handler to the target node. */
+		addEventListener(target: N['element'], type: string, handler: any, options?: any): void;
+
+		/** Remove an event listener of the given type and handler from the target node. */
+		removeEventListener(target: N['element'], type: string, handler: any, options?: any): void;
+
+		/**
+		 * Called when a component (or snippet) that uses this renderer is rendered inside
+		 * content that belongs to a different renderer (`host` is `null` for the DOM).
+		 *
+		 * Return a `container` owned by this renderer that the content will be rendered into
+		 * and, optionally, a `node` owned by the host that represents the content in the host
+		 * tree. If no `node` is returned, an empty text node is used.
+		 *
+		 * `parent` is the host-owned parent of the position being rendered into, which makes it
+		 * possible to render into an element the user wrote, for example a `<canvas>`.
+		 */
+		embed?(context: {
+			host: Renderer<any> | null;
+			parent: unknown;
+			anchor: unknown;
+		}): RendererConnection<unknown, N['element'] | N['fragment']>;
+
+		/**
+		 * Called when a component (or snippet) that uses a different renderer (`guest` is `null`
+		 * for the DOM) is rendered inside content that belongs to this renderer, and the guest
+		 * renderer doesn't define `embed`.
+		 *
+		 * Return a `container` owned by the guest renderer that the content will be rendered into
+		 * and, optionally, a `node` owned by this renderer that represents the content in this tree.
+		 */
+		host?(context: {
+			guest: Renderer<any> | null;
+			parent: N['element'] | N['fragment'] | null;
+			anchor: N['element'] | N['text'] | N['comment'];
+		}): RendererConnection<N['element'] | N['text'] | N['comment'], unknown>;
+	};
+
+	/**
+	 * Describes how content belonging to one renderer is attached to content belonging to another
+	 */
+	export type RendererConnection<THostNode, TContainer> = {
+		/** A node owned by the host renderer that represents the content in the host tree */
+		node?: THostNode;
+		/** A node owned by the guest renderer that the content is rendered into */
+		container: TContainer;
+		/** Called after the content has been removed */
+		destroy?(): void;
+	};
+
+	/**
+	 * The types of a custom renderer's nodes. Used as the type argument of `Renderer` and `createRenderer`
+	 */
+	export type RendererNodes = {
+		fragment: object;
+		element: object;
+		text: object;
+		comment: object;
+	};
+
+	export type NodeType = keyof RendererNodes;
+	/**
+	 * Creates a custom renderer.
+	 *
+	 * The types of the renderer's nodes are inferred from the return types of `createFragment`,
+	 * `createElement`, `createTextNode` and `createComment`, as long as those methods come before
+	 * the others. Alternatively, pass them as the type argument:
+	 *
+	 * ```ts
+	 * const renderer = createRenderer<{ fragment: MyFragment; element: MyElement; text: MyText; comment: MyComment }>({
+	 * 	// ...
+	 * });
+	 * ```
+	 *
+	 * Only the first type parameter is meant to be passed; the others exist so that the node types can be
+	 * inferred from the methods (TypeScript can't infer the record itself from them).
+	 * */
+	export function createRenderer<N extends RendererNodes = RendererNodes, TFragment extends object = N["fragment"], TElement extends object = N["element"], TText extends object = N["text"], TComment extends object = N["comment"]>(renderer: Renderer<{
+		fragment: TFragment;
+		element: TElement;
+		text: TText;
+		comment: TComment;
+	}>): Renderer<{
+		fragment: TFragment;
+		element: TElement;
+		text: TText;
+		comment: TComment;
+	}>;
 
 	export {};
 }
@@ -2783,8 +3051,45 @@ declare module 'svelte/store' {
 		 */
 		update(this: void, updater: Updater<T>): void;
 	}
+	/**
+	 * Create a store from a function that returns state, and (to make a writable store), an
+	 * optional second function that sets state.
+	 *
+	 * ```ts
+	 * import { toStore } from 'svelte/store';
+	 *
+	 * let count = $state(0);
+	 *
+	 * const store = toStore(() => count, (v) => (count = v));
+	 * ```
+	 *
+	 * The store updates when state that `get` reads changes. If `get` returns a `$state` object
+	 * without reading its properties, such as `() => state`, then changing a property with
+	 * `state.nested = value` does not update the store, because `get` still returns the same object.
+	 * To update the store when a nested property changes, read that property in `get`, for example
+	 * with `toStore(() => $state.snapshot(state))`.
+	 *
+	 * */
 	export function toStore<V>(get: () => V, set: (v: V) => void): Writable<V>;
-
+	/**
+	 * Create a store from a function that returns state, and (to make a writable store), an
+	 * optional second function that sets state.
+	 *
+	 * ```ts
+	 * import { toStore } from 'svelte/store';
+	 *
+	 * let count = $state(0);
+	 *
+	 * const store = toStore(() => count, (v) => (count = v));
+	 * ```
+	 *
+	 * The store updates when state that `get` reads changes. If `get` returns a `$state` object
+	 * without reading its properties, such as `() => state`, then changing a property with
+	 * `state.nested = value` does not update the store, because `get` still returns the same object.
+	 * To update the store when a nested property changes, read that property in `get`, for example
+	 * with `toStore(() => $state.snapshot(state))`.
+	 *
+	 * */
 	export function toStore<V>(get: () => V): Readable<V>;
 
 	export function fromStore<V>(store: Writable<V>): {
@@ -2799,13 +3104,13 @@ declare module 'svelte/store' {
 	 *
 	 * @param value initial value
 	 * */
-	export function readable<T>(value?: T | undefined, start?: StartStopNotifier<T> | undefined): Readable<T>;
+	export function readable<T>(value?: T, start?: StartStopNotifier<T>): Readable<T>;
 	/**
 	 * Create a `Writable` store that allows both updating and reading by subscription.
 	 *
 	 * @param value initial value
 	 * */
-	export function writable<T>(value?: T | undefined, start?: StartStopNotifier<T> | undefined): Writable<T>;
+	export function writable<T>(value?: T, start?: StartStopNotifier<T>): Writable<T>;
 	/**
 	 * Derived value store by synchronizing one or more readable stores and
 	 * applying an aggregation function over its input values.
@@ -2904,34 +3209,34 @@ declare module 'svelte/transition' {
 	 * Animates a `blur` filter alongside an element's opacity.
 	 *
 	 * */
-	export function blur(node: Element, { delay, duration, easing, amount, opacity }?: BlurParams | undefined): TransitionConfig;
+	export function blur(node: Element, { delay, duration, easing, amount, opacity }?: BlurParams): TransitionConfig;
 	/**
 	 * Animates the opacity of an element from 0 to the current opacity for `in` transitions and from the current opacity to 0 for `out` transitions.
 	 *
 	 * */
-	export function fade(node: Element, { delay, duration, easing }?: FadeParams | undefined): TransitionConfig;
+	export function fade(node: Element, { delay, duration, easing }?: FadeParams): TransitionConfig;
 	/**
 	 * Animates the x and y positions and the opacity of an element. `in` transitions animate from the provided values, passed as parameters to the element's default values. `out` transitions animate from the element's default values to the provided values.
 	 *
 	 * */
-	export function fly(node: Element, { delay, duration, easing, x, y, opacity }?: FlyParams | undefined): TransitionConfig;
+	export function fly(node: Element, { delay, duration, easing, x, y, opacity }?: FlyParams): TransitionConfig;
 	/**
 	 * Slides an element in and out.
 	 *
 	 * */
-	export function slide(node: Element, { delay, duration, easing, axis }?: SlideParams | undefined): TransitionConfig;
+	export function slide(node: Element, { delay, duration, easing, axis }?: SlideParams): TransitionConfig;
 	/**
 	 * Animates the opacity and scale of an element. `in` transitions animate from the provided values, passed as parameters, to an element's current (default) values. `out` transitions animate from an element's default values to the provided values.
 	 *
 	 * */
-	export function scale(node: Element, { delay, duration, easing, start, opacity }?: ScaleParams | undefined): TransitionConfig;
+	export function scale(node: Element, { delay, duration, easing, start, opacity }?: ScaleParams): TransitionConfig;
 	/**
 	 * Animates the stroke of an SVG element, like a snake in a tube. `in` transitions begin with the path invisible and draw the path to the screen over time. `out` transitions start in a visible state and gradually erase the path. `draw` only works with elements that have a `getTotalLength` method, like `<path>` and `<polyline>`.
 	 *
 	 * */
 	export function draw(node: SVGElement & {
 		getTotalLength(): number;
-	}, { delay, speed, duration, easing }?: DrawParams | undefined): TransitionConfig;
+	}, { delay, speed, duration, easing }?: DrawParams): TransitionConfig;
 	/**
 	 * The `crossfade` function creates a pair of [transitions](https://svelte.dev/docs/svelte/transition) called `send` and `receive`. When an element is 'sent', it looks for a corresponding element being 'received', and generates a transition that transforms the element to its counterpart's position and fades it out. When an element is 'received', the reverse happens. If there is no counterpart, the `fallback` transition is used.
 	 *
@@ -3163,6 +3468,8 @@ declare module 'svelte/types/compiler/interfaces' {
 		 * This is always `'injected'` when compiling with `customElement` mode.
 		 *
 		 * You can also pass a function that receives `{ filename }` and returns either `'injected'` or `'external'`.
+		 *
+		 * @default 'external'
 		 */
 		css?: 'injected' | 'external' | ((options: { filename: string }) => 'injected' | 'external');
 		/**
@@ -3206,7 +3513,7 @@ declare module 'svelte/types/compiler/interfaces' {
 		 */
 		runes?: boolean | undefined | ((options: { filename: string }) => boolean | undefined);
 		/**
-		 *  If `true`, exposes the Svelte major version in the browser by adding it to a `Set` stored in the global `window.__svelte.v`.
+		 *  If `true`, exposes the Svelte major version in the browser by adding it to a `Set` stored in the global `globalThis.__svelte.v`.
 		 *
 		 * @default true
 		 */
@@ -3216,9 +3523,10 @@ declare module 'svelte/types/compiler/interfaces' {
 		 */
 		compatibility?: {
 			/**
-			 * Applies a transformation so that the default export of Svelte files can still be instantiated the same way as in Svelte 4 —
-			 * as a class when compiling for the browser (as though using `createClassComponent(MyComponent, {...})` from `svelte/legacy`)
+			 * When set to `4`, applies a transformation so that the default export of Svelte files can still be instantiated the same way as in Svelte 4 —
+			 * as a class when compiling for the browser (as though using `createClassComponent({ component: MyComponent, ...options })` from `svelte/legacy`)
 			 * or as an object with a `.render(...)` method when compiling for the server
+			 * @deprecated Use `mount` or `hydrate` on the client and `render` on the server instead.
 			 * @default 5
 			 */
 			componentApi?: 4 | 5;
@@ -3249,7 +3557,7 @@ declare module 'svelte/types/compiler/interfaces' {
 		 */
 		hmr?: boolean;
 		/**
-		 * If `true`, returns the modern version of the AST.
+		 * If `true`, returns the modern version of the AST. The legacy AST (`false`) is deprecated.
 		 * Will become `true` by default in Svelte 6, and the option will be removed in Svelte 7.
 		 *
 		 * @default false
@@ -3296,6 +3604,16 @@ declare module 'svelte/types/compiler/interfaces' {
 			 * @since 5.36
 			 */
 			async?: boolean;
+			/**
+			 * Enables custom renderers to be specified with `<svelte:options customRenderer="path/to/renderer/module" />`. Can be:
+			 *
+			 * - `true`, allowing components to individually opt in
+			 * - a string that points to a default custom renderer module: a package name, an alias or an absolute path (not a relative path, since every component imports it). Individual components can override the default, or opt out with `<svelte:options customRenderer={null} />`
+			 * - a function that receives a `{ filename }` object and returns a custom renderer module path (resolved relative to that component, if relative), or `null` if the component should use the DOM
+			 *
+			 * A custom renderer module's default export must be an object created with `createRenderer`.
+			 */
+			customRenderer?: true | string | ((options: { filename: string }) => string | null);
 		};
 	}
 	/**
@@ -3316,7 +3634,9 @@ declare module 'svelte/types/compiler/interfaces' {
 	};
 
 	export {};
-}declare module '*.svelte' {
+}
+
+declare module '*.svelte' {
 	// use prettier-ignore for a while because of https://github.com/sveltejs/language-tools/commit/026111228b5814a9109cc4d779d37fb02955fb8b
 	// prettier-ignore
 	import { SvelteComponent } from 'svelte'
@@ -3342,7 +3662,7 @@ declare function $state<T>(initial: T): T;
 declare function $state<T>(): T | undefined;
 
 declare namespace $state {
-	type Primitive = string | number | bigint | boolean | null | undefined;
+	type Primitive = string | number | bigint | boolean | symbol | null | undefined;
 
 	type TypedArray =
 		| Int8Array
@@ -3397,20 +3717,26 @@ declare namespace $state {
 				? Set<K>
 				: T;
 
-	type Snapshot<T> = T extends Primitive
+	type Snapshot<T> = T extends Primitive | Function
 		? T
 		: T extends Cloneable
 			? NonReactive<T>
 			: T extends { toJSON(): infer R }
 				? R
 				: T extends readonly unknown[]
-					? { [K in keyof T]: Snapshot<T[K]> }
-					: T extends Array<infer U>
-						? Array<Snapshot<U>>
-						: T extends object
-							? T extends { [key: string]: any }
-								? { [K in keyof T]: Snapshot<T[K]> }
-								: never
+					? number extends T['length']
+						? T extends readonly [unknown, ...unknown[]] | readonly [...unknown[], unknown]
+							? { [K in keyof T]: Snapshot<T[K]> }
+							: T extends Array<infer U>
+								? Array<Snapshot<U>>
+								: T extends ReadonlyArray<infer U>
+									? ReadonlyArray<Snapshot<U>>
+									: never
+						: { [K in keyof T]: Snapshot<T[K]> }
+					: T extends Promise<any> | EventTarget
+						? T
+						: T extends { [key: string]: any }
+							? { [K in keyof T]: Snapshot<T[K]> }
 							: never;
 
 	/**

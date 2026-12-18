@@ -9,9 +9,10 @@ const REGEX_COMBINATOR = /(\+|~|>|\|\|)/y;
 const REGEX_PERCENTAGE = /\d+(\.\d+)?%/y;
 // `of` must be preceded by whitespace, otherwise it would be part of the `<an+b>` token
 // (`2nof` is a single dimension token). It does not need to be followed by whitespace,
-// because a `.`, `#`, `[`, `*`, `:` or `&` already ends the `of` identifier — minifiers rely on that
+// because a `.`, `#`, `[`, `*`, `:` or `&` already ends the `of` identifier — minifiers rely on that.
+// The sign of `a` (or of a lone `<integer>`) may be `+` or `-`, and the `n` is case-insensitive
 const REGEX_NTH_OF =
-	/(even|odd|\+?(\d+|\d*n(\s*[+-]\s*\d+)?)|-\d*n(\s*\+\s*\d+))((?=\s*[,)])|\s+of(\s+|(?=[.#[*:&])))/y;
+	/(even|odd|[+-]?(\d+|\d*[nN](\s*[+-]\s*\d+)?))((?=\s*[,)])|\s+of(\s+|(?=[.#[*:&])))/y;
 const REGEX_WHITESPACE_OR_COLON = /[\s:]/;
 const REGEX_LEADING_HYPHEN_OR_DIGIT = /-?\d/y;
 const REGEX_VALID_IDENTIFIER_CHAR = /[a-zA-Z0-9_-]/;
@@ -57,7 +58,7 @@ function read_body(parser, finished) {
 	/** @type {Array<AST.CSS.Rule | AST.CSS.Atrule>} */
 	const children = [];
 
-	while ((allow_comment_or_whitespace(parser), !finished(parser))) {
+	while ((allow_comment_or_whitespace(parser, true, true), !finished(parser))) {
 		if (parser.match('@')) {
 			children.push(read_at_rule(parser));
 		} else {
@@ -536,7 +537,7 @@ function read_value(parser, capture_comments = true) {
 			in_url = false;
 		} else if (quote_mark === null && (char === '"' || char === "'")) {
 			quote_mark = char;
-		} else if (char === '(' && value.slice(-3) === 'url') {
+		} else if (char === '(' && value.slice(-3).toLowerCase() === 'url') {
 			in_url = true;
 		} else if ((char === ';' || char === '{' || char === '}') && !in_url && !quote_mark) {
 			const leading_whitespace = value.length - value.trimStart().length;
@@ -649,18 +650,19 @@ function read_identifier(parser) {
 /**
  * @param {Parser} parser
  * @param {boolean} [capture_comments]
+ * @param {boolean} [top_level]
  */
-function allow_comment_or_whitespace(parser, capture_comments = true) {
+function allow_comment_or_whitespace(parser, capture_comments = true, top_level = false) {
 	parser.allow_whitespace();
-	while (parser.match('/*') || parser.match('<!--')) {
+	while (true) {
 		if (parser.match('/*')) {
 			const comment = read_comment(parser);
 			if (capture_comments) parser.css_comments.push(comment);
-		}
-
-		if (parser.eat('<!--')) {
-			parser.read_until('-->');
-			parser.eat('-->', true);
+		} else if (top_level && (parser.eat('<!--') || parser.eat('-->'))) {
+			// `<!--` and `-->` are not comments in CSS. They are single tokens
+			// that are ignored at the top level of a stylesheet, and only there
+		} else {
+			break;
 		}
 
 		parser.allow_whitespace();

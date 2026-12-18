@@ -617,6 +617,18 @@ Cannot use `await` in deriveds and template expressions, or at the top level of 
 Imports of `svelte/internal/*` are forbidden. It contains private runtime code which is subject to change without notice. If you're importing from `svelte/internal/*` to work around a limitation of Svelte, please open an issue at https://github.com/sveltejs/svelte and explain your use case
 ```
 
+### incompatible_with_custom_renderer
+
+```
+%message% is not compatible with `customRenderer`
+```
+
+### inspect_invalid_placement
+
+```
+`$inspect(...)` can only be used as a standalone statement or template expression
+```
+
 ### inspect_trace_generator
 
 ```
@@ -765,12 +777,6 @@ Declaring or accessing a prop starting with `$$` is illegal (they are reserved f
 
 ```
 Cyclical dependency detected: %cycle%
-```
-
-### render_tag_invalid_call_expression
-
-```
-Calling a snippet function using apply, bind or call is not allowed
 ```
 
 ### render_tag_invalid_expression
@@ -1131,6 +1137,12 @@ A component can only have one `<%name%>` element
 Valid `<svelte:...>` tag names are %list%
 ```
 
+### svelte_options_customrenderer_disabled
+
+```
+`customRenderer` cannot be set in `<svelte:options>` unless the `experimental.customRenderer` compiler option is enabled
+```
+
 ### svelte_options_deprecated_tag
 
 ```
@@ -1237,6 +1249,12 @@ Cannot use `%type%:` alongside existing `%existing%:` directive
 
 ```
 Cannot use multiple `%type%:` directives on a single element
+```
+
+### transition_invalid_modifier
+
+```
+Invalid transition modifier `%modifier%`. Valid modifiers are `local` and `global`
 ```
 
 ### typescript_invalid_feature

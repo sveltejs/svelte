@@ -42,7 +42,7 @@ export function init_array_prototype_warnings() {
 
 			for (let i = start; i < this.length; i += 1) {
 				if (is_proxy_of(this[i], item)) {
-					w.state_proxy_equality_mismatch('array.indexOf(...)');
+					w.state_proxy_equality_mismatch({ operator: 'array.indexOf(...)' });
 					break;
 				}
 			}
@@ -64,7 +64,7 @@ export function init_array_prototype_warnings() {
 
 			for (let i = 0; i <= end; i += 1) {
 				if (is_proxy_of(this[i], item)) {
-					w.state_proxy_equality_mismatch('array.lastIndexOf(...)');
+					w.state_proxy_equality_mismatch({ operator: 'array.lastIndexOf(...)' });
 					break;
 				}
 			}
@@ -81,7 +81,7 @@ export function init_array_prototype_warnings() {
 
 			for (let i = start; i < this.length; i += 1) {
 				if (is_proxy_of(this[i], item)) {
-					w.state_proxy_equality_mismatch('array.includes(...)');
+					w.state_proxy_equality_mismatch({ operator: 'array.includes(...)' });
 					break;
 				}
 			}
@@ -109,7 +109,7 @@ export function strict_equals(a, b, equal = true) {
 	// which could be disallowed for example in a secure context
 	try {
 		if ((a === b) !== (get_proxied_value(a) === get_proxied_value(b))) {
-			w.state_proxy_equality_mismatch(equal ? '===' : '!==');
+			w.state_proxy_equality_mismatch({ operator: equal ? '===' : '!==' });
 		}
 	} catch {}
 
@@ -124,7 +124,7 @@ export function strict_equals(a, b, equal = true) {
  */
 export function equals(a, b, equal = true) {
 	if ((a == b) !== (get_proxied_value(a) == get_proxied_value(b))) {
-		w.state_proxy_equality_mismatch(equal ? '==' : '!=');
+		w.state_proxy_equality_mismatch({ operator: equal ? '==' : '!=' });
 	}
 
 	return (a == b) === equal;
