@@ -9,6 +9,7 @@ import { set, state } from '../internal/client/reactivity/sources.js';
 import { tag } from '../internal/client/dev/tracing.js';
 import { get, render_effect } from 'svelte/internal/client';
 import { custom_renderers_flag } from '../internal/flags/index.js';
+import { noop } from '../internal/shared/utils.js';
 import { BROWSER, DEV } from 'esm-env';
 
 /**
@@ -129,9 +130,21 @@ export function tweened(value, defaults = {}) {
 
 		if (duration === 0 && (delay <= 0 || (!BROWSER && !custom_renderers_flag))) {
 			abort_previous(tasks);
-			// During SSR there are no frames. Keep the initial value for hydration if delayed.
-			if (delay <= 0) store.set((value = new_value));
-			return Promise.resolve();
+			if (delay <= 0) {
+				store.set((value = new_value));
+				return Promise.resolve();
+			}
+
+			// SSR has no frames. Keep the initial value for synchronous renders,
+			// but apply the update before an awaited set resumes.
+			const task = {
+				abort: noop,
+				promise: Promise.resolve().then(() => {
+					if (tasks.delete(task)) store.set((value = new_value));
+				})
+			};
+			tasks.add(task);
+			return task.promise;
 		}
 
 		const start = raf.now() + delay;
