@@ -8,6 +8,7 @@ import { queue_micro_task } from '../../task.js';
 import { hydrating } from '../../hydration.js';
 import { tick, untrack } from '../../../runtime.js';
 import { current_batch, view_batch } from '../../../reactivity/batch.js';
+import { merge_target } from '../../../reactivity/async.js';
 
 /**
  * @param {HTMLInputElement} input
@@ -17,6 +18,14 @@ import { current_batch, view_batch } from '../../../reactivity/batch.js';
  */
 export function bind_value(input, get, set = get) {
 	var batches = new WeakSet();
+	/** @type {Batch | null} The batch of the most recent `input` event */
+	var latest = null;
+	/** @type {unknown} The value in the batch of the most recent `input` event */
+	var latest_value;
+	/** Number of `input` events whose correction after `tick()` has not run yet */
+	var correcting = 0;
+	/** Whether another batch rendered since the most recent `input` event, or there was none */
+	var outdated = true;
 
 	listen_to_event_and_reset_event(input, 'input', async (is_reset) => {
 		if (DEV && input.type === 'checkbox') {
@@ -31,12 +40,18 @@ export function bind_value(input, get, set = get) {
 
 		if (current_batch !== null) {
 			batches.add(current_batch);
+			latest = current_batch;
+			// read in the batch's own view, which is how its render effect will see it
+			latest_value = current_batch.with_view(() => untrack(get));
+			outdated = false;
 		}
 
 		// Because `{#each ...}` blocks work by updating sources inside the flush,
 		// we need to wait a tick before checking to see if we should forcibly
 		// update the input and reset the selection state
+		correcting++;
 		await tick();
+		correcting--;
 
 		// Respect any validation in accessors
 		if (value !== (value = get())) {
@@ -91,7 +106,21 @@ export function bind_value(input, get, set = get) {
 			//
 			// <input bind:value={query}>
 			// <p>{await find(query)}</p>
-			if (batches.has(/** @type {Batch} */ (view_batch))) {
+			//
+			// Once the listener has corrected the input after `tick()`, the batch of the most
+			// recent `input` event still writes a value that differs from what that event set,
+			// also after a later batch merged into it. That value was set in code after the
+			// event (for example `query = ''`), so it is newer than what the user typed, unless
+			// an older batch committed in between: code reacting to it (for example an `$effect`)
+			// may have computed the value from older state.
+			if (!outdated && view_batch !== merge_target(/** @type {Batch} */ (latest))) {
+				outdated = true;
+			}
+
+			if (
+				batches.has(/** @type {Batch} */ (view_batch)) &&
+				(outdated || correcting > 0 || value === latest_value)
+			) {
 				return;
 			}
 		}
