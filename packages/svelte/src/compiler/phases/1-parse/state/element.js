@@ -329,18 +329,19 @@ export default function element(parser) {
 	if (is_top_level_script_or_style) {
 		parser.eat('>', true);
 
-		/** @type {AST.Comment | null} */
-		let prev_comment = null;
+		/** @type {AST.Comment[]} */
+		const comments = [];
+		let next_start = start;
 		for (let i = current.fragment.nodes.length - 1; i >= 0; i--) {
 			const node = current.fragment.nodes[i];
 
-			if (i === current.fragment.nodes.length - 1 && node.end !== start) {
-				break;
-			}
+			// Don't cross another <script> or <style> even when there's whitespace between them.
+			if (node.end !== next_start) break;
+			next_start = node.start;
 
 			if (node.type === 'Comment') {
-				prev_comment = node;
-				break;
+				comments.push(node);
+				if (tag.name === 'style') break;
 			} else if (node.type !== 'Text' || node.data.trim()) {
 				break;
 			}
@@ -348,11 +349,14 @@ export default function element(parser) {
 
 		if (tag.name === 'script') {
 			const content = read_script(parser, start, element.attributes);
-			if (prev_comment) {
-				// We take advantage of the fact that the root will never have leadingComments set,
-				// and set the previous comment to it so that the warning mechanism can later
-				// inspect the root and see if there was a html comment before it silencing specific warnings.
-				content.content.leadingComments = [{ type: 'Line', value: prev_comment.data }];
+			if (comments.length > 0) {
+				// Attach leading HTML comments to the program so ignores apply to the entire script.
+				content.content.leadingComments = comments.reverse().map(({ data, start, end }) => ({
+					type: 'Line',
+					value: data,
+					start,
+					end
+				}));
 			}
 
 			if (content.context === 'module') {
@@ -364,7 +368,7 @@ export default function element(parser) {
 			}
 		} else {
 			const content = read_style(parser, start, element.attributes);
-			content.content.comment = prev_comment;
+			content.content.comment = comments[0] ?? null;
 
 			if (current.css) e.style_duplicate(start);
 			current.css = content;
