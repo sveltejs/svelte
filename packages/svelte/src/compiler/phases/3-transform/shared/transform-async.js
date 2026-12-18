@@ -437,15 +437,8 @@ function transform_async_node(node, transform) {
 	}
 
 	if (node.type === 'ClassDeclaration') {
-		return [
-			b.stmt(
-				b.assignment(
-					'=',
-					node.id,
-					/** @type {ESTree.ClassExpression} */ ({ ...node, type: 'ClassExpression' })
-				)
-			)
-		];
+		const visited = /** @type {ESTree.ClassDeclaration} */ (transform(node));
+		return [b.stmt(b.assignment('=', node.id, { ...visited, type: 'ClassExpression' }))];
 	}
 
 	if (node.type === 'ExpressionStatement') {
