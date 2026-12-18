@@ -16,7 +16,7 @@ export default test({
 		assert.equal(dialog.open, true);
 		assert.equal(dialog.matches(':modal'), false);
 		assert.equal(p.textContent, 'true 0', 'mounting open fires no toggle event');
-		assert.ok(document.activeElement !== inside, 'mounting open does not move focus');
+		assert.equal(document.activeElement === inside, false, 'mounting open does not move focus');
 
 		toggle.click();
 		await tick();
