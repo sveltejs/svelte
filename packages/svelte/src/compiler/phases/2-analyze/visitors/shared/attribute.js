@@ -91,7 +91,7 @@ export function validate_slot_attribute(context, attribute, node) {
 				const name = attribute.value[0].data;
 
 				if (context.state.component_slots.has(name)) {
-					e.slot_attribute_duplicate(attribute, name, owner.name);
+					e.slot_attribute_duplicate(attribute, { name, component: owner.name });
 				}
 
 				warn_slot_attribute(node, attribute);

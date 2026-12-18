@@ -1,5 +1,5 @@
 <script>
-	let value = null;
+	let value = $state(null);
 </script>
 
 <button onclick={event => {

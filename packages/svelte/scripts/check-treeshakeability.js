@@ -209,7 +209,8 @@ check_bundle(
 	'forks.set(batch, run)',
 	'rebases.add(',
 	'#decrement_queued = true',
-	'this.local_pending_count += d'
+	'this.local_pending_count += d',
+	'let view_cache'
 );
 
 if (failed) {

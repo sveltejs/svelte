@@ -1,7 +1,7 @@
 <script>
 	import Component from './Component.svelte';
 
-	export let promise;
+	let { promise } = $props();
 </script>
 
 {#await promise}

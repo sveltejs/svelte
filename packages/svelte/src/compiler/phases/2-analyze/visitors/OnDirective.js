@@ -12,22 +12,25 @@ import { mark_subtree_dynamic } from './shared/fragment.js';
  */
 export function OnDirective(node, context) {
 	if (custom_renderer) {
-		e.incompatible_with_custom_renderer(node, '`on:`');
+		e.incompatible_with_custom_renderer(node, { message: '`on:`' });
 	}
 
 	const parent = context.path.at(-1);
 
 	if (parent && is_component_node(parent)) {
-		w.event_directive_deprecated(node, node.name);
+		w.event_directive_deprecated(node, { name: node.name });
 	} else {
 		const capture = node.modifiers.includes('capture');
 		const passive = node.modifiers.includes('passive');
 
 		if (passive || node.modifiers.includes('nonpassive')) {
 			const options = `{ passive: ${passive}${capture ? ', capture: true' : ''} }`;
-			w.event_directive_deprecated(node, node.name, undefined, options);
+			w.event_directive_deprecated(node, { name: node.name, options });
 		} else {
-			w.event_directive_deprecated(node, node.name, `on${node.name}${capture ? 'capture' : ''}`);
+			w.event_directive_deprecated(node, {
+				name: node.name,
+				attribute: `on${node.name}${capture ? 'capture' : ''}`
+			});
 		}
 	}
 

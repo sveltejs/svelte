@@ -1,5 +1,5 @@
 import * as fs from 'node:fs';
-import { it, assert } from 'vitest';
+import { it, assert, vi } from 'vitest';
 import { compile, compileModule } from 'svelte/compiler';
 import { try_load_json } from '../helpers.js';
 import { suite, type BaseTest } from '../suite.js';
@@ -48,8 +48,8 @@ const { test, run } = suite<ValidatorTest>(async (config, cwd) => {
 			warnings.map((w) => ({
 				code: w.code,
 				message: strip_link(w.message),
-				start: { line: w.start?.line, column: w.start?.column },
-				end: { line: w.end?.line, column: w.end?.column }
+				start: w.start ? { line: w.start.line, column: w.start.column } : null,
+				end: w.end ? { line: w.end.line, column: w.end.column } : null
 			})),
 			expected_warnings
 		);
@@ -84,6 +84,76 @@ const { test, run } = suite<ValidatorTest>(async (config, cwd) => {
 export { test };
 
 await run(__dirname);
+
+it.each([
+	[
+		'<script>let x = 0; export let y; $: z = y;</script><button onclick={() => x++}>{x}{z}</button>',
+		'export let y;'
+	],
+	['<script>$: x = 1; export let y;</script>{x}{y}', '$: x = 1;'],
+	['<script>let x; export { x as y };</script>{x}', 'export { x as y };'],
+	['<script>export var x;</script>{x}', 'export var x;'],
+	['<div {...$$props} {...$$restProps}></div>', '$$props'],
+	['<script>const rest = $$restProps; export let x;</script>{x}{rest}', '$$restProps'],
+	['<script>let n = 0;</script><button onclick={() => n++}>{n}</button>', 'n'],
+	['<script>let n = 0;</script><input bind:value={n}>', 'n'],
+	['<script>let n = 0;</script><button onclick={() => n++}>{String(n)}</button>', 'n'],
+	[
+		'<script>import { writable } from "svelte/store"; let count = writable(0);</script><button onclick={() => count = writable(1)}>{$count}</button>',
+		'count'
+	],
+	[
+		'<script module>import { writable } from "svelte/store"; let count = writable(0);</script><button onclick={() => count = writable(1)}>{$count}</button>',
+		'count'
+	],
+	[
+		'<script>import { Counter } from "./counter.svelte.js"; let counter = new Counter();</script><button onclick={() => counter = new Counter()}>{counter.value}</button>',
+		'counter'
+	],
+	[
+		'<script>import { writable } from "svelte/store"; const items = writable(["a"]);</script>{#each $items as item}<button onclick={() => item += "!"}>{item}</button>{/each}',
+		'item += "!"'
+	],
+	['{#each [1, 2] as item}<input bind:value={item}>{/each}', 'bind:value={item}'],
+	['<svelte:options runes={false} />', 'runes={false}'],
+	[
+		'<!-- svelte-ignore legacy_mode_deprecated --><p>Hello</p><svelte:options runes={false} />',
+		'runes={false}'
+	]
+])('warns once about legacy mode at the first relevant syntax: %s', (source, expected) => {
+	const { warnings } = compile(source, { generate: false });
+	assert.deepEqual(
+		warnings.map((w) => w.code),
+		['legacy_mode_deprecated']
+	);
+	assert.equal(source.slice(warnings[0].start?.character, warnings[0].end?.character), expected);
+});
+
+it.each([
+	'<p>Hello</p>',
+	'<script>import { counter } from "./state.svelte.js";</script>{counter.value}',
+	'<script>import { SvelteURL } from "svelte/reactivity"; const urls = [new SvelteURL("https://example.com/")];</script>{#each urls as url}<input bind:value={url.pathname}>{url.href}{/each}',
+	'<script>import { count } from "./stores.js";</script>{$count}',
+	'<script>import { writable } from "svelte/store"; let count = writable(0);</script>{$count}',
+	'<script>import { writable } from "svelte/store"; let count = writable(0);</script><button onclick={() => count = writable($count + 1)}>Next</button>',
+	'<script module>import { writable } from "svelte/store"; let count = writable(0);</script>{$count}',
+	'<script module>let n = 0;</script><button onclick={() => n++}>{n}</button>',
+	'<script>let n = 0; function read() { return n; }</script><button onclick={() => n++}>{read()}</button>',
+	'<script>let n = 0;</script><button onclick={() => n++}>{(() => n)()}</button>',
+	'<script>let n = 0;</script><input bind:value={() => n, v => n = v}>',
+	'<script>let n = 0;</script>{const initial = n}<button onclick={() => n++}>{initial}</button>',
+	'<script>let handlers = {};</script><button onclick={() => handlers = { click() {} }}>Enable</button><button onclick={handlers.click}>Test</button>',
+	'{#each [1, 2] as item}<!-- svelte-ignore legacy_mode_deprecated --><input bind:value={item}>{/each}',
+	'<!-- svelte-ignore legacy_mode_deprecated -->\n<svelte:options runes={false} /><p>Hello</p>',
+	'<script>import { beforeUpdate, afterUpdate } from "svelte";</script>',
+	'<script>let n = 0;</script><button onclick={() => n++}>click</button>',
+	'<script>let element;</script>{#if true}<div bind:this={element}></div>{/if}',
+	'<script>label: for (;;) break label;</script>',
+	'<script>let n = $state(0);</script><button onclick={() => n++}>{n}</button>',
+	'<script>// svelte-ignore legacy_mode_deprecated\nexport let x; $: y = x;</script>{y}'
+])('does not warn about legacy mode: %s', (source) => {
+	assert.deepEqual(compile(source, { generate: false }).warnings, []);
+});
 
 it.skip('errors if options.name is illegal', () => {
 	assert.throws(() => {
@@ -323,3 +393,21 @@ it('errors if namespace is provided but unrecognised', () => {
 		});
 	}, /namespace should be one of "html", "mathml" or "svg"/);
 });
+
+it.each([4, 5] as const)(
+	'warns once when compatibility.componentApi is set to %i',
+	async (componentApi) => {
+		// Each value must be the first one seen by the compiler.
+		vi.resetModules();
+		const { compile } = await import('svelte/compiler');
+
+		function warnings(componentApi?: 4 | 5) {
+			return compile('', { compatibility: { componentApi } }).warnings.map((w) => w.code);
+		}
+
+		assert.deepEqual(warnings(), []);
+		assert.deepEqual(warnings(componentApi), ['options_deprecated_component_api']);
+		assert.deepEqual(warnings(4), []);
+		assert.deepEqual(warnings(5), []);
+	}
+);
