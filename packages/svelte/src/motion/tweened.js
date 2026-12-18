@@ -115,7 +115,7 @@ export function tweened(value, defaults = {}) {
 			interpolate = get_interpolator
 		} = { ...defaults, ...opts };
 
-		if (duration === 0) {
+		if (duration === 0 && delay <= 0) {
 			if (previous_task) {
 				previous_task.abort();
 				previous_task = null;
@@ -131,7 +131,7 @@ export function tweened(value, defaults = {}) {
 		task = loop((now) => {
 			if (now < start) return true;
 			if (!started) {
-				fn = interpolate(/** @type {any} */ (value), new_value);
+				if (duration !== 0) fn = interpolate(/** @type {any} */ (value), new_value);
 				if (typeof duration === 'function')
 					duration = duration(/** @type {any} */ (value), new_value);
 				started = true;
@@ -141,7 +141,7 @@ export function tweened(value, defaults = {}) {
 				previous_task = null;
 			}
 			const elapsed = now - start;
-			if (elapsed > /** @type {number} */ (duration)) {
+			if (duration === 0 || elapsed > /** @type {number} */ (duration)) {
 				store.set((value = new_value));
 				return false;
 			}

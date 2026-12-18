@@ -72,6 +72,44 @@ describe('motion', () => {
 			assert.equal(get(size), 100);
 		});
 
+		it('respects the delay when duration is 0', async () => {
+			raf.reset();
+			const size = tweened(0, { duration: 0, delay: 100 });
+			let completed = false;
+			const done = size.set(100).then(() => {
+				completed = true;
+			});
+
+			raf.tick(99);
+			await Promise.resolve();
+			assert.equal(get(size), 0);
+			assert.isFalse(completed);
+
+			raf.tick(100);
+			await done;
+			assert.equal(get(size), 100);
+		});
+
+		it('does not interpolate a delayed zero-duration tween', async () => {
+			raf.reset();
+			const size = tweened(0);
+			size.set(400, { duration: 400 });
+			const done = size.set(100, {
+				duration: 0,
+				delay: 100,
+				interpolate: () => {
+					throw new Error('zero-duration tweens should not interpolate');
+				}
+			});
+
+			raf.tick(50);
+			assert.equal(get(size), 50);
+			raf.tick(100);
+			await done;
+			raf.tick(200);
+			assert.equal(get(size), 100);
+		});
+
 		it('updates correctly when initialized with a `null`-ish value', () => {
 			const size = tweened(undefined as unknown as number, { duration: 0 });
 
