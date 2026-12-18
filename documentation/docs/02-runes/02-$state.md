@@ -86,17 +86,6 @@ class Todo {
 
 > [!NOTE] The compiler transforms `done` and `text` into `get`/`set` methods on the class prototype referencing private fields. This means the properties are not enumerable.
 
-You can also use computed field names, including symbols. As with ordinary JavaScript class fields, the key is evaluated once when the class is defined, not each time an instance is created:
-
-```js
-const count = Symbol();
-
-class Counter {
-	[count] = $state(0);
-	double = $derived(this[count] * 2);
-}
-```
-
 When calling methods in JavaScript, the value of [`this`](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Operators/this) matters. This won't work, because `this` inside the `reset` method will be the `<button>` rather than the `Todo`:
 
 ```svelte
