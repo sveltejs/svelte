@@ -19,7 +19,11 @@ Migrate this component to [runes mode](what-are-runes). The compiler reports onl
 - Declare reactive state with [`$state(...)`]($state) rather than relying on assignments to ordinary variables
 - Remove any explicit `runes={false}` setting from `<svelte:options>` or `runes: false` from your compiler options
 
-See the [migration guide](v5-migration-guide) for details, including how to automate most of these changes with the [migration script](v5-migration-guide#Migration-script).
+See the [migration guide](v5-migration-guide) for details, including how to automate most of these changes with the [migration script](v5-migration-guide#Migration-script):
+
+```bash
+npx sv migrate svelte-5
+```
 
 ## unknown_code
 
