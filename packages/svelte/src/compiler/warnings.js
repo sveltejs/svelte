@@ -832,9 +832,10 @@ export function const_tag_deprecated(node, values) {
 /**
  * `{@debug ...}` is deprecated. Use `{$inspect(...)}` in runes mode instead
  * @param {null | NodeLike} node
+ * @param {void} values
  */
-export function debug_tag_deprecated(node) {
-	w(node, 'debug_tag_deprecated', `\`{@debug ...}\` is deprecated. Use \`{$inspect(...)}\` in runes mode instead\nhttps://svelte.dev/e/debug_tag_deprecated`);
+export function debug_tag_deprecated(node, values) {
+	w(node, 'debug_tag_deprecated', `${`\`{@debug ...}\` is deprecated. Use \`{$inspect(...)}\` in runes mode instead`}\nhttps://svelte.dev/e/${'debug_tag_deprecated'}`);
 }
 
 /**
@@ -856,20 +857,12 @@ export function element_invalid_self_closing_tag(node, values) {
 }
 
 /**
- * Using `on:%name%` to listen to the %name% event is deprecated. Use `on` from `svelte/events` with `%options%` instead
+ * Using `on:%name%` to listen to component events is deprecated. Use a callback prop instead
  * @param {null | NodeLike} node
- * @param {{ "name": string; "attribute"?: string; "options"?: string }} values
+ * @param {{ "name": string; "attribute"?: string; "options"?: string; "callback"?: string; "forward_options"?: string }} values
  */
 export function event_directive_deprecated(node, values) {
-	w(
-		node,
-		'event_directive_deprecated',
-		`${values.options
-			? `Using \`on:${values.name}\` to listen to the ${values.name} event is deprecated. Use \`on\` from \`svelte/events\` with \`${values.options}\` instead`
-			: values.attribute
-				? `Using \`on:${values.name}\` to listen to the ${values.name} event is deprecated. Use the event attribute \`${values.attribute}\` instead`
-				: `Using \`on:${values.name}\` to listen to component events is deprecated. Use a callback prop instead`}\nhttps://svelte.dev/e/${'event_directive_deprecated'}`
-	);
+	w(node, 'event_directive_deprecated', `${(values?.forward_options !== undefined ? `Using \`on:${values.name}\` to forward events is deprecated. Pass a callback prop to \`on\` from \`svelte/events\` with \`${values.forward_options}\` instead` : (values?.callback !== undefined ? `Using \`on:${values.name}\` to forward events is deprecated. Accept and forward a callback prop such as \`${values.callback}\` instead` : (values?.options !== undefined ? `Using \`on:${values.name}\` to listen to the ${values.name} event is deprecated. Use \`on\` from \`svelte/events\` with \`${values.options}\` instead` : (values?.attribute !== undefined ? `Using \`on:${values.name}\` to listen to the ${values.name} event is deprecated. Use the event attribute \`${values.attribute}\` instead` : `Using \`on:${values.name}\` to listen to component events is deprecated. Use a callback prop instead`))))}\nhttps://svelte.dev/e/${'event_directive_deprecated'}`);
 }
 
 /**
@@ -911,9 +904,10 @@ export function script_unknown_attribute(node, values) {
 /**
  * Using the `slot` attribute to pass content to a component is deprecated. Use a `{#snippet ...}` block instead
  * @param {null | NodeLike} node
+ * @param {void} values
  */
-export function slot_attribute_deprecated(node) {
-	w(node, 'slot_attribute_deprecated', `Using the \`slot\` attribute to pass content to a component is deprecated. Use a \`{#snippet ...}\` block instead\nhttps://svelte.dev/e/slot_attribute_deprecated`);
+export function slot_attribute_deprecated(node, values) {
+	w(node, 'slot_attribute_deprecated', `${`Using the \`slot\` attribute to pass content to a component is deprecated. Use a \`{#snippet ...}\` block instead`}\nhttps://svelte.dev/e/${'slot_attribute_deprecated'}`);
 }
 
 /**
@@ -928,9 +922,10 @@ export function slot_element_deprecated(node, values) {
 /**
  * `$$slots` is deprecated. Check whether the corresponding snippet prop was provided instead
  * @param {null | NodeLike} node
+ * @param {void} values
  */
-export function slots_deprecated(node) {
-	w(node, 'slots_deprecated', `\`$$slots\` is deprecated. Check whether the corresponding snippet prop was provided instead\nhttps://svelte.dev/e/slots_deprecated`);
+export function slots_deprecated(node, values) {
+	w(node, 'slots_deprecated', `${`\`$$slots\` is deprecated. Check whether the corresponding snippet prop was provided instead`}\nhttps://svelte.dev/e/${'slots_deprecated'}`);
 }
 
 /**
@@ -954,9 +949,10 @@ export function svelte_element_invalid_this(node, values) {
 /**
  * `<svelte:fragment>` is deprecated. Use a `{#snippet ...}` block instead
  * @param {null | NodeLike} node
+ * @param {void} values
  */
-export function svelte_fragment_deprecated(node) {
-	w(node, 'svelte_fragment_deprecated', `\`<svelte:fragment>\` is deprecated. Use a \`{#snippet ...}\` block instead\nhttps://svelte.dev/e/svelte_fragment_deprecated`);
+export function svelte_fragment_deprecated(node, values) {
+	w(node, 'svelte_fragment_deprecated', `${`\`<svelte:fragment>\` is deprecated. Use a \`{#snippet ...}\` block instead`}\nhttps://svelte.dev/e/${'svelte_fragment_deprecated'}`);
 }
 
 /**

@@ -1,5 +1,6 @@
 /** @import { AST } from '#compiler' */
 /** @import { Context } from '../types' */
+import { is_passive_event } from '../../../../utils.js';
 import * as e from '../../../errors.js';
 import * as w from '../../../warnings.js';
 import { custom_renderer } from '../../../state.js';
@@ -16,22 +17,27 @@ export function OnDirective(node, context) {
 	}
 
 	const parent = context.path.at(-1);
+	const { name, modifiers, expression } = node;
+	const capture = modifiers.includes('capture');
+	const passive = modifiers.includes('passive');
+	const nonpassive =
+		modifiers.includes('nonpassive') ||
+		(is_passive_event(name) && modifiers.includes('preventDefault'));
 
-	if (parent && is_component_node(parent)) {
-		w.event_directive_deprecated(node, { name: node.name });
+	if (passive || nonpassive) {
+		const options = `{ passive: ${passive}${capture ? ', capture: true' : ''} }`;
+		w.event_directive_deprecated(
+			node,
+			expression ? { name, options } : { name, forward_options: options }
+		);
+	} else if (expression && parent && is_component_node(parent)) {
+		w.event_directive_deprecated(node, { name });
 	} else {
-		const capture = node.modifiers.includes('capture');
-		const passive = node.modifiers.includes('passive');
-
-		if (passive || node.modifiers.includes('nonpassive')) {
-			const options = `{ passive: ${passive}${capture ? ', capture: true' : ''} }`;
-			w.event_directive_deprecated(node, { name: node.name, options });
-		} else {
-			w.event_directive_deprecated(node, {
-				name: node.name,
-				attribute: `on${node.name}${capture ? 'capture' : ''}`
-			});
-		}
+		const attribute = `on${name}${capture ? 'capture' : ''}`;
+		w.event_directive_deprecated(
+			node,
+			expression ? { name, attribute } : { name, callback: attribute }
+		);
 	}
 
 	if (parent?.type === 'SvelteElement' || parent?.type === 'RegularElement') {

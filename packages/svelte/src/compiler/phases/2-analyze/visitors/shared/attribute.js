@@ -100,7 +100,10 @@ export function validate_slot_attribute(context, attribute, node) {
 
 				if (name === 'default') {
 					for (const node of owner.fragment.nodes) {
-						if (node.type === 'Text' && regex_only_whitespaces.test(node.data)) {
+						if (
+							node.type === 'Comment' ||
+							(node.type === 'Text' && regex_only_whitespaces.test(node.data))
+						) {
 							continue;
 						}
 

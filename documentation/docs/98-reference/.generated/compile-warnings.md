@@ -764,6 +764,18 @@ Using `on:%name%` to listen to the %name% event is deprecated. Use the event att
 Using `on:%name%` to listen to the %name% event is deprecated. Use `on` from `svelte/events` with `%options%` instead
 ```
 
+```
+Using `on:%name%` to forward events is deprecated. Accept and forward a callback prop such as `%callback%` instead
+```
+
+```
+Using `on:%name%` to forward events is deprecated. Pass a callback prop to `on` from `svelte/events` with `%forward_options%` instead
+```
+
+To [forward an event](v5-migration-guide#Event-changes-Bubbling-events), accept a callback prop and pass it on, for example `<button {onclick}>` rather than `<button on:click>`.
+
+When replacing `|preventDefault`, call `event.preventDefault()` in the handler. The `ontouchstart` and `ontouchmove` attributes use passive listeners, so use `on` from `svelte/events` with `{ passive: false }` if you need to cancel those events.
+
 For [component events](v5-migration-guide#Event-changes-Component-events), you may also need to update the child component to accept a callback prop instead of dispatching an event. If the component comes from a library, check whether a newer version provides a callback prop.
 
 See [the migration guide](v5-migration-guide#Event-changes) for more info.

@@ -252,17 +252,39 @@ it.each([undefined, true])('suggests a capturing event attribute with runes: %s'
 
 it.each([undefined, true])('suggests explicit listener options with runes: %s', (runes) => {
 	const { warnings } = compile(
-		`<svelte:window on:touchmove|nonpassive={fn} on:wheel|capture|passive={fn} />`,
+		`<svelte:window on:touchmove|nonpassive={fn} on:wheel|capture|passive={fn} />
+		<button on:touchmove|preventDefault={fn} on:touchstart|capture|preventDefault={fn}>Drag</button>`,
 		{ generate: false, runes }
 	);
-	assert.lengthOf(warnings, 2);
+	assert.lengthOf(warnings, 4);
 	for (const warning of warnings) {
 		assert.equal(warning.code, 'event_directive_deprecated');
 		assert.include(warning.message, '`on` from `svelte/events`');
 	}
 	assert.include(warnings[0].message, '`{ passive: false }`');
 	assert.include(warnings[1].message, '`{ passive: true, capture: true }`');
+	assert.include(warnings[2].message, '`{ passive: false }`');
+	assert.include(warnings[3].message, '`{ passive: false, capture: true }`');
 });
+
+it.each([undefined, true])(
+	'suggests callback props for forwarded events with runes: %s',
+	(runes) => {
+		const { warnings } = compile(
+			`<button on:click|capture on:touchmove|preventDefault>Drag</button>
+		<Widget on:change />`,
+			{ generate: false, runes }
+		);
+		assert.lengthOf(warnings, 3);
+		for (const warning of warnings) {
+			assert.equal(warning.code, 'event_directive_deprecated');
+			assert.include(warning.message, 'callback prop');
+		}
+		assert.include(warnings[0].message, '`onclickcapture`');
+		assert.include(warnings[1].message, '`{ passive: false }`');
+		assert.include(warnings[2].message, '`onchange`');
+	}
+);
 
 it.each([undefined, true])('ignores root attribute deprecations with runes: %s', (runes) => {
 	const { warnings } = compile(
@@ -365,6 +387,21 @@ it.each([undefined, true])('scopes ignores to the next slot child with runes: %s
 			['svelte_fragment_deprecated', 7]
 		]
 	);
+});
+
+it.each([undefined, true])('ignores warnings on explicit default slots with runes: %s', (runes) => {
+	const { warnings } = compile(
+		`<Widget>
+			<!-- svelte-ignore slot_attribute_deprecated -->
+			<span slot="default">Hello</span>
+		</Widget>
+		<Widget>
+			<!-- svelte-ignore svelte_fragment_deprecated -->
+			<svelte:fragment slot="default">Hello</svelte:fragment>
+		</Widget>`,
+		{ generate: false, runes }
+	);
+	assert.deepEqual(warnings, []);
 });
 
 it.each([undefined, true])('preserves native slot interop with runes: %s', (runes) => {

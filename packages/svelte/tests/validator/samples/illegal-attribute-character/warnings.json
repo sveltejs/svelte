@@ -1,7 +1,7 @@
 [
 	{
 		"code": "event_directive_deprecated",
-		"message": "Using `on:click` to listen to the click event is deprecated. Use the event attribute `onclick` instead",
+		"message": "Using `on:click` to forward events is deprecated. Accept and forward a callback prop such as `onclick` instead",
 		"start": {
 			"line": 5,
 			"column": 8
@@ -13,7 +13,7 @@
 	},
 	{
 		"code": "event_directive_deprecated",
-		"message": "Using `on:click` to listen to component events is deprecated. Use a callback prop instead",
+		"message": "Using `on:click` to forward events is deprecated. Accept and forward a callback prop such as `onclick` instead",
 		"start": { "line": 9, "column": 3 },
 		"end": { "line": 9, "column": 11 }
 	},
