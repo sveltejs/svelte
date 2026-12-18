@@ -729,6 +729,17 @@ function pause_children(effect, transitions, local) {
 	}
 }
 
+/** @type {WeakMap<Effect, (visible: boolean) => void> | undefined} */
+let resume_callbacks;
+
+/**
+ * @param {Effect} cleanup
+ * @param {(visible: boolean) => void} fn
+ */
+export function on_resume(cleanup, fn) {
+	(resume_callbacks ??= new WeakMap()).set(cleanup, fn);
+}
+
 /**
  * The opposite of `pause_effect`. We call this if (for example)
  * `x` becomes falsy then truthy: `{#if x}...{/if}`
@@ -751,6 +762,7 @@ export function resume_effect(effect) {
  */
 function resume_children(effect, local, intro) {
 	effect.f &= ~INERT;
+	if (effect.teardown !== null) resume_callbacks?.get(effect)?.(intro);
 
 	// If a dependency of this effect may have changed while it was paused,
 	// schedule the effect to update. we don't use `is_dirty`

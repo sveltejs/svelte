@@ -6,7 +6,8 @@ import {
 	HYDRATION_ERROR,
 	HYDRATION_START,
 	HYDRATION_START_ELSE,
-	HYDRATION_START_FAILED
+	HYDRATION_START_FAILED,
+	HYDRATION_TITLE
 } from '../../../constants.js';
 import * as w from '../warnings.js';
 import { get_next_sibling, get_node_value, node_type, remove_node } from './operations.js';
@@ -134,4 +135,12 @@ export function read_hydration_instruction(node) {
 	}
 
 	return get_node_value(node) ?? '';
+}
+
+/** @param {Node} node */
+export function take_title_marker(node) {
+	const marker = node.previousSibling;
+	if (marker?.nodeType !== COMMENT_NODE || marker.nodeValue !== HYDRATION_TITLE) return false;
+	marker.remove();
+	return true;
 }

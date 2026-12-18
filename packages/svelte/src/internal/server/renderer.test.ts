@@ -66,7 +66,7 @@ test('renders the title after the rest of the head', () => {
 	};
 
 	const { head } = Renderer.render(component as unknown as Component);
-	expect(head).toBe('<meta name="x"/><title>T</title>');
+	expect(head).toBe('<meta name="x"/><!--t--><title>T</title>');
 });
 
 test('renders the last title in document order', () => {
@@ -84,7 +84,7 @@ test('renders the last title in document order', () => {
 	};
 
 	const { head } = Renderer.render(component as unknown as Component);
-	expect(head).toBe('<title>D</title>');
+	expect(head).toBe('<!--t--><title>D</title>');
 });
 
 test('does not render a title from inside a failed boundary', () => {
@@ -104,7 +104,7 @@ test('does not render a title from inside a failed boundary', () => {
 		component as unknown as Component,
 		{ transformError: () => 'transformed' } as any
 	);
-	expect(head).toBe('<title>outside</title>');
+	expect(head).toBe('<!--t--><title>outside</title>');
 });
 
 test('creating an async child in a sync context throws', () => {
@@ -391,7 +391,7 @@ describe('async', () => {
 			{ transformError: () => 'transformed' } as any
 		);
 		expect(body).toContain('failed');
-		expect(head).toBe('<title>outside</title>');
+		expect(head).toBe('<!--t--><title>outside</title>');
 	});
 
 	test('renders the last title in document order, regardless of when it resolves', async () => {
@@ -413,7 +413,7 @@ describe('async', () => {
 		};
 
 		const { head } = await Renderer.render(component as unknown as Component);
-		expect(head).toBe('<title>B</title>');
+		expect(head).toBe('<!--t--><title>B</title>');
 	});
 
 	test('push accepts async functions in async context', async () => {

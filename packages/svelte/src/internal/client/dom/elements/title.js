@@ -1,14 +1,45 @@
 /** @import { Blocker } from '../../reactivity/async.js' */
 import { flatten } from '../../reactivity/async.js';
-import { effect, teardown } from '../../reactivity/effects.js';
+import { effect, on_resume, teardown } from '../../reactivity/effects.js';
 import { get } from '../../runtime.js';
-import { hydrating } from '../hydration.js';
+import { take_title_marker } from '../hydration.js';
 
-/** @type {{ text: string }[]} */
+/** @typedef {{ text?: string, visible: boolean }} Title */
+
+/** @type {Title[]} */
 const titles = [];
+
+/** @type {Title | undefined} */
+let current;
 
 /** @type {string | null} */
 let fallback = null;
+
+/** @param {Title} changed */
+function reconcile(changed) {
+	for (let i = titles.length - 1; i >= 0; i--) {
+		const next = titles[i];
+		if (!next.visible || next.text === undefined) continue;
+		if (next === current && changed !== current) return;
+
+		if (!current) {
+			const title = document.head.querySelector('title');
+			fallback = title && !take_title_marker(title) ? title.textContent : null;
+		}
+		current = next;
+		document.title = next.text;
+		return;
+	}
+
+	if (!current) return;
+	current = undefined;
+	if (fallback !== null) {
+		document.title = fallback;
+		fallback = null;
+	} else {
+		document.head.querySelector('title')?.remove();
+	}
+}
 
 /**
  * @param {(...values: any[]) => string} get_title
@@ -17,31 +48,28 @@ let fallback = null;
  * @param {Blocker[]} [blockers]
  */
 export function title(get_title, sync, async, blockers) {
-	const hydrated = hydrating;
-	/** @type {{ text: string } | undefined} */
-	let entry;
+	// Reserve the position synchronously. A blocker can delay the first update
+	// without changing the order of titles in the fragment.
+	/** @type {Title} */
+	const entry = { visible: true };
+	titles.push(entry);
 
 	/** @param {any[]} values */
 	function update(...values) {
-		const text = `${get_title(...values)}`;
-
-		// Register only once the batch commits. Updates don't change precedence.
-		if (!entry) {
-			if (titles.length === 0) {
-				// During hydration the existing title is ours, not the host page's.
-				fallback = hydrated ? null : (document.head.querySelector('title')?.textContent ?? null);
-			}
-
-			entry = { text };
-			titles.push(entry);
-		} else {
-			entry.text = text;
-		}
-
-		if (titles[titles.length - 1] === entry) {
-			document.title = text;
-		}
+		entry.text = `${get_title(...values)}`;
+		reconcile(entry);
 	}
+
+	const cleanup = teardown(() => {
+		titles.splice(titles.indexOf(entry), 1);
+		if (current === entry) reconcile(entry);
+	});
+
+	on_resume(cleanup, (visible) => {
+		if (entry.visible === visible) return;
+		entry.visible = visible;
+		reconcile(entry);
+	});
 
 	if (sync || async || blockers) {
 		flatten(blockers ?? [], sync ?? [], async ?? [], (values) => {
@@ -50,22 +78,4 @@ export function title(get_title, sync, async, blockers) {
 	} else {
 		effect(update);
 	}
-
-	teardown(() => {
-		if (!entry) return;
-
-		const index = titles.indexOf(entry);
-		titles.splice(index, 1);
-
-		if (index !== titles.length) return;
-
-		if (index > 0) {
-			document.title = titles[index - 1].text;
-		} else if (fallback !== null) {
-			document.title = fallback;
-			fallback = null;
-		} else {
-			document.head.querySelector('title')?.remove();
-		}
-	});
 }

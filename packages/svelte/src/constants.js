@@ -25,6 +25,7 @@ export const HYDRATION_START_ELSE = '[!';
 /** used to indicate that a boundary's `failed` snippet was rendered on the server */
 export const HYDRATION_START_FAILED = '[?';
 export const HYDRATION_END = ']';
+export const HYDRATION_TITLE = 't';
 export const HYDRATION_ERROR = {};
 
 export const ELEMENT_IS_NAMESPACED = 1;

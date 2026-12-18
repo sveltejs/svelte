@@ -8,7 +8,7 @@ import { pop, push, set_ssr_context, ssr_context, with_ssr_context } from './con
 import * as e from './errors.js';
 import * as w from './warnings.js';
 import { BLOCK_CLOSE, BLOCK_OPEN, EMPTY_COMMENT } from './hydration.js';
-import { HYDRATION_START_FAILED } from '../../constants.js';
+import { HYDRATION_START_FAILED, HYDRATION_TITLE } from '../../constants.js';
 import { attributes } from './index.js';
 import { get_render_context, with_render_context, init_render_context } from './render-context.js';
 import { sha256 } from './crypto.js';
@@ -853,8 +853,15 @@ export class Renderer {
 	 * @returns {AccumulatedContent & { hashes: { script: Sha256Source[] } }}
 	 */
 	static #close_render(content, renderer) {
-		let head = content.head + renderer.global.title;
-		let body = content.body;
+		let { head, body } = content;
+
+		// The winning title is outside the root's DOM range. Mark both so hydration
+		// can distinguish it from a host title, even if the client renders no title.
+		if (renderer.global.title) {
+			const marker = `<!--${HYDRATION_TITLE}-->`;
+			body = marker + body;
+			head += marker + renderer.global.title;
+		}
 
 		for (const { hash, code } of renderer.global.css) {
 			head += `<style id="${hash}">${code}</style>`;

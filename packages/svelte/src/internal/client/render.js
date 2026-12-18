@@ -17,14 +17,15 @@ import {
 import { HYDRATION_END, HYDRATION_ERROR, HYDRATION_START } from '../../constants.js';
 import { active_effect } from './runtime.js';
 import { push, pop, component_context, mark_as_component } from './context.js';
-import { component_root } from './reactivity/effects.js';
+import { component_root, effect, teardown } from './reactivity/effects.js';
 import {
 	hydrate_node,
 	hydrating,
 	hydrating_data,
 	set_hydrate_node,
 	set_hydrating,
-	set_hydrating_data
+	set_hydrating_data,
+	take_title_marker
 } from './dom/hydration.js';
 import { listen_to_delegated_events } from './dom/elements/events.js';
 import * as w from './warnings.js';
@@ -222,6 +223,18 @@ function _mount_inner(
 				should_intro = true;
 
 				if (hydrating) {
+					if (take_title_marker(anchor_node)) {
+						// Async children can claim the SSR title until the batch commits.
+						// Also clean it up if we unmount before the first flush.
+						let title = document.head.querySelector('title');
+						const cleanup = () => {
+							if (title && take_title_marker(title)) title.remove();
+							title = null;
+						};
+						effect(cleanup);
+						teardown(cleanup);
+					}
+
 					/** @type {Effect & { nodes: EffectNodes }} */ (active_effect).nodes.end = hydrate_node;
 
 					if (
