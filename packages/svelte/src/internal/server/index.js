@@ -480,7 +480,7 @@ export { push_element, pop_element, validate_snippet_args } from './dev.js';
 
 export { snapshot } from '../shared/clone.js';
 
-export { fallback, to_array, exclude_from_object } from '../shared/utils.js';
+export { fallback, to_array, exclude_from_object, to_property_key } from '../shared/utils.js';
 
 export {
 	invalid_default_snippet,

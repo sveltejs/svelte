@@ -8,11 +8,30 @@ import {
 } from '../patterns.js';
 import * as e from '../../errors.js';
 import { walk } from 'zimmerframe';
-import { extract_identifiers } from '../../utils/ast.js';
+import { extract_identifiers, is_primitive } from '../../utils/ast.js';
 import check_graph_for_cycles from '../../utils/check_graph_for_cycles.js';
 import is_reference from 'is-reference';
 import { is_inspect_tag, set_scope } from '../scope.js';
 import { dev } from '../../state.js';
+import * as b from '#compiler/builders';
+
+/**
+ * Getter and setter keys are evaluated consecutively at class definition time.
+ * Cache the coerced key, not just the expression, since coercion can have side effects.
+ * @param {import('estree').PropertyDefinition} field
+ * @param {import('./client/types').Context | import('./server/types').Context} context
+ */
+export function class_keys(field, context) {
+	if (!field.computed || (field.key.type === 'Literal' && is_primitive(field.key))) {
+		return [field.key, field.key];
+	}
+
+	const key = context.state.scope.root.unique('key');
+	context.state.hoisted.push(b.var(key));
+	const expression = /** @type {Expression} */ (context.visit(field.key));
+	const value = is_primitive(expression) ? expression : b.call('$.to_property_key', expression);
+	return [b.assignment('=', key, value), key];
+}
 
 /**
  * Match Svelte 4 behaviour by sorting ConstTag nodes in topological order

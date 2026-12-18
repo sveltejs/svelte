@@ -767,6 +767,7 @@ export function client_module(analysis, options) {
 		transform: {},
 		in_constructor: false,
 		in_async: false,
+		hoisted: [b.import_all('$', 'svelte/internal/client')],
 		is_instance: false
 	};
 
@@ -774,7 +775,7 @@ export function client_module(analysis, options) {
 		walk(/** @type {AST.SvelteNode} */ (analysis.module.ast), state, visitors)
 	);
 
-	const body = [b.import_all('$', 'svelte/internal/client')];
+	const body = state.hoisted;
 
 	if (analysis.tracing) {
 		body.push(b.imports([], 'svelte/internal/flags/tracing'));

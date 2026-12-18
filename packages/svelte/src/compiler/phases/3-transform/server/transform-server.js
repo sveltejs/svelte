@@ -444,6 +444,7 @@ export function server_module(analysis, options) {
 		// transform state as well as component transform state
 		legacy_reactive_statements: new Map(),
 		state_fields: new Map(),
+		hoisted: [b.import_all('$', 'svelte/internal/server')],
 		is_instance: false
 	};
 
@@ -454,6 +455,6 @@ export function server_module(analysis, options) {
 	return {
 		type: 'Program',
 		sourceType: 'module',
-		body: [b.import_all('$', 'svelte/internal/server'), ...module.body]
+		body: [...state.hoisted, ...module.body]
 	};
 }

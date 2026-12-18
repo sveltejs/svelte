@@ -1,6 +1,6 @@
 import type { Scope } from '../scope.js';
-import type { ComponentAnalysis, ReactiveStatement } from '../types.js';
-import type { AST, StateField, ValidatedCompileOptions } from '#compiler';
+import type { ComponentAnalysis, ReactiveStatement, StateFields } from '../types.js';
+import type { AST, ValidatedCompileOptions } from '#compiler';
 import type { ExpressionMetadata } from '../nodes.js';
 import type { Identifier } from 'estree';
 
@@ -30,7 +30,7 @@ export interface AnalysisState {
 	expression: ExpressionMetadata | null;
 
 	/** Used to analyze class state */
-	state_fields: Map<string, StateField>;
+	state_fields: StateFields;
 
 	function_depth: number;
 

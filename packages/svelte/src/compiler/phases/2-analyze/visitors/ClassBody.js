@@ -1,11 +1,11 @@
 /** @import { AssignmentExpression, CallExpression, ClassBody, PropertyDefinition, Expression, PrivateIdentifier, MethodDefinition } from 'estree' */
-/** @import { StateField } from '#compiler' */
+/** @import { StateFields } from '../../types' */
 /** @import { Context } from '../types' */
 import * as b from '#compiler/builders';
 import { get_rune } from '../../scope.js';
 import * as e from '../../../errors.js';
 import { is_state_creation_rune } from '../../../../utils.js';
-import { get_name } from '../../nodes.js';
+import { class_key_name, get_class_key, get_name } from '../../nodes.js';
 import { regex_invalid_identifier_chars } from '../../patterns.js';
 
 /**
@@ -30,11 +30,13 @@ export function ClassBody(node, context) {
 		}
 	}
 
-	/** @type {Map<string, StateField>} */
+	/** @type {StateFields} */
 	const state_fields = new Map();
 
 	/** @type {Map<string, Array<MethodDefinition['kind'] | 'prop' | 'assigned_prop'>>} */
 	const fields = new Map();
+	/** @type {typeof fields} */
+	const statics = new Map();
 
 	context.state.analysis.classes.set(node, state_fields);
 
@@ -47,22 +49,23 @@ export function ClassBody(node, context) {
 	 * @param {Expression | null | undefined} value
 	 */
 	function handle(node, key, value) {
-		const name = get_name(key);
-		if (name === null) return;
+		const name = node.type === 'PropertyDefinition' ? get_class_key(node) : get_name(key);
+		if (name === null) return null;
 
 		const rune = get_rune(value, context.state.scope);
 
 		if (rune && is_state_creation_rune(rune)) {
-			if (state_fields.has(name)) {
-				e.state_field_duplicate(node, { name });
-			}
+			if (typeof name === 'string') {
+				if (state_fields.has(name)) {
+					e.state_field_duplicate(node, { name: class_key_name(name) });
+				}
 
-			const _key = (node.type === 'AssignmentExpression' || !node.static ? '' : '@') + name;
-			const field = fields.get(_key);
+				const field = fields.get(name);
 
-			// if there's already a method or assigned field, error
-			if (field && !(field.length === 1 && field[0] === 'prop')) {
-				e.duplicate_class_field(node, { name: _key });
+				// if there's already a method or assigned field, error
+				if (field && !(field.length === 1 && field[0] === 'prop')) {
+					e.duplicate_class_field(node, { name: class_key_name(name) });
+				}
 			}
 
 			state_fields.set(name, {
@@ -73,28 +76,32 @@ export function ClassBody(node, context) {
 				value: /** @type {CallExpression} */ (value)
 			});
 		}
+
+		return name;
 	}
 
 	for (const child of node.body) {
-		if (child.type === 'PropertyDefinition' && !child.computed && !child.static) {
-			handle(child, child.key, child.value);
-			const key = /** @type {string} */ (get_name(child.key));
+		if (child.type === 'PropertyDefinition' && !child.static) {
+			const key = handle(child, child.key, child.value);
+			if (typeof key !== 'string') continue;
 			const field = fields.get(key);
 			if (!field) {
 				fields.set(key, [child.value ? 'assigned_prop' : 'prop']);
 				continue;
 			}
-			e.duplicate_class_field(child, { name: key });
+			e.duplicate_class_field(child, { name: class_key_name(key) });
 		}
 
 		if (child.type === 'MethodDefinition') {
 			if (child.kind === 'constructor') {
 				constructor = child;
-			} else if (!child.computed) {
-				const key = (child.static ? '@' : '') + get_name(child.key);
-				const field = fields.get(key);
+			} else {
+				const key = get_class_key(child);
+				if (typeof key !== 'string') continue;
+				const members = child.static ? statics : fields;
+				const field = members.get(key);
 				if (!field) {
-					fields.set(key, [child.kind]);
+					members.set(key, [child.kind]);
 					continue;
 				}
 				if (
@@ -102,7 +109,7 @@ export function ClassBody(node, context) {
 					field.includes('prop') ||
 					field.includes('assigned_prop')
 				) {
-					e.duplicate_class_field(child, { name: key });
+					e.duplicate_class_field(child, { name: class_key_name(key) });
 				}
 				if (child.kind === 'get') {
 					if (field.length === 1 && field[0] === 'set') {
@@ -118,7 +125,7 @@ export function ClassBody(node, context) {
 					field.push(child.kind);
 					continue;
 				}
-				e.duplicate_class_field(child, { name: key });
+				e.duplicate_class_field(child, { name: class_key_name(key) });
 			}
 		}
 	}
@@ -138,12 +145,16 @@ export function ClassBody(node, context) {
 		}
 	}
 
+	let index = 0;
 	for (const [name, field] of state_fields) {
-		if (name[0] === '#') {
+		if (field.key) {
 			continue;
 		}
 
-		let deconflicted = name.replace(regex_invalid_identifier_chars, '_');
+		let deconflicted =
+			typeof name === 'string' && name && name !== 'constructor'
+				? name.replace(regex_invalid_identifier_chars, '_')
+				: `_${index++}`;
 		while (private_ids.includes(deconflicted)) {
 			deconflicted = '_' + deconflicted;
 		}

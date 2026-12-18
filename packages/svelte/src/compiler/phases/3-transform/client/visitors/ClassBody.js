@@ -1,10 +1,10 @@
 /** @import { CallExpression, ClassBody, ClassDeclaration, ClassExpression, MethodDefinition, PropertyDefinition, StaticBlock } from 'estree' */
-/** @import { StateField } from '#compiler' */
 /** @import { Context } from '../types' */
 import * as b from '#compiler/builders';
 import { dev } from '../../../../state.js';
 import { get_parent } from '../../../../utils/ast.js';
-import { get_name } from '../../../nodes.js';
+import { class_keys } from '../../utils.js';
+import { class_key_name, get_class_key } from '../../../nodes.js';
 
 /**
  * @param {ClassBody} node
@@ -24,10 +24,9 @@ export function ClassBody(node, context) {
 
 	const child_state = { ...context.state, state_fields };
 
-	for (const [name, field] of state_fields) {
-		if (name[0] === '#') {
-			continue;
-		}
+	for (const [id, field] of state_fields) {
+		if (typeof id !== 'string' || (id[0] === '#' && id[1] !== '#')) continue;
+		const name = class_key_name(id);
 
 		// insert backing fields for stuff declared in the constructor
 		if (field.node.type === 'AssignmentExpression') {
@@ -65,15 +64,15 @@ export function ClassBody(node, context) {
 			continue;
 		}
 
-		const name = get_name(definition.key);
-		const field = name && /** @type {StateField} */ (state_fields.get(name));
+		const name = get_class_key(definition);
+		const field = !definition.static && state_fields.get(name);
 
 		if (!field) {
 			body.push(/** @type {PropertyDefinition} */ (context.visit(definition, child_state)));
 			continue;
 		}
 
-		if (name[0] === '#') {
+		if (definition.key.type === 'PrivateIdentifier') {
 			let value = definition.value
 				? /** @type {CallExpression} */ (context.visit(definition.value, child_state))
 				: undefined;
@@ -87,21 +86,24 @@ export function ClassBody(node, context) {
 			let call = /** @type {CallExpression} */ (context.visit(field.value, child_state));
 
 			if (dev) {
-				call = b.call('$.tag', call, b.literal(`${declaration.id?.name ?? '[class]'}.${name}`));
+				const label = typeof name === 'string' ? `.${class_key_name(name)}` : '[computed]';
+				call = b.call('$.tag', call, b.literal(`${declaration.id?.name ?? '[class]'}${label}`));
 			}
 			const member = b.member(b.this, field.key);
+			const [get, set] = class_keys(definition, context);
 			const should_proxy = field.type === '$state' && true; // TODO
 
 			body.push(
 				b.prop_def(field.key, call),
 
-				b.method('get', definition.key, [], [b.return(b.call('$.get', member))]),
+				b.method('get', get, [], [b.return(b.call('$.get', member))], definition.computed),
 
 				b.method(
 					'set',
-					definition.key,
+					set,
 					[b.id('value')],
-					[b.stmt(b.call('$.set', member, b.id('value'), should_proxy && b.true))]
+					[b.stmt(b.call('$.set', member, b.id('value'), should_proxy && b.true))],
+					definition.computed
 				)
 			);
 		}

@@ -9,12 +9,15 @@ import type {
 	ModuleDeclaration,
 	Pattern,
 	Program,
+	PropertyDefinition,
 	Statement,
 	VariableDeclaration,
 	VariableDeclarator
 } from 'estree';
 import type { Scope, ScopeRoot } from './scope.js';
 import type { ExpressionMetadata } from './nodes.js';
+
+export type StateFields = Map<string | PropertyDefinition, StateField>;
 
 export interface Js {
 	ast: Program;
@@ -56,7 +59,7 @@ export interface Analysis {
 	tracing: boolean;
 	comments: AST.JSComment[];
 
-	classes: Map<ClassBody, Map<string, StateField>>;
+	classes: Map<ClassBody, StateFields>;
 
 	// TODO figure out if we can move this to ComponentAnalysis
 	accessors: boolean;

@@ -1,4 +1,4 @@
-/** @import { Expression, PrivateIdentifier, SourceLocation } from 'estree' */
+/** @import { Expression, MethodDefinition, PrivateIdentifier, PropertyDefinition, SourceLocation } from 'estree' */
 /** @import { AST, Binding } from '#compiler' */
 import * as b from '#compiler/builders';
 import * as e from '../errors.js';
@@ -185,11 +185,29 @@ export class ExpressionMetadata {
  * @param {Expression | PrivateIdentifier} node
  */
 export function get_name(node) {
-	if (node.type === 'Literal') return String(node.value);
+	// Escape an initial # so that public ['#x'] and private #x never share a key.
+	if (node.type === 'Literal') return String(node.value).replace(/^#/, '##');
 	if (node.type === 'PrivateIdentifier') return '#' + node.name;
 	if (node.type === 'Identifier') return node.name;
 
 	return null;
+}
+
+/** @param {string} key */
+export function class_key_name(key) {
+	return key.startsWith('##') ? key.slice(1) : key;
+}
+
+/**
+ * Match class members by name when possible. Keep dynamic keys distinct by
+ * using the node itself.
+ * @template {PropertyDefinition | MethodDefinition} T
+ * @param {T} node
+ * @returns {string | T}
+ */
+export function get_class_key(node) {
+	if (node.computed && (node.key.type !== 'Literal' || 'regex' in node.key)) return node;
+	return /** @type {string} */ (get_name(node.key));
 }
 
 /**
