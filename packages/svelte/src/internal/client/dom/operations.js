@@ -48,7 +48,6 @@ export function init_operations() {
 
 	$window = window;
 	$document = document;
-	is_firefox = /Firefox/.test(navigator.userAgent);
 
 	var element_prototype = Element.prototype;
 	var node_prototype = Node.prototype;
@@ -73,6 +72,8 @@ export function init_operations() {
 	}
 
 	if (DEV) {
+		is_firefox = /Firefox/.test(navigator.userAgent);
+
 		define_property(element_prototype, '__svelte_meta', {
 			value: null,
 			enumerable: false,
@@ -525,7 +526,7 @@ export function replace_with(old_node, new_node) {
 export function set_text_content(node, value) {
 	if (current_renderer) {
 		// only used for DOM-only features (injected styles and `<script>` tags in `{@html ...}`)
-		e.custom_renderer_unsupported_operation('textContent');
+		e.custom_renderer_unsupported_operation({ operation: 'textContent' });
 	}
 	node.textContent = value;
 }
@@ -671,7 +672,7 @@ export function has_attribute(element, name) {
  */
 export function set_inner_html(element, value) {
 	if (current_renderer) {
-		e.custom_renderer_unsupported_operation('innerHTML');
+		e.custom_renderer_unsupported_operation({ operation: 'innerHTML' });
 	}
 	element.innerHTML = value;
 }
@@ -681,21 +682,9 @@ export function set_inner_html(element, value) {
  * @param {boolean} deep
  * @returns {Node}
  */
-export function clone_node(node, deep) {
-	if (current_renderer) {
-		e.custom_renderer_unsupported_operation('cloneNode');
-	}
-	return node.cloneNode(deep);
-}
-
-/**
- * @param {Node} node
- * @param {boolean} deep
- * @returns {Node}
- */
 export function import_node(node, deep) {
 	if (current_renderer) {
-		e.custom_renderer_unsupported_operation('importNode');
+		e.custom_renderer_unsupported_operation({ operation: 'importNode' });
 	}
 	return document.importNode(node, deep);
 }
@@ -735,7 +724,7 @@ export function remove_event_listener(target, type, handler, options) {
  */
 export function dispatch_event(target, event) {
 	if (current_renderer) {
-		e.custom_renderer_unsupported_operation('dispatchEvent');
+		e.custom_renderer_unsupported_operation({ operation: 'dispatchEvent' });
 	}
 	return target.dispatchEvent(event);
 }

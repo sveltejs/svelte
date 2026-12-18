@@ -12,9 +12,9 @@ import {
 import { dev } from '../../../../state.js';
 import { extract_paths } from '../../../../utils/ast.js';
 import * as b from '#compiler/builders';
-import { async_thunk } from '../utils.js';
 import { get_value } from './shared/declarations.js';
 import { build_expression, add_svelte_meta } from './shared/utils.js';
+import { async_arrow } from '../../shared/transform-async.js';
 
 /**
  * @param {AST.EachBlock} node
@@ -314,9 +314,7 @@ export function EachBlock(node, context) {
 
 	const has_await = node.metadata.expression.has_await;
 
-	const get_collection = has_await
-		? async_thunk(collection, node.metadata.expression)
-		: b.thunk(collection);
+	const get_collection = has_await ? async_arrow(collection) : b.thunk(collection);
 	const thunk = has_await ? b.thunk(b.call('$.get', b.id('$$collection'))) : get_collection;
 
 	const render_args = [b.id('$$anchor'), item];
@@ -333,9 +331,12 @@ export function EachBlock(node, context) {
 	];
 
 	if (node.fallback) {
-		args.push(
-			b.arrow([b.id('$$anchor')], /** @type {BlockStatement} */ (context.visit(node.fallback)))
-		);
+		const fallback = /** @type {BlockStatement} */ (context.visit(node.fallback));
+
+		// An empty callback would create a fallback effect without any DOM nodes.
+		if (fallback.body.length > 0) {
+			args.push(b.arrow([b.id('$$anchor')], fallback));
+		}
 	}
 
 	const statements = [add_svelte_meta(b.call('$.each', ...args), node, 'each')];

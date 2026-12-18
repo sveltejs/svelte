@@ -28,7 +28,7 @@ See the [migration guide](/docs/svelte/v5-migration-guide#Components-are-no-long
 
 ## component_api_invalid_new
 
-> Attempted to instantiate %component% with `new %name%`, which is no longer valid in Svelte 5. If this component is not under your control, set the `compatibility.componentApi` compiler option to `4` to keep it working.
+> Attempted to instantiate %component% with `new %name%`, which is no longer valid in Svelte 5. Use `mount` or `hydrate` (imported from `svelte`) instead.
 
 See the [migration guide](/docs/svelte/v5-migration-guide#Components-are-no-longer-classes) for more information.
 
@@ -132,7 +132,7 @@ This restriction only applies when using the `experimental.async` option, which 
 
 ## fork_timing
 
-> Cannot create a fork inside an effect or when state changes are pending
+> Cannot create or commit a fork inside an effect or when state changes are pending
 
 ## get_abort_signal_after_await
 
@@ -172,10 +172,6 @@ This can happen if you render a hydratable on the client that was not rendered o
 Svelte relies on side-effect-only imports to initialize its DOM operations and enable runtime features. If a library bundles Svelte into its distribution and marks those files as side-effect-free (for example, with `"sideEffects": false` or `"sideEffects": ["**/*.css"]`), the consuming app's bundler may remove these imports.
 
 If you maintain the library, prefer leaving `svelte` external rather than bundling it. If you are using a library that bundles Svelte, ask its maintainers to correct its packaging configuration.
-
-## invalid_snippet
-
-> Could not `{@render}` snippet due to the expression being `null` or `undefined`. Consider using optional chaining `{@render snippet?.()}`
 
 ## invalid_snippet_in_custom_renderer
 

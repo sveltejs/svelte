@@ -23,7 +23,7 @@ import {
 	is_destroying_effect,
 	update_effect,
 	remove_reactions,
-	skipped_deps,
+	get_skipped_deps,
 	new_deps,
 	is_current,
 	promote_record,
@@ -34,8 +34,9 @@ import {
 	get,
 	derived_checks_version,
 	get_view_check,
-	set_view_check,
-	derived_checks
+	derived_checks,
+	get_live_effect,
+	is_destroyed
 } from '../runtime.js';
 import { equals, safe_equals } from './equality.js';
 import * as e from '../errors.js';
@@ -113,7 +114,7 @@ export const OBSOLETE = Symbol('obsolete');
  * @param {() => V | Promise<V>} fn
  * @param {string} [label]
  * @param {string} [location] If provided, print a warning if the value is not read immediately after update
- * @param {(error: unknown) => void} [onready] Called when the first result is captured; receives its error, if any
+ * @param {(error: unknown) => void} [onready] Called when the first result is captured or the expression is destroyed; receives its error, if any
  * @returns {Source<V>}
  */
 /*#__NO_SIDE_EFFECTS__*/
@@ -147,7 +148,8 @@ export function async_expression(fn, label, location, onready) {
 	 * @param {boolean} [continued]
 	 */
 	function flush_waiting(continued = false) {
-		var fns = /** @type {Array<() => void>} */ (waiting);
+		var fns = waiting;
+		if (fns === null) return;
 		waiting = continued ? null : [];
 		if (continued) resolver = null;
 		for (const fn of fns) fn();
@@ -173,24 +175,25 @@ export function async_expression(fn, label, location, onready) {
 			// The then getter may also call `getAbortSignal()`, so capture its signal afterwards.
 			var abort_signal = abort_controller?.signal;
 
-			// We call `unset_context` to undo any `save` calls that happen inside `fn()`
-			promise
-				.then(
-					(value) => {
-						if (!abort_signal?.aborted) d.resolve(value);
-					},
-					(e) => {
-						// An aborted run waits for its replacement, even if the user catches the abort.
-						// A script awaiting another reaction's aborted promise must release its resolver:
-						// the eager merge includes the signal's owner, but not necessarily this waiter.
-						if (abort_signal?.aborted || (e === STALE_REACTION && runner === null)) {
-							return;
-						}
-
-						d.reject(e === STALE_REACTION ? OBSOLETE : e);
+			// We call `unset_context` before settling `d` to undo any `save` calls that happen
+			// inside `fn()` before `handler` runs
+			promise.then(
+				(value) => {
+					unset_context();
+					if (!abort_signal?.aborted) d.resolve(value);
+				},
+				(e) => {
+					unset_context();
+					// An aborted run waits for its replacement, even if the user catches the abort.
+					// A script awaiting another reaction's aborted promise must release its resolver:
+					// the eager merge includes the signal's owner, but not necessarily this waiter.
+					if (abort_signal?.aborted || (e === STALE_REACTION && runner === null)) {
+						return;
 					}
-				)
-				.finally(unset_context);
+
+					d.reject(e === STALE_REACTION ? OBSOLETE : e);
+				}
+			);
 		} catch (error) {
 			d.reject(error);
 		}
@@ -201,6 +204,7 @@ export function async_expression(fn, label, location, onready) {
 				// We deliberately only track direct dependencies of the async expression to encourage
 				// dependencies being directly visible at the point of the expression
 				if (effect.deps !== null) {
+					const skipped_deps = get_skipped_deps();
 					for (let i = 0; i < skipped_deps; i += 1) {
 						reactivity_loss_tracker.effect_deps.add(effect.deps[i]);
 					}
@@ -220,9 +224,9 @@ export function async_expression(fn, label, location, onready) {
 		var batch = /** @type {Batch} */ (current_batch);
 		var decrement_pending = increment_pending();
 
-		batch.async_deriveds.get(effect)?.reject(OBSOLETE);
+		batch.async_deriveds?.get(effect)?.reject(OBSOLETE);
 		deferreds.add(d);
-		batch.async_deriveds.set(effect, d);
+		(batch.async_deriveds ??= new Map()).set(effect, d);
 
 		/**
 		 * @param {any} value
@@ -244,7 +248,9 @@ export function async_expression(fn, label, location, onready) {
 					waiting.push(() => {
 						var obsolete =
 							(effect.f & DESTROYED) !== 0 ||
-							(batch.linked ? batch.async_deriveds.get(effect) !== d : !merge_target(batch).linked);
+							(batch.linked
+								? batch.async_deriveds?.get(effect) !== d
+								: !merge_target(batch).linked);
 
 						handler(value, obsolete ? OBSOLETE : error);
 					});
@@ -265,7 +271,7 @@ export function async_expression(fn, label, location, onready) {
 					resolver !== null &&
 					(deferreds.size > 0 || error === OBSOLETE) &&
 					merge_target(resolver) === merge_target(batch) &&
-					merge_target(batch).async_deriveds.get(effect) === d
+					merge_target(batch).async_deriveds?.get(effect) === d
 				) {
 					resolver = null;
 					flush_waiting();
@@ -295,7 +301,10 @@ export function async_expression(fn, label, location, onready) {
 
 				setTimeout(() => {
 					if (recent_async_deriveds.has(signal) && (effect.f & DESTROYED) === 0) {
-						w.await_waterfall(/** @type {string} */ (signal.label), location);
+						w.await_waterfall({
+							name: /** @type {string} */ (signal.label),
+							location
+						});
 						recent_async_deriveds.delete(signal);
 					}
 				});
@@ -306,9 +315,17 @@ export function async_expression(fn, label, location, onready) {
 	});
 
 	teardown(() => {
+		// Unlike a superseded run, a destroyed expression cannot supply a first value.
+		onready?.(OBSOLETE);
+		onready = undefined;
+
 		for (const d of deferreds) {
 			d.reject(OBSOLETE);
 		}
+
+		// Settled results may still be waiting for the initialization script to continue.
+		// Release them outside the teardown's batch view, like the rejected runs above.
+		if (waiting !== null) queueMicrotask(() => flush_waiting(true));
 	});
 
 	return signal;
@@ -346,8 +363,8 @@ export function async_derived(fn, label, location) {
 							get(s);
 
 							var pending = /** @type {Batch} */ (current_batch).async_deriveds;
-							pending.get(effect)?.reject(OBSOLETE);
-							pending.delete(effect);
+							pending?.get(effect)?.reject(OBSOLETE);
+							pending?.delete(effect);
 							return UNINITIALIZED;
 						}
 					}
@@ -489,8 +506,10 @@ export function update_derived(signal) {
 
 	var records = view_batch?.records;
 	var record = records?.get(derived);
+	var owner = record === undefined ? null : get_live_effect(derived);
 
-	if (record !== undefined && is_current(record.deps, record.dv)) {
+	if (record !== undefined && is_current(record.deps, record.dv, owner)) {
+		if (is_destroyed(owner)) return;
 		/** @type {Map<Reaction, BatchRecord>} */ (records).delete(derived);
 		promote_record(derived, record);
 	} else {
@@ -510,6 +529,8 @@ export function update_derived(signal) {
  * @returns {Derived | DerivedRecord | BatchValue}
  */
 export function get_view(derived) {
+	if (!async_mode_flag) return derived;
+
 	var cache = /** @type {Map<Derived, Derived | DerivedRecord | BatchValue>} */ (view_cache);
 	var entry = cache.get(derived);
 
@@ -522,6 +543,7 @@ export function get_view(derived) {
 	}
 
 	var checks_version = derived_checks_version;
+	var owner = get_live_effect(derived);
 	var batch = /** @type {Batch} */ (view_batch);
 
 	// What the view holds for the derived is a write to it — an assignment (in this batch, or made while it commits),
@@ -535,15 +557,15 @@ export function get_view(derived) {
 	var assigned = written === undefined ? (derived.f & ASSIGNED) !== 0 : written.assigned;
 	var record = /** @type {DerivedRecord | undefined} */ (batch.get_record(derived));
 
-	if (assigned && !changed_since((record ?? derived).deps, held.wv)) {
+	if (assigned && !changed_since((record ?? derived).deps, held.wv, owner)) {
 		entry = held;
-	} else if (record !== undefined && is_current(record.deps, record.dv)) {
+	} else if (record !== undefined && is_current(record.deps, record.dv, owner)) {
 		entry = record;
 	} else if (
 		written === undefined &&
 		!assigned &&
 		derived.dv !== null &&
-		is_current(derived.deps, derived.dv)
+		is_current(derived.deps, derived.dv, owner)
 	) {
 		entry = derived;
 	} else {
@@ -553,10 +575,14 @@ export function get_view(derived) {
 		entry = /** @type {DerivedRecord | undefined} */ (batch.records?.get(derived)) ?? derived;
 	}
 
+	// A write during evaluation may have invalidated a dependency before the result
+	// was cached. Let the next read check the run's versions instead of reusing it blindly.
+	if (is_destroyed(owner) || checks_version !== derived_checks_version) return entry;
+
 	if ((derived.f & CONNECTED) !== 0) {
 		cache.set(derived, entry);
 	} else if (derived_checks !== null) {
-		set_view_check(derived, entry, checks_version);
+		derived_checks.set(derived, { entry, wv: entry.wv });
 	}
 
 	return entry;
