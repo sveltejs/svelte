@@ -1,4 +1,4 @@
-import { is_array } from '../../../../shared/utils.js';
+import { get_descriptor, is_array } from '../../../../shared/utils.js';
 import { get_proxied_value, proxy } from '../../../proxy.js';
 import { teardown } from '../../../reactivity/effects.js';
 import {
@@ -90,13 +90,19 @@ export function is_selected(values, value) {
  * Whether `element` has focus. Inside a shadow root, `document.activeElement`
  * is the shadow host, so ask the element's own root instead. Only a connected element's
  * root is a document or shadow root: a detached one's may be a `<form>`, whose named
- * getter can return a control called `activeElement`.
+ * getter can return a control called `activeElement`. Named controls can shadow the form's
+ * own `isConnected` and `getRootNode` too, so read both from the prototype.
  * @param {Element} element
  */
 export function is_focused(element) {
+	var is_connected = /** @type {PropertyDescriptor} */ (
+		get_descriptor(Node.prototype, 'isConnected')
+	).get;
+
 	return (
-		element.isConnected &&
-		/** @type {Document | ShadowRoot} */ (element.getRootNode()).activeElement === element
+		/** @type {() => boolean} */ (is_connected).call(element) &&
+		/** @type {Document | ShadowRoot} */ (Node.prototype.getRootNode.call(element))
+			.activeElement === element
 	);
 }
 
