@@ -26,5 +26,17 @@ export default test({
 		assert.equal(document.title, 'B');
 		flushSync(() => b.click());
 		assert.equal(document.title, 'Host');
+
+		// Cleanup must not overwrite a replacement supplied by the host.
+		flushSync(() => b.click());
+		const [title] = document.head.querySelectorAll('title');
+		title.outerHTML = '<title>Replacement</title>';
+		flushSync(() => b.click());
+		assert.equal(document.title, 'Replacement');
+
+		flushSync(() => b.click());
+		document.head.querySelector('title')?.remove();
+		flushSync(() => c.click());
+		assert.equal(document.title, 'C');
 	}
 });

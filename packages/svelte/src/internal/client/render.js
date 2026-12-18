@@ -224,15 +224,24 @@ function _mount_inner(
 
 				if (hydrating) {
 					if (take_title_marker(anchor_node)) {
-						// Async children can claim the SSR title until the batch commits.
-						// Also clean it up if we unmount before the first flush.
-						let title = document.head.querySelector('title');
-						const cleanup = () => {
-							if (title && take_title_marker(title)) title.remove();
-							title = null;
-						};
-						effect(cleanup);
-						teardown(cleanup);
+						const titles = document.head.querySelectorAll('title');
+						if (titles.length > 1) {
+							// Reuse the host title whether it precedes or follows the SSR title.
+							for (const title of titles) {
+								if (take_title_marker(title)) title.remove();
+							}
+						} else if (titles.length) {
+							// Async children can claim the SSR title until the batch commits.
+							// Also clean it up if we unmount before the first flush.
+							/** @type {HTMLTitleElement | null} */
+							let title = titles[0];
+							const cleanup = () => {
+								if (title && take_title_marker(title)) title.remove();
+								title = null;
+							};
+							effect(cleanup);
+							teardown(cleanup);
+						}
 					}
 
 					/** @type {Effect & { nodes: EffectNodes }} */ (active_effect).nodes.end = hydrate_node;

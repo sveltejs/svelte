@@ -12,6 +12,9 @@ const titles = [];
 /** @type {Title | undefined} */
 let current;
 
+/** @type {HTMLTitleElement | null} */
+let element = null;
+
 /** @type {string | null} */
 let fallback = null;
 
@@ -22,23 +25,25 @@ function reconcile(changed) {
 		if (!next.visible || next.text === undefined) continue;
 		if (next === current && changed !== current) return;
 
-		if (!current) {
-			const title = document.head.querySelector('title');
-			fallback = title && !take_title_marker(title) ? title.textContent : null;
+		// The host may have replaced the node since our last write.
+		if (element?.parentNode !== document.head) {
+			element = document.head.querySelector('title');
+			fallback = element && !take_title_marker(element) ? element.textContent : null;
+			element ??= document.head.appendChild(document.createElement('title'));
 		}
 		current = next;
-		document.title = next.text;
+		element.textContent = next.text;
 		return;
 	}
 
-	if (!current) return;
-	current = undefined;
-	if (fallback !== null) {
-		document.title = fallback;
-		fallback = null;
+	if (!element) return;
+	if (fallback === null) {
+		element.remove();
 	} else {
-		document.head.querySelector('title')?.remove();
+		element.textContent = fallback;
 	}
+	element = fallback = null;
+	current = undefined;
 }
 
 /**
