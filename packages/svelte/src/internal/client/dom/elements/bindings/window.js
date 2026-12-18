@@ -64,3 +64,15 @@ export function bind_window_scroll(type, get, set = get) {
 export function bind_window_size(type, set) {
 	listen(window, ['resize'], () => without_reactive_context(() => set(window[type])));
 }
+
+/** @param {(focused: boolean) => void} set */
+export function bind_window_focused(set) {
+	listen(window, ['focus', 'blur', 'focusout'], (event) => {
+		// After iframe.focus(), the window can regain focus before the iframe loses it.
+		if (event?.type === 'focusout' && !(event.target instanceof HTMLIFrameElement)) return;
+
+		without_reactive_context(() =>
+			set(document.hasFocus() && document.activeElement?.nodeName !== 'IFRAME')
+		);
+	});
+}

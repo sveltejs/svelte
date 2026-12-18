@@ -50,7 +50,11 @@ export { autofocus, remove_textarea_child } from './dom/elements/misc.js';
 export { customizable_select, selectedcontent } from './dom/elements/customizable-select.js';
 export { set_style } from './dom/elements/style.js';
 export { animation, transition } from './dom/elements/transitions.js';
-export { bind_active_element } from './dom/elements/bindings/document.js';
+export {
+	bind_active_element,
+	bind_body_focused,
+	bind_document_focused
+} from './dom/elements/bindings/document.js';
 export { bind_checked, bind_files, bind_group, bind_value } from './dom/elements/bindings/input.js';
 export {
 	bind_buffered,
@@ -82,7 +86,11 @@ export {
 	bind_property,
 	bind_focused
 } from './dom/elements/bindings/universal.js';
-export { bind_window_scroll, bind_window_size } from './dom/elements/bindings/window.js';
+export {
+	bind_window_focused,
+	bind_window_scroll,
+	bind_window_size
+} from './dom/elements/bindings/window.js';
 export { hydrate_template, next, reset } from './dom/hydration.js';
 export {
 	once,
