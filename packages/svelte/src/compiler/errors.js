@@ -612,6 +612,37 @@ export function typescript_invalid_feature(node, values) {
 }
 
 /**
+ * `:%name%` is not supported on component selectors
+ * @param {null | number | NodeLike} node
+ * @param {string} name
+ * @returns {never}
+ */
+export function css_component_invalid_pseudo_class(node, name) {
+	e(node, 'css_component_invalid_pseudo_class', `\`:${name}\` is not supported on component selectors\nhttps://svelte.dev/e/css_component_invalid_pseudo_class`);
+}
+
+/**
+ * `:%name%(...)` cannot mix component props or positions with rendered element selectors
+ * @param {null | number | NodeLike} node
+ * @param {string} name
+ * @returns {never}
+ */
+export function css_component_mixed_selector(node, name) {
+	e(node, 'css_component_mixed_selector', `\`:${name}(...)\` cannot mix component props or positions with rendered element selectors\nhttps://svelte.dev/e/css_component_mixed_selector`);
+}
+
+/**
+ * `%selector%` cannot be applied directly to a component. Use `%component% > %selector%` to target its rendered roots
+ * @param {null | number | NodeLike} node
+ * @param {string} selector
+ * @param {string} component
+ * @returns {never}
+ */
+export function css_component_root_selector(node, selector, component) {
+	e(node, 'css_component_root_selector', `\`${selector}\` cannot be applied directly to a component. Use \`${component} > ${selector}\` to target its rendered roots\nhttps://svelte.dev/e/css_component_root_selector`);
+}
+
+/**
  * Declaration cannot be empty
  * @param {null | number | NodeLike} node
  * @param {void} values
@@ -729,6 +760,15 @@ export function css_global_invalid_selector_list(node, values) {
  */
 export function css_nesting_selector_invalid_placement(node, values) {
 	e(node, 'css_nesting_selector_invalid_placement', `${`Nesting selectors can only be used inside a rule or as the first selector inside a lone \`:global(...)\``}\nhttps://svelte.dev/e/${'css_nesting_selector_invalid_placement'}`);
+}
+
+/**
+ * CSS selector expansion exceeds the compilation limit
+ * @param {null | number | NodeLike} node
+ * @returns {never}
+ */
+export function css_selector_expansion_limit(node) {
+	e(node, 'css_selector_expansion_limit', `CSS selector expansion exceeds the compilation limit\nhttps://svelte.dev/e/css_selector_expansion_limit`);
 }
 
 /**

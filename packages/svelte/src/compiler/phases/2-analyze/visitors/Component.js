@@ -1,5 +1,6 @@
 /** @import { AST } from '#compiler' */
 /** @import { Context } from '../types' */
+import { scoped_component_styles } from '../../../state.js';
 import { visit_component } from './shared/component.js';
 
 /**
@@ -22,5 +23,6 @@ export function Component(node, context) {
 		node.metadata.expression.references.add(binding);
 	}
 
+	if (scoped_component_styles) context.state.analysis.components.push(node);
 	visit_component(node, context);
 }

@@ -3,6 +3,7 @@
 /** @import { ComponentContext } from '../../types.js' */
 import { custom_renderer, dev, is_ignored } from '../../../../../state.js';
 import { get_attribute_chunks, object } from '../../../../../utils/ast.js';
+import { build_css_attributes } from '../../../utils.js';
 import * as b from '#compiler/builders';
 import { add_svelte_meta, build_bind_this, Memoizer, validate_binding } from '../shared/utils.js';
 import { build_attribute_value } from '../shared/element.js';
@@ -444,6 +445,13 @@ export function build_component(node, component_name, loc, context) {
 					'$.spread_props',
 					...props_and_spreads.map((p) => (Array.isArray(p) ? b.object(p) : p))
 				);
+	const css = build_css_attributes(
+		node,
+		context.state.analysis.css.hash,
+		props_expression,
+		context.state.scope
+	);
+	const props = css?.props;
 
 	/** @param {Expression} node_id */
 	let fn = (node_id) => {
@@ -457,7 +465,7 @@ export function build_component(node, component_name, loc, context) {
 		// line up the `Foo` in `Foo(...)` and `<Foo>` for usable stack traces
 		callee.loc = loc;
 
-		return b.call(callee, node_id, props_expression);
+		return b.call(callee, node_id, props ?? props_expression);
 	};
 
 	if (bind_this !== null) {
@@ -502,18 +510,24 @@ export function build_component(node, component_name, loc, context) {
 	const async_values = memoizer.async_values();
 	const blockers = memoizer.blockers();
 
-	if (custom_css_props.length > 0) {
+	if (custom_css_props.length > 0 || css) {
 		const is_async = async_values || blockers;
 		const state = is_async ? { ...context.state, template: new Template() } : context.state;
 		const wrapper = is_async ? b.id(context.state.scope.generate('css_wrapper')) : anchor;
 
 		if (context.state.metadata.namespace === 'svg') {
-			// this boils down to <g><!></g>
 			state.template.push_element('g', node.start, false);
+			if (state.options.experimental.scopedComponentStyles) {
+				state.template.set_prop('data-svelte-wrapper', '');
+			}
 		} else {
 			// this boils down to <svelte-css-wrapper style='display: contents'><!></svelte-css-wrapper>
 			state.template.push_element('svelte-css-wrapper', node.start, false);
 			state.template.set_prop('style', 'display: contents');
+		}
+
+		if (css) {
+			for (const [name, value] of css.fixed) state.template.set_prop(name, value);
 		}
 
 		state.template.push_comment();
@@ -528,8 +542,16 @@ export function build_component(node, component_name, loc, context) {
 			statements.push(b.var(wrapper, b.call(template)));
 		}
 
+		if (props) statements.push(b.const(props, props_expression));
 		statements.push(
-			b.stmt(b.call('$.css_props', wrapper, b.thunk(b.object(custom_css_props)))),
+			b.stmt(
+				b.call(
+					'$.css_props',
+					wrapper,
+					custom_css_props.length ? b.thunk(b.object(custom_css_props)) : b.null,
+					css?.dynamic.length ? b.thunk(b.object(css.dynamic)) : undefined
+				)
+			),
 			b.stmt(
 				fn(custom_renderer ? b.call('$.get_last_child', wrapper) : b.member(wrapper, 'lastChild'))
 			),

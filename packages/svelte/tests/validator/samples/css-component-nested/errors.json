@@ -1,0 +1,14 @@
+[
+	{
+		"code": "css_component_mixed_selector",
+		"message": "`:where(...)` cannot mix component props or positions with rendered element selectors",
+		"start": {
+			"line": 4,
+			"column": 11
+		},
+		"end": {
+			"line": 4,
+			"column": 39
+		}
+	}
+]

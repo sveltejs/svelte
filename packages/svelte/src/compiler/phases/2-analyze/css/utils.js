@@ -1,5 +1,20 @@
 /** @import { AST } from '#compiler' */
 /** @import { Node } from 'estree' */
+import { walk } from 'zimmerframe';
+
+/**
+ * Mark the selector and all its nested alternatives as used.
+ * @param {AST.CSS.Node} node
+ */
+export function mark_used(node) {
+	walk(node, null, {
+		ComplexSelector(selector, context) {
+			selector.metadata.used = true;
+			context.next();
+		}
+	});
+}
+
 const UNKNOWN = {};
 
 /**

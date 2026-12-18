@@ -1,3 +1,4 @@
+/** @import { Scope } from '../scope.js' */
 /** @import { TransformState } from './types.js' */
 /** @import { AST, Binding, Namespace, ValidatedCompileOptions } from '#compiler' */
 /** @import { Node, Expression, CallExpression, MemberExpression } from 'estree' */
@@ -12,7 +13,80 @@ import { extract_identifiers } from '../../utils/ast.js';
 import check_graph_for_cycles from '../../utils/check_graph_for_cycles.js';
 import is_reference from 'is-reference';
 import { is_inspect_tag, set_scope } from '../scope.js';
+import * as b from '#compiler/builders';
 import { dev } from '../../state.js';
+import { css_match } from '../../../internal/shared/css.js';
+
+/**
+ * Bake constant markers into the template. Only predicates that need to
+ * read the component's props at runtime require a shared props object.
+ * @param {AST.Component | AST.SvelteComponent | AST.SvelteSelf} node
+ * @param {string} hash
+ * @param {Expression} props_expression
+ * @param {Scope} scope
+ */
+export function build_css_attributes(node, hash, props_expression, scope) {
+	if (node.type !== 'Component' || !node.metadata.css_props) return;
+
+	const fixed = new Map([['data-svelte-component', `${hash}:${node.name}`]]);
+	const dynamic = [];
+	let props = null;
+
+	// Spreads compile to $.spread_props(...), so we can't assume that an
+	// explicit attribute still supplies the final value in that case.
+	/** @type {Map<string, string | boolean | number>} */
+	const literals = new Map();
+	if (node.metadata.css_props.size && props_expression.type === 'ObjectExpression') {
+		for (const prop of props_expression.properties) {
+			if (prop.type !== 'Property' || prop.computed || prop.value.type !== 'Literal') continue;
+			const value = prop.value.value;
+			if (typeof value !== 'string' && typeof value !== 'boolean' && typeof value !== 'number')
+				continue;
+			if (prop.key.type === 'Identifier') literals.set(prop.key.name, value);
+			if (prop.key.type === 'Literal') literals.set(String(prop.key.value), value);
+		}
+	}
+
+	for (const [selector, alias] of node.metadata.css_props) {
+		if (
+			selector.type !== 'ClassSelector' &&
+			selector.type !== 'IdSelector' &&
+			selector.type !== 'AttributeSelector'
+		)
+			continue;
+
+		const is_class = selector.type === 'ClassSelector';
+		const name = (
+			is_class ? 'class' : selector.type === 'IdSelector' ? 'id' : selector.name
+		).replace(/\\(.)/g, '$1');
+		const matcher =
+			selector.type === 'AttributeSelector' ? selector.matcher : is_class ? '~=' : '=';
+		const expected = selector.type === 'AttributeSelector' ? selector.value : selector.name;
+		const insensitive = selector.type === 'AttributeSelector' && !!selector.flags?.includes('i');
+		const literal = literals.get(name);
+		if (literal !== undefined) {
+			// Only emit the result of the test, never the prop value itself.
+			if (css_match(literal, matcher, expected, insensitive) !== null) fixed.set(alias, '');
+			continue;
+		}
+
+		props ??= b.id(scope.generate('component_props'));
+		const value = b.member(props, b.literal(name), true);
+		dynamic.push(
+			b.init(
+				alias,
+				b.call(
+					'$.css_match',
+					name === 'class' ? b.call('$.clsx', value) : value,
+					b.literal(matcher),
+					b.literal(expected),
+					b.literal(insensitive)
+				)
+			)
+		);
+	}
+	return { fixed, dynamic, props };
+}
 
 /**
  * Match Svelte 4 behaviour by sorting ConstTag nodes in topological order
@@ -313,6 +387,7 @@ export function clean_nodes(
 				(first.type === 'Component' &&
 					!state.options.hmr &&
 					!first.metadata.dynamic &&
+					!first.metadata.css_props &&
 					!first.attributes.some(
 						(attribute) => attribute.type === 'Attribute' && attribute.name.startsWith('--')
 					))),

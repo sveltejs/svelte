@@ -273,6 +273,30 @@ Cannot assign to %thing%
 Cannot bind to %thing%
 ```
 
+### css_component_invalid_pseudo_class
+
+```
+`:%name%` is not supported on component selectors
+```
+
+Component wrappers share a tag name, so `:first-of-type`, `:last-of-type`, `:only-of-type`, `:nth-of-type(...)` and `:nth-last-of-type(...)` cannot distinguish different components. Use a child-position selector such as `:first-child` or `:nth-child(odd)` instead. The `of <selector>` syntax is not supported on component selectors.
+
+### css_component_mixed_selector
+
+```
+`:%name%(...)` cannot mix component props or positions with rendered element selectors
+```
+
+For example, `Button:is(.large, :disabled)` would have to check the `class` prop on the component and the disabled state of each rendered element. Write `Button.large, Button > :disabled` instead. For an intersection, use `Button.large > :disabled`.
+
+### css_component_root_selector
+
+```
+`%selector%` cannot be applied directly to a component. Use `%component% > %selector%` to target its rendered roots
+```
+
+For example, `Button > :hover` selects hovered top-level elements rendered by `Button`, and `Button > ::before` selects their `::before` pseudo-elements. To style all the roots when any one of them is hovered, use `Button:has(> :hover)`.
+
 ### css_empty_declaration
 
 ```
@@ -368,6 +392,14 @@ A `:global` selector cannot be inside a pseudoclass
 ```
 Nesting selectors can only be used inside a rule or as the first selector inside a lone `:global(...)`
 ```
+
+### css_selector_expansion_limit
+
+```
+CSS selector expansion exceeds the compilation limit
+```
+
+Rewriting nested component selectors would copy too much selector text. Simplify deeply nested selector lists, or split them into separate rules. The compiler allows up to one million characters of selector copying per stylesheet, or ten times the stylesheet's source length, whichever is larger.
 
 ### css_selector_invalid
 

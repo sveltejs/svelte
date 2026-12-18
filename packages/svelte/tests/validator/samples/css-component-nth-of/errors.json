@@ -1,0 +1,14 @@
+[
+	{
+		"code": "css_component_invalid_pseudo_class",
+		"message": "`:nth-child(... of ...)` is not supported on component selectors",
+		"start": {
+			"line": 4,
+			"column": 7
+		},
+		"end": {
+			"line": 4,
+			"column": 28
+		}
+	}
+]

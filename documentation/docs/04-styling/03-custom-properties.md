@@ -47,7 +47,7 @@ The above code essentially desugars to this:
 </svelte-css-wrapper>
 ```
 
-For an SVG element, it would use `<g>` instead:
+For an SVG element, it uses a `<g>` instead. If you enable [component styles](scoped-styles#Styling-child-components), Svelte adds `data-svelte-wrapper` to distinguish it from a `<g>` in your markup:
 
 ```svelte
 <g style="--track-color: black; --thumb-color: rgb({r} {g} {b})">

@@ -9,6 +9,7 @@ import {
 	block_open,
 	block_close
 } from './utils.js';
+import { build_css_attributes } from '../../../utils.js';
 import * as b from '#compiler/builders';
 import { is_element_node } from '../../../../nodes.js';
 import { dev } from '../../../../../state.js';
@@ -302,12 +303,25 @@ export function build_inline_component(node, expression, context) {
 					'$.spread_props',
 					b.array(props_and_spreads.map((p) => (Array.isArray(p) ? b.object(p) : p)))
 				);
+	const css = build_css_attributes(
+		node,
+		context.state.analysis.css.hash,
+		props_expression,
+		context.state.scope
+	);
+	const props = css?.props;
+	const attributes =
+		css &&
+		b.object([
+			...Array.from(css.fixed, ([name, value]) => b.init(name, b.literal(value))),
+			...css.dynamic
+		]);
 
 	const dynamic =
 		node.type === 'SvelteComponent' || (node.type === 'Component' && node.metadata.dynamic);
 
 	/** @type {Statement} */
-	let statement = b.stmt(b.call(expression, b.id('$$renderer'), props_expression));
+	let statement = b.stmt(b.call(expression, b.id('$$renderer'), props ?? props_expression));
 
 	if (dynamic) {
 		statement = b.if(
@@ -324,21 +338,35 @@ export function build_inline_component(node, expression, context) {
 		);
 	}
 
-	if (snippet_declarations.length > 0) {
+	if (!attributes && snippet_declarations.length > 0) {
 		statement = b.block([...snippet_declarations, statement]);
 	}
 
-	if (custom_css_props.length > 0) {
+	if (custom_css_props.length > 0 || attributes) {
+		const svg = context.state.namespace === 'svg';
+		const wrapper_attributes =
+			svg && context.state.options.experimental.scopedComponentStyles
+				? b.object([
+						b.init('data-svelte-wrapper', b.literal('')),
+						...(attributes?.properties ?? [])
+					])
+				: attributes;
 		statement = b.stmt(
 			b.call(
 				'$.css_props',
 				b.id('$$renderer'),
-				b.literal(context.state.namespace === 'svg' ? false : true),
+				b.literal(!svg),
 				b.object(custom_css_props),
 				b.thunk(b.block([statement])),
-				dynamic && b.true
+				wrapper_attributes ? b.literal(dynamic) : dynamic && b.true,
+				wrapper_attributes
 			)
 		);
+	}
+
+	if (attributes) {
+		if (props) snippet_declarations.push(b.const(props, props_expression));
+		statement = b.block([...snippet_declarations, statement]);
 	}
 
 	if (node.type !== 'SvelteSelf') {
@@ -352,6 +380,7 @@ export function build_inline_component(node, expression, context) {
 		!dynamic &&
 		!optimiser.is_async() &&
 		!context.state.is_standalone &&
+		!attributes &&
 		custom_css_props.length === 0
 	) {
 		context.state.template.push(empty_comment);

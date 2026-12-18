@@ -7,6 +7,7 @@
 import { walk } from 'zimmerframe';
 import { parse } from '../1-parse/acorn.js';
 import * as e from '../../errors.js';
+import { is_tag_valid_with_parent } from '../../../html-tree-validation.js';
 import * as w from '../../warnings.js';
 import {
 	extract_identifiers,
@@ -21,7 +22,6 @@ import { ScopeRoot, create_scopes, get_rune, set_scope } from '../scope.js';
 import check_graph_for_cycles from '../../utils/check_graph_for_cycles.js';
 import { create_attribute, is_component_node, is_custom_element_node } from '../nodes.js';
 import { analyze_css } from './css/css-analyze.js';
-import { prune } from './css/css-prune.js';
 import { hash, is_rune } from '../../../utils.js';
 import { warn_unused } from './css/css-warn.js';
 import { extract_svelte_ignore } from '../../utils/extract_svelte_ignore.js';
@@ -527,6 +527,7 @@ export function analyze_component(root, source, options) {
 		dev: options.dev,
 		rootDir: options.rootDir,
 		runes,
+		scoped_component_styles: options.experimental.scopedComponentStyles,
 		custom_renderer: custom_renderer
 	});
 
@@ -542,6 +543,7 @@ export function analyze_component(root, source, options) {
 		instance,
 		template,
 		comments: root.comments,
+		components: [],
 		elements: [],
 		runes,
 		// Components without explicit legacy syntax may use runes from external modules.
@@ -929,8 +931,26 @@ export function analyze_component(root, source, options) {
 	if (analysis.css.ast) {
 		analyze_css(analysis.css.ast, analysis);
 
-		// mark nodes as scoped/unused/empty etc
-		prune(analysis.css.ast, analysis.elements);
+		for (const component of analysis.components) {
+			if (!component.metadata.css_props) continue;
+			const parent = component.metadata.path.findLast(
+				(node) =>
+					node.type === 'RegularElement' ||
+					node.type === 'SvelteElement' ||
+					node.type === 'Component' ||
+					node.type === 'SnippetBlock'
+			);
+			if (parent?.type === 'RegularElement') {
+				const message = is_tag_valid_with_parent(
+					'svelte-css-wrapper',
+					parent.name,
+					undefined,
+					undefined,
+					true
+				);
+				if (message) w.node_invalid_placement_ssr(component, message);
+			}
+		}
 
 		const { comment } = analysis.css.ast.content;
 		const should_ignore_unused =
