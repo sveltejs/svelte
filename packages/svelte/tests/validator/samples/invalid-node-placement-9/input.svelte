@@ -9,5 +9,8 @@
 		<summary>g</summary>
 		<!-- svelte-ignore a11y_figcaption_parent -->
 		<figcaption>h</figcaption>
+		<li>i</li>
+		<dt>i</dt>
+		<dd>i</dd>
 	{/if}
 </p>
