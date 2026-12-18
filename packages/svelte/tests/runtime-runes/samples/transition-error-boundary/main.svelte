@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { flushSync } from 'svelte';
 	import { fade } from 'svelte/transition';
 
 	let show = $state(true);
@@ -9,6 +10,30 @@
 	let show_restored = $state(true);
 	let show_failing_first = $state(true);
 	let show_cleanup = $state(true);
+	let show_again = $state(true);
+	let show_again_extra = $state(false);
+	let show_parent = $state(true);
+	let show_child = $state(true);
+	let parent_armed = false;
+
+	/** brings the branch back, then hides its parent before the failed outro has let it go */
+	function hide_parent() {
+		if (!parent_armed) return;
+		parent_armed = false;
+		show_child = true;
+		flushSync();
+		show_parent = false;
+		flushSync();
+	}
+
+	/** brings the branch back and hides it again before the failed outro has let it go */
+	function hide_again() {
+		show_again = true;
+		show_again_extra = true;
+		flushSync();
+		show_again = false;
+		flushSync();
+	}
 	let rows = $state([1, 2, 3]);
 	let items = $state([1, 2, 3]);
 
@@ -67,6 +92,14 @@
 <button onclick={() => rows.reverse()}>reverse</button>
 <button onclick={() => (items = [2, 3])}>remove 1</button>
 <button onclick={() => (items = [1, 2])}>bring back 1, remove 3</button>
+
+<button onclick={() => (show_again = false)}>hide again</button>
+<button
+	onclick={() => {
+		parent_armed = true;
+		show_child = false;
+	}}>hide child</button
+>
 
 <output>
 	<svelte:boundary>
@@ -152,4 +185,31 @@
 			<p>{(error as Error).message}</p>
 		{/snippet}
 	</svelte:boundary>
+</output>
+
+<output>
+	{#if show_again}
+		<div>
+			<svelte:boundary onerror={hide_again}>
+				<p out:out_fails|global>shown</p>
+			</svelte:boundary>
+			{#if show_again_extra}<p out:fade|global={{ duration: 100 }}>extra</p>{/if}
+		</div>
+	{/if}
+</output>
+
+<output>
+	{#if show_parent}
+		<div>
+			{#if show_child}
+				<section>
+					<svelte:boundary onerror={hide_parent}>
+						<p out:out_fails|global>shown</p>
+					</svelte:boundary>
+					<p>child</p>
+				</section>
+			{/if}
+			<p out:fade|global={{ duration: 100 }}>parent</p>
+		</div>
+	{/if}
 </output>

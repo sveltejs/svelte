@@ -646,6 +646,13 @@ export function unlink_effect(effect) {
 }
 
 /**
+ * The `check` of each effect's latest pause, so that an outro of an earlier pause that reports
+ * late is ignored
+ * @type {WeakMap<Effect, () => void>}
+ */
+const pause_checks = new WeakMap();
+
+/**
  * When a block effect is removed, we don't immediately destroy it or yank it
  * out of the DOM, because it might have transitions. Instead, we 'pause' it.
  * It stays around (in memory, and in the DOM) until outro transitions have
@@ -674,8 +681,9 @@ export function pause_effect(effect, callback, destroy = true) {
 		var context = teardown_context;
 
 		var check = () => {
-			// an outro cut short can report after the effect was destroyed or resumed
-			if ((effect.f & DESTROYED) !== 0 || (effect.f & INERT) === 0) return;
+			// an outro cut short can report late: after the effect was destroyed or resumed,
+			// or once it is being paused again, by an outro of an earlier pause
+			if ((effect.f & (DESTROYED | INERT)) !== INERT || pause_checks.get(effect) !== check) return;
 
 			if (!--remaining) {
 				var previous_context = teardown_context;
@@ -693,6 +701,8 @@ export function pause_effect(effect, callback, destroy = true) {
 				}
 			}
 		};
+
+		pause_checks.set(effect, check);
 
 		for (var transition of transitions) {
 			transition.out(check);
@@ -751,6 +761,9 @@ function pause_children(effect, transitions, local) {
  * @param {Effect} effect
  */
 export function resume_effect(effect) {
+	// outros of the pause being undone may still report, which must not count toward a later one
+	pause_checks.delete(effect);
+
 	if ((effect.f & (PAUSED | INERT)) === 0) return;
 
 	// Offscreen branches resume reactivity immediately, but stay PAUSED until

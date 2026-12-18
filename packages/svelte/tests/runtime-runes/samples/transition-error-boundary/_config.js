@@ -12,10 +12,22 @@ export default test({
 			hide_cleanup,
 			reverse,
 			remove,
-			bring_back
+			bring_back,
+			hide_again,
+			hide_child
 		] = target.querySelectorAll('button');
-		const [outro, nested, restored, failing_first, cleanup, unguarded, animation, reversal] =
-			target.querySelectorAll('output');
+		const [
+			outro,
+			nested,
+			restored,
+			failing_first,
+			cleanup,
+			unguarded,
+			animation,
+			reversal,
+			again,
+			parent
+		] = target.querySelectorAll('output');
 
 		flushSync(() => hide.click());
 		assert.htmlEqual(outro.innerHTML, '<p>out failed</p>');
@@ -66,5 +78,22 @@ export default test({
 		flushSync(() => bring_back.click());
 		raf.tick(200);
 		assert.htmlEqual(reversal.innerHTML, '<p>out failed for 3</p>');
+
+		// the branch leaves again while the failed outro of its first exit has yet to let it go,
+		// which must not cut short the second exit
+		flushSync(() => hide_again.click());
+		await Promise.resolve();
+		await Promise.resolve();
+		assert.equal(again.querySelector('p')?.textContent, 'extra');
+		raf.tick(1000);
+		assert.htmlEqual(again.innerHTML, '');
+
+		// the same, but the branch leaves again with its parent
+		flushSync(() => hide_child.click());
+		await Promise.resolve();
+		await Promise.resolve();
+		assert.equal(parent.querySelector('section')?.textContent?.trim(), 'child');
+		raf.tick(2000);
+		assert.htmlEqual(parent.innerHTML, '');
 	}
 });
