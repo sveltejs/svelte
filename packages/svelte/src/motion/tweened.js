@@ -11,6 +11,20 @@ import { get, render_effect } from 'svelte/internal/client';
 import { DEV } from 'esm-env';
 
 /**
+ * Stops the animations started before `task`, or all of them. Several can be pending if a tween
+ * is set again before the next frame, or while a delayed animation waits to start
+ * @param {Set<Task>} tasks animations that have been set and not finished, in order
+ * @param {Task} [task]
+ */
+function abort_previous(tasks, task) {
+	for (const previous of tasks) {
+		if (previous === task) break;
+		previous.abort();
+		tasks.delete(previous);
+	}
+}
+
+/**
  * @template T
  * @param {T} a
  * @param {T} b
@@ -95,15 +109,6 @@ export function tweened(value, defaults = {}) {
 	const tasks = new Set();
 	let target_value = value;
 
-	/** @param {Task} [task] stop the animations set before this one, or all of them */
-	function abort_previous(task) {
-		for (const previous of tasks) {
-			if (previous === task) break;
-			previous.abort();
-			tasks.delete(previous);
-		}
-	}
-
 	/**
 	 * @param {T} new_value
 	 * @param {TweenOptions<T>} [opts]
@@ -112,6 +117,7 @@ export function tweened(value, defaults = {}) {
 		target_value = new_value;
 
 		if (value == null) {
+			abort_previous(tasks);
 			store.set((value = new_value));
 			return Promise.resolve();
 		}
@@ -125,7 +131,7 @@ export function tweened(value, defaults = {}) {
 		} = { ...defaults, ...opts };
 
 		if (duration === 0) {
-			abort_previous();
+			abort_previous(tasks);
 			store.set((value = target_value));
 			return Promise.resolve();
 		}
@@ -139,7 +145,7 @@ export function tweened(value, defaults = {}) {
 			if (!started) {
 				// stop every animation set before this one, including one still running behind a
 				// delayed animation that hasn't started, so that none outlives this one if `interpolate` throws
-				abort_previous(task);
+				abort_previous(tasks, task);
 				fn = interpolate(/** @type {any} */ (value), new_value);
 				if (typeof duration === 'function')
 					duration = duration(/** @type {any} */ (value), new_value);
@@ -235,16 +241,6 @@ export class Tween {
 		return tween;
 	}
 
-	/** @param {Task} [task] */
-	#abort_previous(task) {
-		// Several tweens can be pending if set is called again before the next frame.
-		for (const previous of this.#tasks) {
-			if (previous === task) break;
-			previous.abort();
-			this.#tasks.delete(previous);
-		}
-	}
-
 	/**
 	 * Sets `tween.target` to `value` and returns a `Promise` that resolves if and when `tween.current` catches up to it.
 	 *
@@ -264,7 +260,7 @@ export class Tween {
 		} = { ...this.#defaults, ...options };
 
 		if (duration === 0 || (this.#current.v == null && interpolate === get_interpolator)) {
-			this.#abort_previous();
+			abort_previous(this.#tasks);
 			set(this.#current, value);
 			return Promise.resolve();
 		}
@@ -282,7 +278,7 @@ export class Tween {
 
 			if (!started) {
 				started = true;
-				this.#abort_previous(task);
+				abort_previous(this.#tasks, task);
 
 				const prev = this.#current.v;
 

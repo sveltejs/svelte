@@ -4,12 +4,21 @@ import { raf } from './timing.js';
 // TODO move this into timing.js where it probably belongs
 
 /**
+ * The callback of the latest requested chain of frames. Aborting every task leaves a frame
+ * requested, and the next `loop()` requests another one, so an earlier chain must stop
+ * instead of running alongside it
+ * @type {(() => void) | null}
+ */
+let current_frame = null;
+
+/**
  * @returns {void}
  */
 function run_tasks() {
 	// use `raf.now()` instead of the `requestAnimationFrame` callback argument, because
 	// otherwise things can get wonky https://github.com/sveltejs/svelte/pull/14541
 	const now = raf.now();
+	const frame = current_frame;
 
 	var errors = /** @type {unknown[] | null} */ (null);
 
@@ -28,8 +37,9 @@ function run_tasks() {
 		task.f();
 	});
 
-	if (raf.tasks.size !== 0) {
-		raf.tick(run_tasks);
+	// unless a task stopped every task and started a new chain, which has requested its own frame
+	if (raf.tasks.size !== 0 && current_frame === frame) {
+		raf.tick(/** @type {() => void} */ (current_frame));
 	}
 
 	if (errors !== null) {
@@ -55,7 +65,12 @@ export function loop(callback) {
 	let task;
 
 	if (raf.tasks.size === 0) {
-		raf.tick(run_tasks);
+		const frame = () => {
+			if (frame === current_frame) run_tasks();
+		};
+
+		current_frame = frame;
+		raf.tick(frame);
 	}
 
 	return {

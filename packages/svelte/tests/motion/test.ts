@@ -252,6 +252,73 @@ describe('motion', () => {
 		assert.equal(get(size), 300);
 	});
 
+	it.each(['Tween', 'tweened'])(
+		'runs one frame loop after %s stops every animation and starts another',
+		(kind) => {
+			const run_frame = use_manual_frames();
+			let calls = 0;
+			const options = {
+				easing: (t: number) => {
+					calls += 1;
+					return t;
+				}
+			};
+
+			const size =
+				kind === 'Tween' ? new Tween(0, { duration: 1000 }) : tweened(0, { duration: 1000 });
+			size.set(100);
+			size.set(0, { duration: 0 });
+			size.set(200, options);
+
+			run_frame(16);
+			run_frame(32);
+			assert.equal(calls, 2);
+		}
+	);
+
+	it('runs one frame loop after a tween restarts from inside a frame', () => {
+		const run_frame = use_manual_frames();
+		let calls = 0;
+		let restarted = false;
+		const size = tweened(0, { duration: 1000 });
+
+		size.subscribe((value) => {
+			if (restarted || value <= 10) return;
+			restarted = true;
+
+			// stops the only running task, then starts a new one while the frame runs
+			size.set(0, { duration: 0 });
+			size.set(100, {
+				easing: (t) => {
+					calls += 1;
+					return t;
+				}
+			});
+		});
+
+		size.set(100);
+		run_frame(0);
+		run_frame(200);
+
+		const before = calls;
+		run_frame(300);
+		run_frame(400);
+		assert.equal(calls - before, 2);
+	});
+
+	it('tweened stops an animation whose value became nullish when set immediately', () => {
+		const run_frame = use_manual_frames();
+		const size = tweened<number | null>(0);
+
+		size.set(null, { duration: 1000, interpolate: (_, to) => () => to });
+		run_frame(10);
+		assert.equal(get(size), null);
+
+		size.set(300);
+		run_frame(20);
+		assert.equal(get(size), 300);
+	});
+
 	it('updates correctly when initialized with a `null`-ish value', () => {
 		const size = new Tween(undefined as unknown as number, { duration: 0 });
 
@@ -267,13 +334,24 @@ describe('motion', () => {
 function use_manual_frames() {
 	raf.reset();
 
-	let frame: ((time: number) => void) | null = null;
-	svelte_raf.tick = (callback: (time: number) => void) => (frame = callback);
+	// like `requestAnimationFrame`, run each requested callback once, in the next frame
+	let callbacks: Array<(time: number) => void> = [];
+	svelte_raf.tick = (callback: (time: number) => void) => callbacks.push(callback);
 
 	return (time: number) => {
-		const callback = frame;
-		frame = null;
+		const frame = callbacks;
+		callbacks = [];
 		raf.time = time;
-		callback?.(time);
+
+		// one callback throwing doesn't stop the others
+		const errors: unknown[] = [];
+		for (const callback of frame) {
+			try {
+				callback(time);
+			} catch (error) {
+				errors.push(error);
+			}
+		}
+		if (errors.length > 0) throw errors[0];
 	};
 }
