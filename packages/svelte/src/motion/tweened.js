@@ -104,7 +104,7 @@ function abort_previous(tasks, task) {
  */
 export function tweened(value, defaults = {}) {
 	const store = writable(value);
-	/** @type {Set<Task>} */
+	/** @type {Set<Task & { delay?: number }>} */
 	const tasks = new Set();
 	let target_value = value;
 	/**
@@ -128,19 +128,31 @@ export function tweened(value, defaults = {}) {
 			interpolate = get_interpolator
 		} = { ...defaults, ...opts };
 
-		if (duration === 0 && (delay <= 0 || (!BROWSER && !custom_renderers_flag))) {
+		if (duration === 0 && delay <= 0) {
 			abort_previous(tasks);
-			if (delay <= 0) {
-				store.set((value = new_value));
-				return Promise.resolve();
+			store.set((value = new_value));
+			return Promise.resolve();
+		}
+
+		if (duration === 0 && !BROWSER && !custom_renderers_flag) {
+			// SSR has no frames. Keep earlier snaps that would finish before this one,
+			// but cancel any later snaps or unfinished animations.
+			for (const previous of tasks) {
+				if (previous.delay !== undefined && previous.delay <= delay) continue;
+				previous.abort();
+				tasks.delete(previous);
 			}
 
-			// SSR has no frames. Keep the initial value for synchronous renders,
-			// but apply the update before an awaited set resumes.
+			// Preserve the initial value for synchronous renders, but apply the
+			// update before an awaited set resumes.
+			/** @type {Task & { delay: number }} */
 			const task = {
+				delay,
 				abort: noop,
 				promise: Promise.resolve().then(() => {
-					if (tasks.delete(task)) store.set((value = new_value));
+					// Like an aborted frame task, an interrupted set never resolves.
+					if (!tasks.delete(task)) return new Promise(noop);
+					store.set((value = new_value));
 				})
 			};
 			tasks.add(task);
