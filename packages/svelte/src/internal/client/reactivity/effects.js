@@ -1,4 +1,5 @@
 /** @import { ComponentContext, ComponentContextLegacy, Derived, Effect, TemplateNode, TransitionManager } from '#client' */
+/** @import { Blocker } from './async.js' */
 import {
 	is_dirty,
 	active_effect,
@@ -9,55 +10,65 @@ import {
 	remove_reactions,
 	set_active_reaction,
 	set_is_destroying_effect,
-	set_signal_status,
+	teardown_version,
 	untrack,
-	untracking
+	untracking,
+	set_active_effect,
+	abort_all
 } from '../runtime.js';
 import {
 	DIRTY,
 	BRANCH_EFFECT,
-	RENDER_EFFECT,
 	EFFECT,
 	DESTROYED,
 	INERT,
-	EFFECT_RAN,
 	BLOCK_EFFECT,
 	ROOT_EFFECT,
 	EFFECT_TRANSPARENT,
+	EFFECT_OFFSCREEN,
 	DERIVED,
-	UNOWNED,
-	CLEAN,
 	EAGER_EFFECT,
-	HEAD_EFFECT,
 	MAYBE_DIRTY,
 	EFFECT_PRESERVED,
-	STALE_REACTION,
-	USER_EFFECT,
-	ASYNC
+	ASYNC,
+	CONNECTED,
+	MANAGED_EFFECT,
+	DESTROYING,
+	PAUSED,
+	BOUNDARY_EFFECT
 } from '#client/constants';
+import { invoke_error_boundary } from '../error-handling.js';
 import * as e from '../errors.js';
 import { DEV } from 'esm-env';
 import { define_property } from '../../shared/utils.js';
-import { get_next_sibling } from '../dom/operations.js';
+import { get_next_sibling, remove_node, append_child } from '../dom/operations.js';
 import { component_context, dev_current_component_function, dev_stack } from '../context.js';
-import { Batch, schedule_effect } from './batch.js';
+import {
+	Batch,
+	collected_effects,
+	enqueue_detached_root,
+	set_teardown_context,
+	teardown_context
+} from './batch.js';
 import { flatten } from './async.js';
-import { without_reactive_context } from '../dom/elements/bindings/shared.js';
+import { set_signal_status } from './status.js';
+import { push_renderer, current_renderer, pop_renderer } from '../custom-renderer/state.js';
+import { async_mode_flag, custom_renderers_flag } from '../../flags/index.js';
 
 /**
  * @param {'$effect' | '$effect.pre' | '$inspect'} rune
  */
 export function validate_effect(rune) {
-	if (active_effect === null && active_reaction === null) {
-		e.effect_orphan(rune);
-	}
+	if (active_effect === null) {
+		if (active_reaction === null) {
+			e.effect_orphan({ rune });
+		}
 
-	if (active_reaction !== null && (active_reaction.f & UNOWNED) !== 0 && active_effect === null) {
 		e.effect_in_unowned_derived();
 	}
 
 	if (is_destroying_effect) {
-		e.effect_in_teardown(rune);
+		e.effect_in_teardown({ rune });
 	}
 }
 
@@ -79,11 +90,9 @@ function push_effect(effect, parent_effect) {
 /**
  * @param {number} type
  * @param {null | (() => void | (() => void))} fn
- * @param {boolean} sync
- * @param {boolean} push
  * @returns {Effect}
  */
-function create_effect(type, fn, sync, push = true) {
+function create_effect(type, fn) {
 	var parent = active_effect;
 
 	if (DEV) {
@@ -101,9 +110,10 @@ function create_effect(type, fn, sync, push = true) {
 	var effect = {
 		ctx: component_context,
 		deps: null,
-		nodes_start: null,
-		nodes_end: null,
-		f: type | DIRTY,
+		dv: null,
+		edges: null,
+		nodes: null,
+		f: type | DIRTY | CONNECTED,
 		first: null,
 		fn,
 		last: null,
@@ -112,39 +122,41 @@ function create_effect(type, fn, sync, push = true) {
 		b: parent && parent.b,
 		prev: null,
 		teardown: null,
-		transitions: null,
 		wv: 0,
-		ac: null
+		ac: null,
+		r: current_renderer
 	};
 
 	if (DEV) {
 		effect.component_function = dev_current_component_function;
 	}
 
-	if (sync) {
+	/** @type {Effect | null} */
+	var e = effect;
+
+	if ((type & EFFECT) !== 0) {
+		if (collected_effects !== null) {
+			// created during traversal — collect and run afterwards
+			collected_effects.push(effect);
+		} else {
+			// schedule for later
+			Batch.ensure().schedule(effect, DIRTY);
+		}
+	} else if (fn !== null) {
 		try {
 			update_effect(effect);
-			effect.f |= EFFECT_RAN;
 		} catch (e) {
 			destroy_effect(effect);
 			throw e;
 		}
-	} else if (fn !== null) {
-		schedule_effect(effect);
-	}
 
-	if (push) {
-		/** @type {Effect | null} */
-		var e = effect;
-
-		// if an effect has already ran and doesn't need to be kept in the tree
-		// (because it won't re-run, has no DOM, and has no teardown etc)
+		// if an effect doesn't need to be kept in the tree (because it
+		// won't re-run, has no DOM, and has no teardown etc)
 		// then we skip it and go to its child (if any)
 		if (
-			sync &&
-			e.deps === null &&
+			e.edges === null &&
 			e.teardown === null &&
-			e.nodes_start === null &&
+			e.nodes === null &&
 			e.first === e.last && // either `null`, or a singular child
 			(e.f & EFFECT_PRESERVED) === 0
 		) {
@@ -153,23 +165,23 @@ function create_effect(type, fn, sync, push = true) {
 				e.f |= EFFECT_TRANSPARENT;
 			}
 		}
+	}
 
-		if (e !== null) {
-			e.parent = parent;
+	if (e !== null) {
+		e.parent = parent;
 
-			if (parent !== null) {
-				push_effect(e, parent);
-			}
+		if (parent !== null) {
+			push_effect(e, parent);
+		}
 
-			// if we're in a derived, add the effect there too
-			if (
-				active_reaction !== null &&
-				(active_reaction.f & DERIVED) !== 0 &&
-				(type & ROOT_EFFECT) === 0
-			) {
-				var derived = /** @type {Derived} */ (active_reaction);
-				(derived.effects ??= []).push(e);
-			}
+		// if we're in a derived, add the effect there too
+		if (
+			active_reaction !== null &&
+			(active_reaction.f & DERIVED) !== 0 &&
+			(type & ROOT_EFFECT) === 0
+		) {
+			var derived = /** @type {Derived} */ (active_reaction);
+			(derived.effects ??= []).push(e);
 		}
 	}
 
@@ -188,8 +200,8 @@ export function effect_tracking() {
  * @param {() => void} fn
  */
 export function teardown(fn) {
-	const effect = create_effect(RENDER_EFFECT, null, false);
-	set_signal_status(effect, CLEAN);
+	const effect = create_effect(0, null);
+	set_signal_status(effect, 0);
 	effect.teardown = fn;
 	return effect;
 }
@@ -210,7 +222,11 @@ export function user_effect(fn) {
 	// Non-nested `$effect(...)` in a component should be deferred
 	// until the component is mounted
 	var flags = /** @type {Effect} */ (active_effect).f;
-	var defer = !active_reaction && (flags & BRANCH_EFFECT) !== 0 && (flags & EFFECT_RAN) === 0;
+	var defer =
+		!active_reaction &&
+		(flags & BRANCH_EFFECT) !== 0 &&
+		component_context !== null &&
+		!component_context.i;
 
 	if (defer) {
 		// Top-level `$effect(...)` in an unmounted component — defer until mount
@@ -226,7 +242,7 @@ export function user_effect(fn) {
  * @param {() => void | (() => void)} fn
  */
 export function create_user_effect(fn) {
-	return create_effect(EFFECT | USER_EFFECT, fn, false);
+	return create_effect(EFFECT, fn);
 }
 
 /**
@@ -241,12 +257,22 @@ export function user_pre_effect(fn) {
 			value: '$effect.pre'
 		});
 	}
-	return create_effect(RENDER_EFFECT | USER_EFFECT, fn, true);
+	return create_effect(0, fn);
 }
+
+/**
+ * Whether an eager effect (`$inspect`, `$state.eager`) was ever created. Until then no reaction
+ * has the `EAGER_EFFECT` flag, so code that handles eager effects can be skipped. Since this is only
+ * assigned in `eager_effect`, bundlers treat it as `false` when that isn't bundled, and remove
+ * the eager-effect handling it guards from apps that use neither `$state.eager` nor `$inspect`.
+ * It must be the first operand of those guards so that they can be folded away
+ */
+export let eager_effects_used = false;
 
 /** @param {() => void | (() => void)} fn */
 export function eager_effect(fn) {
-	return create_effect(EAGER_EFFECT, fn, true);
+	eager_effects_used = true;
+	return create_effect(EAGER_EFFECT, fn);
 }
 
 /**
@@ -256,7 +282,7 @@ export function eager_effect(fn) {
  */
 export function effect_root(fn) {
 	Batch.ensure();
-	const effect = create_effect(ROOT_EFFECT | EFFECT_PRESERVED, fn, true);
+	const effect = create_effect(ROOT_EFFECT | EFFECT_PRESERVED, fn);
 
 	return () => {
 		destroy_effect(effect);
@@ -270,7 +296,7 @@ export function effect_root(fn) {
  */
 export function component_root(fn) {
 	Batch.ensure();
-	const effect = create_effect(ROOT_EFFECT | EFFECT_PRESERVED, fn, true);
+	const effect = create_effect(ROOT_EFFECT | EFFECT_PRESERVED, fn);
 
 	return (options = {}) => {
 		return new Promise((fulfil) => {
@@ -292,7 +318,7 @@ export function component_root(fn) {
  * @returns {Effect}
  */
 export function effect(fn) {
-	return create_effect(EFFECT, fn, false);
+	return create_effect(EFFECT, fn);
 }
 
 /**
@@ -316,7 +342,19 @@ export function legacy_pre_effect(deps, fn) {
 		if (token.ran) return;
 
 		token.ran = true;
-		untrack(fn);
+
+		var effect = /** @type {Effect} */ (active_effect);
+
+		// here, we lie: by setting `active_effect` to be the parent branch, any writes
+		// that happen inside `fn` will _not_ cause an unnecessary reschedule, because
+		// the affected effects will be children of `active_effect`. this is safe
+		// because these effects are known to run in the correct order
+		try {
+			set_active_effect(effect.parent);
+			untrack(fn);
+		} finally {
+			set_active_effect(effect);
+		}
 	});
 }
 
@@ -330,9 +368,9 @@ export function legacy_pre_effect_reset() {
 
 			var effect = token.effect;
 
-			// If the effect is CLEAN, then make it MAYBE_DIRTY. This ensures we traverse through
+			// If the effect is clean, then make it MAYBE_DIRTY. This ensures we traverse through
 			// the effects dependencies and correctly ensure each dependency is up-to-date.
-			if ((effect.f & CLEAN) !== 0) {
+			if ((effect.f & (DIRTY | MAYBE_DIRTY)) === 0 && effect.edges !== null) {
 				set_signal_status(effect, MAYBE_DIRTY);
 			}
 
@@ -350,7 +388,7 @@ export function legacy_pre_effect_reset() {
  * @returns {Effect}
  */
 export function async_effect(fn) {
-	return create_effect(ASYNC | EFFECT_PRESERVED, fn, true);
+	return create_effect(ASYNC | EFFECT_PRESERVED, fn);
 }
 
 /**
@@ -358,26 +396,42 @@ export function async_effect(fn) {
  * @returns {Effect}
  */
 export function render_effect(fn, flags = 0) {
-	return create_effect(RENDER_EFFECT | flags, fn, true);
+	return create_effect(flags, fn);
 }
 
 /**
  * @param {(...expressions: any) => void | (() => void)} fn
  * @param {Array<() => any>} sync
  * @param {Array<() => Promise<any>>} async
+ * @param {Blocker[]} blockers
  */
-export function template_effect(fn, sync = [], async = []) {
-	flatten(sync, async, (values) => {
-		create_effect(RENDER_EFFECT, () => fn(...values.map(get)), true);
+export function template_effect(fn, sync = [], async = [], blockers = []) {
+	flatten(blockers, sync, async, (values) => {
+		create_effect(0, () => {
+			fn(...values.map(get));
+		});
 	});
 }
 
 /**
- * @param {(() => void)} fn
+ * Like `template_effect`, but with an effect which is deferred until the batch commits
+ * @param {(...expressions: any) => void | (() => void)} fn
+ * @param {Array<() => any>} sync
+ * @param {Array<() => Promise<any>>} async
+ * @param {Blocker[]} blockers
+ */
+export function deferred_template_effect(fn, sync = [], async = [], blockers = []) {
+	flatten(blockers, sync, async, (values) => {
+		create_effect(EFFECT, () => fn(...values.map(get)));
+	});
+}
+
+/**
+ * @param {() => void | (() => void)} fn
  * @param {number} flags
  */
 export function block(fn, flags = 0) {
-	var effect = create_effect(BLOCK_EFFECT | flags, fn, true);
+	var effect = create_effect(BLOCK_EFFECT | flags, fn);
 	if (DEV) {
 		effect.dev_stack = dev_stack;
 	}
@@ -386,10 +440,21 @@ export function block(fn, flags = 0) {
 
 /**
  * @param {(() => void)} fn
- * @param {boolean} [push]
+ * @param {number} flags
  */
-export function branch(fn, push = true) {
-	return create_effect(BRANCH_EFFECT | EFFECT_PRESERVED, fn, true, push);
+export function managed(fn, flags = 0) {
+	var effect = create_effect(MANAGED_EFFECT | flags, fn);
+	if (DEV) {
+		effect.dev_stack = dev_stack;
+	}
+	return effect;
+}
+
+/**
+ * @param {(() => void)} fn
+ */
+export function branch(fn) {
+	return create_effect(BRANCH_EFFECT | EFFECT_PRESERVED, fn);
 }
 
 /**
@@ -398,14 +463,25 @@ export function branch(fn, push = true) {
 export function execute_effect_teardown(effect) {
 	var teardown = effect.teardown;
 	if (teardown !== null) {
+		// Destroying the effect from its own teardown must not call it again.
+		effect.teardown = null;
+
 		const previously_destroying_effect = is_destroying_effect;
+		const previous_teardown_version = teardown_version;
+		const previous_teardown_context = teardown_context;
 		const previous_reaction = active_reaction;
 		set_is_destroying_effect(true);
 		set_active_reaction(null);
 		try {
 			teardown.call(null);
+		} catch (error) {
+			// Route teardown errors through the boundary system so that a live
+			// ancestor <svelte:boundary> can handle them. Boundaries that are
+			// themselves mid-teardown are skipped by invoke_error_boundary.
+			invoke_error_boundary(error, effect.parent);
 		} finally {
-			set_is_destroying_effect(previously_destroying_effect);
+			set_is_destroying_effect(previously_destroying_effect, previous_teardown_version);
+			set_teardown_context(previous_teardown_context);
 			set_active_reaction(previous_reaction);
 		}
 	}
@@ -414,26 +490,21 @@ export function execute_effect_teardown(effect) {
 /**
  * @param {Effect} signal
  * @param {boolean} remove_dom
+ * @param {Effect | null} after Only destroy children added after this effect
  * @returns {void}
  */
-export function destroy_effect_children(signal, remove_dom = false) {
-	var effect = signal.first;
-	signal.first = signal.last = null;
+export function destroy_effect_children(signal, remove_dom = false, after = null) {
+	var effect = after === null ? signal.first : after.next;
+	if (after === null) signal.first = signal.last = null;
 
 	while (effect !== null) {
-		const controller = effect.ac;
-
-		if (controller !== null) {
-			without_reactive_context(() => {
-				controller.abort(STALE_REACTION);
-			});
-		}
+		abort_all(effect);
 
 		var next = effect.next;
 
 		if ((effect.f & ROOT_EFFECT) !== 0) {
-			// this is now an independent root
-			effect.parent = null;
+			if (after !== null) unlink_effect(effect);
+			detach_root_effect(effect);
 		} else {
 			destroy_effect(effect, remove_dom);
 		}
@@ -451,11 +522,28 @@ export function destroy_block_effect_children(signal) {
 
 	while (effect !== null) {
 		var next = effect.next;
-		if ((effect.f & BRANCH_EFFECT) === 0) {
+
+		if ((effect.f & ROOT_EFFECT) !== 0) {
+			// the block keeps its branches, so take the root out of the list
+			unlink_effect(effect);
+			detach_root_effect(effect);
+		} else if ((effect.f & BRANCH_EFFECT) === 0) {
 			destroy_effect(effect);
 		}
+
 		effect = next;
 	}
+}
+
+/**
+ * Turns a child root effect into an independent root when the effect it was
+ * created in is destroyed or re-run. If the root was already marked for the
+ * active traversal pass, enqueue it so this pass still traverses it.
+ * @param {Effect} effect
+ */
+function detach_root_effect(effect) {
+	effect.parent = effect.prev = effect.next = null;
+	enqueue_detached_root(effect);
 }
 
 /**
@@ -466,28 +554,34 @@ export function destroy_block_effect_children(signal) {
 export function destroy_effect(effect, remove_dom = true) {
 	var removed = false;
 
-	if (
-		(remove_dom || (effect.f & HEAD_EFFECT) !== 0) &&
-		effect.nodes_start !== null &&
-		effect.nodes_end !== null
-	) {
-		remove_effect_dom(effect.nodes_start, /** @type {TemplateNode} */ (effect.nodes_end));
-		removed = true;
-	}
+	var previous_renderer = custom_renderers_flag ? push_renderer(effect.r) : null;
 
-	destroy_effect_children(effect, remove_dom && !removed);
-	remove_reactions(effect, 0);
-	set_signal_status(effect, DESTROYED);
-
-	var transitions = effect.transitions;
-
-	if (transitions !== null) {
-		for (const transition of transitions) {
-			transition.stop();
+	try {
+		if (remove_dom && effect.nodes !== null && effect.nodes.end !== null) {
+			remove_effect_dom(effect.nodes.start, /** @type {TemplateNode} */ (effect.nodes.end));
+			removed = true;
 		}
+
+		effect.f |= DESTROYING;
+		destroy_effect_children(effect, remove_dom && !removed);
+		remove_reactions(effect);
+
+		var transitions = effect.nodes && effect.nodes.t;
+
+		if (transitions !== null) {
+			for (const transition of transitions) {
+				transition.stop();
+			}
+		}
+
+		execute_effect_teardown(effect);
+	} finally {
+		// nothing below interacts with the renderer
+		if (custom_renderers_flag) pop_renderer(previous_renderer);
 	}
 
-	execute_effect_teardown(effect);
+	effect.f ^= DESTROYING;
+	effect.f |= DESTROYED;
 
 	var parent = effect.parent;
 
@@ -507,10 +601,13 @@ export function destroy_effect(effect, remove_dom = true) {
 		effect.teardown =
 		effect.ctx =
 		effect.deps =
+		effect.dv =
+		effect.edges =
 		effect.fn =
-		effect.nodes_start =
-		effect.nodes_end =
+		effect.nodes =
 		effect.ac =
+		effect.b =
+		effect.r =
 			null;
 }
 
@@ -522,9 +619,9 @@ export function destroy_effect(effect, remove_dom = true) {
 export function remove_effect_dom(node, end) {
 	while (node !== null) {
 		/** @type {TemplateNode | null} */
-		var next = node === end ? null : /** @type {TemplateNode} */ (get_next_sibling(node));
+		var next = node === end ? null : get_next_sibling(node);
 
-		node.remove();
+		remove_node(/** @type {ChildNode} */ (node));
 		node = next;
 	}
 }
@@ -553,7 +650,8 @@ export function unlink_effect(effect) {
  * out of the DOM, because it might have transitions. Instead, we 'pause' it.
  * It stays around (in memory, and in the DOM) until outro transitions have
  * completed, and if the state change is reversed then we _resume_ it.
- * A paused effect does not update, and the DOM subtree becomes inert.
+ * The subtree is inert during the outro. If another batch needs it afterwards,
+ * it resumes updating offscreen without playing its intros.
  * @param {Effect} effect
  * @param {() => void} [callback]
  * @param {boolean} [destroy]
@@ -562,22 +660,37 @@ export function pause_effect(effect, callback, destroy = true) {
 	/** @type {TransitionManager[]} */
 	var transitions = [];
 
+	effect.f |= PAUSED;
 	pause_children(effect, transitions, true);
 
-	run_out_transitions(transitions, () => {
+	var fn = () => {
 		if (destroy) destroy_effect(effect);
 		if (callback) callback();
-	});
-}
+	};
 
-/**
- * @param {TransitionManager[]} transitions
- * @param {() => void} fn
- */
-export function run_out_transitions(transitions, fn) {
 	var remaining = transitions.length;
+
 	if (remaining > 0) {
-		var check = () => --remaining || fn();
+		var context = teardown_context;
+
+		var check = () => {
+			if (!--remaining) {
+				var previous_context = teardown_context;
+
+				try {
+					if (context) {
+						// Other outros can share this context, and state may have changed
+						// since its derived values were cached.
+						context.derived_cache?.clear();
+						set_teardown_context(context);
+					}
+					fn();
+				} finally {
+					if (context) set_teardown_context(previous_context);
+				}
+			}
+		};
+
 		for (var transition of transitions) {
 			transition.out(check);
 		}
@@ -591,12 +704,14 @@ export function run_out_transitions(transitions, fn) {
  * @param {TransitionManager[]} transitions
  * @param {boolean} local
  */
-export function pause_children(effect, transitions, local) {
+function pause_children(effect, transitions, local) {
 	if ((effect.f & INERT) !== 0) return;
 	effect.f ^= INERT;
 
-	if (effect.transitions !== null) {
-		for (const transition of effect.transitions) {
+	var t = effect.nodes && effect.nodes.t;
+
+	if (t !== null) {
+		for (const transition of t) {
 			if (transition.is_global || local) {
 				transitions.push(transition);
 			}
@@ -607,16 +722,22 @@ export function pause_children(effect, transitions, local) {
 
 	while (child !== null) {
 		var sibling = child.next;
-		var transparent =
-			(child.f & EFFECT_TRANSPARENT) !== 0 ||
-			// If this is a branch effect without a block effect parent,
-			// it means the parent block effect was pruned. In that case,
-			// transparency information was transferred to the branch effect.
-			((child.f & BRANCH_EFFECT) !== 0 && (effect.f & BLOCK_EFFECT) !== 0);
-		// TODO we don't need to call pause_children recursively with a linked list in place
-		// it's slightly more involved though as we have to account for `transparent` changing
-		// through the tree.
-		pause_children(child, transitions, transparent ? local : false);
+
+		// Root effects outlive their parent. Offscreen branches belong to other batches.
+		// Neither should become inert or take part in this outro.
+		if ((child.f & (ROOT_EFFECT | EFFECT_OFFSCREEN)) === 0) {
+			var transparent =
+				(child.f & EFFECT_TRANSPARENT) !== 0 ||
+				// If this is a branch effect without a block effect parent,
+				// it means the parent block effect was pruned. In that case,
+				// transparency information was transferred to the branch effect.
+				((child.f & BRANCH_EFFECT) !== 0 && (effect.f & BLOCK_EFFECT) !== 0);
+			// TODO we don't need to call pause_children recursively with a linked list in place
+			// it's slightly more involved though as we have to account for `transparent` changing
+			// through the tree.
+			pause_children(child, transitions, transparent ? local : false);
+		}
+
 		child = sibling;
 	}
 }
@@ -627,24 +748,33 @@ export function pause_children(effect, transitions, local) {
  * @param {Effect} effect
  */
 export function resume_effect(effect) {
-	resume_children(effect, true);
+	if ((effect.f & (PAUSED | INERT)) === 0) return;
+
+	// Offscreen branches resume reactivity immediately, but stay PAUSED until
+	// their controller puts them back onscreen and plays their intros.
+	var intro = (effect.f & EFFECT_OFFSCREEN) === 0;
+	if (intro) effect.f &= ~PAUSED;
+	resume_children(effect, true, intro);
 }
 
 /**
  * @param {Effect} effect
  * @param {boolean} local
+ * @param {boolean} intro
  */
-function resume_children(effect, local) {
-	if ((effect.f & INERT) === 0) return;
-	effect.f ^= INERT;
+function resume_children(effect, local, intro) {
+	effect.f &= ~INERT;
 
-	// If a dependency of this effect changed while it was paused,
+	// If a dependency of this effect may have changed while it was paused,
 	// schedule the effect to update. we don't use `is_dirty`
 	// here because we don't want to eagerly recompute a derived like
-	// `{#if foo}{foo.bar()}{/if}` if `foo` is now `undefined
-	if ((effect.f & CLEAN) === 0) {
-		set_signal_status(effect, DIRTY);
-		schedule_effect(effect);
+	// `{#if foo}{foo.bar()}{/if}` if `foo` is now `undefined`.
+	// Even clean pending boundaries need another readiness check after resuming.
+	var needs_reveal = async_mode_flag && (effect.f & BOUNDARY_EFFECT) !== 0 && effect.b?.is_pending;
+
+	if ((effect.f & (DIRTY | MAYBE_DIRTY)) !== 0 || needs_reveal) {
+		// Assumption: This happens during the commit phase of the batch, causing another flush, but it's safe
+		Batch.ensure().schedule(effect, MAYBE_DIRTY);
 	}
 
 	var child = effect.first;
@@ -655,12 +785,17 @@ function resume_children(effect, local) {
 		// TODO we don't need to call resume_children recursively with a linked list in place
 		// it's slightly more involved though as we have to account for `transparent` changing
 		// through the tree.
-		resume_children(child, transparent ? local : false);
+		// Independently paused subtrees are resumed by their own controller.
+		if ((child.f & (PAUSED | ROOT_EFFECT | EFFECT_OFFSCREEN)) === 0) {
+			resume_children(child, transparent ? local : false, intro);
+		}
 		child = sibling;
 	}
 
-	if (effect.transitions !== null) {
-		for (const transition of effect.transitions) {
+	var t = effect.nodes && effect.nodes.t;
+
+	if (intro && t !== null) {
+		for (const transition of t) {
 			if (transition.is_global || local) {
 				transition.in();
 			}
@@ -668,23 +803,28 @@ function resume_children(effect, local) {
 	}
 }
 
-export function aborted(effect = /** @type {Effect} */ (active_effect)) {
-	return (effect.f & DESTROYED) !== 0;
-}
-
 /**
  * @param {Effect} effect
  * @param {DocumentFragment} fragment
  */
 export function move_effect(effect, fragment) {
-	var node = effect.nodes_start;
-	var end = effect.nodes_end;
+	if (!effect.nodes) return;
 
-	while (node !== null) {
+	var previous_renderer = custom_renderers_flag ? push_renderer(effect.r) : null;
+
+	try {
 		/** @type {TemplateNode | null} */
-		var next = node === end ? null : /** @type {TemplateNode} */ (get_next_sibling(node));
+		var node = effect.nodes.start;
+		var end = effect.nodes.end;
 
-		fragment.append(node);
-		node = next;
+		while (node !== null) {
+			/** @type {TemplateNode | null} */
+			var next = node === end ? null : get_next_sibling(node);
+
+			append_child(fragment, node);
+			node = next;
+		}
+	} finally {
+		if (custom_renderers_flag) pop_renderer(previous_renderer);
 	}
 }

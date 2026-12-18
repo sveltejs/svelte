@@ -11,6 +11,8 @@ import {
 	build_set_class
 } from './shared/element.js';
 import { build_render_statement, Memoizer } from './shared/utils.js';
+import { NAMESPACE_MATHML } from '../../../../../constants.js';
+import { async_arrow } from '../../shared/transform-async.js';
 
 /**
  * @param {AST.SvelteElement} node
@@ -51,6 +53,13 @@ export function SvelteElement(node, context) {
 		}
 	};
 
+	// visit let directives before everything else, so that the other attributes can use them
+	for (const attribute of node.attributes) {
+		if (attribute.type === 'LetDirective') {
+			context.visit(attribute);
+		}
+	}
+
 	for (const attribute of node.attributes) {
 		if (attribute.type === 'Attribute') {
 			if (attribute.name === 'xmlns' && !is_text_attribute(attribute)) {
@@ -63,12 +72,10 @@ export function SvelteElement(node, context) {
 			class_directives.push(attribute);
 		} else if (attribute.type === 'StyleDirective') {
 			style_directives.push(attribute);
-		} else if (attribute.type === 'LetDirective') {
-			statements.push(/** @type {ExpressionStatement} */ (context.visit(attribute)));
 		} else if (attribute.type === 'OnDirective') {
 			const handler = /** @type {Expression} */ (context.visit(attribute, inner_context.state));
 			inner_context.state.after_update.push(b.stmt(handler));
-		} else {
+		} else if (attribute.type !== 'LetDirective') {
 			context.visit(attribute, inner_context.state);
 		}
 	}
@@ -93,7 +100,8 @@ export function SvelteElement(node, context) {
 		);
 	}
 
-	const { has_await } = node.metadata.expression;
+	const has_await = node.metadata.expression.has_await;
+	const has_blockers = node.metadata.expression.has_blockers();
 
 	const expression = /** @type {Expression} */ (context.visit(node.tag));
 	const get_tag = b.thunk(has_await ? b.call('$.get', b.id('$$tag')) : expression);
@@ -117,10 +125,10 @@ export function SvelteElement(node, context) {
 	);
 
 	if (dev) {
+		statements.push(b.stmt(b.call('$.validate_dynamic_element_tag', get_tag)));
 		if (node.fragment.nodes.length > 0) {
 			statements.push(b.stmt(b.call('$.validate_void_dynamic_element', get_tag)));
 		}
-		statements.push(b.stmt(b.call('$.validate_dynamic_element_tag', get_tag)));
 	}
 
 	const location = dev && locator(node.start);
@@ -131,22 +139,28 @@ export function SvelteElement(node, context) {
 				'$.element',
 				context.state.node,
 				get_tag,
-				node.metadata.svg || node.metadata.mathml ? b.true : b.false,
+				node.metadata.svg ? b.true : b.false,
 				inner.length > 0 && b.arrow([element_id, b.id('$$anchor')], b.block(inner)),
-				dynamic_namespace && b.thunk(build_attribute_value(dynamic_namespace, context).value),
+				dynamic_namespace
+					? b.thunk(build_attribute_value(dynamic_namespace, context).value)
+					: node.metadata.mathml && b.thunk(b.literal(NAMESPACE_MATHML)),
 				location && b.array([b.literal(location.line), b.literal(location.column)])
 			)
 		)
 	);
 
-	if (has_await) {
+	if (has_await || has_blockers) {
 		context.state.init.push(
 			b.stmt(
 				b.call(
 					'$.async',
 					context.state.node,
-					b.array([b.thunk(expression, true)]),
-					b.arrow([context.state.node, b.id('$$tag')], b.block(statements))
+					node.metadata.expression.blockers(),
+					has_await ? b.array([async_arrow(expression)]) : b.void0,
+					b.arrow(
+						has_await ? [context.state.node, b.id('$$tag')] : [context.state.node],
+						b.block(statements)
+					)
 				)
 			)
 		);

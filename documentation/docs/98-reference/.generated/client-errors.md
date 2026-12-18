@@ -3,14 +3,14 @@
 ### async_derived_orphan
 
 ```
-Cannot create a `$derived(...)` with an `await` expression outside of an effect tree
+Can only create a `$derived(...)` with an `await` expression during component initialization or in a declaration tag
 ```
 
-In Svelte there are two types of reaction — [`$derived`](/docs/svelte/$derived) and [`$effect`](/docs/svelte/$effect). Deriveds can be created anywhere, because they run _lazily_ and can be [garbage collected](https://developer.mozilla.org/en-US/docs/Glossary/Garbage_collection) if nothing references them. Effects, by contrast, keep running eagerly whenever their dependencies change, until they are destroyed.
+In Svelte there are two types of reaction — [`$derived`](/docs/svelte/$derived) and [`$effect`](/docs/svelte/$effect). Deriveds can normally be created anywhere, because they run _lazily_ and can be [garbage collected](https://developer.mozilla.org/en-US/docs/Glossary/Garbage_collection) if nothing references them. Effects, by contrast, keep running eagerly whenever their dependencies change, until they are destroyed.
 
 Because of this, effects can only be created inside other effects (or [effect roots](/docs/svelte/$effect#$effect.root), such as the one that is created when you first mount a component) so that Svelte knows when to destroy them.
 
-Some sleight of hand occurs when a derived contains an `await` expression: Since waiting until we read `{await getPromise()}` to call `getPromise` would be too late, we use an effect to instead call it proactively, notifying Svelte when the value is available. But since we're using an effect, we can only create asynchronous deriveds inside another effect.
+Some sleight of hand occurs when a derived contains an `await` expression: Since waiting until we read `$derived(await getPromise())` to call `getPromise` would be too late, we use an effect to instead call it proactively, notifying Svelte when the value is available. But since we're using an effect, this can only happen during component initialization or in a [declaration tag](/docs/svelte/declaration-tags).
 
 ### bind_invalid_checkbox_value
 
@@ -41,10 +41,18 @@ See the [migration guide](/docs/svelte/v5-migration-guide#Components-are-no-long
 ### component_api_invalid_new
 
 ```
-Attempted to instantiate %component% with `new %name%`, which is no longer valid in Svelte 5. If this component is not under your control, set the `compatibility.componentApi` compiler option to `4` to keep it working.
+Attempted to instantiate %component% with `new %name%`, which is no longer valid in Svelte 5. Use `mount` or `hydrate` (imported from `svelte`) instead.
 ```
 
 See the [migration guide](/docs/svelte/v5-migration-guide#Components-are-no-longer-classes) for more information.
+
+### custom_renderer_unsupported_operation
+
+```
+`%operation%` is not supported when rendering with a custom renderer
+```
+
+Some of Svelte's internals only work with the DOM, and are never expected to run while a custom renderer is active — for example, `{@html ...}` and hydration are not available with custom renderers. Reaching one of these code paths indicates a bug in Svelte rather than in your app or renderer, so please [open an issue](https://github.com/sveltejs/svelte/issues) with a reproduction.
 
 ### derived_references_self
 
@@ -61,6 +69,14 @@ Keyed each block has duplicate key at indexes %a% and %b%
 ```
 Keyed each block has duplicate key `%value%` at indexes %a% and %b%
 ```
+
+### each_key_volatile
+
+```
+Keyed each block has key that is not idempotent — the key for item at index %index% was `%a%` but is now `%b%`. Keys must be the same each time for a given item
+```
+
+The key expression in a keyed each block must return the same value when called multiple times for the same item. Using expressions like `[item.a, item.b]` creates a new array each time, which will never be equal to itself. Instead, use a primitive value or create a stable key like `item.a + '-' + item.b`.
 
 ### effect_in_teardown
 
@@ -79,6 +95,12 @@ Effect cannot be created inside a `$derived` value that was not itself created i
 ```
 `%rune%` can only be used inside an effect (e.g. during component initialisation)
 ```
+
+Effects can only be created while a parent effect is running. This means that they cannot, for example, be created inside an event handler or after an `await` expression (unless the `await` occurs directly inside a component's `<script>` tag, and not inside an async function).
+
+Code at the top level of a `.svelte.js` module or a `<script module>` block runs once, when the module is first imported, rather than while a component is being initialised, so `$effect`, `$effect.pre` and `$inspect` can't be used there either. Move the code into a function and call that from the top level of a component's `<script>` instead.
+
+In very rare cases, it is appropriate to use [`$effect.root`]($effect#$effect.root) so that you can create effects outside the normal component lifecycle.
 
 ### effect_pending_outside_reaction
 
@@ -130,12 +152,6 @@ $effect(() => {
 
 Often when encountering this issue, the value in question shouldn't be state (for example, if you are pushing to a `logs` array in an effect, make `logs` a normal array rather than `$state([])`). In the rare cases where you really _do_ need to write to state in an effect — [which you should avoid]($effect#When-not-to-use-$effect) — you can read the state with [untrack](svelte#untrack) to avoid adding it as a dependency.
 
-### experimental_async_fork
-
-```
-Cannot use `fork(...)` unless the `experimental.async` compiler option is `true`
-```
-
 ### flush_sync_in_effect
 
 ```
@@ -155,13 +171,40 @@ Cannot commit a fork that was already discarded
 ### fork_timing
 
 ```
-Cannot create a fork inside an effect or when state changes are pending
+Cannot create or commit a fork inside an effect or when state changes are pending
 ```
+
+### get_abort_signal_after_await
+
+```
+`getAbortSignal()` cannot be called after an `await`
+```
+
+Abort signals must be associated with their deriveds/effects as soon as they run — if it happens after an `await`, it's too late. Create the abort signal first, before awaiting anything.
 
 ### get_abort_signal_outside_reaction
 
 ```
 `getAbortSignal()` can only be called inside an effect or derived
+```
+
+### hydratable_missing_but_required
+
+```
+Expected to find a hydratable with key `%key%` during hydration, but did not.
+```
+
+This can happen if you render a hydratable on the client that was not rendered on the server, and means that it was forced to fall back to running its function blockingly during hydration. This is bad for performance, as it blocks hydration until the asynchronous work completes.
+
+```svelte
+<script>
+  import { hydratable } from 'svelte';
+
+	if (BROWSER) {
+		// bad! nothing can become interactive until this asynchronous work is done
+		await hydratable('foo', get_slow_random_number);
+	}
+</script>
 ```
 
 ### hydration_failed
@@ -170,10 +213,20 @@ Cannot create a fork inside an effect or when state changes are pending
 Failed to hydrate the application
 ```
 
-### invalid_snippet
+### invalid_bundler_config
 
 ```
-Could not `{@render}` snippet due to the expression being `null` or `undefined`. Consider using optional chaining `{@render snippet?.()}`
+Svelte's DOM operations have not been initialized. This can happen if a bundler incorrectly removes side-effect-only imports. Check the `sideEffects` setting in your package.json
+```
+
+Svelte relies on side-effect-only imports to initialize its DOM operations and enable runtime features. If a library bundles Svelte into its distribution and marks those files as side-effect-free (for example, with `"sideEffects": false` or `"sideEffects": ["**/*.css"]`), the consuming app's bundler may remove these imports.
+
+If you maintain the library, prefer leaving `svelte` external rather than bundling it. If you are using a library that bundles Svelte, ask its maintainers to correct its packaging configuration.
+
+### invalid_snippet_in_custom_renderer
+
+```
+`createRawSnippet` cannot be used with a custom renderer
 ```
 
 ### lifecycle_legacy_only
@@ -194,19 +247,23 @@ Cannot do `bind:%key%={undefined}` when `%key%` has a fallback value
 Rest element properties of `$props()` such as `%property%` are readonly
 ```
 
+### renderer_cannot_cross
+
+```
+Cannot render content belonging to %guest% inside %host%. A custom renderer must define `embed` or `host` to be combined with another renderer
+```
+
 ### rune_outside_svelte
 
 ```
 The `%rune%` rune is only available inside `.svelte` and `.svelte.js/ts` files
 ```
 
-### set_context_after_init
+### snippet_renderer_mismatch
 
 ```
-`setContext` must be called when a component first initializes, not in a subsequent effect or after an `await` expression
+A snippet created in a component that was compiled without `experimental.customRenderer` cannot be rendered by a custom renderer
 ```
-
-This restriction only applies when using the `experimental.async` option, which will be active by default in Svelte 6.
 
 ### state_descriptors_fixed
 

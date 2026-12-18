@@ -4,3 +4,25 @@ import { DEV } from 'esm-env';
 
 var bold = 'font-weight: bold';
 var normal = 'font-weight: normal';
+
+/**
+ * A `hydratable` value with key `%key%` was created, but at least part of it was not used during the render.
+
+The `hydratable` was initialized in:
+%stack%
+ * @param {{ "key": string; "stack": string }} values
+ */
+export function unresolved_hydratable(values) {
+	if (DEV) {
+		console.warn(
+			`%c[svelte] ${'unresolved_hydratable'}\n%c${`A \`hydratable\` value with key \`${values.key}\` was created, but at least part of it was not used during the render.
+
+The \`hydratable\` was initialized in:
+${values.stack}`}\nhttps://svelte.dev/e/${'unresolved_hydratable'}`,
+			bold,
+			normal
+		);
+	} else {
+		console.warn(`https://svelte.dev/e/${'unresolved_hydratable'}`);
+	}
+}

@@ -1,12 +1,12 @@
 /** @import { Expression, Identifier } from 'estree' */
+/** @import { Binding } from '#compiler' */
 /** @import { Context } from '../types' */
 import is_reference from 'is-reference';
-import { should_proxy } from '../../3-transform/client/utils.js';
+import { should_proxy, get_rune } from '../../scope.js';
 import * as e from '../../../errors.js';
 import * as w from '../../../warnings.js';
 import { is_rune } from '../../../../utils.js';
 import { mark_subtree_dynamic } from './shared/fragment.js';
-import { get_rune } from '../../scope.js';
 import { is_component_node } from '../../nodes.js';
 
 /**
@@ -55,18 +55,18 @@ export function Identifier(node, context) {
 
 				if (!is_rune(name)) {
 					if (name === '$effect.active') {
-						e.rune_renamed(parent, '$effect.active', '$effect.tracking');
+						e.rune_renamed(parent, { name: '$effect.active', replacement: '$effect.tracking' });
 					}
 
 					if (name === '$state.frozen') {
-						e.rune_renamed(parent, '$state.frozen', '$state.raw');
+						e.rune_renamed(parent, { name: '$state.frozen', replacement: '$state.raw' });
 					}
 
 					if (name === '$state.is') {
-						e.rune_removed(parent, '$state.is');
+						e.rune_removed(parent, { name: '$state.is' });
 					}
 
-					e.rune_invalid_name(parent, name);
+					e.rune_invalid_name(parent, { name });
 				}
 			}
 
@@ -101,10 +101,19 @@ export function Identifier(node, context) {
 				!context.state.scope.evaluate(node).is_known;
 		}
 
+		const declaration_tag_depth = context.state.declaration_tag_function_depth;
+
+		// `{let/const ...}` declarations run once when their fragment is created, so non-closure reads
+		// of reactive bindings from the same or an enclosing scope only capture the initial value
+		const is_declaration_tag_read =
+			declaration_tag_depth !== -1 &&
+			context.state.function_depth === declaration_tag_depth &&
+			binding.scope.function_depth <= declaration_tag_depth;
+
 		if (
 			context.state.analysis.runes &&
 			node !== binding.node &&
-			context.state.function_depth === binding.scope.function_depth &&
+			(context.state.function_depth === binding.scope.function_depth || is_declaration_tag_read) &&
 			// If we have $state that can be proxied or frozen and isn't re-assigned, then that means
 			// it's likely not using a primitive value and thus this warning isn't that helpful.
 			((binding.kind === 'state' &&
@@ -114,7 +123,16 @@ export function Identifier(node, context) {
 						binding.initial.arguments[0].type !== 'SpreadElement' &&
 						!should_proxy(binding.initial.arguments[0], context.state.scope)))) ||
 				binding.kind === 'raw_state' ||
-				binding.kind === 'derived') &&
+				binding.kind === 'derived' ||
+				binding.kind === 'prop' ||
+				binding.kind === 'rest_prop' ||
+				// items can change in place unless the item itself is the key
+				(is_declaration_tag_read &&
+					((binding.kind === 'each' && !is_identity_keyed_each_binding(binding, context)) ||
+						// indexes of keyed each blocks are updated in place when items move
+						(binding.kind === 'template' && binding.initial?.type === 'EachBlock') ||
+						// snippet parameters are getters and can change without re-rendering the snippet
+						binding.kind === 'snippet'))) &&
 			// We're only concerned with reads here
 			(parent.type !== 'AssignmentExpression' || parent.left !== node) &&
 			parent.type !== 'UpdateExpression'
@@ -133,20 +151,13 @@ export function Identifier(node, context) {
 					break;
 				}
 
-				if (
-					parent.type === 'CallExpression' &&
-					parent.arguments.includes(/** @type {any} */ (context.path[i + 1]))
-				) {
-					const rune = get_rune(parent, context.state.scope);
-
-					if (rune === '$state' || rune === '$state.raw') {
-						type = 'derived';
-						break;
-					}
+				if (parent.type === 'VariableDeclarator' && parent.init === (context.path[i + 1] ?? node)) {
+					type = '`$derived(...)`';
+					break;
 				}
 			}
 
-			w.state_referenced_locally(node, node.name, type);
+			w.state_referenced_locally(node, { name: node.name, type });
 		}
 
 		if (
@@ -160,7 +171,7 @@ export function Identifier(node, context) {
 		if (binding.metadata?.is_template_declaration && context.state.options.experimental.async) {
 			let snippet_name;
 
-			// Find out if this references a {@const ...} declaration of an implicit children snippet
+			// Find out if this references a {@const ...}/{let/const ...} declaration of an implicit children snippet
 			// when it is itself inside a snippet block at the same level. If so, error.
 			for (let i = context.path.length - 1; i >= 0; i--) {
 				const parent = context.path[i];
@@ -181,7 +192,7 @@ export function Identifier(node, context) {
 							? grand_parent.metadata.scopes.default === binding.scope
 							: context.state.scopes.get(parent) === binding.scope
 					) {
-						e.const_tag_invalid_reference(node, node.name);
+						e.const_tag_invalid_reference(node, { name: node.name });
 					} else {
 						break;
 					}
@@ -189,4 +200,25 @@ export function Identifier(node, context) {
 			}
 		}
 	}
+}
+
+/**
+ * Whether the given `each` binding is used as its own key
+ * @param {Binding} binding
+ * @param {Context} context
+ */
+function is_identity_keyed_each_binding(binding, context) {
+	for (let i = context.path.length - 1; i >= 0; i--) {
+		const node = context.path[i];
+
+		if (node.type === 'EachBlock' && context.state.scopes.get(node) === binding.scope) {
+			return (
+				node.key?.type === 'Identifier' &&
+				node.context?.type === 'Identifier' &&
+				node.key.name === node.context.name
+			);
+		}
+	}
+
+	return false;
 }

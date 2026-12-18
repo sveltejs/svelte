@@ -1,5 +1,6 @@
 ﻿---
 title: bind:
+tags: template-bind
 ---
 
 Data ordinarily flows down, from parent to child. The `bind:` directive allows data to flow the other way, from child to parent.
@@ -54,9 +55,11 @@ A `bind:value` directive on an `<input>` element binds the input's `value` prope
 <p>{message}</p>
 ```
 
-In the case of a numeric input (`type="number"` or `type="range"`), the value will be coerced to a number ([demo](/playground/untitled#H4sIAAAAAAAAE6WPwYoCMQxAfyWEPeyiOOqx2w74Hds9pBql0IllmhGXYf5dKqwiyILsLXnwwsuI-5i4oPkaUX8yo7kCnKNQV7dNzoty4qSVBSr8jG-Poixa0KAt2z5mbb14TaxA4OCtKCm_rz4-f2m403WltrlrYhMFTtcLNkoeFGqZ8yhDF7j3CCHKzpwoDexGmqCL4jwuPUJHZ-dxVcfmyYGe5MAv-La5pbxYFf5Z9Zf_UJXb-sEMquFgJJhBmGyTW5yj8lnRaD_w9D1dAKSSj7zqAQAA)):
+In the case of a numeric input (`type="number"` or `type="range"`), the value will be coerced to a number:
 
+<!-- codeblock:start {"title":"Numeric bindings"} -->
 ```svelte
+<!--- file: App.svelte --->
 <script>
 	let a = $state(1);
 	let b = $state(2);
@@ -74,6 +77,7 @@ In the case of a numeric input (`type="number"` or `type="range"`), the value wi
 
 <p>{a} + {b} = {a + b}</p>
 ```
+<!-- codeblock:end -->
 
 If the input is empty or invalid (in the case of `type="number"`), the value is `undefined`.
 
@@ -144,16 +148,19 @@ Checkboxes can be in an [indeterminate](https://developer.mozilla.org/en-US/docs
 
 ## `<input bind:group>`
 
-Inputs that work together can use `bind:group` ([demo](/playground/untitled#H4sIAAAAAAAAE62T32_TMBDH_5XDQkpbrct7SCMGEvCEECDxsO7BSW6L2c227EvbKOv_jp0f6jYhQKJv5_P3PvdL1wstH1Bk4hMSGdgbRzUssFaM9VJciFtF6EV23QvubNRFR_BPUVfWXvodEkdfKT3-zl8Zzag5YETuK6csF1u9ZUIGNo4VkYQNvPYsGRfJF5JKJ8s3QRJE6WoFb2Nq6K-ck13u2Sl9Vxxhlc6QUBIFnz9Brm9ifJ6esun81XoNd860FmtwslYGlLYte5AO4aHlVhJ1gIeKWq92COt1iMtJlkhFPkgh1rHZiiF6K6BUus4G5KafGznCTlIbVUMfQZUWMJh5OrL-C_qjMYSwb1DyiH7iOEuCb1ZpWTUjfHqcwC_GWDVY3ZfmME_SGttSmD9IHaYatvWHIc6xLyqad3mq6KuqcCwnWn9p8p-p71BqP2IH81zc9w2in-od7XORP7ayCpd5YCeXI_-p59mObPF9WmwGpx3nqS2Gzw8TO3zOaS5_GqUXyQUkS3h8hOSz0ZhMESHGc0c4Hm3MAn00t1wrb0l2GZRkqvt4sXwczm6Qh8vnUJzI2LV4vAkvqWgfehTZrSSPx19WiVfFfAQAAA==)):
+Inputs that work together can use `bind:group`:
 
+<!-- codeblock:start {"title":"bind:group"} -->
 ```svelte
-<!--- file: BurritoChooser.svelte --->
+<!--- file: App.svelte --->
 <script>
 	let tortilla = $state('Plain');
 
 	/** @type {string[]} */
 	let fillings = $state([]);
 </script>
+
+<h1>Customize your burrito</h1>
 
 <!-- grouped radio inputs are mutually exclusive -->
 <label><input type="radio" bind:group={tortilla} value="Plain" /> Plain</label>
@@ -165,9 +172,19 @@ Inputs that work together can use `bind:group` ([demo](/playground/untitled#H4sI
 <label><input type="checkbox" bind:group={fillings} value="Beans" /> Beans</label>
 <label><input type="checkbox" bind:group={fillings} value="Cheese" /> Cheese</label>
 <label><input type="checkbox" bind:group={fillings} value="Guac (extra)" /> Guac (extra)</label>
-```
 
-> [!NOTE] `bind:group` only works if the inputs are in the same Svelte component.
+<p>Tortilla: {tortilla}</p>
+<p>Fillings: {fillings.join(', ') || 'None'}</p>
+
+<style>
+	label {
+		display: block;
+	}
+</style>
+```
+<!-- codeblock:end -->
+
+> [!NOTE] The array for a checkbox group is built from the checked checkboxes in a single component instance. If each checkbox is in its own component, checking one replaces the array rather than adding to it. Radio groups work across components, as long as the value is bound through a [`$bindable`]($bindable) prop.
 
 ## `<input bind:files>`
 
@@ -225,7 +242,7 @@ When the value of an `<option>` matches its text content, the attribute can be o
 </select>
 ```
 
-You can give the `<select>` a default value by adding a `selected` attribute to the`<option>` (or options, in the case of `<select multiple>`) that should be initially selected. If the `<select>` is part of a form, it will revert to that selection when the form is reset. Note that for the initial render the value of the binding takes precedence if it's not `undefined`.
+You can give the `<select>` a default value by adding a `selected` attribute to the `<option>` (or options, in the case of `<select multiple>`) that should be initially selected. If the `<select>` is part of a form, it will revert to that selection when the form is reset. Note that for the initial render the value of the binding takes precedence if it's not `undefined`.
 
 ```svelte
 <select bind:value={selected}>
@@ -233,6 +250,19 @@ You can give the `<select>` a default value by adding a `selected` attribute to 
 	<option value={b} selected>b</option>
 	<option value={c}>c</option>
 </select>
+```
+
+Since 5.57.0, if a `<select>` has a `defaultValue` and is part of a form, it will revert to that value instead of the empty string when the form is reset. Note that for the initial render the value of the binding takes precedence unless it is `null` or `undefined`.
+
+```svelte
+<form>
+	<select bind:value defaultValue="b">
+		<option>a</option>
+		<option>b</option>
+		<option>c</option>
+	</select>
+	<input type="reset" value="Reset">
+</form>
 ```
 
 ## `<audio>`
@@ -303,22 +333,45 @@ Elements with the `contenteditable` attribute support the following bindings:
 
 ## Dimensions
 
-All visible elements have the following readonly bindings, measured with a `ResizeObserver`:
+All visible elements have the following readonly bindings, updated via a [`ResizeObserver`](https://developer.mozilla.org/en-US/docs/Web/API/ResizeObserver):
 
 - [`clientWidth`](https://developer.mozilla.org/en-US/docs/Web/API/Element/clientWidth)
 - [`clientHeight`](https://developer.mozilla.org/en-US/docs/Web/API/Element/clientHeight)
 - [`offsetWidth`](https://developer.mozilla.org/en-US/docs/Web/API/HTMLElement/offsetWidth)
 - [`offsetHeight`](https://developer.mozilla.org/en-US/docs/Web/API/HTMLElement/offsetHeight)
-- [`contentRect`](https://developer.mozilla.org/en-US/docs/Web/API/ResizeObserverEntry/contentRect)
-- [`contentBoxSize`](https://developer.mozilla.org/en-US/docs/Web/API/ResizeObserverEntry/contentBoxSize)
-- [`borderBoxSize`](https://developer.mozilla.org/en-US/docs/Web/API/ResizeObserverEntry/borderBoxSize)
-- [`devicePixelContentBoxSize`](https://developer.mozilla.org/en-US/docs/Web/API/ResizeObserverEntry/devicePixelContentBoxSize)
 
+<!-- codeblock:start {"title":"ResizeObserver bindings"} -->
 ```svelte
+<!--- file: App.svelte --->
 <div bind:offsetWidth={width} bind:offsetHeight={height}>
 	<Chart {width} {height} />
 </div>
 ```
+<!-- codeblock:end -->
+
+You can also bind to properties of the [`ResizeObserverEntry`](https://developer.mozilla.org/en-US/docs/Web/API/ResizeObserverEntry):
+
+- [`contentRect`](https://developer.mozilla.org/en-US/docs/Web/API/ResizeObserverEntry/contentRect) — a `DOMRectReadOnly` describing the content box, with `width` and `height` in CSS pixels
+- [`contentBoxSize`](https://developer.mozilla.org/en-US/docs/Web/API/ResizeObserverEntry/contentBoxSize) — the content box size in CSS pixels
+- [`borderBoxSize`](https://developer.mozilla.org/en-US/docs/Web/API/ResizeObserverEntry/borderBoxSize) — the border box size in CSS pixels, including padding and borders
+- [`devicePixelContentBoxSize`](https://developer.mozilla.org/en-US/docs/Web/API/ResizeObserverEntry/devicePixelContentBoxSize) — the content box size in device pixels, rather than CSS pixels
+
+The latter three are arrays of [`ResizeObserverSize`](https://developer.mozilla.org/en-US/docs/Web/API/ResizeObserverSize) objects (arrays, because elements can be split across multiple columns). Each object has `inlineSize` and `blockSize` properties, which follow the element's writing mode: in horizontal writing modes they correspond to width and height, respectively; in vertical writing modes they correspond to height and width. For SVG elements they describe the bounding box in the current coordinate system — content box size and border box size are identical.
+
+These bindings are readonly and will be `undefined` until the first notification, so you should use optional chaining to read values:
+
+<!-- codeblock:start {"title":"ResizeObserver bindings"} -->
+```svelte
+<!--- file: App.svelte --->
+<script>
+	/** @type {ResizeObserverSize[] | undefined} */
+	let size = $state();
+</script>
+
+<div bind:contentBoxSize={size}>Resize the window to update this element's size.</div>
+<p>inline: {size?.[0].inlineSize}px; block: {size?.[0].blockSize}px</p>
+```
+<!-- codeblock:end -->
 
 > [!NOTE] `display: inline` elements do not have a width or height (except for elements with 'intrinsic' dimensions, like `<img>` and `<canvas>`), and cannot be observed with a `ResizeObserver`. You will need to change the `display` style of these elements to something else, such as `inline-block`. Note that CSS transformations do not trigger `ResizeObserver` callbacks.
 
@@ -344,6 +397,22 @@ To get a reference to a DOM node, use `bind:this`. The value will be `undefined`
 
 <canvas bind:this={canvas}></canvas>
 ```
+
+If a [`$derived`]($derived) expression reads the reference before the element mounts, declare the reference with [`$state`]($state). In this example, `context` is initially `undefined`. When Svelte assigns the element to `canvas`, `context` updates and the button becomes enabled.
+
+<!-- codeblock:start {"title":"Using bind:this with $derived"} -->
+```svelte
+<!--- file: App.svelte --->
+<script>
+	/** @type {HTMLCanvasElement | undefined} */
+	let canvas = $state();
+	const context = $derived(canvas?.getContext('2d'));
+</script>
+
+<canvas bind:this={canvas}></canvas>
+<button disabled={!context} onclick={() => context?.fillRect(0, 0, 50, 50)}>Draw</button>
+```
+<!-- codeblock:end -->
 
 Components also support `bind:this`, allowing you to interact with component instances programmatically.
 

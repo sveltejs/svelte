@@ -6,6 +6,7 @@
 import { build_fallback, extract_paths } from '../../../../utils/ast.js';
 import * as b from '#compiler/builders';
 import { get_rune } from '../../../scope.js';
+import { async_arrow } from '../../shared/transform-async.js';
 import { walk } from 'zimmerframe';
 
 /**
@@ -18,12 +19,7 @@ export function VariableDeclaration(node, context) {
 
 	if (context.state.analysis.runes) {
 		for (const declarator of node.declarations) {
-			const init = declarator.init;
-			const rune = get_rune(init, context.state.scope);
-			if (!rune || rune === '$effect.tracking' || rune === '$inspect' || rune === '$effect.root') {
-				declarations.push(/** @type {VariableDeclarator} */ (context.visit(declarator)));
-				continue;
-			}
+			const rune = get_rune(declarator.init, context.state.scope);
 
 			if (rune === '$props.id') {
 				// skip
@@ -81,29 +77,62 @@ export function VariableDeclaration(node, context) {
 				continue;
 			}
 
-			const args = /** @type {CallExpression} */ (init).arguments;
-			const value = args.length > 0 ? /** @type {Expression} */ (context.visit(args[0])) : b.void0;
-
-			if (rune === '$derived.by') {
-				declarations.push(
-					b.declarator(/** @type {Pattern} */ (context.visit(declarator.id)), b.call(value))
-				);
+			if (rune === '$state' || rune === '$state.raw') {
+				const init = /** @type {CallExpression} */ (declarator.init);
+				const value = /** @type {Expression} */ (context.visit(init));
+				declarations.push(...create_state_declarators(declarator, context.state.scope, value));
 				continue;
 			}
 
-			if (declarator.id.type === 'Identifier') {
-				declarations.push(b.declarator(declarator.id, value));
+			if (rune === '$derived' || rune === '$derived.by') {
+				const call = /** @type {CallExpression} */ (declarator.init);
+				const arg = /** @type {Expression} */ (call.arguments[0]);
+				const value = /** @type {Expression} */ (context.visit(arg));
+				const is_async = rune === '$derived' && context.state.analysis.async_deriveds.has(call);
+
+				// Don't unthunk `() => b()` — a later derived may not be initialized yet.
+				let init = is_async
+					? b.await(b.call('$.async_derived', async_arrow(value)))
+					: b.call('$.derived', rune === '$derived' ? b.arrow([], value) : value);
+
+				if (declarator.id.type === 'Identifier') {
+					declarations.push(
+						b.declarator(/** @type {Pattern} */ (context.visit(declarator.id)), init)
+					);
+				} else {
+					// Use the original argument since the extracted paths are visited below.
+					let rhs = arg;
+
+					if (rune === '$derived.by' || arg.type !== 'Identifier') {
+						const id = b.id(context.state.scope.generate('$$d'));
+
+						rhs = b.call(id);
+						declarations.push(b.declarator(id, init));
+					}
+
+					const { inserts, paths } = extract_paths(declarator.id, rhs);
+
+					for (const { id, value } of inserts) {
+						id.name = context.state.scope.generate('$$derived_array');
+
+						const expression = /** @type {Expression} */ (context.visit(b.thunk(value)));
+						const call = b.call('$.derived', expression);
+
+						declarations.push(b.declarator(id, call));
+					}
+
+					for (const path of paths) {
+						const expression = /** @type {Expression} */ (context.visit(path.expression));
+						const call = b.call('$.derived', b.thunk(expression));
+
+						declarations.push(b.declarator(path.node, call));
+					}
+				}
+
 				continue;
 			}
 
-			if (rune === '$derived') {
-				declarations.push(
-					b.declarator(/** @type {Pattern} */ (context.visit(declarator.id)), value)
-				);
-				continue;
-			}
-
-			declarations.push(...create_state_declarators(declarator, context.state.scope, value));
+			declarations.push(/** @type {VariableDeclarator} */ (context.visit(declarator)));
 		}
 	} else {
 		for (const declarator of node.declarations) {
@@ -119,7 +148,7 @@ export function VariableDeclaration(node, context) {
 			if (has_props) {
 				if (declarator.id.type !== 'Identifier') {
 					// Turn export let into props. It's really really weird because export let { x: foo, z: [bar]} = ..
-					// means that foo and bar are the props (i.e. the leafs are the prop names), not x and z.
+					// means that foo and bar are the props (i.e. the leaves are the prop names), not x and z.
 					const tmp = b.id(context.state.scope.generate('tmp'));
 					const { inserts, paths } = extract_paths(declarator.id, tmp);
 

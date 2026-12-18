@@ -1,52 +1,88 @@
+import 'svelte/internal/init-operations';
 import 'svelte/internal/disclose-version';
 import 'svelte/internal/flags/async';
 import * as $ from 'svelte/internal/client';
 
+var root = $.from_html(`<!> <!>`, 1);
+
 export default function Async_in_derived($$anchor, $$props) {
 	$.push($$props, true);
 
-	$.async_body($$anchor, async ($$anchor) => {
-		let yes1 = (await $.save($.async_derived(async () => (await $.save(1))())))();
-		let yes2 = (await $.save($.async_derived(async () => foo((await $.save(1))()))))();
+	var yes1, yes2, no1, no2;
 
-		let no1 = $.derived(async () => {
-			return await 1;
-		});
+	var $$promises = $.run([
+		async () => yes1 = await $.async_derived(() => 1),
+		async () => yes2 = await $.async_derived(async () => {
+			try {
+				return foo((await $.save(1))());
+			} finally {
+				$.unsave();
+			}
+		}),
 
-		let no2 = $.derived(() => async () => {
-			return await 1;
-		});
+		() => {
+			no1 = $.derived(async () => {
+				return await 1;
+			});
 
-		if ($.aborted()) return;
-
-		var fragment = $.comment();
-		var node = $.first_child(fragment);
-
-		{
-			var consequent = ($$anchor) => {
-				$.async_body($$anchor, async ($$anchor) => {
-					const yes1 = (await $.save($.async_derived(async () => (await $.save(1))())))();
-					const yes2 = (await $.save($.async_derived(async () => foo((await $.save(1))()))))();
-
-					const no1 = $.derived(() => (async () => {
-						return await 1;
-					})());
-
-					const no2 = $.derived(() => (async () => {
-						return await 1;
-					})());
-
-					if ($.aborted()) return;
-				});
-			};
-
-			$.if(node, ($$render) => {
-				if (true) $$render(consequent);
+			no2 = $.derived(() => async () => {
+				return await 1;
 			});
 		}
+	]);
 
-		$.append($$anchor, fragment);
-	});
+	var fragment = root();
+	var node = $.first_child(fragment);
 
+	{
+		var consequent = ($$anchor) => {
+			let yes1;
+			let yes2;
+			let no1;
+			let no2;
+
+			var promises = $.run([
+				async () => yes1 = await $.async_derived(() => 1),
+				async () => yes2 = await $.async_derived(async () => {
+					try {
+						return foo((await $.save(1))());
+					} finally {
+						$.unsave();
+					}
+				}),
+
+				() => no1 = $.derived(() => (async () => {
+					return await 1;
+				})()),
+
+				() => no2 = $.derived(() => (async () => {
+					return await 1;
+				})())
+			]);
+		};
+
+		$.if(node, ($$render) => {
+			if (true) $$render(consequent);
+		});
+	}
+
+	var node_1 = $.sibling(node, 2);
+
+	{
+		var consequent_1 = ($$anchor) => {
+			let x;
+
+			var promises_1 = $.run([
+				() => $$promises[2].promise,
+				() => x = $.derived(() => $.get(no2))
+			]);
+		};
+
+		$.if(node_1, ($$render) => {
+			if (true) $$render(consequent_1);
+		});
+	}
+
+	$.append($$anchor, fragment);
 	$.pop();
 }

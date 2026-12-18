@@ -128,6 +128,11 @@ function normalize_children(node) {
  *	id_prefix?: string;
  *	props?: Props;
  *	compileOptions?: Partial<CompileOptions>;
+ *	before_test?: () => void;
+ *	test_browser?: (args: {
+ *		assert: typeof assert;
+ *		page: import('@playwright/test').Page;
+ *	}) => Promise<void>;
  *	test?: (args: {
  *		assert: typeof assert & {
  *			htmlEqual(a: string, b: string, description?: string): void;
@@ -166,7 +171,7 @@ export function test(args) {
 	return args;
 }
 
-// TypeScript needs the type of assertions to be directly visible, not infered, which is why
+// TypeScript needs the type of assertions to be directly visible, not inferred, which is why
 // we can't have it on the test suite type.
 /**
  * @param {any} value

@@ -1,5 +1,5 @@
 import { IGNORABLE_RUNTIME_WARNINGS } from '../../constants.js';
-import fuzzymatch from '../phases/1-parse/utils/fuzzymatch.js';
+import fuzzymatch from './fuzzymatch.js';
 import * as w from '../warnings.js';
 
 const regex_svelte_ignore = /^\s*svelte-ignore\s/;
@@ -50,10 +50,10 @@ export function extract_svelte_ignore(offset, text, runes) {
 				const end = start + code.length;
 
 				if (codes.includes(replacement)) {
-					w.legacy_code({ start, end }, code, replacement);
+					w.legacy_code({ start, end }, { code, suggestion: replacement });
 				} else {
 					const suggestion = fuzzymatch(code, codes);
-					w.unknown_code({ start, end }, code, suggestion);
+					w.unknown_code({ start, end }, suggestion === null ? { code } : { code, suggestion });
 				}
 			}
 

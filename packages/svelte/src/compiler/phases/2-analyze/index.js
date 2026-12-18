@@ -2,23 +2,32 @@
 /** @import { Binding, AST, ValidatedCompileOptions, ValidatedModuleCompileOptions } from '#compiler' */
 /** @import { AnalysisState, Visitors } from './types' */
 /** @import { Analysis, ComponentAnalysis, Js, ReactiveStatement, Template } from '../types' */
+/** @import { Scope } from '../scope.js' */
+/** @import { RuneName } from '../../../utils.js' */
 import { walk } from 'zimmerframe';
 import { parse } from '../1-parse/acorn.js';
 import * as e from '../../errors.js';
 import * as w from '../../warnings.js';
-import { extract_identifiers, has_await_expression } from '../../utils/ast.js';
+import {
+	extract_identifiers,
+	has_await_expression,
+	is_primitive,
+	object,
+	unwrap_pattern
+} from '../../utils/ast.js';
 import * as b from '#compiler/builders';
-import { Scope, ScopeRoot, create_scopes, get_rune, set_scope } from '../scope.js';
-import check_graph_for_cycles from './utils/check_graph_for_cycles.js';
+import { ScopeRoot, create_scopes, get_rune, set_scope } from '../scope.js';
+import check_graph_for_cycles from '../../utils/check_graph_for_cycles.js';
 import { create_attribute, is_custom_element_node } from '../nodes.js';
 import { analyze_css } from './css/css-analyze.js';
 import { prune } from './css/css-prune.js';
 import { hash, is_rune } from '../../../utils.js';
 import { warn_unused } from './css/css-warn.js';
 import { extract_svelte_ignore } from '../../utils/extract_svelte_ignore.js';
-import { ignore_map, ignore_stack, pop_ignore, push_ignore } from '../../state.js';
+import { ignore_map, get_ignore_snapshot, pop_ignore, push_ignore } from '../../state.js';
 import { ArrowFunctionExpression } from './visitors/ArrowFunctionExpression.js';
 import { AssignmentExpression } from './visitors/AssignmentExpression.js';
+import { AnimateDirective } from './visitors/AnimateDirective.js';
 import { AttachTag } from './visitors/AttachTag.js';
 import { Attribute } from './visitors/Attribute.js';
 import { AwaitBlock } from './visitors/AwaitBlock.js';
@@ -30,12 +39,12 @@ import { ClassDeclaration } from './visitors/ClassDeclaration.js';
 import { ClassDirective } from './visitors/ClassDirective.js';
 import { Component } from './visitors/Component.js';
 import { ConstTag } from './visitors/ConstTag.js';
+import { DeclarationTag } from './visitors/DeclarationTag.js';
 import { DebugTag } from './visitors/DebugTag.js';
 import { EachBlock } from './visitors/EachBlock.js';
 import { ExportDefaultDeclaration } from './visitors/ExportDefaultDeclaration.js';
 import { ExportNamedDeclaration } from './visitors/ExportNamedDeclaration.js';
 import { ExportSpecifier } from './visitors/ExportSpecifier.js';
-import { ExpressionStatement } from './visitors/ExpressionStatement.js';
 import { ExpressionTag } from './visitors/ExpressionTag.js';
 import { Fragment } from './visitors/Fragment.js';
 import { FunctionDeclaration } from './visitors/FunctionDeclaration.js';
@@ -77,6 +86,7 @@ import { UpdateExpression } from './visitors/UpdateExpression.js';
 import { UseDirective } from './visitors/UseDirective.js';
 import { VariableDeclarator } from './visitors/VariableDeclarator.js';
 import is_reference from 'is-reference';
+import { validate_assignment } from './visitors/shared/utils.js';
 import { mark_subtree_dynamic } from './visitors/shared/fragment.js';
 import * as state from '../../state.js';
 
@@ -128,7 +138,7 @@ const visitors = {
 			push_ignore(ignores);
 		}
 
-		ignore_map.set(node, structuredClone(ignore_stack));
+		ignore_map.set(node, get_ignore_snapshot());
 
 		const scope = state.scopes.get(node);
 		next(scope !== undefined && scope !== state.scope ? { ...state, scope } : state);
@@ -137,6 +147,7 @@ const visitors = {
 			pop_ignore();
 		}
 	},
+	AnimateDirective,
 	ArrowFunctionExpression,
 	AssignmentExpression,
 	AttachTag,
@@ -150,13 +161,28 @@ const visitors = {
 	ClassDirective,
 	Component,
 	ConstTag,
+	DeclarationTag,
 	DebugTag,
 	EachBlock,
 	ExportDefaultDeclaration,
 	ExportNamedDeclaration,
 	ExportSpecifier,
-	ExpressionStatement,
 	ExpressionTag,
+	ForOfStatement(node, context) {
+		if (node.await) {
+			if (
+				context.state.ast_type === 'instance' &&
+				context.state.function_depth === 1 &&
+				node.left.type !== 'VariableDeclaration'
+			) {
+				for (const target of unwrap_pattern(node.left)) {
+					validate_assignment(node, target, context);
+				}
+			}
+			return AwaitExpression(node, context);
+		}
+		context.next();
+	},
 	Fragment,
 	FunctionDeclaration,
 	FunctionExpression,
@@ -258,7 +284,7 @@ export function analyze_module(source, options) {
 	for (const [name, references] of scope.references) {
 		if (name[0] !== '$' || RESERVED.includes(name)) continue;
 		if (name === '$' || name[1] === '$') {
-			e.global_reference_invalid(references[0].node, name);
+			e.global_reference_invalid(references[0].node, { name });
 		}
 
 		const binding = scope.get(name.slice(1));
@@ -278,8 +304,7 @@ export function analyze_module(source, options) {
 		tracing: false,
 		async_deriveds: new Set(),
 		comments,
-		classes: new Map(),
-		pickled_awaits: new Set()
+		classes: new Map()
 	};
 
 	state.adjust({
@@ -305,8 +330,9 @@ export function analyze_module(source, options) {
 			options: /** @type {ValidatedCompileOptions} */ (options),
 			fragment: null,
 			parent_element: null,
-			reactive_statement: null,
-			derived_function_depth: -1
+			in_declaration_tag: false,
+			declaration_tag_function_depth: -1,
+			reactive_statement: null
 		},
 		visitors
 	);
@@ -338,27 +364,40 @@ export function analyze_component(root, source, options) {
 
 	let synthetic_stores_legacy_check = [];
 
+	const runes_option = options.runes?.({ filename: options.filename });
+
 	// create synthetic bindings for store subscriptions
 	for (const [name, references] of module.scope.references) {
 		if (name[0] !== '$' || RESERVED.includes(name)) continue;
 		if (name === '$' || name[1] === '$') {
-			e.global_reference_invalid(references[0].node, name);
+			e.global_reference_invalid(references[0].node, { name });
 		}
 
 		const store_name = name.slice(1);
 		const declaration = instance.scope.get(store_name);
-		const init = /** @type {ESTree.Node | undefined} */ (declaration?.initial);
+
+		/** @type {RuneName | null} */
+		let rune = null;
+
+		if (declaration !== null && is_rune(name)) {
+			for (const [declarator, bindings] of declaration.scope.declarators) {
+				if (declarator.type === 'VariableDeclarator' && bindings.includes(declaration)) {
+					rune = get_rune(declarator.init, instance.scope);
+					break;
+				}
+			}
+		}
 
 		// If we're not in legacy mode through the compiler option, assume the user
 		// is referencing a rune and not a global store.
 		if (
-			options.runes === false ||
+			runes_option === false ||
 			!is_rune(name) ||
 			(declaration !== null &&
 				// const state = $state(0) is valid
-				(get_rune(init, instance.scope) === null ||
+				(rune === null ||
 					// rune-line names received as props are valid too (but we have to protect against $props as store)
-					(store_name !== 'props' && get_rune(init, instance.scope) === '$props')) &&
+					(store_name !== 'props' && rune === '$props')) &&
 				// allow `import { derived } from 'svelte/store'` in the same file as `const x = $derived(..)` because one is not a subscription to the other
 				!(
 					name === '$derived' &&
@@ -388,13 +427,13 @@ export function analyze_component(root, source, options) {
 				e.store_invalid_scoped_subscription(is_nested_store_subscription_node);
 			}
 
-			if (options.runes !== false) {
+			if (runes_option !== false) {
 				if (declaration === null && /[a-z]/.test(store_name[0])) {
-					e.global_reference_invalid(references[0].node, name);
+					e.global_reference_invalid(references[0].node, { name });
 				} else if (declaration !== null && is_rune(name)) {
 					for (const { node, path } of references) {
 						if (path.at(-1)?.type === 'CallExpression') {
-							w.store_rune_conflict(node, store_name);
+							w.store_rune_conflict(node, { name: store_name });
 						}
 					}
 				}
@@ -440,7 +479,7 @@ export function analyze_component(root, source, options) {
 	const component_name = get_component_name(options.filename);
 
 	const runes =
-		options.runes ??
+		runes_option ??
 		(has_await || instance.has_await || Array.from(module.scope.references.keys()).some(is_rune));
 
 	if (!runes) {
@@ -456,15 +495,38 @@ export function analyze_component(root, source, options) {
 		}
 	}
 
-	const is_custom_element = !!options.customElementOptions || options.customElement;
+	const custom_element_from_option = options.customElement({ filename: options.filename });
+	const css = options.css({ filename: options.filename });
+	const custom_renderer = options.experimental.customRenderer({ filename: options.filename });
 
-	const name = module.scope.generate(options.name ?? component_name);
+	// Injected styles are added to the document, which doesn't apply to components that use a
+	// custom renderer (an actual renderer module, i.e. a string — `null` means the DOM): they are
+	// never server-rendered and their nodes aren't in the document. An inherited `css: 'injected'`
+	// (from the compiler options, which tools like vite-plugin-svelte set) is therefore ignored and
+	// the CSS is returned as with `css: 'external'`; only an explicit `<svelte:options css="injected" />`
+	// in such a component is an error
+	const has_custom_renderer = typeof custom_renderer === 'string';
+
+	if (has_custom_renderer) {
+		const css_attribute = root.options?.attributes.find((attribute) => attribute.name === 'css');
+
+		if (css_attribute) {
+			e.incompatible_with_custom_renderer(css_attribute, { message: "`css: 'injected'`" });
+		}
+	}
+
+	const custom_element = options.customElementOptions ?? custom_element_from_option;
+	const is_custom_element = !!options.customElementOptions || custom_element_from_option;
+
+	// `$`-prefixed names are reserved for internal bindings like `$`, `$$props` and `$$css`
+	const name = module.scope.generate((options.name ?? component_name).replace(/^\$/, '_$'));
 
 	state.adjust({
 		component_name: name,
 		dev: options.dev,
 		rootDir: options.rootDir,
-		runes
+		runes,
+		custom_renderer: custom_renderer
 	});
 
 	// TODO remove all the ?? stuff, we don't need it now that we're validating the config
@@ -484,7 +546,7 @@ export function analyze_component(root, source, options) {
 		maybe_runes:
 			!runes &&
 			// if they explicitly disabled runes, use the legacy behavior
-			options.runes !== false &&
+			runes_option !== false &&
 			![...module.scope.references.keys()].some((name) =>
 				['$$props', '$$restProps'].includes(name)
 			) &&
@@ -516,8 +578,8 @@ export function analyze_component(root, source, options) {
 		needs_props: false,
 		event_directive_node: null,
 		uses_event_attributes: false,
-		custom_element: is_custom_element,
-		inject_styles: options.css === 'injected' || is_custom_element,
+		custom_element,
+		inject_styles: (css === 'injected' && !has_custom_renderer) || is_custom_element,
 		accessors:
 			is_custom_element ||
 			(runes ? false : !!options.accessors) ||
@@ -543,7 +605,12 @@ export function analyze_component(root, source, options) {
 		snippet_renderers: new Map(),
 		snippets: new Set(),
 		async_deriveds: new Set(),
-		pickled_awaits: new Set()
+		instance_body: {
+			sync: [],
+			async: [],
+			declarations: [],
+			hoisted: []
+		}
 	};
 
 	if (!runes) {
@@ -644,7 +711,8 @@ export function analyze_component(root, source, options) {
 									if (
 										binding &&
 										binding.kind === 'normal' &&
-										binding.declaration_kind !== 'import'
+										binding.declaration_kind !== 'import' &&
+										binding.declaration_kind !== 'function'
 									) {
 										binding.kind = 'state';
 										binding.mutated = true;
@@ -666,7 +734,7 @@ export function analyze_component(root, source, options) {
 				w.options_deprecated_accessors(attribute);
 			}
 
-			if (attribute.name === 'customElement' && !options.customElement) {
+			if (attribute.name === 'customElement' && !custom_element_from_option) {
 				w.options_missing_custom_element(attribute);
 			}
 
@@ -675,6 +743,8 @@ export function analyze_component(root, source, options) {
 			}
 		}
 	}
+
+	calculate_blockers(instance, analysis);
 
 	if (analysis.runes) {
 		const props_refs = module.scope.references.get('$$props');
@@ -697,13 +767,14 @@ export function analyze_component(root, source, options) {
 				ast_type: ast === instance.ast ? 'instance' : ast === template.ast ? 'template' : 'module',
 				fragment: ast === template.ast ? ast : null,
 				parent_element: null,
+				in_declaration_tag: false,
+				declaration_tag_function_depth: -1,
 				has_props_rune: false,
 				component_slots: new Set(),
 				expression: null,
 				state_fields: new Map(),
 				function_depth: scope.function_depth,
-				reactive_statement: null,
-				derived_function_depth: -1
+				reactive_statement: null
 			};
 
 			walk(/** @type {AST.SvelteNode} */ (ast), state, visitors);
@@ -737,7 +808,7 @@ export function analyze_component(root, source, options) {
 										type === 'AwaitBlock' ||
 										type === 'KeyBlock'
 									) {
-										w.non_reactive_update(binding.node, name);
+										w.non_reactive_update(binding.node, { name });
 										continue outer;
 									}
 								}
@@ -745,7 +816,7 @@ export function analyze_component(root, source, options) {
 							}
 						}
 
-						w.non_reactive_update(binding.node, name);
+						w.non_reactive_update(binding.node, { name });
 						continue outer;
 					}
 				}
@@ -764,14 +835,15 @@ export function analyze_component(root, source, options) {
 				options,
 				fragment: ast === template.ast ? ast : null,
 				parent_element: null,
+				in_declaration_tag: false,
+				declaration_tag_function_depth: -1,
 				has_props_rune: false,
 				ast_type: ast === instance.ast ? 'instance' : ast === template.ast ? 'template' : 'module',
 				reactive_statement: null,
 				component_slots: new Set(),
 				expression: null,
 				state_fields: new Map(),
-				function_depth: scope.function_depth,
-				derived_function_depth: -1
+				function_depth: scope.function_depth
 			};
 
 			walk(/** @type {AST.SvelteNode} */ (ast), state, visitors);
@@ -786,7 +858,7 @@ export function analyze_component(root, source, options) {
 					(r) => r.node !== binding.node && r.path.at(-1)?.type !== 'ExportSpecifier'
 				);
 				if (!references.length && !instance.scope.declarations.has(`$${name}`)) {
-					w.export_let_unused(binding.node, name);
+					w.export_let_unused(binding.node, { name });
 				}
 			}
 		}
@@ -804,18 +876,22 @@ export function analyze_component(root, source, options) {
 					if ([...analysis.snippets].find((snippet) => snippet.expression.name === name)) {
 						e.snippet_invalid_export(specifier);
 					} else {
-						e.export_undefined(specifier, name);
+						e.export_undefined(specifier, { name });
 					}
+				} else if (binding.initial?.type === 'SnippetBlock') {
+					// If a snippet is exported, a consumer could only import this named export and not the default export (the component).
+					// In this case we need to set hasGlobal of our output to true so that e.g. vite-plugin-svelte does not tell Vite to
+					// tree-shake the CSS if the default export is not used.
+					analysis.css.has_global = true;
 				}
 			}
 		}
 	}
 
 	if (analysis.event_directive_node && analysis.uses_event_attributes) {
-		e.mixed_event_handler_syntaxes(
-			analysis.event_directive_node,
-			analysis.event_directive_node.name
-		);
+		e.mixed_event_handler_syntaxes(analysis.event_directive_node, {
+			name: analysis.event_directive_node.name
+		});
 	}
 
 	for (const [node, resolved] of analysis.snippet_renderers) {
@@ -840,9 +916,7 @@ export function analyze_component(root, source, options) {
 		analyze_css(analysis.css.ast, analysis);
 
 		// mark nodes as scoped/unused/empty etc
-		for (const node of analysis.elements) {
-			prune(analysis.css.ast, node);
-		}
+		prune(analysis.css.ast, analysis.elements);
 
 		const { comment } = analysis.css.ast.content;
 		const should_ignore_unused =
@@ -885,7 +959,7 @@ export function analyze_component(root, source, options) {
 		// We need an empty class to generate the set_class() or class="" correctly
 		if (!has_spread && !has_class && (node.metadata.scoped || has_class_directive)) {
 			node.attributes.push(
-				create_attribute('class', -1, -1, [
+				create_attribute('class', null, -1, -1, [
 					{
 						type: 'Text',
 						data: '',
@@ -900,7 +974,7 @@ export function analyze_component(root, source, options) {
 		// We need an empty style to generate the set_style() correctly
 		if (!has_spread && !has_style && has_style_directive) {
 			node.attributes.push(
-				create_attribute('style', -1, -1, [
+				create_attribute('style', null, -1, -1, [
 					{
 						type: 'Text',
 						data: '',
@@ -917,6 +991,418 @@ export function analyze_component(root, source, options) {
 	// analysis.stylesheet.warn_on_unused_selectors(analysis);
 
 	return analysis;
+}
+
+/**
+ * Analyzes the instance's top level statements to calculate which bindings need to wait on which
+ * top level statements. This includes indirect blockers such as functions referencing async top level statements.
+ *
+ * @param {Js} instance
+ * @param {ComponentAnalysis} analysis
+ * @returns {void}
+ */
+function calculate_blockers(instance, analysis) {
+	/** @param {Binding} binding */
+	function is_primitive_const(binding) {
+		return (
+			binding.declaration_kind === 'const' &&
+			binding.initial !== null &&
+			is_primitive(binding.initial)
+		);
+	}
+
+	/**
+	 * @param {ESTree.Node} expression
+	 * @param {Scope} scope
+	 * @param {Set<Binding>} touched
+	 * @param {Set<ESTree.Node>} seen
+	 */
+	const touch = (expression, scope, touched, seen) => {
+		if (seen.has(expression)) return;
+		seen.add(expression);
+
+		walk(
+			expression,
+			{ scope },
+			{
+				_(node, context) {
+					const scope = instance.scopes.get(node);
+					if (scope) {
+						context.next({ scope });
+					} else {
+						context.next();
+					}
+				},
+				ImportDeclaration(node) {},
+				Identifier(node, context) {
+					const parent = /** @type {ESTree.Node} */ (context.path.at(-1));
+					if (is_reference(node, parent)) {
+						const binding = context.state.scope.get(node.name);
+						if (binding) {
+							touched.add(binding);
+
+							// A top-level primitive constant doesn't alias anything in its initializer.
+							// Function-local initializers still run when the function is called.
+							if (
+								binding.scope.function_depth <= instance.scope.function_depth &&
+								is_primitive_const(binding)
+							) {
+								return;
+							}
+
+							for (const { value, scope } of binding.touches) {
+								touch(value, scope, touched, seen);
+							}
+						}
+					}
+				}
+			}
+		);
+	};
+
+	/**
+	 * @param {ESTree.Node} node
+	 * @param {Set<Binding>} reads
+	 * @param {Set<Binding>} writes
+	 * @param {Scope} scope
+	 */
+	const trace_references = (node, reads, writes, scope) => {
+		/**
+		 * @param {ESTree.Pattern} node
+		 * @param {Scope} scope
+		 */
+		function update(node, scope) {
+			for (const pattern of unwrap_pattern(node)) {
+				const node = object(pattern);
+				if (!node) return;
+
+				const binding = scope.get(node.name);
+				if (!binding) return;
+
+				writes.add(binding);
+			}
+		}
+
+		// Share seen nodes across calls so transitive assignments are only visited once.
+		// Keep separate read/write state because the target sets can differ.
+		/** @type {Set<ESTree.Node>} */
+		const writes_seen = new Set();
+		/** @type {Set<ESTree.Node>} */
+		const reads_seen = new Set();
+
+		walk(
+			node,
+			{ scope },
+			{
+				_(node, context) {
+					const scope = instance.scopes.get(node);
+					if (scope) {
+						context.next({ scope });
+					} else {
+						context.next();
+					}
+				},
+				AssignmentExpression(node, context) {
+					update(node.left, context.state.scope);
+				},
+				ForOfStatement(node, context) {
+					if (node.await) {
+						if (node.left.type !== 'VariableDeclaration') {
+							update(node.left, context.state.scope);
+						} else if (node.left.kind === 'var' && context.state.scope.function_depth === 1) {
+							// `var` escapes the async thunk, unlike `let` and `const`.
+							const pattern = node.left.declarations[0].id;
+							analysis.instance_body.declarations.push(...extract_identifiers(pattern));
+							update(pattern, context.state.scope);
+						}
+					}
+					context.next();
+				},
+				UpdateExpression(node, context) {
+					update(
+						/** @type {ESTree.Identifier | ESTree.MemberExpression} */ (node.argument),
+						context.state.scope
+					);
+				},
+				CallExpression(node, context) {
+					// for now, assume everything touched by the callee ends up mutating the object
+					// TODO optimise this better
+
+					// special case — no need to peek inside effects as they only run once async work has completed
+					const rune = get_rune(node, context.state.scope);
+					if (rune === '$effect') return;
+
+					touch(node, context.state.scope, writes, writes_seen);
+				},
+				Identifier(node, context) {
+					const parent = /** @type {ESTree.Node} */ (context.path.at(-1));
+					if (is_reference(node, parent)) {
+						const binding = context.state.scope.get(node.name);
+						if (binding) {
+							reads.add(binding);
+						}
+					}
+				},
+				ReturnStatement(node, context) {
+					// We have to assume that anything returned from a function, even if it's a function itself,
+					// might be called immediately, so we have to touch all references within it. Example:
+					// function foo() { return () => blocker; } foo(); // blocker is touched
+					if (node.argument) {
+						touch(node.argument, context.state.scope, reads, reads_seen);
+					}
+				},
+				// don't look inside functions until they are called
+				ArrowFunctionExpression(_, context) {},
+				FunctionDeclaration(_, context) {},
+				FunctionExpression(_, context) {}
+			}
+		);
+	};
+
+	let awaited = false;
+
+	/** @type {Array<ESTree.Statement | ESTree.VariableDeclarator>} */
+	let sync_group = [];
+
+	// TODO this should probably be attached to the scope?
+	const promises = b.id('$$promises');
+
+	/**
+	 * @param {ESTree.Identifier} id
+	 * @param {NonNullable<Binding['blocker']>} blocker
+	 */
+	function push_declaration(id, blocker) {
+		analysis.instance_body.declarations.push(id);
+
+		const binding = /** @type {Binding} */ (instance.scope.get(id.name));
+		binding.blocker = blocker;
+	}
+
+	function flush_sync_group() {
+		if (sync_group.length === 0) return;
+
+		analysis.instance_body.async.push({ nodes: sync_group, has_await: false });
+		sync_group = [];
+	}
+
+	/**
+	 * @param {ESTree.Statement | ESTree.VariableDeclarator} node
+	 * @param {boolean} has_await
+	 */
+	function add_async_node(node, has_await) {
+		/** @type {Set<Binding>} */
+		const writes = new Set();
+		trace_references(node, new Set(), writes, instance.scope);
+
+		// Needs to happen before blocker computation
+		if (has_await) flush_sync_group();
+
+		const blocker = /** @type {NonNullable<Binding['blocker']>} */ (
+			b.member(promises, b.literal(analysis.instance_body.async.length), true)
+		);
+
+		for (const binding of writes) {
+			// Passing a primitive constant to a call cannot mutate it. Keep any
+			// blocker from its own declaration, but don't wait for the call.
+			if (!is_primitive_const(binding)) binding.blocker = blocker;
+		}
+
+		if (node.type === 'VariableDeclarator') {
+			for (const id of extract_identifiers(node.id)) {
+				push_declaration(id, blocker);
+			}
+		} else if (node.type === 'ClassDeclaration') {
+			push_declaration(node.id, blocker);
+		}
+
+		if (has_await) {
+			analysis.instance_body.async.push({ nodes: [node], has_await: true });
+		} else {
+			sync_group.push(node);
+		}
+	}
+
+	/**
+	 * Functions and synchronous deriveds can read bindings declared later. Trace them
+	 * once we know which statements block those bindings.
+	 * @type {Array<ESTree.FunctionDeclaration | ESTree.VariableDeclarator>}
+	 */
+	const deferred = [];
+
+	for (let node of instance.ast.body) {
+		if (node.type === 'ImportDeclaration') {
+			analysis.instance_body.hoisted.push(node);
+			continue;
+		}
+
+		if (node.type === 'ExportDefaultDeclaration' || node.type === 'ExportAllDeclaration') {
+			// these can't exist inside `<script>` but TypeScript doesn't know that
+			continue;
+		}
+
+		if (node.type === 'ExportNamedDeclaration') {
+			if (node.declaration) {
+				node = node.declaration;
+			} else {
+				continue;
+			}
+		}
+
+		if (node.type === 'FunctionDeclaration') {
+			analysis.instance_body.sync.push(node);
+			deferred.push(node);
+		} else if (node.type === 'VariableDeclaration') {
+			for (const declarator of node.declarations) {
+				const rune = get_rune(declarator.init, instance.scope);
+				if (rune === '$props.id') continue;
+
+				const has_await = has_await_expression(declarator);
+				awaited ||= has_await;
+
+				const is_function =
+					declarator.init?.type === 'ArrowFunctionExpression' ||
+					declarator.init?.type === 'FunctionExpression';
+
+				if (is_function || (!has_await && (rune === '$derived' || rune === '$derived.by'))) {
+					deferred.push(declarator);
+				}
+
+				if (is_function || !awaited) {
+					// Keep the original declaration when possible for more accurate source maps
+					analysis.instance_body.sync.push(
+						node.declarations.length === 1 ? node : b.declaration(node.kind, [declarator])
+					);
+				} else {
+					add_async_node(declarator, has_await);
+				}
+			}
+		} else {
+			const has_await = has_await_expression(node);
+			awaited ||= has_await;
+
+			if (awaited) {
+				add_async_node(node, has_await);
+			} else {
+				analysis.instance_body.sync.push(node);
+			}
+		}
+	}
+
+	// With no top-level await, no binding can have a blocker.
+	if (!awaited) return;
+
+	flush_sync_group();
+
+	/**
+	 * @param {Binding['blocker']} a
+	 * @param {Binding['blocker']} b
+	 */
+	function latest(a, b) {
+		if (!a || !b) return a ?? b;
+
+		const left = /** @type {ESTree.SimpleLiteral & { value: number }} */ (a.property);
+		const right = /** @type {ESTree.SimpleLiteral & { value: number }} */ (b.property);
+		return left.value >= right.value ? a : b;
+	}
+
+	/** @typedef {Pick<Binding, 'blocker'>} Dependency */
+
+	/** @type {Map<Dependency, Dependency[]>} */
+	const dependents = new Map();
+
+	/** @type {Set<Dependency>} */
+	const pending = new Set();
+
+	// Only deferred outputs and store subscriptions can acquire newer blockers
+	// during propagation. All other bindings' blockers are final after the scan.
+	/** @type {Set<Dependency>} */
+	const changing = new Set();
+	for (const node of deferred) {
+		for (const id of extract_identifiers(node.id)) {
+			changing.add(/** @type {Binding} */ (instance.scope.get(id.name)));
+		}
+	}
+	for (const binding of instance.scope.declarations.values()) {
+		if (binding.kind === 'store_sub') changing.add(binding);
+	}
+
+	/**
+	 * @param {Dependency} binding
+	 * @param {Dependency} dependency
+	 */
+	function add_dependency(binding, dependency) {
+		if (binding === dependency) return;
+
+		if (!changing.has(dependency)) {
+			const blocker = latest(binding.blocker, dependency.blocker);
+			if (blocker !== binding.blocker) {
+				binding.blocker = blocker;
+				pending.add(binding);
+			}
+			return;
+		}
+
+		const list = dependents.get(dependency) ?? [];
+		list.push(binding);
+		dependents.set(dependency, list);
+		if (dependency.blocker) pending.add(dependency);
+	}
+
+	for (const [name, binding] of instance.scope.declarations) {
+		if (binding.kind !== 'store_sub') continue;
+
+		const store = instance.scope.get(name.slice(1));
+		if (store) add_dependency(binding, store);
+	}
+
+	for (const node of deferred) {
+		/** @type {Set<Binding>} */
+		const reads_writes = new Set();
+		const init = node.type === 'VariableDeclarator' ? node.init : node;
+
+		if (
+			init?.type === 'FunctionDeclaration' ||
+			init?.type === 'ArrowFunctionExpression' ||
+			init?.type === 'FunctionExpression'
+		) {
+			const fn_scope = /** @type {Scope} */ (instance.scopes.get(init));
+
+			if (init.body.type === 'BlockStatement') {
+				trace_references(init.body, reads_writes, reads_writes, fn_scope);
+			} else {
+				// A concise arrow body is an implicit return, so treat it like the
+				// `ReturnStatement` visitor in `trace_references` would.
+				touch(init.body, fn_scope, reads_writes, new Set());
+			}
+		} else {
+			trace_references(node, reads_writes, reads_writes, instance.scope);
+		}
+
+		// Share the dependency set across all outputs of a destructuring declaration.
+		/** @type {Dependency} */
+		const dependency = { blocker: null };
+		changing.add(dependency);
+		for (const binding of reads_writes) {
+			add_dependency(dependency, binding);
+		}
+		for (const id of extract_identifiers(node.id)) {
+			const binding = /** @type {Binding} */ (instance.scope.get(id.name));
+			add_dependency(binding, dependency);
+		}
+	}
+
+	// A store or a destructuring default can itself depend on a later derived.
+	// Propagate only newer blockers, so cycles terminate regardless of declaration order.
+	for (const dependency of pending) {
+		pending.delete(dependency);
+		for (const binding of dependents.get(dependency) ?? []) {
+			const blocker = latest(binding.blocker, dependency.blocker);
+			if (blocker !== binding.blocker) {
+				binding.blocker = blocker;
+				pending.add(binding);
+			}
+		}
+	}
 }
 
 /**
@@ -952,7 +1438,7 @@ function order_reactive_statements(unsorted_reactive_declarations) {
 	const cycle = check_graph_for_cycles(edges);
 	if (cycle?.length) {
 		const declaration = /** @type {Tuple[]} */ (lookup.get(cycle[0]))[0];
-		e.reactive_declaration_cycle(declaration[0], cycle.join(' → '));
+		e.reactive_declaration_cycle(declaration[0], { cycle: cycle.join(' → ') });
 	}
 
 	// We use a map and take advantage of the fact that the spec says insertion order is preserved when iterating
@@ -966,7 +1452,8 @@ function order_reactive_statements(unsorted_reactive_declarations) {
 	 * @returns
 	 */
 	const add_declaration = (node, declaration) => {
-		if ([...reactive_declarations.values()].includes(declaration)) return;
+		// Visited set: each ReactiveStatement is stored under exactly one LabeledStatement node
+		if (reactive_declarations.has(node)) return;
 
 		for (const binding of declaration.dependencies) {
 			if (declaration.assignments.has(binding)) continue;

@@ -2,12 +2,13 @@
 /** @import { Binding } from '#compiler' */
 /** @import { ComponentContext } from '../types' */
 import { dev, is_ignored, locate_node } from '../../../../state.js';
-import { extract_paths, save } from '../../../../utils/ast.js';
+import { extract_paths } from '../../../../utils/ast.js';
 import * as b from '#compiler/builders';
 import * as assert from '../../../../utils/assert.js';
-import { get_rune } from '../../../scope.js';
-import { get_prop_source, is_prop_source, is_state_source, should_proxy } from '../utils.js';
+import { get_rune, should_proxy } from '../../../scope.js';
+import { get_prop_source, is_prop_source, is_state_source } from '../utils.js';
 import { get_value } from './shared/declarations.js';
+import { async_arrow } from '../../shared/transform-async.js';
 
 /**
  * @param {VariableDeclaration} node
@@ -19,21 +20,7 @@ export function VariableDeclaration(node, context) {
 
 	if (context.state.analysis.runes) {
 		for (const declarator of node.declarations) {
-			const init = /** @type {Expression} */ (declarator.init);
-			const rune = get_rune(init, context.state.scope);
-
-			if (
-				!rune ||
-				rune === '$effect.tracking' ||
-				rune === '$effect.root' ||
-				rune === '$inspect' ||
-				rune === '$inspect.trace' ||
-				rune === '$state.snapshot' ||
-				rune === '$host'
-			) {
-				declarations.push(/** @type {VariableDeclarator} */ (context.visit(declarator)));
-				continue;
-			}
+			const rune = get_rune(declarator.init, context.state.scope);
 
 			if (rune === '$props.id') {
 				// skip
@@ -49,8 +36,13 @@ export function VariableDeclaration(node, context) {
 				}
 
 				if (declarator.id.type === 'Identifier') {
+					const exclude_id = context.state.scope.root.unique('rest_excludes');
+					context.state.hoisted.push(
+						b.var(exclude_id, b.new('Set', b.array(seen.map((name) => b.literal(name)))))
+					);
+
 					/** @type {Expression[]} */
-					const args = [b.id('$$props'), b.array(seen.map((name) => b.literal(name)))];
+					const args = [b.id('$$props'), exclude_id];
 
 					if (dev) {
 						// include rest name, so we can provide informative error messages
@@ -95,8 +87,13 @@ export function VariableDeclaration(node, context) {
 							}
 						} else {
 							// RestElement
+							const exclude_id = context.state.scope.root.unique('rest_excludes');
+							context.state.hoisted.push(
+								b.var(exclude_id, b.new('Set', b.array(seen.map((name) => b.literal(name)))))
+							);
+
 							/** @type {Expression[]} */
-							const args = [b.id('$$props'), b.array(seen.map((name) => b.literal(name)))];
+							const args = [b.id('$$props'), exclude_id];
 
 							if (dev) {
 								// include rest name, so we can provide informative error messages
@@ -108,14 +105,13 @@ export function VariableDeclaration(node, context) {
 					}
 				}
 
-				// TODO
 				continue;
 			}
 
-			const args = /** @type {CallExpression} */ (init).arguments;
-			const value = /** @type {Expression} */ (args[0]) ?? b.void0; // TODO do we need the void 0? can we just omit it altogether?
-
 			if (rune === '$state' || rune === '$state.raw') {
+				const init = /** @type {CallExpression} */ (declarator.init);
+				const value = /** @type {Expression} */ (init.arguments[0]) ?? b.void0;
+
 				/**
 				 * @param {Identifier} id
 				 * @param {Expression} value
@@ -136,7 +132,8 @@ export function VariableDeclaration(node, context) {
 					}
 
 					if (is_state) {
-						value = b.call('$.state', value);
+						const callee = b.id('$.state', init.callee.loc);
+						value = b.call(callee, value);
 
 						if (dev) {
 							value = b.call('$.tag', value, b.literal(id.name));
@@ -189,27 +186,30 @@ export function VariableDeclaration(node, context) {
 			}
 
 			if (rune === '$derived' || rune === '$derived.by') {
-				const is_async = context.state.analysis.async_deriveds.has(
-					/** @type {CallExpression} */ (init)
-				);
+				const init = /** @type {CallExpression} */ (declarator.init);
+				const value = /** @type {Expression} */ (init.arguments[0]);
+				const is_async = context.state.analysis.async_deriveds.has(init);
+				const child_state =
+					rune === '$derived' ? { ...context.state, in_async: false } : context.state;
 
 				if (declarator.id.type === 'Identifier') {
-					let expression = /** @type {Expression} */ (context.visit(value));
+					let expression = /** @type {Expression} */ (context.visit(value, child_state));
 
 					if (is_async) {
 						const location = dev && !is_ignored(init, 'await_waterfall') && locate_node(init);
+
+						/** @type {Expression} */
 						let call = b.call(
 							'$.async_derived',
-							b.thunk(expression, true),
+							async_arrow(expression),
+							dev && b.literal(declarator.id.name),
 							location ? b.literal(location) : undefined
 						);
 
-						call = save(call);
-						if (dev) call = b.call('$.tag', call, b.literal(declarator.id.name));
-
-						declarations.push(b.declarator(declarator.id, call));
+						declarations.push(b.declarator(declarator.id, b.await(call)));
 					} else {
-						if (rune === '$derived') expression = b.thunk(expression);
+						// Don't unthunk `() => get()` — `get` may not be initialized yet.
+						if (rune === '$derived') expression = b.arrow([], expression);
 
 						let call = b.call('$.derived', expression);
 						if (dev) call = b.call('$.tag', call, b.literal(declarator.id.name));
@@ -217,30 +217,34 @@ export function VariableDeclaration(node, context) {
 						declarations.push(b.declarator(declarator.id, call));
 					}
 				} else {
-					const init = /** @type {CallExpression} */ (declarator.init);
-					let expression = /** @type {Expression} */ (context.visit(value));
-
 					let rhs = value;
 
-					if (rune !== '$derived' || init.arguments[0].type !== 'Identifier') {
+					if (rune === '$derived.by' || value.type !== 'Identifier') {
+						const expression = /** @type {Expression} */ (context.visit(value, child_state));
 						const id = b.id(context.state.scope.generate('$$d'));
-						let call = b.call('$.derived', rune === '$derived' ? b.thunk(expression) : expression);
+
+						/** @type {Expression} */
+						let call = b.call(
+							'$.derived',
+							rune === '$derived' ? b.arrow([], expression) : expression
+						);
 
 						rhs = b.call('$.get', id);
 
 						if (is_async) {
 							const location = dev && !is_ignored(init, 'await_waterfall') && locate_node(init);
+
 							call = b.call(
 								'$.async_derived',
-								b.thunk(expression, true),
+								async_arrow(expression),
+								dev &&
+									b.literal(
+										`[$derived ${declarator.id.type === 'ArrayPattern' ? 'iterable' : 'object'}]`
+									),
 								location ? b.literal(location) : undefined
 							);
-							call = save(call);
-						}
 
-						if (dev) {
-							const label = `[$derived ${declarator.id.type === 'ArrayPattern' ? 'iterable' : 'object'}]`;
-							call = b.call('$.tag', call, b.literal(label));
+							call = b.await(call);
 						}
 
 						declarations.push(b.declarator(id, call));
@@ -279,6 +283,8 @@ export function VariableDeclaration(node, context) {
 
 				continue;
 			}
+
+			declarations.push(/** @type {VariableDeclarator} */ (context.visit(declarator)));
 		}
 	} else {
 		for (const declarator of node.declarations) {
@@ -294,7 +300,7 @@ export function VariableDeclaration(node, context) {
 			if (has_props) {
 				if (declarator.id.type !== 'Identifier') {
 					// Turn export let into props. It's really really weird because export let { x: foo, z: [bar]} = ..
-					// means that foo and bar are the props (i.e. the leafs are the prop names), not x and z.
+					// means that foo and bar are the props (i.e. the leaves are the prop names), not x and z.
 					const tmp = b.id(context.state.scope.generate('tmp'));
 					const { inserts, paths } = extract_paths(declarator.id, tmp);
 
@@ -375,13 +381,17 @@ export function VariableDeclaration(node, context) {
  * @param {Expression} value
  */
 function create_state_declarators(declarator, context, value) {
+	/**
+	 * @param {Expression} value
+	 * @param {string} name
+	 */
+	const mutable_source = (value, name) => {
+		const call = b.call('$.mutable_source', value, context.state.analysis.immutable && b.true);
+		return dev ? b.call('$.tag', call, b.literal(name)) : call;
+	};
+
 	if (declarator.id.type === 'Identifier') {
-		return [
-			b.declarator(
-				declarator.id,
-				b.call('$.mutable_source', value, context.state.analysis.immutable ? b.true : undefined)
-			)
-		];
+		return [b.declarator(declarator.id, mutable_source(value, declarator.id.name))];
 	}
 
 	const tmp = b.id(context.state.scope.generate('tmp'));
@@ -403,7 +413,7 @@ function create_state_declarators(declarator, context, value) {
 			return b.declarator(
 				path.node,
 				binding?.kind === 'state'
-					? b.call('$.mutable_source', value, context.state.analysis.immutable ? b.true : undefined)
+					? mutable_source(value, /** @type {Identifier} */ (path.node).name)
 					: value
 			);
 		})

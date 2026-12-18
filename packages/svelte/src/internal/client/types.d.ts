@@ -1,6 +1,16 @@
 import type { Store } from '#shared';
 import { STATE_SYMBOL } from './constants.js';
+import type { Batch } from './reactivity/batch.js';
 import type { Effect, Source, Value } from './reactivity/types.js';
+
+declare global {
+	interface Window {
+		__svelte?: {
+			/** hydratables */
+			h?: Map<string, unknown>;
+		};
+	}
+}
 
 type EventCallback = (event: Event) => boolean;
 export type EventCallbackMap = Record<string, EventCallback | EventCallback[]>;
@@ -28,6 +38,12 @@ export type ComponentContext = {
 	 * @deprecated remove in 6.0
 	 */
 	x: Record<string, any> | null;
+	/**
+	 * The parent effect of this component
+	 * TODO 6.0 this is used to control `bind:this` timing that might change,
+	 * in which case we can remove this property
+	 */
+	r: Effect;
 	/**
 	 * legacy stuff
 	 * @deprecated remove in 6.0
@@ -57,34 +73,39 @@ export type ComponentContextLegacy = ComponentContext & {
 	l: NonNullable<ComponentContext['l']>;
 };
 
-export type Equals = (this: Value, value: unknown) => boolean;
+export type Equals = (this: Pick<Value, 'v'>, value: unknown) => boolean;
 
 export type TemplateNode = Text | Element | Comment;
 
 export type Dom = TemplateNode | TemplateNode[];
 
+export type EachOutroGroup = {
+	pending: Set<Effect>;
+	done: Set<Effect>;
+};
+
 export type EachState = {
+	/** the each block effect */
+	effect: Effect;
 	/** flags */
 	flags: number;
 	/** a key -> item lookup */
 	items: Map<any, EachItem>;
-	/** head of the linked list of items */
-	first: EachItem | null;
+	/** a batch -> keys lookup of all keys that are still needed */
+	pending: Map<Batch, Set<any>>;
+	/** all outro groups that this item is a part of */
+	outrogroups: Set<EachOutroGroup> | null;
+	/** `{:else}` effect */
+	fallback: Effect | null;
 };
 
 export type EachItem = {
-	/** animation manager */
-	a: AnimationManager | null;
+	/** value */
+	v: Source<any> | null;
+	/** index */
+	i: Source<number> | null;
 	/** effect */
 	e: Effect;
-	/** item */
-	v: any | Source<any>;
-	/** index */
-	i: number | Source<number>;
-	/** key */
-	k: unknown;
-	prev: EachItem | null;
-	next: EachItem | null;
 };
 
 export interface TransitionManager {
@@ -105,8 +126,25 @@ export interface AnimationManager {
 	measure: () => void;
 	/** Called during keyed each block reconciliation, after updates — this triggers the animation */
 	apply: () => void;
-	/** Fix the element position, so that siblings can move to the correct destination */
-	fix: () => void;
+	/**
+	 * Capture the element's pre-absolute-positioning size + original styles.
+	 * Pure read pass — runs before any items have been mutated so the captured
+	 * dimensions reflect the original layout (matters in flex/grid containers).
+	 */
+	capture_size: () => void;
+	/**
+	 * Apply `position: absolute` and the captured size. Pure write pass — runs
+	 * after all items' sizes have been captured, so the layout invalidation
+	 * is batched into a single subsequent flush.
+	 */
+	set_position: () => void;
+	/**
+	 * Read the element's post-absolute bounding rect and apply a compensating
+	 * transform so it visually stays at its captured-`from` position. The first
+	 * call in a batch pays one layout flush; subsequent calls in the same
+	 * batch are flush-free because `transform` is compositor-only.
+	 */
+	set_transform: () => void;
 	/** Unfix the element position if the outro is aborted */
 	unfix: () => void;
 }
@@ -186,6 +224,8 @@ export interface DevStackEntry {
 	column: number;
 	parent: DevStackEntry | null;
 	componentTag?: string;
+	/** The source text of the `{@render}` callee, e.g. `children` or `props.row` */
+	snippetName?: string;
 }
 
 export * from './reactivity/types';

@@ -1,31 +1,29 @@
-/** @import { Declaration, Program, Statement, VariableDeclaration } from 'estree' */
-/** @import { Context } from '../types.js' */
+/** @import { Node, Program } from 'estree' */
+/** @import { Context, ComponentServerTransformState } from '../types' */
+import * as b from '#compiler/builders';
+import { insert_field_declarations } from '../../shared/class-fields.js';
+import { transform_body } from '../../shared/transform-async.js';
 
 /**
  * @param {Program} node
  * @param {Context} context
  */
 export function Program(node, context) {
-	/** @type {Program['body']} */
-	const body = [];
-	for (const child of node.body) {
-		const visited = /** @type {Declaration | Statement} */ (context.visit(child));
-		if (
-			visited.type === 'ClassDeclaration' &&
-			'metadata' in visited &&
-			visited.metadata !== null &&
-			typeof visited.metadata === 'object' &&
-			'computed_field_declarations' in visited.metadata
-		) {
-			body.push(
-				.../** @type {VariableDeclaration[]} */ (visited.metadata.computed_field_declarations)
-			);
-		}
-		body.push(visited);
+	if (context.state.is_instance) {
+		const state = /** @type {ComponentServerTransformState} */ (context.state);
+
+		return {
+			...node,
+			body: insert_field_declarations(
+				transform_body(
+					state.analysis.instance_body,
+					b.id('$$renderer.run'),
+					(node) => /** @type {Node} */ (context.visit(node))
+				)
+			)
+		};
 	}
 
-	return {
-		...node,
-		body
-	};
+	const program = /** @type {Program} */ (context.next() ?? node);
+	return { ...program, body: insert_field_declarations(program.body) };
 }

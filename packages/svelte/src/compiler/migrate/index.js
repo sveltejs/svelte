@@ -146,8 +146,11 @@ export function migrate(source, { filename, use_ts } = {}) {
 			...parsed_options,
 			customElementOptions,
 			filename: filename ?? UNKNOWN_FILENAME,
+			css: 'css' in parsed_options ? () => parsed_options.css ?? 'external' : () => 'external',
+			runes: 'runes' in parsed_options ? () => parsed_options.runes : () => undefined,
 			experimental: {
-				async: true
+				async: true,
+				customRenderer: () => undefined
 			}
 		};
 
@@ -155,7 +158,16 @@ export function migrate(source, { filename, use_ts } = {}) {
 		const analysis = analyze_component(parsed, source, combined_options);
 		const indent = guess_indent(source);
 
-		str.replaceAll(/(<svelte:options\s.*?\s?)accessors\s?/g, (_, $1) => $1);
+		const accessors = parsed.options?.attributes.find(
+			(attribute) => attribute.type === 'Attribute' && attribute.name === 'accessors'
+		);
+
+		if (accessors) {
+			// remove the whole attribute, including a value like `accessors={true}`
+			let start = accessors.start;
+			while (start > 0 && /\s/.test(source[start - 1])) start--;
+			str.remove(start, accessors.end);
+		}
 
 		for (const content of style_contents) {
 			str.overwrite(content[0], content[0] + style_placeholder.length, content[1]);
@@ -604,7 +616,7 @@ const instance_script = {
 						'Encountered an export declaration pattern that is not supported for automigration.'
 					);
 					// Turn export let into props. It's really really weird because export let { x: foo, z: [bar]} = ..
-					// means that foo and bar are the props (i.e. the leafs are the prop names), not x and z.
+					// means that foo and bar are the props (i.e. the leaves are the prop names), not x and z.
 					// const tmp = b.id(state.scope.generate('tmp'));
 					// const paths = extract_paths(declarator.id, tmp);
 					// state.props_pre.push(
@@ -908,8 +920,10 @@ const instance_script = {
 				start = /** @type {number} */ (parent.start);
 				end = /** @type {number} */ (parent.end);
 			}
-			while (state.str.original[start] !== '\n') start--;
-			while (state.str.original[end] !== '\n') end++;
+			// remove the declaration's whole line, or what there is of it inside the script
+			const script = /** @type {{ start: number; end: number }} */ (state.analysis.instance.ast);
+			while (start > script.start && state.str.original[start] !== '\n') start--;
+			while (end < script.end && state.str.original[end] !== '\n') end++;
 			state.str.update(start, end, '');
 		}
 	},
@@ -985,8 +999,11 @@ const instance_script = {
 					return;
 				}
 
+				let declared = 0;
 				for (const binding of bindings) {
-					if (binding.reassigned && (ids.includes(binding.node) || expression_ids.length === 0)) {
+					// a binding this statement declares needs its `let` whether or not it is reassigned
+					if (ids.includes(binding.node) || (binding.reassigned && expression_ids.length === 0)) {
+						declared++;
 						check_rune_binding('state');
 						const init =
 							binding.kind === 'state'
@@ -1002,7 +1019,13 @@ const instance_script = {
 					}
 				}
 
-				if (expression_ids.length === 0 && bindings.every((b) => b.kind !== 'store_sub')) {
+				// the statement goes only once every target has a declaration standing in for it
+				if (
+					expression_ids.length === 0 &&
+					bindings.length > 0 &&
+					declared === bindings.length &&
+					bindings.every((b) => b.kind !== 'store_sub')
+				) {
 					state.str.remove(/** @type {number} */ (node.start), /** @type {number} */ (node.end));
 					return;
 				}
@@ -1058,8 +1081,6 @@ const template = {
 		handle_identifier(node, state, path);
 	},
 	RegularElement(node, { state, path, next }) {
-		migrate_slot_usage(node, path, state);
-		handle_events(node, state);
 		// Strip off any namespace from the beginning of the node name.
 		const node_name = node.name.replace(/[a-zA-Z-]*:/g, '');
 
@@ -1067,8 +1088,12 @@ const template = {
 			let trimmed_position = node.end - 2;
 			while (state.str.original.charAt(trimmed_position - 1) === ' ') trimmed_position--;
 			state.str.remove(trimmed_position, node.end - 1);
-			state.str.appendRight(node.end, `</${node.name}>`);
+			state.str.appendLeft(node.end, `</${node.name}>`);
 		}
+
+		migrate_slot_usage(node, path, state);
+		handle_events(node, state);
+
 		next();
 	},
 	SvelteSelf(node, { state, next }) {
@@ -1203,9 +1228,10 @@ const template = {
 			state.str.overwrite(node.end - node.name.length - 1, node.end - 1, expression);
 		}
 		let this_pos = state.str.original.lastIndexOf('this', node.expression.start);
-		while (!state.str.original.charAt(this_pos - 1).trim()) this_pos--;
-		const end_pos = state.str.original.indexOf('}', node.expression.end) + 1;
-		state.str.remove(this_pos, end_pos);
+		let end_pos = state.str.original.indexOf('}', node.expression.end) + 1;
+		// remove the closing quote of a quoted value, like `this="{Component}"`
+		if (/['"]/.test(state.str.original[end_pos])) end_pos++;
+		remove_attribute(state, node, this_pos, end_pos);
 	},
 	SvelteFragment(node, { state, path, next }) {
 		migrate_slot_usage(node, path, state);
@@ -1227,7 +1253,7 @@ const template = {
 		migrate_slot_usage(node, path, state);
 
 		if (state.analysis.custom_element) return;
-		let name = 'children';
+		let name;
 		let slot_name = 'default';
 		let slot_props = '{ ';
 		let aliased_slot_name;
@@ -1305,12 +1331,13 @@ const template = {
 		const existing_prop = state.props.find((prop) => prop.slot_name === slot_name);
 		if (existing_prop) {
 			name = existing_prop.local;
-		} else if (slot_name !== 'default') {
-			name = state.scope.generate(slot_name);
-			if (name !== slot_name) {
-				throw new MigrationError(
-					`This migration would change the name of a slot (${slot_name} to ${name}) making the component unusable`
-				);
+		} else {
+			// the default slot becomes the `children` prop
+			const prop_name = slot_name === 'default' ? 'children' : slot_name;
+			name = state.scope.generate(prop_name);
+			if (name !== prop_name) {
+				const subject = slot_name === 'default' ? '<slot>' : `<slot name="${slot_name}">`;
+				throw_slot_error(subject, prop_name, state);
 			}
 		}
 
@@ -1411,6 +1438,32 @@ const template = {
 };
 
 /**
+ * @param {State} state
+ * @param {AST.ElementLike} node
+ * @param {number} start
+ * @param {number} end
+ */
+function remove_attribute(state, node, start, end) {
+	const original_start = start;
+	const source = state.str.original;
+	const suffix = state.str.slice(end, node.fragment.nodes[0]?.start ?? node.end);
+
+	// Check the current suffix, since another transform may already have removed attributes.
+	// Keep a separator if the next token doesn't provide one of its own.
+	if (/[\s>]/.test(suffix[0]) || suffix.startsWith('/>')) {
+		while (start > 0 && /\s/.test(source[start - 1])) start--;
+
+		// A newline after a line comment is significant, even inside a tag.
+		const comment = state.analysis.comments.find(
+			(comment) => comment.type === 'Line' && comment.end >= start && comment.end < original_start
+		);
+		if (comment) start = comment.end + 1;
+	}
+
+	state.str.remove(start, end);
+}
+
+/**
  * @param {AST.RegularElement | AST.SvelteElement | AST.SvelteComponent | AST.Component | AST.SlotElement | AST.SvelteFragment} node
  * @param {AST.SvelteNode[]} path
  * @param {State} state
@@ -1432,7 +1485,8 @@ function migrate_slot_usage(node, path, state) {
 
 	// if we stop the transform because the name is not correct we don't want to
 	// remove the let directive and they could come before the name
-	let removal_queue = [];
+	/** @type {Array<AST.Attribute | AST.LetDirective>} */
+	let attributes_to_remove = [];
 
 	for (let attribute of node.attributes) {
 		if (
@@ -1466,11 +1520,7 @@ function migrate_slot_usage(node, path, state) {
 					}
 				}
 			}
-			// flush the queue after we found the name
-			for (let remove_let of removal_queue) {
-				remove_let();
-			}
-			state.str.remove(attribute.start, attribute.end);
+			attributes_to_remove.push(attribute);
 		}
 		if (attribute.type === 'LetDirective') {
 			snippet_props.push(
@@ -1479,15 +1529,20 @@ function migrate_slot_usage(node, path, state) {
 						? `: ${state.str.original.substring(/** @type {number} */ (attribute.expression.start), /** @type {number} */ (attribute.expression.end))}`
 						: '')
 			);
-			// we just add to the queue to remove them after we found if we need to migrate or we bail
-			removal_queue.push(() => state.str.remove(attribute.start, attribute.end));
+			attributes_to_remove.push(attribute);
 		}
 	}
 
-	if (removal_queue.length > 0) {
-		for (let remove_let of removal_queue) {
-			remove_let();
+	for (let i = 0; i < attributes_to_remove.length; i++) {
+		let start = attributes_to_remove[i].start;
+		let end = attributes_to_remove[i].end;
+
+		while (i + 1 < attributes_to_remove.length && attributes_to_remove[i + 1].start === end) {
+			i++;
+			end = attributes_to_remove[i].end;
 		}
+
+		remove_attribute(state, node, start, end);
 	}
 
 	if (node.type === 'SvelteFragment' && node.fragment.nodes.length > 0) {
@@ -1532,6 +1587,9 @@ function migrate_slot_usage(node, path, state) {
 				state.str.move(inner.start, inner.end, inner_end - 1);
 			}
 		}
+
+		// `let:` only applies to the default slot, so without default slot content there's nothing to wrap
+		if (!inner_start) return;
 
 		if (!inner_end) {
 			inner_end = node.fragment.nodes[node.fragment.nodes.length - 1].end;
@@ -1586,7 +1644,12 @@ function migrate_slot_usage(node, path, state) {
  */
 function extract_type_and_comment(declarator, state, path) {
 	const str = state.str;
-	const parent = path.at(-1);
+	let parent = path.at(-1);
+
+	if (parent?.type === 'Program') {
+		// We don't want comments from the program node
+		parent = undefined;
+	}
 
 	// Try to find jsdoc above the declaration
 	let comment_node = /** @type {Node} */ (parent)?.leadingComments?.at(-1);
@@ -1810,7 +1873,7 @@ function handle_events(element, state) {
 }
 
 /**
- * Returns start and end of the node. If the start is preceeded with white-space-only before a line break,
+ * Returns start and end of the node. If the start is preceded with white-space-only before a line break,
  * the start will be the start of the line.
  * @param {string} source
  * @param {LabeledStatement} node
@@ -1878,12 +1941,12 @@ function handle_identifier(node, state, path) {
 			const existing_prop = state.props.find((prop) => prop.slot_name === name);
 			if (existing_prop) {
 				name = existing_prop.local;
-			} else if (name !== 'default') {
-				let new_name = state.scope.generate(name);
-				if (new_name !== name) {
-					throw new MigrationError(
-						`This migration would change the name of a slot (${name} to ${new_name}) making the component unusable`
-					);
+			} else {
+				const prop_name = name === 'default' ? 'children' : name;
+				let new_name = state.scope.generate(prop_name);
+				if (new_name !== prop_name) {
+					const subject = state.str.original.slice(parent.start, parent.end);
+					throw_slot_error(subject, prop_name, state);
 				}
 			}
 
@@ -1964,6 +2027,29 @@ function handle_identifier(node, state, path) {
 			}
 		}
 	}
+}
+
+/**
+ * @param {string} subject
+ * @param {string} prop_name
+ * @param {State} state
+ * @returns {never}
+ */
+function throw_slot_error(subject, prop_name, state) {
+	if (!regex_is_valid_identifier.test(prop_name) || is_reserved(prop_name)) {
+		throw new MigrationError(`\`${subject}\` cannot be converted to a prop`);
+	}
+
+	const binding = state.scope.get(prop_name);
+	if (binding) {
+		const kind =
+			binding.kind === 'prop' || binding.kind === 'bindable_prop' || binding.kind === 'rest_prop'
+				? 'prop'
+				: 'declaration';
+		throw new MigrationError(`\`${subject}\` conflicts with the \`${prop_name}\` ${kind}`);
+	}
+
+	throw new MigrationError(`\`${subject}\` cannot be converted to a prop`);
 }
 
 /** @param {string} content */

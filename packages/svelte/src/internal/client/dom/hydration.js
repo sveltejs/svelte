@@ -5,10 +5,11 @@ import {
 	HYDRATION_END,
 	HYDRATION_ERROR,
 	HYDRATION_START,
-	HYDRATION_START_ELSE
+	HYDRATION_START_ELSE,
+	HYDRATION_START_FAILED
 } from '../../../constants.js';
 import * as w from '../warnings.js';
-import { get_next_sibling } from './operations.js';
+import { get_next_sibling, get_node_value, node_type, remove_node } from './operations.js';
 
 /**
  * Use this variable to guard everything related to hydration code so it can be treeshaken out
@@ -21,6 +22,15 @@ export function set_hydrating(value) {
 	hydrating = value;
 }
 
+// A script or expression resuming after an `await` can still use the server's
+// data even though we're no longer hydrating the DOM.
+export let hydrating_data = false;
+
+/** @param {boolean} value */
+export function set_hydrating_data(value) {
+	hydrating_data = value;
+}
+
 /**
  * The node that is currently being hydrated. This starts out as the first node inside the opening
  * <!--[--> comment, and updates each time a component calls `$.child(...)` or `$.sibling(...)`.
@@ -30,7 +40,7 @@ export function set_hydrating(value) {
  */
 export let hydrate_node;
 
-/** @param {TemplateNode} node */
+/** @param {TemplateNode | null} node */
 export function set_hydrate_node(node) {
 	if (node === null) {
 		w.hydration_mismatch();
@@ -41,7 +51,7 @@ export function set_hydrate_node(node) {
 }
 
 export function hydrate_next() {
-	return set_hydrate_node(/** @type {TemplateNode} */ (get_next_sibling(hydrate_node)));
+	return set_hydrate_node(get_next_sibling(hydrate_node));
 }
 
 /** @param {TemplateNode} node */
@@ -89,19 +99,26 @@ export function skip_nodes(remove = true) {
 	var node = hydrate_node;
 
 	while (true) {
-		if (node.nodeType === COMMENT_NODE) {
-			var data = /** @type {Comment} */ (node).data;
+		if (node_type(node) === COMMENT_NODE) {
+			var data = get_node_value(node) ?? '';
 
 			if (data === HYDRATION_END) {
 				if (depth === 0) return node;
 				depth -= 1;
-			} else if (data === HYDRATION_START || data === HYDRATION_START_ELSE) {
+			} else if (
+				data === HYDRATION_START ||
+				data === HYDRATION_START_ELSE ||
+				// "[?" followed by the serialized error, for failed boundaries
+				data.startsWith(HYDRATION_START_FAILED) ||
+				// "[1", "[2", etc. for if blocks
+				(data[0] === '[' && !isNaN(Number(data.slice(1))))
+			) {
 				depth += 1;
 			}
 		}
 
 		var next = /** @type {TemplateNode} */ (get_next_sibling(node));
-		if (remove) node.remove();
+		if (remove) remove_node(node);
 		node = next;
 	}
 }
@@ -111,10 +128,10 @@ export function skip_nodes(remove = true) {
  * @param {TemplateNode} node
  */
 export function read_hydration_instruction(node) {
-	if (!node || node.nodeType !== COMMENT_NODE) {
+	if (!node || node_type(node) !== COMMENT_NODE) {
 		w.hydration_mismatch();
 		throw HYDRATION_ERROR;
 	}
 
-	return /** @type {Comment} */ (node).data;
+	return get_node_value(node) ?? '';
 }

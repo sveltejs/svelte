@@ -1,3 +1,5 @@
+import { is_array } from '../../../../shared/utils.js';
+import { get_proxied_value, proxy } from '../../../proxy.js';
 import { teardown } from '../../../reactivity/effects.js';
 import {
 	active_effect,
@@ -5,6 +7,7 @@ import {
 	set_active_effect,
 	set_active_reaction
 } from '../../../runtime.js';
+import { FORM_RESET_HANDLER } from '../../../constants.js';
 import { add_form_reset_listener } from '../misc.js';
 
 /**
@@ -58,19 +61,49 @@ export function without_reactive_context(fn) {
  */
 export function listen_to_event_and_reset_event(element, event, handler, on_reset = handler) {
 	element.addEventListener(event, () => without_reactive_context(handler));
-	// @ts-expect-error
-	const prev = element.__on_r;
+	const prev = /** @type {any} */ (element)[FORM_RESET_HANDLER];
 	if (prev) {
 		// special case for checkbox that can have multiple binds (group & checked)
-		// @ts-expect-error
-		element.__on_r = () => {
+		/** @type {any} */ (element)[FORM_RESET_HANDLER] = () => {
 			prev();
 			on_reset(true);
 		};
 	} else {
-		// @ts-expect-error
-		element.__on_r = () => on_reset(true);
+		/** @type {any} */ (element)[FORM_RESET_HANDLER] = () => on_reset(true);
 	}
 
 	add_form_reset_listener();
+}
+
+/**
+ * A deeply reactive selection may contain proxies of the original option values.
+ * @param {any[]} values
+ * @param {any} value
+ */
+export function is_selected(values, value) {
+	return value !== null && typeof value === 'object'
+		? values.some((item) => item === value || get_proxied_value(item) === value)
+		: values.includes(value);
+}
+
+/**
+ * The DOM gives us the original option values on every change. Keep the proxies
+ * of options that are still selected, since they may contain edits.
+ * @param {unknown} previous
+ * @param {any[]} values
+ */
+export function proxy_selection(previous, values) {
+	if (is_array(previous) && values.some((value) => value !== null && typeof value === 'object')) {
+		var proxies = new Map();
+		for (var item of previous) {
+			var original = get_proxied_value(item);
+			if (original !== item) proxies.set(original, item);
+		}
+
+		for (var i = 0; i < values.length; i++) {
+			values[i] = proxies.get(values[i]) ?? values[i];
+		}
+	}
+
+	return proxy(values);
 }
