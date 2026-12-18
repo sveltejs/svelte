@@ -71,7 +71,7 @@ export function get_boundary_pending(node, scope) {
 	// declaration won't take the server's fallback path.
 	const client_only = dynamic
 		? expression.type === 'Identifier' &&
-		scope.get(expression.name)?.initial?.type === 'SnippetBlock'
+			scope.get(expression.name)?.initial?.type === 'SnippetBlock'
 		: !!(pending_attribute || pending_snippet);
 
 	return { pending_attribute, pending_snippet, dynamic, client_only };
