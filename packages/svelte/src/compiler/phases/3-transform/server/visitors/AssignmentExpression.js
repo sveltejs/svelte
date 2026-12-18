@@ -3,9 +3,9 @@
 /** @import { Context, ServerTransformState } from '../types.js' */
 import * as b from '#compiler/builders';
 import { build_assignment_value } from '../../../../utils/ast.js';
-import { get_name } from '../../../nodes.js';
+import { get_state_field } from '../../../nodes.js';
 import { get_rune } from '../../../scope.js';
-import { visit_assignment_expression } from '../../shared/assignments.js';
+import { assign_state_field, visit_assignment_expression } from '../../shared/assignments.js';
 
 /**
  * @param {AssignmentExpression} node
@@ -27,27 +27,19 @@ function build_assignment(operator, left, right, context) {
 	if (
 		context.state.analysis.runes &&
 		left.type === 'MemberExpression' &&
-		left.object.type === 'ThisExpression' &&
-		!left.computed
+		left.object.type === 'ThisExpression'
 	) {
-		const name = get_name(left.property);
-		const field = name && context.state.state_fields.get(name);
+		const field = get_state_field(context.state.state_fields, left);
 
 		// special case — state declaration in class constructor
 		if (field && field.node.type === 'AssignmentExpression' && left === field.node.left) {
 			const rune = get_rune(right, context.state.scope);
 
 			if (rune) {
-				const key =
-					left.property.type === 'PrivateIdentifier' || rune === '$state' || rune === '$state.raw'
-						? left.property
-						: field.key;
-
-				return b.assignment(
-					operator,
-					b.member(b.this, key, key.type === 'Literal'),
-					/** @type {Expression} */ (context.visit(right))
-				);
+				const value = /** @type {Expression} */ (context.visit(right));
+				return rune === '$state' || rune === '$state.raw'
+					? b.assignment(operator, left, value)
+					: assign_state_field(left, field.key, value, context);
 			}
 		} else if (
 			field &&
@@ -57,7 +49,7 @@ function build_assignment(operator, left, right, context) {
 			let value = /** @type {Expression} */ (
 				context.visit(build_assignment_value(operator, left, right))
 			);
-			return b.call(b.member(b.this, name), value);
+			return b.call(left, value);
 		}
 	}
 

@@ -1,4 +1,4 @@
-/** @import { AssignmentExpression, AssignmentOperator, Expression, ForOfStatement, Node, Pattern, Statement } from 'estree' */
+/** @import { AssignmentExpression, AssignmentOperator, Expression, ForOfStatement, MemberExpression, Node, Pattern, PrivateIdentifier, Statement } from 'estree' */
 /** @import { Context as ClientContext } from '../client/types.js' */
 /** @import { Context as ServerContext } from '../server/types.js' */
 import { walk } from 'zimmerframe';
@@ -10,6 +10,27 @@ import {
 } from '../../../utils/ast.js';
 import * as b from '#compiler/builders';
 import { async_arrow } from './transform-async.js';
+
+/**
+ * @param {MemberExpression} left
+ * @param {PrivateIdentifier} key
+ * @param {Expression} value
+ * @param {ClientContext | ServerContext} context
+ */
+export function assign_state_field(left, key, value, context) {
+	const assignment = b.assignment('=', b.member(b.this, key), value);
+
+	// An empty [key] field can shadow the generated accessor. Leave the key at
+	// its original evaluation site and remove the own property on initialization.
+	if (
+		left.property.type !== 'PrivateIdentifier' &&
+		context.state.state_fields?.has_computed_declaration
+	) {
+		return b.sequence([assignment, b.unary('delete', left)]);
+	}
+
+	return assignment;
+}
 
 /**
  * @template {ClientContext | ServerContext} Context

@@ -118,7 +118,7 @@ export function CallExpression(node, context) {
 		case '$derived.by': {
 			const valid =
 				is_variable_declaration(parent, context) ||
-				is_class_property_definition(parent) ||
+				(parent.type === 'PropertyDefinition' && !parent.static && parent.value === node) ||
 				is_class_property_assignment_at_constructor_root(parent, context);
 
 			if (!valid) {
@@ -328,13 +328,6 @@ function get_function_label(nodes) {
  */
 function is_variable_declaration(parent, context) {
 	return parent.type === 'VariableDeclarator' && get_parent(context.path, -3).type !== 'ConstTag';
-}
-
-/**
- * @param {AST.SvelteNode} parent
- */
-function is_class_property_definition(parent) {
-	return parent.type === 'PropertyDefinition' && !parent.static && !parent.computed;
 }
 
 /**

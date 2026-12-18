@@ -1,4 +1,5 @@
-/** @import { Expression, PrivateIdentifier, SourceLocation } from 'estree' */
+/** @import { Expression, MemberExpression, PrivateIdentifier, PropertyDefinition, SourceLocation } from 'estree' */
+/** @import { StateFields } from './types.js' */
 /** @import { AST, Binding } from '#compiler' */
 import * as b from '#compiler/builders';
 import * as e from '../errors.js';
@@ -190,6 +191,23 @@ export function get_name(node) {
 	if (node.type === 'Identifier') return node.name;
 
 	return null;
+}
+
+/**
+ * @param {StateFields | null} fields
+ * @param {PropertyDefinition | MemberExpression} node
+ */
+export function get_state_field(fields, node) {
+	if (!fields || (node.type === 'PropertyDefinition' && node.static)) return;
+	const key = node.type === 'PropertyDefinition' ? node.key : node.property;
+	if (key.type === 'PrivateIdentifier') return fields.private.get(key.name);
+	if (node.type === 'PropertyDefinition' && node.computed) {
+		const field = fields.public.get(node);
+		if (field || key.type !== 'Literal') return field;
+	}
+	if (node.computed && key.type !== 'Literal') return;
+	const name = get_name(key);
+	return name === null ? undefined : fields.public.get(name);
 }
 
 /**

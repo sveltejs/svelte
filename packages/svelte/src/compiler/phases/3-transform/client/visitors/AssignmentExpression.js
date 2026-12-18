@@ -11,9 +11,9 @@ import {
 import { dev, locate_node } from '../../../../state.js';
 import { build_getter } from '../utils.js';
 import { should_proxy, get_rune } from '../../../scope.js';
-import { visit_assignment_expression } from '../../shared/assignments.js';
+import { assign_state_field, visit_assignment_expression } from '../../shared/assignments.js';
 import { validate_mutation } from './shared/utils.js';
-import { get_name } from '../../../nodes.js';
+import { get_name, get_state_field } from '../../../nodes.js';
 
 /**
  * @param {AssignmentExpression} node
@@ -46,8 +46,7 @@ function is_non_coercive_operator(operator) {
  */
 function build_assignment(operator, left, right, context) {
 	if (context.state.analysis.runes && left.type === 'MemberExpression') {
-		const name = get_name(left.property);
-		const field = name && context.state.state_fields.get(name);
+		const field = get_state_field(context.state.state_fields, left);
 
 		if (field) {
 			// special case — state declaration in class constructor
@@ -69,11 +68,11 @@ function build_assignment(operator, left, right, context) {
 						value = b.call(
 							'$.tag',
 							value,
-							b.literal(`${declaration?.id?.name ?? '[class]'}.${name}`)
+							b.literal(`${declaration?.id?.name ?? '[class]'}.${get_name(left.property)}`)
 						);
 					}
 
-					return b.assignment(operator, b.member(b.this, field.key), value);
+					return assign_state_field(left, field.key, value, context);
 				}
 			}
 
