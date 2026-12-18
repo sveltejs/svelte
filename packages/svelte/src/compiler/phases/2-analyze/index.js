@@ -800,7 +800,7 @@ export function analyze_component(root, source, options) {
 		}
 
 		if (!legacy_node && !legacy.each_assignment && runes_option !== false) {
-			// A callback can be declared in the script rather than inline, e.g. `items.map(format)`.
+			// Include functions called directly in the template, e.g. `{format(value)}`.
 			for (const binding of instance.scope.declarations.values()) {
 				if (binding.is_function() && is_referenced_in_template(binding, legacy)) {
 					legacy.rendered_functions.add(binding.initial);
@@ -811,6 +811,16 @@ export function analyze_component(root, source, options) {
 			search: for (const scope of [instance.scope, module.scope]) {
 				for (const [name, binding] of scope.declarations) {
 					if (binding.kind !== 'state') continue;
+
+					// For mutations, only suggest `$state` for plain objects and arrays.
+					// Other values may already be reactive.
+					if (
+						!binding.reassigned &&
+						binding.initial?.type !== 'ObjectExpression' &&
+						binding.initial?.type !== 'ArrayExpression'
+					) {
+						continue;
+					}
 
 					// The synthetic `$store` binding always belongs to the instance.
 					const subscription = instance.scope.declarations.get(`$${name}`);
@@ -1029,39 +1039,12 @@ function get_options_ignores(nodes, start) {
 	return new Set(ignores);
 }
 
-// These array methods call their callback during evaluation, unlike e.g. `then` or `setTimeout`.
-const synchronous_methods = new Set([
-	'every',
-	'filter',
-	'find',
-	'findIndex',
-	'findLast',
-	'findLastIndex',
-	'flatMap',
-	'forEach',
-	'map',
-	'reduce',
-	'reduceRight',
-	'some',
-	'sort',
-	'toSorted'
-]);
-
 /**
  * @param {AST.SvelteNode} node
  * @param {AST.SvelteNode} parent
  */
-function is_called_synchronously(node, parent) {
-	if (parent.type !== 'CallExpression') return false;
-	const callee = parent.callee;
-	return (
-		callee === node ||
-		(parent.arguments[0] === node &&
-			callee.type === 'MemberExpression' &&
-			!callee.computed &&
-			callee.property.type === 'Identifier' &&
-			synchronous_methods.has(callee.property.name))
-	);
+function is_called_directly(node, parent) {
+	return parent.type === 'CallExpression' && parent.callee === node;
 }
 
 /**
@@ -1077,7 +1060,7 @@ function is_referenced_in_template(binding, legacy) {
 
 		if (legacy) {
 			const parent = path[path.length - 1];
-			if (binding.is_function() && (!rendered || !is_called_synchronously(ref, parent))) {
+			if (binding.is_function() && (!rendered || !is_called_directly(ref, parent))) {
 				return false;
 			}
 			// A plain assignment, unlike `+=` or `++`, does not read the previous value.
@@ -1101,7 +1084,7 @@ function is_referenced_in_template(binding, legacy) {
 				if (!legacy || node.generator) return false;
 				if (legacy.rendered_functions.has(node)) {
 					rendered = true;
-				} else if (!is_called_synchronously(node, path[i - 1])) {
+				} else if (!is_called_directly(node, path[i - 1])) {
 					return false;
 				}
 			}
