@@ -41,6 +41,6 @@ export function LetDirective(node, context) {
 				? node.name
 				: `${node.name}: ${context.state.analysis.source.slice(expression.start, expression.end)}`;
 
-		e.let_directive_snippet_conflict(node, pattern);
+		e.let_directive_snippet_conflict(node, { name: pattern });
 	}
 }

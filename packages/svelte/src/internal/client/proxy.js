@@ -117,12 +117,13 @@ export function proxy(value) {
 		return result;
 	};
 
+	var target = /** @type {any} */ (value);
 	if (is_proxied_array) {
 		// We need to create the length source eagerly to ensure that
 		// mutations to the array are properly synced with our proxy
 		sources.set('length', source(/** @type {any[]} */ (value).length, stack));
 		if (DEV) {
-			value = /** @type {any} */ (inspectable_array(/** @type {any[]} */ (value)));
+			target = inspectable_array(target);
 		}
 	}
 
@@ -167,7 +168,7 @@ export function proxy(value) {
 			return s;
 		});
 
-	return new Proxy(/** @type {any} */ (value), {
+	return new Proxy(target, {
 		defineProperty(_, prop, descriptor) {
 			if (
 				!('value' in descriptor) ||

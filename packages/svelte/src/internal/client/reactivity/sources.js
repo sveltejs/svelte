@@ -15,7 +15,6 @@ import {
 } from '../runtime.js';
 import { equals, safe_equals } from './equality.js';
 import {
-	CLEAN,
 	DERIVED,
 	DIRTY,
 	BRANCH_EFFECT,
@@ -35,6 +34,7 @@ import { component_context, is_runes } from '../context.js';
 import {
 	Batch,
 	batch_values,
+	eager_fallback,
 	legacy_updates,
 	in_real_world,
 	teardown_write,
@@ -151,13 +151,16 @@ export function mutate(source, value) {
  * @param {Value} source
  */
 export function check_mutation(source) {
+	if (active_reaction === null) return;
+
+	// A fallback tracks dependencies on the reader, but has the same mutation
+	// restrictions as the original eager effect, even inside untrack.
+	var flags =
+		eager_fallback && active_reaction === eager_fallback ? EAGER_EFFECT : active_reaction.f;
 	if (
-		active_reaction !== null &&
-		// since we are untracking the function inside `$inspect.with` we need to add this check
-		// to ensure we error if state is set inside an inspect effect
-		(!untracking || (active_reaction.f & EAGER_EFFECT) !== 0) &&
+		((flags & EAGER_EFFECT) !== 0 ||
+			(!untracking && (flags & (DERIVED | BLOCK_EFFECT | ASYNC)) !== 0)) &&
 		is_runes() &&
-		(active_reaction.f & (DERIVED | BLOCK_EFFECT | ASYNC | EAGER_EFFECT)) !== 0 &&
 		(current_sources === null || !current_sources.has(source))
 	) {
 		e.state_unsafe_mutation();
@@ -272,8 +275,7 @@ export function internal_set(source, value, updated_during_traversal = null) {
 		if (
 			is_runes() &&
 			active_effect !== null &&
-			(active_effect.f & CLEAN) !== 0 &&
-			(active_effect.f & (BRANCH_EFFECT | ROOT_EFFECT)) === 0
+			(active_effect.f & (DIRTY | MAYBE_DIRTY | BRANCH_EFFECT | ROOT_EFFECT)) === 0
 		) {
 			record_write(source);
 		}
@@ -294,7 +296,7 @@ function run_eager_effects() {
 	for (const effect of eager_effects) {
 		// Mark clean inspect-effects as maybe dirty and then check their dirtiness
 		// instead of just updating the effects - this way we avoid overfiring.
-		if ((effect.f & CLEAN) !== 0) {
+		if ((effect.f & (DIRTY | MAYBE_DIRTY)) === 0) {
 			set_signal_status(effect, MAYBE_DIRTY);
 		}
 
