@@ -7,20 +7,20 @@
 	const SvelteComponent_10 = $derived(Math.random() > .5 ? rest.heads : rest.tail);
 </script>
 
-<Component >
+<Component>
 	{#snippet children({ Comp })}
 		<Comp />
 	{/snippet}
 </Component>
 
-<Component >
+<Component>
 	{#snippet children({ comp })}
 		{@const SvelteComponent = comp}
 	<SvelteComponent />
 	{/snippet}
 </Component>
 
-<Component >
+<Component>
 	{#snippet children({ comp: stuff })}
 		{@const SvelteComponent_1 = stuff}
 	<SvelteComponent_1 />
@@ -30,7 +30,7 @@
 <Component>
 	{#snippet x({ comp: stuff })}
 		{@const SvelteComponent_2 = stuff}
-	<div  >
+	<div>
 			<SvelteComponent_2 />
 		</div>
 	{/snippet}
@@ -48,26 +48,26 @@
 <Component>
 	{#snippet x({ comp: stuff })}
 		{@const SvelteComponent_4 = stuff}
-	<svelte:element this={"div"}  >
+	<svelte:element this={"div"}>
 			<SvelteComponent_4 />
 		</svelte:element>
 	{/snippet}
 </Component>
 
-<Component >
+<Component>
 	{#snippet children({ Comp })}
 		<Comp />
 	{/snippet}
 </Component>
 
-<Component >
+<Component>
 	{#snippet children({ comp })}
 		{@const SvelteComponent_5 = comp}
 	<SvelteComponent_5 />
 	{/snippet}
 </Component>
 
-<Component >
+<Component>
 	{#snippet children({ comp: stuff })}
 		{@const SvelteComponent_6 = stuff}
 	<SvelteComponent_6 />
@@ -77,7 +77,7 @@
 <Component>
 	{#snippet x({ comp: stuff })}
 		{@const SvelteComponent_7 = stuff}
-	<div  >
+	<div>
 			<SvelteComponent_7 />
 		</div>
 	{/snippet}
@@ -95,7 +95,7 @@
 <Component>
 	{#snippet x({ comp: stuff })}
 		{@const SvelteComponent_9 = stuff}
-	<svelte:element this={"div"}  >
+	<svelte:element this={"div"}>
 			<SvelteComponent_9 />
 		</svelte:element>
 	{/snippet}

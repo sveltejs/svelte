@@ -20,6 +20,11 @@ export interface AnalysisState {
 	client_only?: AST.SvelteBoundary;
 	/** True if inside DeclarationTag */
 	in_declaration_tag: boolean;
+	/**
+	 * The `function_depth` of the current DeclarationTag's declaration, or `-1` if not inside one.
+	 * Reads at exactly this depth are evaluated once when the fragment is created
+	 */
+	declaration_tag_function_depth: number;
 	has_props_rune: boolean;
 	/** Which slots the current parent component has */
 	component_slots: Set<string>;
@@ -33,11 +38,6 @@ export interface AnalysisState {
 
 	// legacy stuff
 	reactive_statement: null | ReactiveStatement;
-
-	/**
-	 * Set when we're inside a `$derived(...)` expression (but not `$derived.by(...)`) or `@const`
-	 */
-	derived_function_depth: number;
 
 	/** Collected info about async `{@const }`/`{let/const ...}` declarations */
 	async_consts?: {

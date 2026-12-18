@@ -2,10 +2,11 @@
 /** @import { Binding } from '#compiler' */
 /** @import { ClientTransformState, ComponentClientTransformState } from './types.js' */
 /** @import { Analysis } from '../../types.js' */
-/** @import { ExpressionMetadata } from '../../nodes.js' */
 /** @import { Scope } from '../../scope.js' */
 import * as b from '#compiler/builders';
-import { is_simple_expression, save } from '../../../utils/ast.js';
+import { dev, runes } from '../../../state.js';
+import { is_simple_expression } from '../../../utils/ast.js';
+import { async_arrow } from '../shared/transform-async.js';
 import {
 	PROPS_IS_LAZY_INITIAL,
 	PROPS_IS_IMMUTABLE,
@@ -128,83 +129,24 @@ export function is_prop_source(binding, state) {
 }
 
 /**
- * @param {Expression} node
- * @param {Scope | null} scope
- */
-export function should_proxy(node, scope) {
-	if (
-		!node ||
-		node.type === 'Literal' ||
-		node.type === 'TemplateLiteral' ||
-		node.type === 'ArrowFunctionExpression' ||
-		node.type === 'FunctionExpression' ||
-		node.type === 'UnaryExpression' ||
-		node.type === 'BinaryExpression' ||
-		(node.type === 'Identifier' && node.name === 'undefined')
-	) {
-		return false;
-	}
-
-	if (node.type === 'Identifier' && scope !== null) {
-		const binding = scope.get(node.name);
-		// Let's see if the reference is something that can be proxied
-		if (
-			binding !== null &&
-			!binding.reassigned &&
-			binding.initial !== null &&
-			binding.initial.type !== 'FunctionDeclaration' &&
-			binding.initial.type !== 'ClassDeclaration' &&
-			binding.initial.type !== 'ImportDeclaration' &&
-			binding.initial.type !== 'EachBlock' &&
-			binding.initial.type !== 'SnippetBlock'
-		) {
-			return should_proxy(binding.initial, null);
-		}
-	}
-
-	return true;
-}
-
-/**
- * An async thunk. If an `await` inside restores the reaction context via `$.save`,
- * the body exits through `$.unsave` so the context cannot leak into foreign microtasks
- * that run before the returned promise settles
- * @param {Expression | BlockStatement} body
- * @param {ExpressionMetadata} metadata
- */
-export function async_thunk(body, metadata) {
-	if (!metadata.has_pickled_await) {
-		return b.arrow([], body, true);
-	}
-
-	const block = body.type === 'BlockStatement' ? body : b.block([b.return(body)]);
-
-	return b.arrow(
-		[],
-		b.block([
-			{
-				type: 'TryStatement',
-				block,
-				handler: null,
-				finalizer: b.block([b.stmt(b.call('$.unsave'))])
-			}
-		]),
-		true
-	);
-}
-
-/**
  * Svelte legacy mode should use safe equals in most places, runes mode shouldn't
- * @param {ComponentClientTransformState} state
  * @param {Expression | BlockStatement} expression
- * @param {ExpressionMetadata} [metadata]
+ * @param {string} [label]
  */
-export function create_derived(state, expression, metadata) {
-	if (metadata?.has_await) {
-		return save(b.call('$.async_derived', async_thunk(expression, metadata)));
-	}
+export function create_derived(expression, label) {
+	let call = b.call(runes ? '$.derived' : '$.derived_safe_equal', b.thunk(expression));
+	return dev && label ? b.call('$.tag', call, b.literal(label)) : call;
+}
 
-	return b.call(state.analysis.runes ? '$.derived' : '$.derived_safe_equal', b.thunk(expression));
+/**
+ * `$derived(await ...) => `$.async_derived(...)`
+ * @param {Expression | BlockStatement} expression
+ * @param {string} [label]
+ */
+export function create_async_derived(expression, label) {
+	return b.await(
+		b.call('$.async_derived', async_arrow(expression), dev && label ? b.literal(label) : undefined)
+	);
 }
 
 /**
@@ -217,9 +159,10 @@ export function get_transform(scope, state) {
 	for (const [name, binding] of scope.declarations) {
 		if (
 			binding.kind === 'normal' ||
-			// Reads of `$state(...)` declarations are not
+			// Reads of `$state(...)` and `$state.raw(...)` declarations are not
 			// transformed if they are never reassigned
-			(binding.kind === 'state' && !is_state_source(binding, state.analysis))
+			((binding.kind === 'state' || binding.kind === 'raw_state') &&
+				!is_state_source(binding, state.analysis))
 		) {
 			delete transform[name];
 		}

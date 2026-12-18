@@ -170,7 +170,7 @@ export function tweened(value, defaults = {}) {
  * </script>
  *
  * <input type="range" bind:value={tween.target} />
- * <input type="range" bind:value={tween.current} disabled />
+ * <input type="range" value={tween.current} disabled />
  * ```
  * @template T
  * @since 5.8.0
@@ -182,8 +182,8 @@ export class Tween {
 	/** @type {TweenOptions<T>} */
 	#defaults;
 
-	/** @type {import('../internal/client/types').Task | null} */
-	#task = null;
+	/** @type {Set<Task>} */
+	#tasks = new Set();
 
 	/**
 	 * @param {T} value
@@ -227,6 +227,16 @@ export class Tween {
 		return tween;
 	}
 
+	/** @param {Task} [task] */
+	#abort_previous(task) {
+		// Several tweens can be pending if set is called again before the next frame.
+		for (const previous of this.#tasks) {
+			if (previous === task) break;
+			previous.abort();
+			this.#tasks.delete(previous);
+		}
+	}
+
 	/**
 	 * Sets `tween.target` to `value` and returns a `Promise` that resolves if and when `tween.current` catches up to it.
 	 *
@@ -245,8 +255,8 @@ export class Tween {
 			interpolate = get_interpolator
 		} = { ...this.#defaults, ...options };
 
-		if (duration === 0) {
-			this.#task?.abort();
+		if (duration === 0 || (this.#current.v == null && interpolate === get_interpolator)) {
+			this.#abort_previous();
 			set(this.#current, value);
 			return Promise.resolve();
 		}
@@ -256,15 +266,15 @@ export class Tween {
 		/** @type {(t: number) => T} */
 		let fn;
 		let started = false;
-		let previous_task = this.#task;
 
-		this.#task = loop((now) => {
+		const task = loop((now) => {
 			if (now < start) {
 				return true;
 			}
 
 			if (!started) {
 				started = true;
+				this.#abort_previous(task);
 
 				const prev = this.#current.v;
 
@@ -273,14 +283,12 @@ export class Tween {
 				if (typeof duration === 'function') {
 					duration = duration(prev, value);
 				}
-
-				previous_task?.abort();
-				previous_task = null;
 			}
 
 			const elapsed = now - start;
 
 			if (elapsed > /** @type {number} */ (duration)) {
+				this.#tasks.delete(task);
 				set(this.#current, value);
 				return false;
 			}
@@ -289,7 +297,8 @@ export class Tween {
 			return true;
 		});
 
-		return this.#task.promise;
+		this.#tasks.add(task);
+		return task.promise;
 	}
 
 	get current() {
