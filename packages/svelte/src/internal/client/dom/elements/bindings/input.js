@@ -38,8 +38,10 @@ export function bind_value(input, get, set = get) {
 		// update the input and reset the selection state
 		await tick();
 
-		// Respect any validation in accessors
-		if (value !== (value = get()) && !shows_value(input, value)) {
+		// Respect any validation in accessors. A nullish value is already shown by an
+		// empty input: writing `''` would discard partial input that `input.value`
+		// doesn't reflect yet, such as a half-typed date or a lone `-` in a number input
+		if (value !== (value = get()) && (value ?? '') !== input.value) {
 			var start = input.selectionStart;
 			var end = input.selectionEnd;
 			var length = input.value.length;
@@ -101,9 +103,15 @@ export function bind_value(input, get, set = get) {
 			return;
 		}
 
+		if (input.type === 'date' && !value && !input.value) {
+			// Handles the case where a temporarily invalid date is set (while typing, for example with a leading 0 for the day)
+			// and prevents this state from clearing the other parts of the date input (see https://github.com/sveltejs/svelte/issues/7897)
+			return;
+		}
+
 		// don't set the value of the input if it's the same to allow
 		// minlength to work properly
-		if (!shows_value(input, value)) {
+		if (value !== input.value) {
 			// @ts-expect-error the value is coerced on assignment
 			input.value = value ?? '';
 		}
@@ -260,18 +268,6 @@ function get_binding_group_value(group, __value, checked) {
 	}
 
 	return Array.from(value);
-}
-
-/**
- * Whether writing `value` to the input would leave it unchanged. Nullish values
- * show as an empty input. Writing `''` to an input whose `value` is already `''`
- * is not a no-op: it discards partial input that `value` doesn't reflect yet, such
- * as a half-typed date or a lone `-` in a number input (see https://github.com/sveltejs/svelte/issues/7897)
- * @param {HTMLInputElement} input
- * @param {unknown} value
- */
-function shows_value(input, value) {
-	return (value ?? '') === input.value;
 }
 
 /**

@@ -23,5 +23,17 @@ export default test({
 		await settle();
 		await page.keyboard.type('4');
 		assert.equal(await number.inputValue(), '-4');
+
+		// Setting the value to `null` from code still clears partial input
+		const at = page.locator('input[type="datetime-local"]');
+		await at.focus();
+		await page.keyboard.press('Backspace');
+		await settle();
+		await page.locator('button').click();
+		await settle();
+		await at.focus();
+		await page.keyboard.type('11');
+		await settle();
+		assert.equal(await at.inputValue(), '', 'partial input survived a reset to null');
 	}
 });
