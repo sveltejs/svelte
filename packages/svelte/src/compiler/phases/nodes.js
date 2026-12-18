@@ -201,7 +201,10 @@ export function get_state_field(fields, node) {
 	if (!fields || (node.type === 'PropertyDefinition' && node.static)) return;
 	const key = node.type === 'PropertyDefinition' ? node.key : node.property;
 	if (key.type === 'PrivateIdentifier') return fields.private.get(key.name);
-	if (node.type === 'PropertyDefinition' && node.computed) return fields.public.get(node);
+	if (node.type === 'PropertyDefinition' && node.computed) {
+		const field = fields.public.get(node);
+		if (field || key.type !== 'Literal') return field;
+	}
 	if (node.computed && key.type !== 'Literal') return;
 	const name = get_name(key);
 	return name === null ? undefined : fields.public.get(name);
