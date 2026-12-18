@@ -92,9 +92,10 @@ export function is_selected(values, value) {
  * root is a document or shadow root: a detached one's may be a `<form>`, whose named
  * getter can return a control called `activeElement`. Named controls can shadow the form's
  * own `isConnected` and `getRootNode` too, so read both from the prototype.
- * @param {Element} element
+ * @param {Node | Window} element
  */
 export function is_focused(element) {
+	if (element === window) return false;
 	var is_connected = /** @type {PropertyDescriptor} */ (
 		get_descriptor(Node.prototype, 'isConnected')
 	).get;
