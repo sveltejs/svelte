@@ -270,9 +270,17 @@ export class Boundary {
 			}
 
 			if (this.#failed_effect !== null) {
-				pause_effect(this.#failed_effect, () => {
-					this.#failed_effect = null;
-				});
+				try {
+					pause_effect(this.#failed_effect, () => {
+						this.#failed_effect = null;
+					});
+				} catch (error) {
+					// an `out:` function of the failed snippet threw, which still removed it
+					this.#run(() => {
+						this.#render();
+					});
+					throw error;
+				}
 			}
 
 			this.#run(() => {
@@ -412,10 +420,18 @@ export class Boundary {
 		this.is_pending = false;
 		if (async_mode_flag) pending_boundaries.delete(this);
 
+		/** @type {{ error: unknown } | null} */
+		var thrown = null;
+
 		if (this.#pending_effect) {
-			pause_effect(this.#pending_effect, () => {
-				this.#pending_effect = null;
-			});
+			try {
+				pause_effect(this.#pending_effect, () => {
+					this.#pending_effect = null;
+				});
+			} catch (error) {
+				// an `out:` function of the pending snippet threw, which still removed it
+				thrown = { error };
+			}
 		}
 
 		if (this.#offscreen_fragment) {
@@ -428,6 +444,8 @@ export class Boundary {
 				if (custom_renderers_flag) pop_renderer(previous_renderer);
 			}
 		}
+
+		if (thrown !== null) throw thrown.error;
 	}
 
 	/**

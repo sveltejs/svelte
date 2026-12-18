@@ -301,10 +301,18 @@ export function component_root(fn) {
 	return (options = {}) => {
 		return new Promise((fulfil) => {
 			if (options.outro) {
+				var sync = true;
+				var done = false;
+
 				pause_effect(effect, () => {
 					destroy_effect(effect);
-					fulfil(undefined);
+					if (sync) done = true;
+					else fulfil(undefined);
 				});
+
+				// resolve only once `pause_effect` returns, so that an error from an outro rejects
+				sync = false;
+				if (done) fulfil(undefined);
 			} else {
 				destroy_effect(effect);
 				fulfil(undefined);
@@ -660,6 +668,9 @@ export function pause_effect(effect, callback, destroy = true) {
 	/** @type {TransitionManager[]} */
 	var transitions = [];
 
+	/** @type {unknown[] | null} */
+	var errors = null;
+
 	effect.f |= PAUSED;
 	pause_children(effect, transitions, true);
 
@@ -692,7 +703,33 @@ export function pause_effect(effect, callback, destroy = true) {
 		};
 
 		for (var transition of transitions) {
-			transition.out(check);
+			try {
+				transition.out(check);
+			} catch (error) {
+				(errors ??= []).push(error);
+			}
+		}
+
+		if (errors !== null) {
+			// a throwing `out:` function never starts its outro, so let its element go as if it had
+			// none, once the other outros have started. Then throw, as before
+			for (var i = 0, failed = errors.length; i < failed; i += 1) {
+				try {
+					check();
+				} catch (error) {
+					// e.g. a teardown that throws once the branch is destroyed
+					errors.push(error);
+				}
+			}
+
+			for (i = 1; i < errors.length; i += 1) {
+				let error = errors[i];
+				queueMicrotask(() => {
+					throw error;
+				});
+			}
+
+			throw errors[0];
 		}
 	} else {
 		fn();
