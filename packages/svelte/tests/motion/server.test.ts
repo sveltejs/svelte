@@ -13,6 +13,15 @@ test('zero-duration tweens set immediately during SSR even with a delay', async 
 	await done;
 });
 
+test.each([undefined, null])('initializes immediately from %s during SSR', async (initial) => {
+	const size = tweened<number | null | undefined>(initial);
+	const done = size.set(100);
+
+	assert.equal(get(size), 100);
+	assert.equal(raf.tasks.size, 0);
+	await done;
+});
+
 test('animated tweens do nothing during SSR', async () => {
 	const size = tweened(0);
 	const done = size.set(100);

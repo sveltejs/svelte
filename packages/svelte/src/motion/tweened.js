@@ -118,9 +118,9 @@ export function tweened(value, defaults = {}) {
 			interpolate = get_interpolator
 		} = { ...defaults, ...opts };
 
-		// SSR has no animation frames, so only apply zero-duration updates, ignoring delay.
+		// SSR has no animation frames, so only initialize nullish values or apply zero-duration updates, ignoring delay.
 		if (!BROWSER && !custom_renderers_flag) {
-			if (duration !== 0) return Promise.resolve();
+			if (value != null && duration !== 0) return Promise.resolve();
 			delay = 0;
 		}
 
