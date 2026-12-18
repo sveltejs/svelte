@@ -132,44 +132,6 @@ describe('motion', () => {
 			assert.equal(size.current, 75);
 		});
 
-		it('stops the previous animation when a retargeted one throws', () => {
-			const run_frame = use_manual_frames();
-			const size = new Tween(0, { duration: 100 });
-
-			size.set(100);
-			run_frame(10);
-
-			size.set(200, {
-				interpolate: () => {
-					throw new Error('interpolate failed');
-				}
-			});
-			assert.throws(() => run_frame(20), 'interpolate failed');
-
-			size.set(300, { duration: 0 });
-			run_frame(30);
-			assert.equal(size.current, 300);
-		});
-
-		it('stops an animation running behind a delayed one when a retargeted one throws', () => {
-			const run_frame = use_manual_frames();
-			const size = new Tween(0, { duration: 1000 });
-
-			size.set(100);
-			size.set(150, { delay: 500 });
-			size.set(200, {
-				interpolate: () => {
-					throw new Error('interpolate failed');
-				}
-			});
-			assert.throws(() => run_frame(10), 'interpolate failed');
-
-			size.set(300, { duration: 0 });
-			run_frame(20);
-			run_frame(2000);
-			assert.equal(size.current, 300);
-		});
-
 		it.each([null, undefined])('sets immediately from %s by default', (initial) => {
 			raf.reset();
 			const size = new Tween<number | null | undefined>(initial);
@@ -214,43 +176,57 @@ describe('motion', () => {
 		);
 	});
 
-	it('tweened stops the previous animation when a retargeted one throws', () => {
+	it.each(['Spring', 'spring'])('%s animates again after a frame throws', async (kind) => {
 		const run_frame = use_manual_frames();
-		const size = tweened(0, { duration: 100 });
+		const instance = kind === 'Spring' ? new Spring({ pos: { x: 0 } }) : null;
+		const store = kind === 'spring' ? spring({ pos: { x: 0 } }) : null;
+		const size = (instance ?? store)!;
+		const current = () => (instance ? instance.current : get(store!));
 
-		size.set(100);
-		run_frame(10);
+		// a target of the wrong shape throws in the first frame
+		size.set({} as { pos: { x: number } });
+		assert.throws(() => run_frame(16));
 
-		size.set(200, {
-			interpolate: () => {
-				throw new Error('interpolate failed');
-			}
-		});
-		assert.throws(() => run_frame(20), 'interpolate failed');
+		let resolved = false;
+		size.set({ pos: { x: 10 } }).then(() => (resolved = true));
+		for (let time = 32; time < 5000; time += 16) run_frame(time);
+		await new Promise((fulfil) => setTimeout(fulfil, 0));
 
-		size.set(300, { duration: 0 });
-		run_frame(30);
-		assert.equal(get(size), 300);
+		assert.equal(current().pos.x, 10);
+		assert.ok(resolved);
 	});
 
-	it('tweened stops an animation running behind a delayed one when a retargeted one throws', () => {
-		const run_frame = use_manual_frames();
-		const size = tweened(0, { duration: 1000 });
+	it.each(['Tween', 'tweened'])(
+		'%s stops every earlier animation when a retargeted one throws',
+		(kind) => {
+			const run_frame = use_manual_frames();
+			const tween = kind === 'Tween' ? new Tween(0, { duration: 1000 }) : null;
+			const store = kind === 'tweened' ? tweened(0, { duration: 1000 }) : null;
+			const size = (tween ?? store)!;
+			const current = () => (tween ? tween.current : get(store!));
 
-		size.set(100);
-		size.set(150, { delay: 500 });
-		size.set(200, {
-			interpolate: () => {
-				throw new Error('interpolate failed');
-			}
-		});
-		assert.throws(() => run_frame(10), 'interpolate failed');
+			// one animation running, one waiting behind a delay, then one that throws
+			size.set(100);
+			run_frame(100);
+			size.set(150, { delay: 500 });
+			size.set(200, {
+				interpolate: () => {
+					throw new Error('interpolate failed');
+				}
+			});
+			assert.throws(() => run_frame(200), 'interpolate failed');
 
-		size.set(300, { duration: 0 });
-		run_frame(20);
-		run_frame(2000);
-		assert.equal(get(size), 300);
-	});
+			const value = current();
+			run_frame(700);
+			run_frame(2000);
+			assert.equal(current(), value);
+
+			// and a later animation still runs
+			size.set(500);
+			run_frame(2100);
+			assert.notEqual(current(), value);
+		}
+	);
 
 	it.each(['Tween', 'tweened'])(
 		'runs one frame loop after %s stops every animation and starts another',

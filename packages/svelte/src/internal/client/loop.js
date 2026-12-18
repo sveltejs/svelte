@@ -55,6 +55,19 @@ function run_tasks() {
 }
 
 /**
+ * Starts a new chain of frames. Kept out of `loop()` so that `current_frame`, which outlives the
+ * chain, doesn't keep the task that started it alive
+ */
+function request_frame() {
+	const frame = () => {
+		if (frame === current_frame) run_tasks();
+	};
+
+	current_frame = frame;
+	raf.tick(frame);
+}
+
+/**
  * Creates a new task that runs on each raf frame
  * until it returns a falsy value or is aborted
  * @param {TaskCallback} callback
@@ -65,12 +78,7 @@ export function loop(callback) {
 	let task;
 
 	if (raf.tasks.size === 0) {
-		const frame = () => {
-			if (frame === current_frame) run_tasks();
-		};
-
-		current_frame = frame;
-		raf.tick(frame);
+		request_frame();
 	}
 
 	return {

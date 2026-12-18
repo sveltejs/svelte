@@ -141,25 +141,31 @@ export function tweened(value, defaults = {}) {
 		/** @type {(t: number) => T} */
 		let fn;
 		const task = loop((now) => {
-			if (now < start) return true;
-			if (!started) {
-				// stop every animation set before this one, including one still running behind a
-				// delayed animation that hasn't started, so that none outlives this one if `interpolate` throws
-				abort_previous(tasks, task);
-				fn = interpolate(/** @type {any} */ (value), new_value);
-				if (typeof duration === 'function')
-					duration = duration(/** @type {any} */ (value), new_value);
-				started = true;
-			}
-			const elapsed = now - start;
-			if (elapsed > /** @type {number} */ (duration)) {
+			try {
+				if (now < start) return true;
+				if (!started) {
+					// stop every animation set before this one, including one still running behind a
+					// delayed animation that hasn't started, so that none outlives this one if `interpolate` throws
+					abort_previous(tasks, task);
+					fn = interpolate(/** @type {any} */ (value), new_value);
+					if (typeof duration === 'function')
+						duration = duration(/** @type {any} */ (value), new_value);
+					started = true;
+				}
+				const elapsed = now - start;
+				if (elapsed > /** @type {number} */ (duration)) {
+					tasks.delete(task);
+					store.set((value = new_value));
+					return false;
+				}
+				// @ts-ignore
+				store.set((value = fn(easing(elapsed / duration))));
+				return true;
+			} catch (error) {
+				// the loop drops a task that throws, so forget it here too
 				tasks.delete(task);
-				store.set((value = new_value));
-				return false;
+				throw error;
 			}
-			// @ts-ignore
-			store.set((value = fn(easing(elapsed / duration))));
-			return true;
 		});
 		tasks.add(task);
 		return task.promise;
@@ -272,33 +278,39 @@ export class Tween {
 		let started = false;
 
 		const task = loop((now) => {
-			if (now < start) {
-				return true;
-			}
-
-			if (!started) {
-				started = true;
-				abort_previous(this.#tasks, task);
-
-				const prev = this.#current.v;
-
-				fn = interpolate(prev, value);
-
-				if (typeof duration === 'function') {
-					duration = duration(prev, value);
+			try {
+				if (now < start) {
+					return true;
 				}
-			}
 
-			const elapsed = now - start;
+				if (!started) {
+					started = true;
+					abort_previous(this.#tasks, task);
 
-			if (elapsed > /** @type {number} */ (duration)) {
+					const prev = this.#current.v;
+
+					fn = interpolate(prev, value);
+
+					if (typeof duration === 'function') {
+						duration = duration(prev, value);
+					}
+				}
+
+				const elapsed = now - start;
+
+				if (elapsed > /** @type {number} */ (duration)) {
+					this.#tasks.delete(task);
+					set(this.#current, value);
+					return false;
+				}
+
+				set(this.#current, fn(easing(elapsed / /** @type {number} */ (duration))));
+				return true;
+			} catch (error) {
+				// the loop drops a task that throws, so forget it here too
 				this.#tasks.delete(task);
-				set(this.#current, value);
-				return false;
+				throw error;
 			}
-
-			set(this.#current, fn(easing(elapsed / /** @type {number} */ (duration))));
-			return true;
 		});
 
 		this.#tasks.add(task);
