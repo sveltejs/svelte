@@ -444,6 +444,9 @@ function schedule_possible_effect_self_invalidation(value, effect, seen) {
 		return;
 	}
 
+	// Visiting a sibling derived can allocate `seen`, but doesn't make a direct dependency indirect.
+	var status = seen === undefined ? DIRTY : MAYBE_DIRTY;
+
 	for (var i = 0; i < reactions.length; i++) {
 		var reaction = reactions[i];
 
@@ -457,8 +460,10 @@ function schedule_possible_effect_self_invalidation(value, effect, seen) {
 
 			schedule_possible_effect_self_invalidation(derived, effect, seen);
 		} else if (effect === reaction) {
-			var batch = /** @type {Batch} */ (current_batch);
-			batch.schedule(effect, seen === undefined ? DIRTY : MAYBE_DIRTY);
+			// TODO 6.0 replace `Batch.ensure()` with `current_batch` — it
+			// only exists because in Svelte 5 a `flushSync` could null
+			// out the current batch, so we have to create a new one
+			Batch.ensure().schedule(effect, status);
 		}
 	}
 }
@@ -1478,6 +1483,9 @@ export function get(signal) {
 			view_batch === null &&
 			reactivity_loss_tracker &&
 			!reactivity_loss_tracker.warned &&
+			// Another reaction can run before the tracker is cleared (e.g. an eager effect).
+			// Reads tracked by that reaction aren't lost dependencies of the async expression.
+			(active_reaction === null || (active_reaction.f & REACTION_IS_UPDATING) === 0) &&
 			(reactivity_loss_tracker.effect.f & REACTION_IS_UPDATING) === 0 &&
 			!reactivity_loss_tracker.effect_deps.has(signal)
 		) {

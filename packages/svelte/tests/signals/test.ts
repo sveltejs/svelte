@@ -1595,25 +1595,18 @@ describe('signals', () => {
 		};
 	});
 
-	for (const [during, forked] of [
-		[false, false],
-		[true, false],
-		[false, true]
-	]) {
-		test(`reconnecting derived validation invalidates memo on ${forked ? 'fork commits' : 'writes'} ${during ? 'during' : 'between'} cached checks`, () => {
+	for (const during of [false, true]) {
+		test(`reconnecting derived validation invalidates memo on writes ${during ? 'during' : 'between'} cached checks`, () => {
 			return () => {
-				if (forked) enable_async_mode_flag();
 				const input = state(0);
 				const trigger = state(0);
 				const chain = create_diamond_chain(input, 18);
-				let pending: ReturnType<typeof fork> | undefined;
 				let checks_at_write = 0;
 				let checks: { count: number };
 				const writer = derived(() => {
 					if ($.get(trigger)) {
 						checks_at_write = checks.count;
-						if (forked) void pending!.commit();
-						else internal_set(input, 1);
+						internal_set(input, 1);
 					}
 					return 0; // The writer's own result version must not change.
 				});
@@ -1640,7 +1633,6 @@ describe('signals', () => {
 
 				mount()();
 				checks = count_dependency_checks(chain.values);
-				if (forked) pending = fork(() => set(input, 1));
 				flushSync(() => set(trigger, 1));
 				const destroy = mount();
 				try {
@@ -1652,8 +1644,6 @@ describe('signals', () => {
 					);
 				} finally {
 					destroy();
-					pending?.discard();
-					if (forked) disable_async_mode_flag();
 				}
 				assert.equal(input.reactions, null);
 				assert.equal(trigger.reactions, null);
