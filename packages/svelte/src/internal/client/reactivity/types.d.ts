@@ -24,7 +24,7 @@ export interface Value<V = unknown> extends Signal {
 	equals: Equals;
 	/** Signals that read from this signal */
 	reactions: null | Reaction[];
-	/** Read version */
+	/** Slot in the read stack, or 0 if no running reaction has read this value */
 	rv: number;
 	/** The latest value for this signal */
 	v: V;

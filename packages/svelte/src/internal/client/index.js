@@ -33,6 +33,7 @@ export { attach } from './dom/elements/attachments.js';
 export {
 	remove_input_defaults,
 	set_attribute,
+	set_multiple,
 	attribute_effect,
 	set_custom_element_data,
 	set_xlink_attribute,
@@ -73,6 +74,7 @@ export {
 	set_selected,
 	set_default_select_value
 } from './dom/elements/bindings/select.js';
+export { proxy_selection } from './dom/elements/bindings/shared.js';
 export { bind_element_size, bind_resize_observer } from './dom/elements/bindings/size.js';
 export { bind_this } from './dom/elements/bindings/this.js';
 export {
@@ -109,10 +111,12 @@ export {
 	props_id,
 	with_script
 } from './dom/template.js';
+export { for_await } from '../shared/context.js';
 export {
 	for_await_track_reactivity_loss,
 	run,
 	save,
+	save_context,
 	track_reactivity_loss,
 	unsave,
 	run_after_blockers,

@@ -2,6 +2,14 @@
 
 > The `accessors` option has been deprecated. It will have no effect in runes mode
 
+## options_deprecated_component_api
+
+> The `compatibility.componentApi` option has been deprecated. Remove it once you have migrated to `mount`, `hydrate` or `render`
+
+If you set `compatibility.componentApi` to `5`, you can remove it without changing anything else. This is the default.
+
+If you set it to `4`, first [migrate code that instantiates components](v5-migration-guide#Components-are-no-longer-classes) to use `mount` or `hydrate` on the client and `render` on the server. Update any dependencies that still use the class-based API.
+
 ## options_deprecated_immutable
 
 > The `immutable` option has been deprecated. It will have no effect in runes mode

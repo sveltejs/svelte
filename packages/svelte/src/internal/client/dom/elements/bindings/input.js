@@ -1,7 +1,7 @@
 /** @import { Batch } from '../../../reactivity/batch.js' */
 import { DEV } from 'esm-env';
 import { render_effect, teardown } from '../../../reactivity/effects.js';
-import { listen_to_event_and_reset_event } from './shared.js';
+import { is_selected, listen_to_event_and_reset_event } from './shared.js';
 import * as e from '../../../errors.js';
 import { is } from '../../../proxy.js';
 import { queue_micro_task } from '../../task.js';
@@ -128,7 +128,7 @@ const pending = new Set();
  * @returns {void}
  */
 export function bind_group(inputs, group_index, input, get, set = get) {
-	var is_checkbox = input.getAttribute('type') === 'checkbox';
+	var is_checkbox = input.type === 'checkbox';
 	var binding_group = inputs;
 
 	// needs to be let or related code isn't treeshaken out if it's always false
@@ -173,7 +173,7 @@ export function bind_group(inputs, group_index, input, get, set = get) {
 		if (is_checkbox) {
 			value = value || [];
 			// @ts-ignore
-			input.checked = value.includes(input.__value);
+			input.checked = is_selected(value, input.__value);
 		} else {
 			// @ts-ignore
 			input.checked = is(input.__value, value);

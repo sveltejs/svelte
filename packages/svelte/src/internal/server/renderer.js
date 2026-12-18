@@ -237,8 +237,11 @@ export class Renderer {
 		let promise = Promise.resolve(with_ssr_context(context, thunks[0]));
 		const promises = [promise];
 
-		if (context !== null && thunks.length > 1) {
-			// the remaining thunks run after an `await`, by which point it is too late to set context
+		if (
+			context !== null &&
+			(thunks.length > 1 || (context.r === this && this.#is_component_body))
+		) {
+			// Later thunks and continuations within the first thunk run after initialization.
 			context.i = true;
 		}
 
@@ -809,7 +812,10 @@ export class Renderer {
 		for (const [_, key] of ctx.unresolved_promises) {
 			// this is a problem -- it means we've finished the render but we're still waiting on a promise to resolve so we can
 			// serialize it, so we're blocking the response on useless content.
-			w.unresolved_hydratable(key, ctx.lookup.get(key)?.stack ?? '<missing stack trace>');
+			w.unresolved_hydratable({
+				key,
+				stack: ctx.lookup.get(key)?.stack ?? '<missing stack trace>'
+			});
 		}
 
 		for (const comparison of ctx.comparisons) {
