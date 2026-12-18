@@ -1,3 +1,5 @@
+<svelte:options accessors immutable/>
+
 <script lang="ts">
 	type $$Props = {
 		test: string;
@@ -10,5 +12,3 @@
 <button>
 	<slot name="cool" />
 </button>
-
-<svelte:options accessors immutable/>

@@ -1,3 +1,5 @@
+<svelte:options immutable/>
+
 <script lang="ts">
 	
 	
@@ -23,5 +25,3 @@
 <button>
 	{@render cool?.()}
 </button>
-
-<svelte:options immutable/>

@@ -1732,6 +1732,16 @@ export function svelte_options_invalid_customelement_shadow(node, values) {
 }
 
 /**
+ * `<svelte:options>` must be the first thing in a component
+ * @param {null | number | NodeLike} node
+ * @param {void} values
+ * @returns {never}
+ */
+export function svelte_options_invalid_placement(node, values) {
+	e(node, 'svelte_options_invalid_placement', `${`\`<svelte:options>\` must be the first thing in a component`}\nhttps://svelte.dev/e/${'svelte_options_invalid_placement'}`);
+}
+
+/**
  * Tag name must be lowercase and hyphenated
  * @param {null | number | NodeLike} node
  * @param {void} values

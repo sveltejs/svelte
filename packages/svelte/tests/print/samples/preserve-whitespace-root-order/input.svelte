@@ -1,10 +1,10 @@
+<svelte:options preserveWhitespace />
 <!-- before the module -->
 <script module>
 	export const label = 'label';
 </script>
 
 <p>  before the options  </p>
-<svelte:options preserveWhitespace />
 
 
 <!-- before the instance -->

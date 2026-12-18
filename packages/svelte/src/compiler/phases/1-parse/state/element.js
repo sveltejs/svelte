@@ -164,6 +164,10 @@ export default function element(parser) {
 			e.svelte_meta_invalid_placement(start, { name: tag.name });
 		}
 
+		if (tag.name === 'svelte:options' && parser.template.slice(0, start).trim()) {
+			e.svelte_options_invalid_placement(start);
+		}
+
 		parser.meta_tags[tag.name] = true;
 	}
 

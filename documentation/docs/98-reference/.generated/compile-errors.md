@@ -1181,6 +1181,12 @@ Value must be %list%, if specified
 
 See https://developer.mozilla.org/en-US/docs/Web/API/Element/attachShadow#options for more information on valid shadow root constructor options
 
+### svelte_options_invalid_placement
+
+```
+`<svelte:options>` must be the first thing in a component
+```
+
 ### svelte_options_invalid_tagname
 
 ```

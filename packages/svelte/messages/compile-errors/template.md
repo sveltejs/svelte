@@ -459,6 +459,10 @@ HTML restricts where certain elements can appear. In case of a violation the bro
 
 See https://developer.mozilla.org/en-US/docs/Web/API/Element/attachShadow#options for more information on valid shadow root constructor options
 
+## svelte_options_invalid_placement
+
+> `<svelte:options>` must be the first thing in a component
+
 ## svelte_options_invalid_tagname
 
 > Tag name must be lowercase and hyphenated
