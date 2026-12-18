@@ -770,6 +770,25 @@ Svelte 5 components are no longer classes. Instantiate them using `mount` or `hy
 
 See the [migration guide](v5-migration-guide#Components-are-no-longer-classes) for more info.
 
+### legacy_mode_deprecated
+
+```
+Legacy mode is deprecated. %suggestion%
+```
+
+Migrate this component to [runes mode](what-are-runes). The compiler reports only one instance of legacy syntax per component, so you may need to make several changes together:
+
+- Replace `export let`, `$$props` and `$$restProps` with [`$props()`]($props)
+- Replace reactive `$:` statements with [`$derived(...)`]($derived) for computed values or [`$effect(...)`]($effect) for side effects
+- Declare reactive state with [`$state(...)`]($state) rather than relying on assignments to ordinary variables
+- Remove any explicit `runes={false}` setting from `<svelte:options>` or `runes: false` from your compiler options
+
+See the [migration guide](v5-migration-guide) for details, including how to automate most of these changes with the [migration script](v5-migration-guide#Migration-script):
+
+```bash
+npx sv migrate svelte-5
+```
+
 ### node_invalid_placement_ssr
 
 ```

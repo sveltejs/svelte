@@ -1,7 +1,7 @@
 <script>
-	const dummy = {
+	const dummy = $state({
 		foo: 'bar'
-	};
+	});
 </script>
 
 <input bind:value={dummy.foo}>
