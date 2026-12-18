@@ -1237,6 +1237,19 @@ const template = {
 		migrate_slot_usage(node, path, state);
 		next();
 	},
+	StyleDirective(node, { state, next }) {
+		// `style:a` uses the variable `a`, which becomes `props.a` when `$$props` is used
+		if (node.value === true && state.analysis.uses_props) {
+			const binding = state.scope.get(node.name);
+			if (
+				binding?.kind === 'bindable_prop' &&
+				binding.references.some((reference) => reference.path.at(-1) === node)
+			) {
+				state.str.appendLeft(node.end, `={${state.names.props}.${node.name}}`);
+			}
+		}
+		next();
+	},
 	SvelteWindow(node, { state, next }) {
 		handle_events(node, state);
 		next();
@@ -1906,6 +1919,37 @@ function get_node_range(source, node) {
 }
 
 /**
+ * Expands the `{a}` and `class:a` shorthands of a prop that is now accessed through `props.a`
+ * into `a={props.a}` and `class:a={props.a}`, since `{props.a}` and `class:props.a` are invalid
+ * @param {Identifier} node
+ * @param {State} state
+ * @param {any[]} path
+ */
+function expand_shorthand(node, state, path) {
+	const parent = path.at(-1);
+	const start = /** @type {number} */ (node.start);
+	const end = /** @type {number} */ (node.end);
+
+	if (parent?.type === 'ExpressionTag') {
+		const attribute = path.at(-2);
+		if (
+			attribute?.type === 'Attribute' &&
+			attribute.value === parent &&
+			state.str.original[attribute.start] === '{'
+		) {
+			state.str.prependRight(attribute.start, `${attribute.name}=`);
+		}
+	} else if (
+		parent?.type === 'ClassDirective' &&
+		parent.expression === node &&
+		parent.end === end
+	) {
+		state.str.prependLeft(start, `${parent.name}={`);
+		state.str.appendLeft(end, '}');
+	}
+}
+
+/**
  * @param {Identifier} node
  * @param {State} state
  * @param {any[]} path
@@ -1926,6 +1970,7 @@ function handle_identifier(node, state, path) {
 			const binding = state.scope.get(node.name);
 			if (binding?.kind === 'bindable_prop' && binding.node !== node) {
 				state.str.prependLeft(/** @type {number} */ (node.start), `${state.names.props}.`);
+				expand_shorthand(node, state, path);
 			}
 		}
 	} else if (node.name === '$$restProps' && state.analysis.uses_rest_props) {
