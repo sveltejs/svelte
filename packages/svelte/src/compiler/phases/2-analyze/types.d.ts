@@ -2,7 +2,7 @@ import type { Scope } from '../scope.js';
 import type { ComponentAnalysis, ReactiveStatement } from '../types.js';
 import type { AST, StateField, ValidatedCompileOptions } from '#compiler';
 import type { ExpressionMetadata } from '../nodes.js';
-import type { AssignmentExpression, Identifier, UpdateExpression } from 'estree';
+import type { Identifier } from 'estree';
 
 export interface AnalysisState {
 	scope: Scope;
@@ -35,10 +35,6 @@ export interface AnalysisState {
 	function_depth: number;
 
 	// legacy stuff
-	legacy?: {
-		rendered_functions: Set<AST.SvelteNode>;
-		each_assignment?: AssignmentExpression | UpdateExpression | AST.BindDirective;
-	};
 	reactive_statement: null | ReactiveStatement;
 
 	/** Collected info about async `{@const }`/`{let/const ...}` declarations */

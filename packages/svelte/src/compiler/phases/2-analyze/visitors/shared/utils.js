@@ -36,8 +36,8 @@ export function validate_assignment(node, argument, context) {
 			if (binding?.kind === 'each') {
 				e.each_item_invalid_assignment(node);
 			}
-		} else if (binding?.kind === 'each' && context.state.legacy) {
-			context.state.legacy.each_assignment ??= node;
+		} else if (binding?.kind === 'each') {
+			context.state.analysis.legacy_each_assignment ??= node;
 		}
 
 		if (binding?.kind === 'snippet') {
