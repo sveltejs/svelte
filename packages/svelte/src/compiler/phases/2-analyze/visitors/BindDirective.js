@@ -160,15 +160,6 @@ export function BindDirective(node, context) {
 		mark_subtree_dynamic(context.path);
 
 		const [get, set] = node.expression.expressions;
-
-		// Only the getter runs reactively, whether inline or declared in the script.
-		if (context.state.legacy && node.name !== 'this') {
-			const binding = get.type === 'Identifier' && context.state.scope.get(get.name);
-			context.state.legacy.rendered_functions.add(
-				binding && binding.is_function() ? binding.initial : get
-			);
-		}
-
 		// We gotta jump across the getter/setter functions to avoid the expression metadata field being reset to null
 		// as we want to collect the functions' blocker/async info
 		context.visit(get.type === 'ArrowFunctionExpression' ? get.body : get, {

@@ -96,8 +96,8 @@ it.each([
 	['<div {...$$props} {...$$restProps}></div>', '$$props'],
 	['<script>const rest = $$restProps; export let x;</script>{x}{rest}', '$$restProps'],
 	['<script>let n = 0;</script><button onclick={() => n++}>{n}</button>', 'n'],
-	['<script>let obj = { n: 0 };</script><button onclick={() => obj.n++}>{obj.n}</button>', 'obj'],
-	['<script>let n = 0;</script><input bind:value={() => n, v => n = v}>', 'n'],
+	['<script>let n = 0;</script><input bind:value={n}>', 'n'],
+	['<script>let n = 0;</script><button onclick={() => n++}>{String(n)}</button>', 'n'],
 	[
 		'<script>import { writable } from "svelte/store"; let count = writable(0);</script><button onclick={() => count = writable(1)}>{$count}</button>',
 		'count'
@@ -107,23 +107,9 @@ it.each([
 		'count'
 	],
 	[
-		'<script module>let items = [{ n: 0 }];</script>{#each items as item}<button onclick={() => item.n++}>{item.n}</button>{/each}',
-		'items'
-	],
-	[
-		'<script>let n = 1; const scale = x => x * n;</script><button onclick={() => n++}>{scale(2)}</button>',
-		'n'
-	],
-	[
 		'<script>import { Counter } from "./counter.svelte.js"; let counter = new Counter();</script><button onclick={() => counter = new Counter()}>{counter.value}</button>',
 		'counter'
 	],
-	['<script>let n = 0;</script><button onclick={() => n++}>{(() => n)()}</button>', 'n'],
-	[
-		'<script>let n = 0; function get() { return n; }</script><button onclick={() => n++}>Next</button><input bind:value={get, v => n = v}>',
-		'n'
-	],
-	['<script>let n = 0; const get = () => n;</script><input bind:value={get, v => n = v}>', 'n'],
 	[
 		'<script>import { writable } from "svelte/store"; const items = writable(["a"]);</script>{#each $items as item}<button onclick={() => item += "!"}>{item}</button>{/each}',
 		'item += "!"'
@@ -146,25 +132,22 @@ it.each([
 it.each([
 	'<p>Hello</p>',
 	'<script>import { counter } from "./state.svelte.js";</script>{counter.value}',
-	'<script>import { SvelteURL } from "svelte/reactivity"; const url = new SvelteURL("https://example.com/");</script><input bind:value={url.pathname}><output>{url.href}</output>',
-	'<script>import { Counter } from "./counter.svelte.js"; let counter = new Counter();</script><button onclick={() => counter.value++}>{counter.value}</button>',
+	'<script>import { SvelteURL } from "svelte/reactivity"; const urls = [new SvelteURL("https://example.com/")];</script>{#each urls as url}<input bind:value={url.pathname}>{url.href}{/each}',
 	'<script>import { count } from "./stores.js";</script>{$count}',
 	'<script>import { writable } from "svelte/store"; let count = writable(0);</script>{$count}',
 	'<script>import { writable } from "svelte/store"; let count = writable(0);</script><button onclick={() => count = writable($count + 1)}>Next</button>',
 	'<script module>import { writable } from "svelte/store"; let count = writable(0);</script>{$count}',
 	'<script module>let n = 0;</script><button onclick={() => n++}>{n}</button>',
-	'<script>let n = 0;</script>{Promise.resolve().then(() => n++)}',
-	'<script>import { stream } from "./stream.js"; let n = 0;</script><button onclick={() => n++}>{stream.map(x => x * n)}</button>',
-	'<script>import { stream } from "./stream.js"; let n = 0; const scale = x => x * n;</script><button onclick={() => n++}>{stream.map(scale)}</button>',
-	'<script>let n = 0;</script>{(() => n = 1)()}',
-	'<script>let n = 0;</script><button onclick={() => n++}>{(function* () { yield n; })()}</button>',
-	'<script>let n = 0; function set(v) { n = v; }</script><button onclick={() => n++}>Next</button><input bind:value={() => 0, set}>',
-	'<script>let n = 0;</script><input bind:value={() => 0, v => n = v}>',
+	'<script>let n = 0; function read() { return n; }</script><button onclick={() => n++}>{read()}</button>',
+	'<script>let n = 0;</script><button onclick={() => n++}>{(() => n)()}</button>',
+	'<script>let n = 0;</script><input bind:value={() => n, v => n = v}>',
+	'<script>let n = 0;</script>{const initial = n}<button onclick={() => n++}>{initial}</button>',
+	'<script>let handlers = {};</script><button onclick={() => handlers = { click() {} }}>Enable</button><button onclick={handlers.click}>Test</button>',
 	'{#each [1, 2] as item}<!-- svelte-ignore legacy_mode_deprecated --><input bind:value={item}>{/each}',
 	'<!-- svelte-ignore legacy_mode_deprecated -->\n<svelte:options runes={false} /><p>Hello</p>',
 	'<script>import { beforeUpdate, afterUpdate } from "svelte";</script>',
 	'<script>let n = 0;</script><button onclick={() => n++}>click</button>',
-	'<script>let element;</script><div bind:this={element}></div>',
+	'<script>let element;</script>{#if true}<div bind:this={element}></div>{/if}',
 	'<script>label: for (;;) break label;</script>',
 	'<script>let n = $state(0);</script><button onclick={() => n++}>{n}</button>',
 	'<script>// svelte-ignore legacy_mode_deprecated\nexport let x; $: y = x;</script>{y}'

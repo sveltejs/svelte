@@ -11,13 +11,14 @@ import * as w from '../../warnings.js';
 import {
 	extract_identifiers,
 	has_await_expression,
+	is_event_attribute,
 	object,
 	unwrap_pattern
 } from '../../utils/ast.js';
 import * as b from '#compiler/builders';
 import { ScopeRoot, create_scopes, get_rune, set_scope } from '../scope.js';
 import check_graph_for_cycles from '../../utils/check_graph_for_cycles.js';
-import { create_attribute, is_custom_element_node } from '../nodes.js';
+import { create_attribute, is_component_node, is_custom_element_node } from '../nodes.js';
 import { analyze_css } from './css/css-analyze.js';
 import { prune } from './css/css-prune.js';
 import { hash, is_rune } from '../../../utils.js';
@@ -765,16 +766,12 @@ export function analyze_component(root, source, options) {
 		instance.scope.declare(b.id('$$props'), 'rest_prop', 'synthetic');
 		instance.scope.declare(b.id('$$restProps'), 'rest_prop', 'synthetic');
 
-		/** @type {NonNullable<AnalysisState['legacy']>} */
-		const legacy = { rendered_functions: new Set() };
-
 		for (const { ast, scope, scopes } of [module, instance, template]) {
 			/** @type {AnalysisState} */
 			const state = {
 				scope,
 				scopes,
 				analysis,
-				legacy,
 				options,
 				fragment: ast === template.ast ? ast : null,
 				parent_element: null,
@@ -799,36 +796,17 @@ export function analyze_component(root, source, options) {
 			}
 		}
 
-		if (!legacy_node && !legacy.each_assignment && runes_option !== false) {
-			// Include functions called directly in the template, e.g. `{format(value)}`.
-			for (const binding of instance.scope.declarations.values()) {
-				if (binding.is_function() && is_referenced_in_template(binding, legacy)) {
-					legacy.rendered_functions.add(binding.initial);
-				}
-			}
-
-			// Store reassignments and each-block mutations can also promote module bindings to state.
+		if (!legacy_node && !analysis.legacy_each_assignment && runes_option !== false) {
+			// Only suggest `$state` for reassignments. Mutated properties may already be reactive.
 			search: for (const scope of [instance.scope, module.scope]) {
 				for (const [name, binding] of scope.declarations) {
-					if (binding.kind !== 'state') continue;
-
-					// For mutations, only suggest `$state` for plain objects and arrays.
-					// Other values may already be reactive.
-					if (
-						!binding.reassigned &&
-						binding.initial?.type !== 'ObjectExpression' &&
-						binding.initial?.type !== 'ArrayExpression'
-					) {
-						continue;
-					}
+					if (binding.kind !== 'state' || !binding.reassigned) continue;
 
 					// The synthetic `$store` binding always belongs to the instance.
 					const subscription = instance.scope.declarations.get(`$${name}`);
 					if (
-						is_referenced_in_template(binding, legacy) ||
-						(binding.reassigned &&
-							subscription?.kind === 'store_sub' &&
-							is_referenced_in_template(subscription, legacy))
+						is_referenced_in_template(binding) ||
+						(subscription?.kind === 'store_sub' && is_referenced_in_template(subscription))
 					) {
 						legacy_node = binding.node;
 						break search;
@@ -880,9 +858,9 @@ export function analyze_component(root, source, options) {
 					? `Replace \`${legacy_node.name}\` with \`$props()\``
 					: `Declare \`${legacy_node.name}\` with \`$state(...)\` to make it reactive`
 			);
-		} else if (legacy.each_assignment) {
+		} else if (analysis.legacy_each_assignment) {
 			w.legacy_mode_deprecated(
-				legacy.each_assignment,
+				analysis.legacy_each_assignment,
 				'Assign or bind to the array by index (e.g. `items[i]`) instead of the each block argument'
 			);
 		}
@@ -1040,67 +1018,52 @@ function get_options_ignores(nodes, start) {
 }
 
 /**
- * @param {AST.SvelteNode} node
- * @param {AST.SvelteNode} parent
- */
-function is_called_directly(node, parent) {
-	return parent.type === 'CallExpression' && parent.callee === node;
-}
-
-/**
- * Whether the template depends on this binding, rather than just referencing it
- * inside a deferred callback or assigning to it with `bind:this`.
+ * Whether the template references this binding directly, without crossing a function boundary.
  * @param {Binding} binding
- * @param {AnalysisState['legacy']} [legacy]
  */
-function is_referenced_in_template(binding, legacy) {
+function is_referenced_in_template(binding) {
 	return binding.references.some(({ node: ref, path }) => {
-		let rendered = path[0].type === 'Fragment';
-		if (!rendered && !legacy?.rendered_functions.size) return false;
+		if (path[0].type !== 'Fragment') return false;
 
-		if (legacy) {
-			const parent = path[path.length - 1];
-			if (binding.is_function() && (!rendered || !is_called_directly(ref, parent))) {
-				return false;
-			}
-			// A plain assignment, unlike `+=` or `++`, does not read the previous value.
-			if (
-				parent.type === 'AssignmentExpression' &&
-				parent.operator === '=' &&
-				parent.left === ref
-			) {
-				return false;
-			}
-		}
-
-		let dynamic = false;
-		for (let i = 0; i < path.length; i++) {
+		for (let i = 1; i < path.length; i++) {
 			const node = path[i];
 			if (
 				node.type === 'FunctionDeclaration' ||
 				node.type === 'FunctionExpression' ||
 				node.type === 'ArrowFunctionExpression'
 			) {
-				if (!legacy || node.generator) return false;
-				if (legacy.rendered_functions.has(node)) {
-					rendered = true;
-				} else if (!is_called_directly(node, path[i - 1])) {
-					return false;
-				}
+				return false;
 			}
 
-			if (node.type === 'BindDirective' && node.name === 'this') return dynamic;
+			// In runes mode, `bind:this` needs state if the element can change.
+			if (node.type === 'BindDirective' && node.name === 'this') {
+				return (
+					state.runes &&
+					path.some(
+						({ type }) =>
+							type === 'IfBlock' ||
+							type === 'EachBlock' ||
+							type === 'AwaitBlock' ||
+							type === 'KeyBlock'
+					)
+				);
+			}
+
+			// Only warn about legacy state for reactive reads, not one-time reads or writes.
 			if (
-				node.type === 'IfBlock' ||
-				node.type === 'EachBlock' ||
-				node.type === 'AwaitBlock' ||
-				node.type === 'KeyBlock'
+				!state.runes &&
+				(node.type === 'DeclarationTag' ||
+					node.type === 'OnDirective' ||
+					(node.type === 'Attribute' &&
+						is_event_attribute(node) &&
+						!is_component_node(path[i - 1])) ||
+					(node.type === 'AssignmentExpression' && node.operator === '=' && node.left === ref))
 			) {
-				dynamic = true;
+				return false;
 			}
 		}
 
-		return rendered;
+		return true;
 	});
 }
 
