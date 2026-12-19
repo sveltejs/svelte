@@ -87,6 +87,8 @@ export namespace _CSS {
 			is_global: boolean;
 			/** True if this selector applies to an element. For global selectors, this is defined in css-analyze, for others in css-prune while scoping */
 			used: boolean;
+			/** Revisit case-only mismatches if this selector matches */
+			recheck?: boolean;
 		};
 	}
 
@@ -114,6 +116,8 @@ export namespace _CSS {
 			is_global: boolean;
 			/** `:root`, `:host`, `::view-transition`, or selectors after a `:global` */
 			is_global_like: boolean;
+			/** The rule selector whose specificity depends on this `:is()` or `:has()` alternative */
+			specificity_owner?: ComplexSelector;
 			scoped: boolean;
 		};
 	}

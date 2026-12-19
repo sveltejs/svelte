@@ -23,47 +23,56 @@ const whitelist_attribute_selector = new Map([
 ]);
 
 /**
- * HTML attributes whose enumerated values are case-insensitive per the HTML spec.
- * CSS attribute selectors match these values case-insensitively in HTML documents.
+ * Attribute values that CSS attribute selectors match ASCII case-insensitively in HTML documents.
  * @see {@link https://html.spec.whatwg.org/multipage/semantics-other.html#case-sensitivity-of-selectors HTML spec}
  */
 const case_insensitive_attributes = new Set([
+	'accept',
 	'accept-charset',
-	'autocapitalize',
-	'autocomplete',
-	'behavior',
+	'align',
+	'alink',
+	'axis',
+	'bgcolor',
 	'charset',
-	'crossorigin',
-	'decoding',
+	'checked',
+	'clear',
+	'codetype',
+	'color',
+	'compact',
+	'declare',
+	'defer',
 	'dir',
 	'direction',
-	'draggable',
+	'disabled',
 	'enctype',
-	'enterkeyhint',
-	'fetchpriority',
-	'formenctype',
-	'formmethod',
-	'formtarget',
-	'hidden',
+	'face',
+	'frame',
+	'hreflang',
 	'http-equiv',
-	'inputmode',
-	'kind',
-	'loading',
+	'lang',
+	'language',
+	'link',
+	'media',
 	'method',
-	'preload',
-	'referrerpolicy',
+	'multiple',
+	'nohref',
+	'noresize',
+	'noshade',
+	'nowrap',
+	'readonly',
 	'rel',
 	'rev',
-	'role',
 	'rules',
 	'scope',
+	'scrolling',
+	'selected',
 	'shape',
-	'spellcheck',
 	'target',
-	'translate',
+	'text',
 	'type',
 	'valign',
-	'wrap'
+	'valuetype',
+	'vlink'
 ]);
 
 /** @type {Compiler.AST.CSS.Combinator} */
@@ -137,7 +146,7 @@ export function prune(stylesheet, elements) {
 				context.next();
 			}
 		},
-		ComplexSelector(node) {
+		ComplexSelector(node, context) {
 			const selectors = get_relative_selectors(node);
 			const rule = /** @type {Compiler.AST.CSS.Rule} */ (node.metadata.rule);
 
@@ -154,6 +163,13 @@ export function prune(stylesheet, elements) {
 					apply_selector(selectors, rule, element, BACKWARD)
 				) {
 					node.metadata.used = true;
+
+					// Only preserve non-matching alternatives once the selector itself matches.
+					if (node.metadata.recheck) {
+						node.metadata.recheck = false;
+						context.visit(node);
+						return;
+					}
 				}
 			}
 
@@ -603,26 +619,45 @@ function relative_selector_might_apply_to_node(relative_selector, rule, element,
 			}
 
 			case 'AttributeSelector': {
+				const name_lower = selector.name.toLowerCase();
 				const whitelisted = whitelist_attribute_selector.get(element.name.toLowerCase());
+				if (whitelisted?.includes(name_lower)) break;
+
+				const flags = selector.flags?.toLowerCase();
+				const value = selector.value && unquote(selector.value);
+				const case_insensitive =
+					flags === 'i' || (!flags && case_insensitive_attributes.has(name_lower));
+
 				if (
-					!whitelisted?.includes(selector.name.toLowerCase()) &&
-					!attribute_matches(
+					attribute_matches(
 						element,
 						selector.name,
-						selector.value && unquote(selector.value),
+						value,
 						selector.matcher,
-						(selector.flags?.includes('i') ?? false) ||
-							(!selector.flags?.includes('s') &&
-								case_insensitive_attributes.has(selector.name.toLowerCase()))
+						case_insensitive ? ascii_lowercase : undefined
 					)
 				) {
-					return false;
+					break;
 				}
-				break;
+
+				// Even a non-matching alternative can determine the specificity of :is() or
+				// :has(). Keep branches previously retained by Unicode case folding or by
+				// an incorrect HTML default, without changing the browser's comparison.
+				const owner = relative_selector.metadata.specificity_owner;
+				if (
+					owner &&
+					flags !== 's' &&
+					attribute_matches(element, selector.name, value, selector.matcher, lowercase)
+				) {
+					if (owner.metadata.used) break;
+					owner.metadata.recheck = true;
+				}
+
+				return false;
 			}
 
 			case 'ClassSelector': {
-				if (!attribute_matches(element, 'class', name, '~=', false)) {
+				if (!attribute_matches(element, 'class', name, '~=')) {
 					return false;
 				}
 
@@ -630,7 +665,7 @@ function relative_selector_might_apply_to_node(relative_selector, rule, element,
 			}
 
 			case 'IdSelector': {
-				if (!attribute_matches(element, 'id', name, '=', false)) {
+				if (!attribute_matches(element, 'id', name, '=')) {
 					return false;
 				}
 
@@ -677,16 +712,26 @@ function relative_selector_might_apply_to_node(relative_selector, rule, element,
 	return true;
 }
 
+/** @param {string} value */
+function lowercase(value) {
+	return value.toLowerCase();
+}
+
+/** @param {string} value */
+function ascii_lowercase(value) {
+	return value.replace(/[A-Z]+/g, lowercase);
+}
+
 /**
  * @param {any} operator
  * @param {any} expected_value
- * @param {any} case_insensitive
+ * @param {((value: string) => string) | undefined} fold
  * @param {any} value
  */
-function test_attribute(operator, expected_value, case_insensitive, value) {
-	if (case_insensitive) {
-		expected_value = expected_value.toLowerCase();
-		value = value.toLowerCase();
+function test_attribute(operator, expected_value, fold, value) {
+	if (fold) {
+		expected_value = fold(expected_value);
+		value = fold(value);
 	}
 	switch (operator) {
 		case '=':
@@ -711,9 +756,9 @@ function test_attribute(operator, expected_value, case_insensitive, value) {
  * @param {string} name
  * @param {string | null} expected_value
  * @param {string | null} operator
- * @param {boolean} case_insensitive
+ * @param {(value: string) => string} [fold]
  */
-function attribute_matches(node, name, expected_value, operator, case_insensitive) {
+function attribute_matches(node, name, expected_value, operator, fold) {
 	const name_lower = name.toLowerCase();
 
 	for (const attribute of node.attributes) {
@@ -723,7 +768,7 @@ function attribute_matches(node, name, expected_value, operator, case_insensitiv
 		if (attribute.type === 'StyleDirective' && name_lower === 'style') return true;
 		if (attribute.type === 'ClassDirective' && name_lower === 'class') {
 			if (operator === '~=') {
-				if (attribute.name === expected_value) return true;
+				if (test_attribute('=', expected_value, fold, attribute.name)) return true;
 			} else {
 				return true;
 			}
@@ -736,12 +781,7 @@ function attribute_matches(node, name, expected_value, operator, case_insensitiv
 		if (expected_value === null) return true;
 
 		if (is_text_attribute(attribute)) {
-			const matches = test_attribute(
-				operator,
-				expected_value,
-				case_insensitive,
-				attribute.value[0].data
-			);
+			const matches = test_attribute(operator, expected_value, fold, attribute.value[0].data);
 			// continue if we still may match against a class/style directive
 			if (!matches && (name_lower === 'class' || name_lower === 'style')) continue;
 			return matches;
@@ -817,7 +857,7 @@ function attribute_matches(node, name, expected_value, operator, case_insensitiv
 		prev_values.forEach((prev_value) => possible_values.add(prev_value));
 
 		for (const value of possible_values) {
-			if (test_attribute(operator, expected_value, case_insensitive, value)) return true;
+			if (test_attribute(operator, expected_value, fold, value)) return true;
 		}
 	}
 
