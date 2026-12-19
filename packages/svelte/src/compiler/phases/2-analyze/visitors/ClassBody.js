@@ -138,6 +138,15 @@ export function ClassBody(node, context) {
 
 	try {
 		context.next({ ...context.state, state_fields, private_names });
+
+		// Optional chains need a getter so that reading a signal doesn't break the chain.
+		for (const field of state_fields.private.values()) {
+			if (!field.getter) continue;
+			let id = '_' + field.key.name;
+			while (private_names.has(id) || private_ids.has(id)) id = '_' + id;
+			private_ids.set(id, null);
+			field.getter.name = id;
+		}
 	} finally {
 		for (const name of introduced) private_names.delete(name);
 	}

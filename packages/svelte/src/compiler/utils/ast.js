@@ -469,6 +469,18 @@ export function is_simple_expression(node) {
 }
 
 /**
+ * Whether this access can short-circuit due to an earlier `?.` in the same chain.
+ * @param {ESTree.Expression | ESTree.Super} node
+ */
+export function is_optional_chain(node) {
+	while (node.type === 'MemberExpression' || node.type === 'CallExpression') {
+		if (node.optional) return true;
+		node = node.type === 'MemberExpression' ? node.object : node.callee;
+	}
+	return false;
+}
+
+/**
  * @template {ESTree.SimpleCallExpression | ESTree.MemberExpression} T
  * @param {ESTree.ChainExpression & { expression : T } | T} node
  * @returns {T}
