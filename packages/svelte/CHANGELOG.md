@@ -1,5 +1,13 @@
 # svelte
 
+## 5.62.1
+
+### Patch Changes
+
+- fix: reject await expressions in synchronous block and derived destructuring patterns ([#19852](https://github.com/sveltejs/svelte/pull/19852))
+
+- fix: avoid single-keyframe `animate()` call in zero-duration outros ([#19845](https://github.com/sveltejs/svelte/pull/19845))
+
 ## 5.62.0
 
 ### Minor Changes
