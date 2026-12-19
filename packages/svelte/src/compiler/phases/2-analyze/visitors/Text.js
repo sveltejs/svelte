@@ -1,7 +1,11 @@
 /** @import { AST } from '#compiler' */
 /** @import { Context } from '../types' */
 import { is_tag_valid_with_parent } from '../../../../html-tree-validation.js';
-import { regex_bidirectional_control_characters, regex_not_whitespace } from '../../patterns.js';
+import {
+	regex_bidirectional_control_characters,
+	regex_has_bidirectional_control_characters,
+	regex_not_whitespace
+} from '../../patterns.js';
 import * as e from '../../../errors.js';
 import * as w from '../../../warnings.js';
 import { custom_renderer } from '../../../state.js';
@@ -27,6 +31,10 @@ export function Text(node, context) {
 	}
 
 	regex_bidirectional_control_characters.lastIndex = 0;
+
+	// `matchAll` clones the regex and creates an iterator, so check for a match first (rare)
+	if (!regex_has_bidirectional_control_characters.test(node.data)) return;
+
 	for (const match of node.data.matchAll(regex_bidirectional_control_characters)) {
 		let is_ignored = false;
 
