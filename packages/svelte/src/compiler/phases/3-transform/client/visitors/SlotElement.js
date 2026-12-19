@@ -86,7 +86,8 @@ export function SlotElement(node, context) {
 						b.member(b.id(context.state.analysis.name), '$.FILENAME', true),
 						b.literal(location.line),
 						b.literal(location.column)
-					])
+					]),
+				node.metadata.scoped && b.literal(context.state.analysis.css.hash)
 			)
 		)
 	);

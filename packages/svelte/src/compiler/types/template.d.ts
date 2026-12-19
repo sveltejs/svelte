@@ -358,6 +358,12 @@ export namespace AST {
 	export interface SlotElement extends BaseElement {
 		type: 'SlotElement';
 		name: 'slot';
+		/** @internal */
+		metadata: {
+			native: boolean;
+			scoped: boolean;
+			path: SvelteNode[];
+		};
 	}
 
 	export interface RegularElement extends BaseElement {
