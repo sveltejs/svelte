@@ -82,9 +82,7 @@ const visitors = {
 	Atrule(node, { state, next, path }) {
 		if (is_keyframes_node(node)) {
 			let start = node.start + node.name.length + 1;
-			while (state.code.original[start] === ' ') start += 1;
-			let end = start;
-			while (state.code.original[end] !== '{' && state.code.original[end] !== ' ') end += 1;
+			while (/\s/.test(state.code.original[start])) start += 1;
 
 			if (node.prelude.startsWith('-global-')) {
 				state.code.remove(start, start + 8);
@@ -101,7 +99,9 @@ const visitors = {
 		const property = node.property && remove_css_prefix(node.property.toLowerCase());
 		if (property === 'animation' || property === 'animation-name') {
 			const source = state.code.original;
-			let index = node.start + node.property.length + 1;
+			let index = node.start + node.property.length;
+			while (/\s/.test(source[index])) index += 1;
+			if (source[index] === ':') index += 1;
 			let name = '';
 
 			while (index < source.length) {

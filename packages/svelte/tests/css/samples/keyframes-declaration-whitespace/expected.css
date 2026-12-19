@@ -1,0 +1,12 @@
+	@keyframes svelte-xyz-fade {
+		from { opacity: 0; }
+		to { opacity: 1; }
+	}
+
+	.animated.svelte-xyz {
+		animation: svelte-xyz-fade 1s;
+		animation :svelte-xyz-fade 1s;
+		animation-name	:svelte-xyz-fade;
+		animation
+			:svelte-xyz-fade 1s;
+	}
