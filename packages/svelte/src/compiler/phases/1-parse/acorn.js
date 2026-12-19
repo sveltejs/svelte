@@ -10,6 +10,21 @@ import { extract_identifiers } from '../../utils/ast.js';
 
 class JSParser extends /** @type {any} */ (acorn.Parser) {
 	/**
+	 * @param {any} options
+	 * @param {string} input
+	 * @param {number} [start]
+	 */
+	constructor(options, input, start) {
+		super(options, input, start);
+		// acorn adds the options one at a time with computed keys, which turns `this.options`
+		// into a slow dictionary-mode object: every `this.options.x` read in acorn and in the
+		// TypeScript plugin is then a hash lookup. A spread copy has fast properties. This runs
+		// before the plugin constructors, so they only ever see the copy.
+		/** @type {Record<string, any>} */
+		this.options = { .../** @type {any} */ (this).options };
+	}
+
+	/**
 	 * acorn adds the line and column to the message, and counts all lines before `pos` to do so.
 	 * That is slow, since errors are also how it finds out that something isn't a type or an arrow function
 	 * @param {number} pos
