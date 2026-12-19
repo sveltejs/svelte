@@ -10,8 +10,8 @@
 <svelte:body bind:focused={body} />
 
 <output>{win} {doc} {body}</output>
-<button>outside</button>
+<button onfocus={(e) => (e.currentTarget.dataset.body = String(body))}>outside</button>
 {#if show}
 	<iframe title="child" srcdoc="<button>inside</button>"></iframe>
 {/if}
-<button onclick={() => (show = false)}>remove</button>
+<button tabindex="-1" onclick={() => (show = false)}>remove</button>

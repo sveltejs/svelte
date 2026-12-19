@@ -8,8 +8,7 @@ import { listen_to_window_focus } from './window.js';
 export function bind_active_element(update) {
 	listen(document, ['focusin', 'focusout'], (event) => {
 		if (event && event.type === 'focusout' && /** @type {FocusEvent} */ (event).relatedTarget) {
-			// The tests still pass if we remove this, because of JSDOM limitations, but it is necessary
-			// to avoid temporarily resetting to `document.body`
+			// Wait for focusin to avoid temporarily resetting to `document.body`.
 			return;
 		}
 
@@ -20,17 +19,22 @@ export function bind_active_element(update) {
 
 /** @param {(focused: boolean) => void} set */
 export function bind_document_focused(set) {
-	listen_to_window_focus(['focus', 'blur'], () => set(document.hasFocus()));
+	listen_to_window_focus(['focus', 'blur'], () => document.hasFocus(), set);
 }
 
 /** @param {(focused: boolean) => void} set */
 export function bind_body_focused(set) {
-	bind_active_element((element) => set(element === document.body));
-
-	// Moving focus between the body and an iframe only fires window blur/focus.
-	listen_to_window_focus(
+	// Moving focus between the body and an iframe can fire only window blur/focus.
+	var update = listen_to_window_focus(
 		['focus', 'blur'],
-		() => set(document.activeElement === document.body),
+		() => {
+			var active = document.activeElement;
+			// Chrome can retain the iframe as activeElement when the window loses focus.
+			return active === document.body || (active?.nodeName === 'IFRAME' && !document.hasFocus());
+		},
+		set,
 		false
 	);
+
+	bind_active_element(update);
 }

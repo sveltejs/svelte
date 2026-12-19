@@ -12,8 +12,20 @@ export default test({
 		await output.click();
 		assert.equal(await output.textContent(), 'true true true');
 
-		await page.frameLocator('iframe').locator('button').click();
-		assert.equal(await output.textContent(), 'false true false');
+		async function focus_inside() {
+			await page.frameLocator('iframe').locator('button').click();
+			await page.evaluate(() => new Promise(requestAnimationFrame));
+			assert.equal(await output.textContent(), 'false true false');
+		}
+
+		await focus_inside();
+
+		// Tabbing out of the iframe can leave the page without a parent window blur.
+		await page.keyboard.press('Tab');
+		await page.evaluate(() => new Promise(requestAnimationFrame));
+		assert.equal(await output.textContent(), 'false false true');
+
+		await focus_inside();
 
 		await output.click();
 		assert.equal(await output.textContent(), 'true true true');
@@ -23,6 +35,8 @@ export default test({
 		assert.equal(await output.textContent(), 'false true false');
 
 		await button.click();
+		// Focus moved directly from the iframe to the button, not via the body.
+		assert.equal(await button.getAttribute('data-body'), 'false');
 		assert.equal(await output.textContent(), 'true true false');
 
 		// Tabbing backwards from the first button leaves the document.

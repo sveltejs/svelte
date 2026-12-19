@@ -67,18 +67,24 @@ export function bind_window_size(type, set) {
 
 /**
  * @param {string[]} events
- * @param {() => void} update
+ * @param {() => boolean} get
+ * @param {(focused: boolean) => void} set
  * @param {boolean} [init]
  */
-export function listen_to_window_focus(events, update, init = true) {
+export function listen_to_window_focus(events, get, set, init = true) {
+	/** @type {boolean | undefined} */
+	var value;
+
+	function update() {
+		var focused = get();
+		if (focused !== value) set((value = focused));
+	}
+
 	listen(
 		window,
 		events,
 		(event) => {
-			if (!event) {
-				update();
-				return;
-			}
+			if (!event) return update();
 
 			// After iframe.focus(), the window can regain focus before the iframe loses it.
 			if (event.type === 'focusout' && !(event.target instanceof HTMLIFrameElement)) return;
@@ -89,11 +95,42 @@ export function listen_to_window_focus(events, update, init = true) {
 		},
 		init
 	);
+
+	// Focus can move directly between an iframe and another window without an
+	// event in this window. Firefox can also fire blur before focus settles.
+	/** @type {number | undefined} */
+	var frame;
+
+	function start() {
+		if (frame === undefined && window.length) {
+			frame = requestAnimationFrame(check);
+		}
+	}
+
+	function check() {
+		frame = undefined;
+		start();
+		update();
+	}
+
+	// Capture load for iframes added after the binding was initialized.
+	start();
+	document.addEventListener('load', start, true);
+	listen(document, ['visibilitychange'], update, false);
+
+	teardown(() => {
+		document.removeEventListener('load', start, true);
+		if (frame !== undefined) cancelAnimationFrame(frame);
+	});
+
+	return update;
 }
 
 /** @param {(focused: boolean) => void} set */
 export function bind_window_focused(set) {
-	listen_to_window_focus(['focus', 'blur', 'focusout'], () =>
-		set(document.hasFocus() && document.activeElement?.nodeName !== 'IFRAME')
+	listen_to_window_focus(
+		['focus', 'blur', 'focusout'],
+		() => document.hasFocus() && document.activeElement?.nodeName !== 'IFRAME',
+		set
 	);
 }
