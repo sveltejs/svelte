@@ -326,7 +326,7 @@ export class Batch {
 	#decremented = [];
 
 	/**
-	 * A deferred that resolves when the batch is committed, used with `settled()`
+	 * A deferred that resolves when this batch and any follow-up batches commit, used with `settled()`
 	 * TODO replace with Promise.withResolvers once supported widely enough
 	 * @type {{ promise: Promise<void>, resolve: (value?: any) => void, reject: (reason: unknown) => void } | null}
 	 */
@@ -864,9 +864,10 @@ export class Batch {
 			captured_writes = previous_captured_writes;
 		}
 
-		this.#deferred?.resolve();
-
 		var next_batch = /** @type {Batch | null} */ (/** @type {unknown} */ (current_batch));
+
+		// Writes made by effects during commit can start async work in the next batch.
+		this.#settle(async_mode_flag ? next_batch : null);
 
 		if (!this.#pending?.size && (this.#scheduled.length === 0 || next_batch !== null)) {
 			this.#unlink();
@@ -1109,6 +1110,10 @@ export class Batch {
 			batch.#unprocessed.clear();
 		}
 
+		// Otherwise discard would resolve the merged batch's waiters before our effects
+		// have a chance to schedule a follow-up batch.
+		batch.#settle(this);
+
 		// What the merged batch did on its own (e.g. branches it selected) is obsolete once this batch is
 		// done — whether it commits or is discarded (e.g. because of an error)
 		const discard = () => batch.discard();
@@ -1298,7 +1303,7 @@ export class Batch {
 		}
 
 		this.#unlink();
-		this.#deferred?.resolve();
+		this.#settle(null);
 	}
 
 	#commit() {
@@ -1461,6 +1466,22 @@ export class Batch {
 		});
 
 		callbacks.clear();
+	}
+
+	/** @param {Batch | null} next */
+	#settle(next) {
+		if (this.#deferred === null) return;
+
+		if (next === null) {
+			this.#deferred.resolve();
+		} else if (next.#deferred === null) {
+			// Pass the deferred along rather than creating a promise for every batch in the chain.
+			next.#deferred = this.#deferred;
+		} else {
+			this.#deferred.resolve(next.#deferred.promise);
+		}
+
+		this.#deferred = null;
 	}
 
 	settled() {
