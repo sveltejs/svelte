@@ -777,6 +777,10 @@ export function update_reaction(reaction) {
 			// and the reaction never re-runs when they change. For a derived, the error is the value of the run
 			// (`get` throws it) — unless an error boundary took care of it
 			update_dependencies(reaction, flags, value, value === error);
+
+			if (value === error && (flags & BLOCK_EFFECT) !== 0) {
+				batch?.record_block_error(reaction);
+			}
 		}
 
 		return value;
