@@ -1,5 +1,7 @@
 /** @import { MemberExpression } from 'estree' */
 /** @import { Context } from '../types' */
+import * as b from '#compiler/builders';
+import { is_optional_chain } from '../../../utils/ast.js';
 import * as e from '../../../errors.js';
 import { is_pure, is_safe_identifier } from './shared/utils.js';
 
@@ -13,6 +15,12 @@ export function MemberExpression(node, context) {
 		if (binding?.kind === 'rest_prop' && node.property.name.startsWith('$$')) {
 			e.props_illegal_name(node.property);
 		}
+	}
+
+	// Wrapping a private read in $.get(...) would break the optional chain.
+	if (node.property.type === 'PrivateIdentifier' && is_optional_chain(node)) {
+		const field = context.state.state_fields?.private.get(node.property.name);
+		if (field) field.getter ??= b.private_id(node.property.name);
 	}
 
 	if (context.state.expression) {

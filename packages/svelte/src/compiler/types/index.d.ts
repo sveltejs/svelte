@@ -342,6 +342,7 @@ export interface StateField {
 	type: StateCreationRuneName;
 	node: PropertyDefinition | AssignmentExpression;
 	key: PrivateIdentifier;
+	getter?: PrivateIdentifier;
 	value: CallExpression;
 }
 

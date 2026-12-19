@@ -1,5 +1,6 @@
 /** @import { MemberExpression } from 'estree' */
 /** @import { Context } from '../types' */
+import { is_optional_chain } from '../../../../utils/ast.js';
 import * as b from '#compiler/builders';
 
 /**
@@ -12,10 +13,12 @@ export function MemberExpression(node, context) {
 		const field = context.state.state_fields?.private.get(node.property.name);
 
 		if (field) {
-			return context.state.in_constructor &&
-				(field.type === '$state.raw' || field.type === '$state')
-				? b.member(node, 'v')
-				: b.call('$.get', node);
+			if (context.state.in_constructor && (field.type === '$state.raw' || field.type === '$state'))
+				return b.member(node, 'v');
+			if (field.getter && is_optional_chain(node)) {
+				return { ...node, property: field.getter };
+			}
+			return b.call('$.get', node);
 		}
 	}
 
