@@ -1719,12 +1719,10 @@ export class Batch {
 		// Release ownership before pruning. Merged runs are retained by the receiving batch
 		this.records = null;
 		for (const [reaction, record] of records) {
-			// A derived's record is a run in this batch's view: it is only the real-world value if its
-			// dependencies still hold what it read, which is checked where a record is promoted on read
-			// (see `update_derived`) and cannot be checked here. So it is dropped rather than promoted,
-			// and its edges are left for its next global run to prune (see `prune_edges`). A destroyed
-			// reaction has nothing left to update either
-			if ((reaction.f & (DERIVED | DESTROYED)) === 0) {
+			if ((reaction.f & DERIVED) !== 0) {
+				// Dropped runs leave edge pruning to the next global run.
+				if (commit) keep_committed_run(/** @type {Derived} */ (reaction), records);
+			} else if ((reaction.f & DESTROYED) === 0) {
 				// Keep a newer committed async run instead of promoting an outdated record.
 				// Otherwise, the effect would rerun and restart its async work in every batch.
 				var replaced = async_mode_flag
@@ -2083,6 +2081,34 @@ function flush_queued_effects(effects, earlier_writes = null) {
 
 	eager_block_effects = null;
 	return earlier_writes;
+}
+
+/**
+ * Reuse the value seen by committed effects without evaluating dependencies during commit.
+ * A fork can commit after another batch superseded its writes, so don't replace a clean
+ * run or promote a record whose inputs already have different versions.
+ * @param {Derived} derived
+ * @param {Map<Reaction, BatchRecord>} records
+ */
+function keep_committed_run(derived, records) {
+	var record = records.get(derived);
+	if (!record || (derived.f & (CLEAN | DESTROYED | ASSIGNED)) !== 0 || derived.ac || record.ac) {
+		return;
+	}
+
+	// A dependency can come later in the map if the derived ran more than once.
+	records.delete(derived);
+	for (var dep of record.deps ?? []) {
+		if ((dep.f & DERIVED) !== 0) keep_committed_run(/** @type {Derived} */ (dep), records);
+	}
+
+	if (is_outdated(record)) return;
+
+	// Matching versions aren't enough: derived dependencies may themselves be stale.
+	// Let the next read validate them, even if this derived is connected.
+	promote_record(derived, record);
+	set_signal_status(derived, MAYBE_DIRTY);
+	prune_edges(derived);
 }
 
 /**
