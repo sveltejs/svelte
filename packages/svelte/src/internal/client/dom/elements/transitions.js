@@ -5,9 +5,10 @@ import { active_effect, untrack } from '../../runtime.js';
 import { loop } from '../../loop.js';
 import { should_intro } from '../../render.js';
 import { TRANSITION_GLOBAL, TRANSITION_IN, TRANSITION_OUT } from '../../../../constants.js';
-import { BLOCK_EFFECT, REACTION_RAN, EFFECT_TRANSPARENT } from '#client/constants';
+import { BLOCK_EFFECT, DESTROYED, REACTION_RAN, EFFECT_TRANSPARENT } from '#client/constants';
 import { queue_micro_task } from '../task.js';
 import { without_reactive_context } from './bindings/shared.js';
+import { invoke_error_boundary } from '../../error-handling.js';
 
 /**
  * @param {Element} element
@@ -189,6 +190,10 @@ export function animation(element, get_fn, get_params) {
 				style.height = original_styles.height;
 				style.transform = original_styles.transform;
 			}
+		},
+		stop() {
+			animation?.abort();
+			animation = undefined;
 		}
 	};
 
@@ -238,6 +243,12 @@ export function transition(flags, element, get_fn, get_params) {
 	/** @type {Animation | undefined} */
 	var outro;
 
+	/**
+	 * The callback of the outro that is running, which tells the effect being paused that it finished
+	 * @type {(() => void) | undefined}
+	 */
+	var outro_callback;
+
 	function get_options() {
 		return without_reactive_context(() => {
 			// If a transition is still ongoing, we use the existing options rather than generating
@@ -255,6 +266,7 @@ export function transition(flags, element, get_fn, get_params) {
 		in() {
 			intro_pending = false;
 			element.inert = inert;
+			outro_callback = undefined;
 
 			if (!is_intro) {
 				outro?.abort();
@@ -294,17 +306,38 @@ export function transition(flags, element, get_fn, get_params) {
 				return;
 			}
 
+			// the boundary that owns this element failed before its outro could start
+			if ((e.f & DESTROYED) !== 0) {
+				fn?.();
+				return;
+			}
+
 			element.inert = true;
+
+			try {
+				var options = get_options();
+			} catch (error) {
+				// outros start outside the effect that owns them, so report the error to its boundary
+				// ourselves. If one handles it, let the element go as if it had no outro, but only once
+				// the boundary has handled it, which takes a while if `transformError` is async: letting
+				// it go can destroy the boundary, if the boundary is inside the branch that is leaving,
+				// and the error would be lost. So a `transformError` that never settles keeps it around
+				invoke_error_boundary(error, e, fn);
+				return;
+			}
+
+			outro_callback = fn;
 
 			outro = animate(
 				element,
-				get_options(),
+				options,
 				intro,
 				0,
 				() => {
 					dispatch_event(element, 'outrostart');
 				},
 				() => {
+					outro_callback = undefined;
 					dispatch_event(element, 'outroend');
 					fn?.();
 				}
@@ -313,6 +346,15 @@ export function transition(flags, element, get_fn, get_params) {
 		stop: () => {
 			intro?.abort();
 			outro?.abort();
+
+			// An outro cut short because its element is destroyed still counts as finished, so that
+			// an effect being paused around it can go. That only matters when something inside the
+			// paused effect is destroyed, such as a boundary that fails while its branch leaves.
+			// Wait until the destruction is over, so that it isn't interrupted by another one
+			if (outro_callback !== undefined) {
+				queue_micro_task(outro_callback);
+				outro_callback = undefined;
+			}
 		}
 	};
 
