@@ -159,7 +159,9 @@ export function Fragment(node, context) {
 	body.push(...state.snippets, ...state.let_directives, ...state.consts);
 
 	if (state.async_consts && state.async_consts.thunks.length > 0) {
-		body.push(b.var(state.async_consts.id, b.call('$.run', b.array(state.async_consts.thunks))));
+		body.push(
+			b.var(state.async_consts.id, b.call('$.run', b.array(state.async_consts.thunks), b.true))
+		);
 	}
 
 	if (is_text_first) {

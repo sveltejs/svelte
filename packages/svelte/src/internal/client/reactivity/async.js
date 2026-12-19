@@ -378,7 +378,9 @@ class Runner {
 	/** Whether the full initialization promise chain is still pending. */
 	running = true;
 
-	constructor() {
+	/** @param {boolean} template */
+	constructor(template) {
+		this.template = template;
 		// TODO this should be unnecessary! these should just be class initializers. but
 		// something somewhere (vitest?) must be doing some transpilation that breaks classes
 		this.#batch = /** @type {Batch} */ (current_batch);
@@ -521,9 +523,10 @@ export class Blocker {
 
 /**
  * @param {Array<() => void | Promise<void>>} thunks
+ * @param {boolean} [template] Whether these are template declarations rather than a component script
  */
-export function run(thunks) {
-	return new Runner().run(thunks);
+export function run(thunks, template = false) {
+	return new Runner(template).run(thunks);
 }
 
 /**
