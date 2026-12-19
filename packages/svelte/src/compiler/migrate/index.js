@@ -408,12 +408,30 @@ export function migrate(source, { filename, use_ts } = {}) {
 		}
 
 		if (needs_reordering) {
-			const nodes = Array.from(state.analysis.reactive_statements.keys());
-			for (const node of nodes) {
-				const { start, end } = get_node_range(source, node);
+			const ranges = Array.from(state.analysis.reactive_statements.keys(), (node) =>
+				get_node_range(source, node)
+			);
+			for (const { start, end } of ranges) {
 				str.appendLeft(end, '\n');
 				str.move(start, end, /** @type {number} */ (parsed.instance?.content.end));
-				str.update(start - (source[start - 2] === '\r' ? 2 : 1), start, '');
+			}
+
+			// Remove the original gaps between adjacent moved statements, not just one newline per statement.
+			ranges.sort((a, b) => a.start - b.start);
+			let previous_end = -1;
+			for (const { start, end } of ranges) {
+				if (
+					previous_end >= 0 &&
+					previous_end < start &&
+					!source.slice(previous_end, start).trim()
+				) {
+					str.update(previous_end, start, '');
+				} else if (source[start - 1] === '\n') {
+					str.update(start - (source[start - 2] === '\r' ? 2 : 1), start, '');
+				} else if (source[start - 1] === '\r') {
+					str.update(start - 1, start, '');
+				}
+				previous_end = end;
 			}
 		}
 

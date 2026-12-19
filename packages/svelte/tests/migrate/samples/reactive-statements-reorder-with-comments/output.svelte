@@ -4,7 +4,6 @@
 	let count = $state(0);
 
 
-
 	// triple
 	//  update triple
 	let triple = $derived(count * 3)
