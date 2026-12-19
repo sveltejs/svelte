@@ -144,6 +144,11 @@ export function RegularElement(node, context) {
 	/** @type {typeof state} */
 	const element_state = { ...context.state, init: [], after_update: [] };
 
+	// event attributes are attached after the bindings of this element, but outside the
+	// block created for its children, where a snippet could shadow the handler
+	/** @type {typeof state} */
+	const event_state = { ...context.state, after_update: [] };
+
 	for (const attribute of other_directives) {
 		if (attribute.type === 'OnDirective') {
 			const handler = /** @type {Expression} */ (context.visit(attribute));
@@ -219,7 +224,7 @@ export function RegularElement(node, context) {
 	} else {
 		for (const attribute of /** @type {AST.Attribute[]} */ (attributes)) {
 			if (is_event_attribute(attribute)) {
-				visit_event_attribute(attribute, { ...context, state: element_state });
+				visit_event_attribute(attribute, { ...context, state: event_state });
 				continue;
 			}
 
@@ -485,6 +490,8 @@ export function RegularElement(node, context) {
 		context.state.init.push(...element_state.init);
 		context.state.after_update.push(...element_state.after_update);
 	}
+
+	context.state.after_update.push(...event_state.after_update);
 
 	if (name === 'selectedcontent' && !custom_renderer) {
 		context.state.init.push(
