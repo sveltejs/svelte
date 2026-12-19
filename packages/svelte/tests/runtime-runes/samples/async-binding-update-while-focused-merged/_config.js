@@ -109,7 +109,7 @@ export default test({
 		assert.equal(upper.value, 'ABC');
 		assert.deepEqual([upper.selectionStart, upper.selectionEnd], [2, 2]);
 
-		// an event that changes nothing does not replace the latest batch
+		// an event that changes nothing does not hide a later clear
 		const short = target.querySelectorAll('input')[2];
 		short.focus();
 		type(short, 'ab');

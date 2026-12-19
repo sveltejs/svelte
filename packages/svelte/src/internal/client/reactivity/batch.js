@@ -62,6 +62,26 @@ import { current_runner, merge_target } from './async.js';
 /** @type {Batch | null} */
 export let first_batch = null;
 
+/** Whether an event handler attached by Svelte is running */
+let handling_event = false;
+
+/**
+ * Runs an event handler, so that batches it creates are marked `from_event`
+ * @template T
+ * @param {() => T} fn
+ * @returns {T}
+ */
+export function handle_event(fn) {
+	var previous = handling_event;
+	handling_event = true;
+
+	try {
+		return fn();
+	} finally {
+		handling_event = previous;
+	}
+}
+
 /** @type {Batch | null} */
 let last_batch = null;
 
@@ -246,6 +266,15 @@ export function enqueue_detached_root(effect) {
 
 export class Batch {
 	id = uid++;
+
+	/** Whether this batch was created by an event handler attached by Svelte (see `handle_event`) */
+	from_event = handling_event;
+
+	/**
+	 * The batches merged into this one (see `#merge`), while it is linked
+	 * @type {Batch[] | null}
+	 */
+	absorbed = null;
 
 	/** True as soon as `#process` was called */
 	started = false;
@@ -1114,6 +1143,10 @@ export class Batch {
 		const discard = () => batch.discard();
 		this.oncommit(discard);
 		this.ondiscard(discard);
+		(this.absorbed ??= []).push(batch);
+
+		if (batch.absorbed !== null) this.absorbed.push(...batch.absorbed);
+
 		batch.merged = this;
 		batch.#unlink();
 	}
@@ -1800,6 +1833,7 @@ export class Batch {
 		}
 
 		this.linked = false;
+		this.absorbed = null;
 		this.#release_records();
 	}
 }

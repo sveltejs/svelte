@@ -1,5 +1,7 @@
 /** @import { Batch } from '../../../reactivity/batch.js' */
+/** @import { Derived, Reaction, Value } from '#client' */
 import { DEV } from 'esm-env';
+import { DERIVED } from '#client/constants';
 import { render_effect, teardown } from '../../../reactivity/effects.js';
 import { is_selected, listen_to_event_and_reset_event } from './shared.js';
 import * as e from '../../../errors.js';
@@ -8,7 +10,6 @@ import { queue_micro_task } from '../../task.js';
 import { hydrating } from '../../hydration.js';
 import { tick, untrack } from '../../../runtime.js';
 import { current_batch, view_batch } from '../../../reactivity/batch.js';
-import { merge_target } from '../../../reactivity/async.js';
 
 /**
  * @param {HTMLInputElement} input
@@ -19,33 +20,55 @@ import { merge_target } from '../../../reactivity/async.js';
 export function bind_value(input, get, set = get) {
 	var batches = new WeakSet();
 	/**
-	 * The batch of the most recent `input` event, until it can no longer receive merges
-	 * or another batch renders while the input is focused
-	 * @type {Batch | null}
+	 * The batch of the most recent `input` event that changed what the input shows
+	 * @type {WeakRef<Batch> | null}
 	 */
 	var latest = null;
-	/** @type {unknown} The value in the batch of the most recent `input` event */
-	var latest_value;
-	/** Number of `input` events whose correction after `tick()` has not run yet */
-	var correcting = 0;
 
-	// don't keep the batch alive once nothing can merge into it anymore
-	function release() {
-		if (latest === null) return;
+	/**
+	 * Whether `batch` includes the most recent `input` event and the newest write in it to what the
+	 * input shows was made by an event handler: a value set there (for example `query = ''` on
+	 * Escape) is newer than what the user typed
+	 * @param {Batch} batch
+	 */
+	function shows_code_write(batch) {
+		var typed = latest?.deref();
 
-		var batch = merge_target(latest);
-
-		if (!batch.linked) {
-			latest = null;
-		} else {
-			// it stays linked while work inside a pending boundary is in flight
-			batch.oncommit(release_later);
-			batch.ondiscard(release_later);
+		// unless the most recent `input` event is part of this batch, it shows older text than the input
+		if (batch !== typed && !batch.absorbed?.includes(/** @type {Batch} */ (typed))) {
+			return false;
 		}
+
+		// the newest write to what the input shows decides: the user's typing, or other code
+		// (batches are absorbed when they write, so later ones wrote later)
+		var newest = batch;
+
+		for (var b of batch.absorbed ?? []) {
+			if (writes_shown(b, effect, new Set())) newest = b;
+		}
+
+		// what the user typed is never a write in code, even if a capturing handler created its batch
+		return newest !== typed && newest.from_event;
 	}
 
-	function release_later() {
-		queue_micro_task(release);
+	/**
+	 * @param {Batch} batch
+	 * @param {Reaction} reaction
+	 * @param {Set<Value>} seen
+	 * @returns {boolean}
+	 */
+	function writes_shown(batch, reaction, seen) {
+		for (var dep of reaction.deps ?? []) {
+			if (seen.has(dep)) continue;
+			seen.add(dep);
+
+			if (batch.current.has(dep)) return true;
+			if ((dep.f & DERIVED) !== 0 && writes_shown(batch, /** @type {Derived} */ (dep), seen)) {
+				return true;
+			}
+		}
+
+		return false;
 	}
 
 	listen_to_event_and_reset_event(input, 'input', async (is_reset) => {
@@ -61,18 +84,13 @@ export function bind_value(input, get, set = get) {
 
 		if (current_batch !== null) {
 			batches.add(current_batch);
-			latest = current_batch;
-			// read in the batch's own view, which is how its render effect will see it
-			latest_value = current_batch.with_view(() => untrack(get));
+			if (writes_shown(current_batch, effect, new Set())) latest = new WeakRef(current_batch);
 		}
 
 		// Because `{#each ...}` blocks work by updating sources inside the flush,
 		// we need to wait a tick before checking to see if we should forcibly
 		// update the input and reset the selection state
-		correcting++;
 		await tick();
-		correcting--;
-		release();
 
 		// Respect any validation in accessors
 		if (value !== (value = get())) {
@@ -113,41 +131,29 @@ export function bind_value(input, get, set = get) {
 		}
 	}
 
-	render_effect(() => {
+	var effect = render_effect(() => {
 		if (DEV && input.type === 'checkbox') {
 			// TODO should this happen in prod too?
 			e.bind_invalid_checkbox_value();
 		}
 
 		var value = get();
-		var focused = input === document.activeElement;
-		var is_latest = false;
 
-		if (latest !== null) {
-			is_latest = view_batch === merge_target(latest);
-
-			// another batch rendered into the focused input (see below)
-			if (focused && !is_latest) latest = null;
-		}
-
-		if (focused) {
+		if (input === document.activeElement) {
 			// Never rewrite the contents of a focused input. We can get here if, for example,
 			// an update is deferred because of async work depending on the input:
 			//
 			// <input bind:value={query}>
 			// <p>{await find(query)}</p>
 			//
-			// Once the listener has corrected the input after `tick()`, the batch of the most
-			// recent `input` event still writes a value that differs from what that event set,
-			// also after a later batch merged into it. That value was set in code after the
-			// event (for example `query = ''`), so it is newer than what the user typed, unless
-			// an older batch committed in between: code reacting to it (for example an `$effect`)
-			// may have computed the value from older state.
-			if (
-				batches.has(/** @type {Batch} */ (view_batch)) &&
-				(!is_latest || correcting > 0 || value === latest_value)
-			) {
-				return;
+			// A value set by an event handler (for example `query = ''` on Escape) that merged into
+			// one of these batches together with the most recent `input` event is newer than what the
+			// user typed, so it is shown. Other code, such as an `$effect`, may have computed its
+			// value from older state.
+			var batch = /** @type {Batch} */ (view_batch);
+
+			if (batches.has(batch)) {
+				if (!shows_code_write(batch)) return;
 			}
 		}
 
