@@ -287,9 +287,16 @@ function handle_parse_error(err) {
 
 /**
  * @param {acorn.Expression} node
+ * @param {string} source
  * @returns {acorn.Expression}
  */
-export function remove_parens(node) {
+export function remove_parens(node, source) {
+	// a `ParenthesizedExpression` starts with a `(` inside the node: without one, there is nothing to walk
+	let i = /** @type {number} */ (node.start);
+	const end = /** @type {number} */ (node.end);
+	while (i < end && source.charCodeAt(i) !== 40) i += 1;
+	if (i === end) return node;
+
 	return walk(node, null, {
 		ParenthesizedExpression(node, context) {
 			const expression = /** @type {any} */ (context.visit(node.expression));
@@ -377,7 +384,8 @@ function get_comment_handlers(source, comments, index = 0) {
 
 		/** @param {acorn.Node & { leadingComments?: CommentWithLocation[]; trailingComments?: CommentWithLocation[]; }} ast */
 		add_comments(ast) {
-			if (comments.length === 0) return;
+			// comments arrive in source order: if the last one is before `index`, all of them are
+			if (comments.length === 0 || comments[comments.length - 1].start < index) return;
 
 			comments = comments
 				.filter((comment) => comment.start >= index)
@@ -392,7 +400,7 @@ function get_comment_handlers(source, comments, index = 0) {
 						(node.leadingComments ||= []).push(comment);
 					}
 
-					next();
+					if (comments.length > 0) next();
 
 					if (comments[0]) {
 						const parent = /** @type {any} */ (path.at(-1));
