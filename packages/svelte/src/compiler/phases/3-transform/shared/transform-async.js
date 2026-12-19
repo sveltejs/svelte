@@ -381,12 +381,13 @@ export function transform_body(instance_body, runner, transform) {
 
 	// Thunks for the await expressions
 	if (instance_body.async.length > 0) {
+		const hoisted = new Set(instance_body.declarations.map((id) => id.name));
 		const thunks = instance_body.async.map((entry) => {
 			/** @type {ESTree.Statement[]} */
 			const entry_statements = [];
 
 			for (const node of entry.nodes) {
-				entry_statements.push(...transform_async_node(node, transform));
+				entry_statements.push(...transform_async_node(node, transform, hoisted));
 			}
 
 			if (entry_statements.length === 0) {
@@ -412,9 +413,10 @@ export function transform_body(instance_body, runner, transform) {
 /**
  * @param {ESTree.Statement | ESTree.VariableDeclarator} node
  * @param {(node: ESTree.Node) => ESTree.Node} transform
+ * @param {Set<string>} hoisted
  * @returns {ESTree.Statement[]}
  */
-function transform_async_node(node, transform) {
+function transform_async_node(node, transform, hoisted) {
 	if (node.type === 'VariableDeclarator') {
 		const visited = /** @type {ESTree.VariableDeclaration | ESTree.EmptyStatement} */ (
 			transform(b.var(node.id, node.init))
@@ -422,12 +424,8 @@ function transform_async_node(node, transform) {
 
 		return visited.type === 'VariableDeclaration'
 			? visited.declarations.map((node) => {
-					if (
-						node.id.type === 'Identifier' &&
-						(node.id.name.startsWith('$$d') || node.id.name.startsWith('$$array'))
-					) {
-						// This intermediate declaration is created in VariableDeclaration.js;
-						// subsequent statements may depend on it.
+					// Only the original bindings were hoisted. Keep destructuring temporaries local.
+					if (node.id.type === 'Identifier' && !hoisted.has(node.id.name)) {
 						return b.var(node.id, node.init);
 					}
 
