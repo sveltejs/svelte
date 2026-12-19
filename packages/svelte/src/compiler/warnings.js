@@ -47,6 +47,7 @@ export const codes = [
 	'a11y_aria_attributes',
 	'a11y_autocomplete_valid',
 	'a11y_autofocus',
+	'a11y_autoplay',
 	'a11y_click_events_have_key_events',
 	'a11y_consider_explicit_label',
 	'a11y_distracting_elements',
@@ -179,6 +180,15 @@ export function a11y_autocomplete_valid(node, values) {
  */
 export function a11y_autofocus(node, values) {
 	w(node, 'a11y_autofocus', `${`Avoid using autofocus`}\nhttps://svelte.dev/e/${'a11y_autofocus'}`);
+}
+
+/**
+ * `<%name%>` elements should not autoplay unless muted
+ * @param {null | NodeLike} node
+ * @param {{ "name": string }} values
+ */
+export function a11y_autoplay(node, values) {
+	w(node, 'a11y_autoplay', `${`\`<${values.name}>\` elements should not autoplay unless muted`}\nhttps://svelte.dev/e/${'a11y_autoplay'}`);
 }
 
 /**

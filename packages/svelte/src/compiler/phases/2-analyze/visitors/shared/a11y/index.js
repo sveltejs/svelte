@@ -514,7 +514,17 @@ export function check_element(node, context) {
 			}
 			break;
 		}
+		case 'audio':
 		case 'video': {
+			const autoplay = attribute_map.get('autoplay');
+			if (autoplay && !has_spread && !attribute_map.has('muted')) {
+				w.a11y_autoplay(node, { name: node.name });
+			}
+
+			if (node.name !== 'video') {
+				break;
+			}
+
 			const aria_hidden_attribute = attribute_map.get('aria-hidden');
 			const aria_hidden_exist = aria_hidden_attribute && get_static_value(aria_hidden_attribute);
 

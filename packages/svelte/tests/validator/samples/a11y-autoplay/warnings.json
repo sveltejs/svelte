@@ -1,0 +1,38 @@
+[
+	{
+		"code": "a11y_autoplay",
+		"end": {
+			"column": 32,
+			"line": 1
+		},
+		"message": "`<audio>` elements should not autoplay unless muted",
+		"start": {
+			"column": 0,
+			"line": 1
+		}
+	},
+	{
+		"code": "a11y_autoplay",
+		"end": {
+			"column": 57,
+			"line": 6
+		},
+		"message": "`<video>` elements should not autoplay unless muted",
+		"start": {
+			"column": 0,
+			"line": 6
+		}
+	},
+	{
+		"code": "a11y_autoplay",
+		"end": {
+			"column": 57,
+			"line": 8
+		},
+		"message": "`<video>` elements should not autoplay unless muted",
+		"start": {
+			"column": 0,
+			"line": 8
+		}
+	}
+]
