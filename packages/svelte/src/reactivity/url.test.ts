@@ -133,6 +133,32 @@ test('url.searchParams writes do not create a reactive dependency', () => {
 	cleanup();
 });
 
+test.each(['set', 'delete'] as const)(
+	'url.searchParams.%s serializes the URL even when its entries are unchanged',
+	(method) => {
+		const url = new SvelteURL('https://svelte.dev/?q=hello%20world');
+		const search: string[] = [];
+		const params: string[] = [];
+		const cleanup = effect_root(() => {
+			render_effect(() => {
+				search.push(url.search);
+			});
+			render_effect(() => {
+				params.push(url.searchParams.toString());
+			});
+		});
+
+		flushSync(() => {
+			if (method === 'set') url.searchParams.set('q', 'hello world');
+			else url.searchParams.delete('missing');
+		});
+
+		assert.deepEqual(search, ['?q=hello%20world', '?q=hello+world']);
+		assert.deepEqual(params, ['q=hello+world']);
+		cleanup();
+	}
+);
+
 test('url.searchParams.set updates url when duplicate values collapse to the same joined string', () => {
 	const url = new SvelteURL('https://svelte.dev?a=ab&a=c');
 	const log: any = [];
