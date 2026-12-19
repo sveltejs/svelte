@@ -1331,9 +1331,10 @@ export function remove_reactions(signal) {
 
 /**
  * @param {Effect} effect
+ * @param {boolean} [teardown_only]
  * @returns {void}
  */
-export function update_effect(effect) {
+export function update_effect(effect, teardown_only = false) {
 	var flags = effect.f;
 
 	if ((flags & DESTROYED) !== 0) {
@@ -1367,6 +1368,14 @@ export function update_effect(effect) {
 
 		// A teardown may have destroyed this effect or one of its ancestors.
 		if ((effect.f & DESTROYED) !== 0) return;
+
+		if (teardown_only) {
+			// The previous run is no longer live. Require a new one, unless another batch
+			// already ran the effect by the time the deferred batch commits.
+			effect.dv = null;
+			if (abort_signals_used) abort_all(effect);
+			return;
+		}
 
 		var teardown = update_reaction(effect);
 		effect.teardown = typeof teardown === 'function' ? teardown : null;

@@ -341,6 +341,14 @@ export class Batch {
 	#unprocessed = null;
 
 	/**
+	 * User effects already queued by the committing batch that were invalidated by this batch's
+	 * writes too. `#unprocessed` alone can't tell us this: re-selecting a branch schedules all
+	 * its effects for re-validation, even if none of their dependencies changed.
+	 * @type {Set<Effect> | null}
+	 */
+	#invalidated = null;
+
+	/**
 	 * Effects that were scheduled in this batch but not yet 'resolved' into the
 	 * root effects that need to be flushed. Resolving — the upwards traversal that
 	 * stamps ancestor branches/roots with the pass's `traversal_version` (see `#resolve`) —
@@ -630,6 +638,7 @@ export class Batch {
 	 */
 	#process_step() {
 		current_batch = processing_batch = this;
+		this.#invalidated = null;
 
 		if (this.#pending !== null && this.#decremented.length > 0) {
 			for (const effect of this.#decremented) {
@@ -1603,12 +1612,12 @@ export class Batch {
 			// In legacy mode, skip the current effect to prevent infinite loops
 			if (!runes && reaction === active_effect) continue;
 
-			var not_dirty = (flags & DIRTY) === 0;
+			var dirty = (flags & DIRTY) !== 0;
 
 			if (eager_effects_used && (flags & EAGER_EFFECT) !== 0) {
 				if (!this.is_fork) {
 					// don't set a DIRTY reaction to MAYBE_DIRTY
-					if (not_dirty) {
+					if (!dirty) {
 						set_signal_status(reaction, status);
 					}
 
@@ -1627,7 +1636,7 @@ export class Batch {
 				}
 			} else if ((flags & DERIVED) !== 0) {
 				// don't set a DIRTY reaction to MAYBE_DIRTY
-				if (not_dirty) {
+				if (!dirty) {
 					set_signal_status(reaction, status);
 				}
 
@@ -1635,8 +1644,19 @@ export class Batch {
 
 				view_cache?.delete(derived);
 				this.mark(derived, MAYBE_DIRTY, updated_during_traversal);
-			} else if (not_dirty) {
+			} else {
 				var effect = /** @type {Effect} */ (reaction);
+
+				if (
+					eager_block_effects !== null &&
+					(flags & (EFFECT | REACTION_RAN)) === (EFFECT | REACTION_RAN) &&
+					(flags & (DIRTY | MAYBE_DIRTY)) !== 0 &&
+					effect !== active_reaction
+				) {
+					(this.#invalidated ??= new Set()).add(effect);
+				}
+
+				if (dirty) continue;
 
 				if ((flags & BLOCK_EFFECT) !== 0 && eager_block_effects !== null) {
 					// these run right away to find out which branches the rest of the flush must skip
@@ -1654,6 +1674,22 @@ export class Batch {
 				}
 			}
 		}
+	}
+
+	/**
+	 * A user effect collected by the committing batch can also depend on a write by
+	 * an earlier effect. If that write queued a branch change, the effect would see
+	 * the new state alongside the old DOM. Run its cleanup now, but leave the rerun
+	 * to this batch, after its commit callbacks.
+	 * @param {Effect} effect
+	 */
+	defer_rerun(effect) {
+		if (this.#commit_callbacks?.size && this.#invalidated?.has(effect)) {
+			this.#add_dirty_effect(effect, MAYBE_DIRTY);
+			return true;
+		}
+
+		return false;
 	}
 
 	/**
@@ -2001,7 +2037,7 @@ function flush_queued_effects(effects, earlier_writes = null) {
 			eager_block_effects = new Set();
 
 			var version = write_version;
-			update_effect(effect);
+			update_effect(effect, current_batch?.defer_rerun(effect));
 
 			// Effects with no dependencies or teardown do not get added to the effect tree.
 			// Deferred effects (e.g. `$effect(...)`) _are_ added to the tree because we
