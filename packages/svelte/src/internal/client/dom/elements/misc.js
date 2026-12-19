@@ -57,7 +57,11 @@ export function add_form_reset_listener() {
 					}
 
 					if (!evt.defaultPrevented) {
-						for (const e of form.elements) {
+						// A control named `elements` can shadow the form's collection.
+						var elements = /** @type {HTMLFormControlsCollection} */ (
+							Reflect.get(HTMLFormElement.prototype, 'elements', form)
+						);
+						for (const e of elements) {
 							/** @type {any} */ (e)[FORM_RESET_HANDLER]?.();
 						}
 					}
