@@ -383,6 +383,10 @@ export function build_component(node, component_name, loc, context) {
 			[b.id('$$anchor'), b.id('$$slotProps')],
 			b.block([
 				...(slot_name === 'default' && !slot_scope_applies_to_itself ? lets : []),
+				// the `bind:group` groups that depend on the slot's declarations, one per render
+				...Array.from(node.metadata.binding_groups?.[slot_name]?.values() ?? [], (group) =>
+					b.const(group.name, b.array([]))
+				),
 				...block.body
 			])
 		);

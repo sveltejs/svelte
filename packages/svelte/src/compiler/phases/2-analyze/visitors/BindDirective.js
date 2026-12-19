@@ -1,4 +1,6 @@
-/** @import { AST } from '#compiler' */
+/** @import { Identifier } from 'estree' */
+/** @import { AST, Binding } from '#compiler' */
+/** @import { Scope } from '../../scope' */
 /** @import { Context } from '../types' */
 import {
 	extract_all_identifiers_from_expression,
@@ -222,6 +224,23 @@ export function BindDirective(node, context) {
 		const [keypath, expression_ids] = extract_all_identifiers_from_expression(node.expression);
 		let ids = expression_ids;
 
+		// A snippet whose declarations are referenced, at any depth, is rendered once per call, each
+		// with a group of its own: the group belongs to the snippet, and outer blocks don't matter.
+		// So are the children a component renders, slot by slot
+		/** @type {Map<[key: string, bindings: Array<Binding | null>], Identifier> | null} */
+		let owned = null;
+
+		/** @param {Scope | undefined} scope */
+		const declared_in = (scope) =>
+			scope !== undefined &&
+			ids.some((id) => {
+				for (let s = context.state.scope.get(id.name)?.scope ?? null; s !== null; s = s.parent) {
+					if (s === scope) return true;
+				}
+
+				return false;
+			});
+
 		let i = context.path.length;
 		while (i--) {
 			const parent = context.path[i];
@@ -237,6 +256,30 @@ export function BindDirective(node, context) {
 					ids.push(...extract_all_identifiers_from_expression(parent.expression)[1]);
 				}
 			}
+
+			if (
+				parent.type === 'SnippetBlock' &&
+				(declared_in(context.state.scopes.get(parent)) ||
+					declared_in(context.state.scopes.get(parent.body)))
+			) {
+				owned = parent.metadata.binding_groups;
+				break;
+			}
+
+			if (
+				parent.type === 'Component' ||
+				parent.type === 'SvelteComponent' ||
+				parent.type === 'SvelteSelf'
+			) {
+				const slot = Object.keys(parent.metadata.scopes).find((name) =>
+					declared_in(parent.metadata.scopes[name])
+				);
+
+				if (slot !== undefined) {
+					owned = (parent.metadata.binding_groups ??= {})[slot] ??= new Map();
+					break;
+				}
+			}
 		}
 
 		// The identifiers that make up the binding expression form they key for the binding group.
@@ -244,9 +287,10 @@ export function BindDirective(node, context) {
 		// (there's an edge case where `bind:group={a[i]}` will be in a different group than `bind:group={a[j]}` even when i == j,
 		//  but this is a limitation of the current static analysis we do; it also never worked in Svelte 4)
 		const bindings = expression_ids.map((id) => context.state.scope.get(id.name));
+		const binding_groups = owned ?? context.state.analysis.binding_groups;
 		let group_name;
 
-		outer: for (const [[key, b], group] of context.state.analysis.binding_groups) {
+		outer: for (const [[key, b], group] of binding_groups) {
 			if (b.length !== bindings.length || key !== keypath) continue;
 			for (let i = 0; i < bindings.length; i++) {
 				if (bindings[i] !== b[i]) continue outer;
@@ -256,7 +300,7 @@ export function BindDirective(node, context) {
 
 		if (!group_name) {
 			group_name = context.state.scope.root.unique('binding_group');
-			context.state.analysis.binding_groups.set([keypath, bindings], group_name);
+			binding_groups.set([keypath, bindings], group_name);
 		}
 
 		node.metadata = {
