@@ -37,9 +37,8 @@ declare module 'svelte' {
 			: {});
 
 	/**
-	 * This was the base class for Svelte components in Svelte 4. Svelte 5+ components
-	 * are completely different under the hood. For typing, use `Component` instead.
-	 * To instantiate components, use `mount` instead.
+	 * @deprecated This was the base class for Svelte components in Svelte 4. Use `Component` for typing
+	 * and `mount` or `hydrate` to instantiate components.
 	 * See [migration guide](https://svelte.dev/docs/svelte/v5-migration-guide#Components-are-no-longer-classes) for more info.
 	 */
 	export class SvelteComponent<
@@ -304,6 +303,7 @@ declare module 'svelte' {
 		cancelable?: boolean;
 	}
 
+	/** @deprecated Use callback props or `$host()` instead. */
 	export interface EventDispatcher<EventMap extends Record<string, any>> {
 		// Implementation notes:
 		// - undefined extends X instead of X extends undefined makes this work better with both strict and nonstrict mode
@@ -512,6 +512,15 @@ declare module 'svelte' {
 	 * @deprecated Use [`$effect`](https://svelte.dev/docs/svelte/$effect) instead
 	 * */
 	export function afterUpdate(fn: () => void): void;
+	/**
+	 * `onAnimationFrame` calls `fn` with the timestamp of each animation frame until the enclosing effect
+	 * re-runs or is destroyed. It must be called inside an effect (e.g. during component initialisation).
+	 *
+	 * The callback does not run during [server-side rendering](https://svelte.dev/docs/svelte/svelte-server#render)
+	 * or in environments without `requestAnimationFrame` and `cancelAnimationFrame`.
+	 *
+	 * */
+	export function onAnimationFrame(fn: (t: number) => void): void;
 	export function hydratable<T>(key: string, fn: () => T): T;
 	/**
 	 * Create a snippet programmatically
@@ -596,26 +605,18 @@ declare module 'svelte' {
 	 * */
 	export function mount<Props extends Record<string, any>, Exports extends Record<string, any>, Renderer = undefined>(component: ComponentType<SvelteComponent<Props>> | Component<Props, Exports, any>, options: MountOptions<Props, Renderer>): Exports;
 	/**
-	 * Hydrates a component on the given target and returns the exports and potentially the props (if compiled with `accessors: true`) of the component
+	 * Hydrates a component on the given target and returns the exports and potentially the props (if compiled with `accessors: true`) of the component.
+	 * Transitions will not play during hydration unless the `intro` option is set to `true`.
 	 *
 	 * */
-	export function hydrate<Props extends Record<string, any>, Exports extends Record<string, any>, Renderer = undefined>(component: ComponentType<SvelteComponent<Props>> | Component<Props, Exports, any>, options: {} extends Props ? {
-		target: Document | Element | ShadowRoot;
+	export function hydrate<Props extends Record<string, any>, Exports extends Record<string, any>, Renderer = undefined>(component: ComponentType<SvelteComponent<Props>> | Component<Props, Exports, any>, options: Pick<MountOptions, "target" | "events" | "context" | "transformError"> & {
+		intro?: boolean;
+		recover?: boolean;
+	} & ({} extends Props ? {
 		props?: Props;
-		events?: Record<string, (e: any) => any>;
-		context?: Map<any, any>;
-		intro?: boolean;
-		recover?: boolean;
-		transformError?: (error: unknown) => unknown;
 	} : {
-		target: Document | Element | ShadowRoot;
 		props: Props;
-		events?: Record<string, (e: any) => any>;
-		context?: Map<any, any>;
-		intro?: boolean;
-		recover?: boolean;
-		transformError?: (error: unknown) => unknown;
-	}): Exports;
+	})): Exports;
 	/**
 	 * Unmounts a component that was previously mounted using `mount` or `hydrate`.
 	 *
@@ -693,6 +694,8 @@ declare module 'svelte/action' {
 	 * 	};
 	 * }
 	 * ```
+	 *
+	 * @deprecated Use [attachments](https://svelte.dev/docs/svelte/@attach) instead. They can return a cleanup function directly.
 	 */
 	export interface ActionReturn<
 		Parameter = undefined,
@@ -722,6 +725,8 @@ declare module 'svelte/action' {
 	 *
 	 * You can return an object with methods `update` and `destroy` from the function and type which additional attributes and events it has.
 	 * See interface `ActionReturn` for more details.
+	 *
+	 * @deprecated Use `Attachment` from `svelte/attachments` instead. See [attachments](https://svelte.dev/docs/svelte/@attach).
 	 */
 	export interface Action<
 		Element = HTMLElement,
@@ -860,6 +865,8 @@ declare module 'svelte/attachments' {
 	 * 	};
 	 * }
 	 * ```
+	 *
+	 * @deprecated Use [attachments](https://svelte.dev/docs/svelte/@attach) instead. They can return a cleanup function directly.
 	 */
 	interface ActionReturn<
 		Parameter = undefined,
@@ -889,6 +896,8 @@ declare module 'svelte/attachments' {
 	 *
 	 * You can return an object with methods `update` and `destroy` from the function and type which additional attributes and events it has.
 	 * See interface `ActionReturn` for more details.
+	 *
+	 * @deprecated Use `Attachment` from `svelte/attachments` instead. See [attachments](https://svelte.dev/docs/svelte/@attach).
 	 */
 	interface Action<
 		Element = HTMLElement,
@@ -914,10 +923,21 @@ declare module 'svelte/compiler' {
 	import type { Location } from 'locate-character';
 	import type { default as ts } from 'esrap/languages/ts';
 	/**
-	 * `compile` converts your `.svelte` source code into a JavaScript module that exports a component
+	 * `compile` converts your `.svelte` source code into a JavaScript module that exports a component.
 	 *
-	 * @param source The component source code
-	 * @param options The compiler options
+	 * */
+	export function compile(source: string, options: CompileOptions & {
+		modernAst?: true;
+	}): CompileResult;
+	/**
+	 * @deprecated Use `modernAst: true` to get the modern AST instead of the legacy AST.
+	 * */
+	export function compile(source: string, options: CompileOptions & {
+		modernAst: false;
+	}): CompileResult;
+	/**
+	 * `compile` converts your `.svelte` source code into a JavaScript module that exports a component.
+	 *
 	 * */
 	export function compile(source: string, options: CompileOptions): CompileResult;
 	/**
@@ -927,29 +947,26 @@ declare module 'svelte/compiler' {
 	 * */
 	export function compileModule(source: string, options: ModuleCompileOptions): CompileResult;
 	/**
-	 * The parse function parses a component, returning only its abstract syntax tree.
-	 *
-	 * The `modern` option (`false` by default in Svelte 5) makes the parser return a modern AST instead of the legacy AST.
-	 * `modern` will become `true` by default in Svelte 6, and the option will be removed in Svelte 7.
+	 * Parses a component and returns its abstract syntax tree.
 	 *
 	 * */
-	export function parse(source: string, options: {
-		filename?: string;
+	export function parse(source: string, options: ParseOptions & {
 		modern: true;
-		loose?: boolean;
 	}): AST.Root;
 	/**
-	 * The parse function parses a component, returning only its abstract syntax tree.
+	 * @deprecated Use `modern: true` to get the modern AST instead of the legacy AST.
+	 * */
+	export function parse(source: string, options: ParseOptions & {
+		modern: false;
+	}): Record<string, any>;
+	/**
+	 * Parses a component and returns its abstract syntax tree.
 	 *
-	 * The `modern` option (`false` by default in Svelte 5) makes the parser return a modern AST instead of the legacy AST.
-	 * `modern` will become `true` by default in Svelte 6, and the option will be removed in Svelte 7.
+	 * Pass `modern: true` to get the modern AST instead of the deprecated legacy AST.
+	 * `modern` will default to `true` in Svelte 6 and the option will be removed in Svelte 7.
 	 *
 	 * */
-	export function parse(source: string, options?: {
-		filename?: string;
-		modern?: false;
-		loose?: boolean;
-	} | undefined): Record<string, any>;
+	export function parse(source: string, options?: ParseOptions | undefined): Record<string, any>;
 	/**
 	 * The parseCss function parses a CSS stylesheet, returning its abstract syntax tree.
 	 *
@@ -1079,6 +1096,23 @@ declare module 'svelte/compiler' {
 		hash: (input: string) => string;
 	}) => string;
 
+	export interface ParseOptions {
+		/** @deprecated This option is unused and will be removed in Svelte 6. */
+		filename?: string;
+		/**
+		 * Try to return an AST even if the input will not successfully compile.
+		 * @since 5.13.0
+		 */
+		loose?: boolean;
+		/**
+		 * If `true`, returns the modern version of the AST. The legacy AST (`false`) is deprecated.
+		 * Will become `true` by default in Svelte 6, and the option will be removed in Svelte 7.
+		 *
+		 * @default false
+		 */
+		modern?: boolean;
+	}
+
 	export interface CompileOptions extends ModuleCompileOptions {
 		/**
 		 * Sets the name of the resulting JavaScript class (though the compiler will rename it if it would otherwise conflict with other variables in scope).
@@ -1175,9 +1209,10 @@ declare module 'svelte/compiler' {
 		 */
 		compatibility?: {
 			/**
-			 * Applies a transformation so that the default export of Svelte files can still be instantiated the same way as in Svelte 4 —
-			 * as a class when compiling for the browser (as though using `createClassComponent(MyComponent, {...})` from `svelte/legacy`)
+			 * When set to `4`, applies a transformation so that the default export of Svelte files can still be instantiated the same way as in Svelte 4 —
+			 * as a class when compiling for the browser (as though using `createClassComponent({ component: MyComponent, ...options })` from `svelte/legacy`)
 			 * or as an object with a `.render(...)` method when compiling for the server
+			 * @deprecated Use `mount` or `hydrate` on the client and `render` on the server instead.
 			 * @default 5
 			 */
 			componentApi?: 4 | 5;
@@ -1208,7 +1243,7 @@ declare module 'svelte/compiler' {
 		 */
 		hmr?: boolean;
 		/**
-		 * If `true`, returns the modern version of the AST.
+		 * If `true`, returns the modern version of the AST. The legacy AST (`false`) is deprecated.
 		 * Will become `true` by default in Svelte 6, and the option will be removed in Svelte 7.
 		 *
 		 * @default false
@@ -2539,7 +2574,7 @@ declare module 'svelte/reactivity' {
 
 		getOrInsert(key: K, value: V): V;
 
-		getOrInsertComputed(key: K, callbackFn: (key: K) => V): V;
+		getOrInsertComputed(key: K, callback: (key: K) => V): V;
 
 		set(key: K, value: V): this;
 		#private;
@@ -3016,8 +3051,45 @@ declare module 'svelte/store' {
 		 */
 		update(this: void, updater: Updater<T>): void;
 	}
+	/**
+	 * Create a store from a function that returns state, and (to make a writable store), an
+	 * optional second function that sets state.
+	 *
+	 * ```ts
+	 * import { toStore } from 'svelte/store';
+	 *
+	 * let count = $state(0);
+	 *
+	 * const store = toStore(() => count, (v) => (count = v));
+	 * ```
+	 *
+	 * The store updates when state that `get` reads changes. If `get` returns a `$state` object
+	 * without reading its properties, such as `() => state`, then changing a property with
+	 * `state.nested = value` does not update the store, because `get` still returns the same object.
+	 * To update the store when a nested property changes, read that property in `get`, for example
+	 * with `toStore(() => $state.snapshot(state))`.
+	 *
+	 * */
 	export function toStore<V>(get: () => V, set: (v: V) => void): Writable<V>;
-
+	/**
+	 * Create a store from a function that returns state, and (to make a writable store), an
+	 * optional second function that sets state.
+	 *
+	 * ```ts
+	 * import { toStore } from 'svelte/store';
+	 *
+	 * let count = $state(0);
+	 *
+	 * const store = toStore(() => count, (v) => (count = v));
+	 * ```
+	 *
+	 * The store updates when state that `get` reads changes. If `get` returns a `$state` object
+	 * without reading its properties, such as `() => state`, then changing a property with
+	 * `state.nested = value` does not update the store, because `get` still returns the same object.
+	 * To update the store when a nested property changes, read that property in `get`, for example
+	 * with `toStore(() => $state.snapshot(state))`.
+	 *
+	 * */
 	export function toStore<V>(get: () => V): Readable<V>;
 
 	export function fromStore<V>(store: Writable<V>): {
@@ -3451,9 +3523,10 @@ declare module 'svelte/types/compiler/interfaces' {
 		 */
 		compatibility?: {
 			/**
-			 * Applies a transformation so that the default export of Svelte files can still be instantiated the same way as in Svelte 4 —
-			 * as a class when compiling for the browser (as though using `createClassComponent(MyComponent, {...})` from `svelte/legacy`)
+			 * When set to `4`, applies a transformation so that the default export of Svelte files can still be instantiated the same way as in Svelte 4 —
+			 * as a class when compiling for the browser (as though using `createClassComponent({ component: MyComponent, ...options })` from `svelte/legacy`)
 			 * or as an object with a `.render(...)` method when compiling for the server
+			 * @deprecated Use `mount` or `hydrate` on the client and `render` on the server instead.
 			 * @default 5
 			 */
 			componentApi?: 4 | 5;
@@ -3484,7 +3557,7 @@ declare module 'svelte/types/compiler/interfaces' {
 		 */
 		hmr?: boolean;
 		/**
-		 * If `true`, returns the modern version of the AST.
+		 * If `true`, returns the modern version of the AST. The legacy AST (`false`) is deprecated.
 		 * Will become `true` by default in Svelte 6, and the option will be removed in Svelte 7.
 		 *
 		 * @default false

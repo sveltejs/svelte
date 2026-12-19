@@ -117,7 +117,13 @@ export function select_option(select, value, mounting = false) {
 	for (option of select.options) {
 		var option_value = get_option_value(option);
 		if (is(option_value, value)) {
-			option.selected = true;
+			// In Firefox, arrow keys otherwise continue from the previous selection.
+			// Reassigning the same index would scroll it back into view.
+			if (select.size > 1 && !option.selected) {
+				select.selectedIndex = option.index;
+			} else {
+				option.selected = true;
+			}
 			return;
 		}
 	}

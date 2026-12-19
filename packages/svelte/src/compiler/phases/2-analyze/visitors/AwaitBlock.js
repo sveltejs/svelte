@@ -4,12 +4,19 @@ import { validate_block_not_empty, validate_opening_tag } from './shared/utils.j
 import * as e from '../../../errors.js';
 import * as w from '../../../warnings.js';
 import { mark_subtree_dynamic } from './shared/fragment.js';
+import { has_await_expression } from '../../../utils/ast.js';
 
 /**
  * @param {AST.AwaitBlock} node
  * @param {Context} context
  */
 export function AwaitBlock(node, context) {
+	for (const pattern of [node.value, node.error]) {
+		if (pattern && pattern.type !== 'Identifier' && has_await_expression(pattern)) {
+			e.block_invalid_await(pattern);
+		}
+	}
+
 	if (context.state.options.experimental.async) {
 		w.await_block_deprecated(node);
 	}
@@ -28,7 +35,7 @@ export function AwaitBlock(node, context) {
 				.match(/{(\s*):then\s+$/);
 
 			if (match && match[1] !== '') {
-				e.block_unexpected_character({ start: start - 10, end: start }, ':');
+				e.block_unexpected_character({ start: start - 10, end: start }, { character: ':' });
 			}
 		}
 
@@ -39,7 +46,7 @@ export function AwaitBlock(node, context) {
 				.match(/{(\s*):catch\s+$/);
 
 			if (match && match[1] !== '') {
-				e.block_unexpected_character({ start: start - 10, end: start }, ':');
+				e.block_unexpected_character({ start: start - 10, end: start }, { character: ':' });
 			}
 		}
 	}
