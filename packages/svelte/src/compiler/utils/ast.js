@@ -595,7 +595,7 @@ export function build_fallback(expression, fallback) {
 
 /**
  * @param {ESTree.AssignmentOperator} operator
- * @param {ESTree.Identifier | ESTree.MemberExpression} left
+ * @param {ESTree.Expression} left
  * @param {ESTree.Expression} right
  */
 export function build_assignment_value(operator, left, right) {

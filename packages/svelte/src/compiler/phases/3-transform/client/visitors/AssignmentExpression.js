@@ -1,4 +1,4 @@
-/** @import { AssignmentExpression, AssignmentOperator, Expression, Identifier, LogicalOperator, Pattern } from 'estree' */
+/** @import { AssignmentExpression, AssignmentOperator, Expression, Identifier, Pattern } from 'estree' */
 /** @import { AST } from '#compiler' */
 /** @import { ComponentClientTransformState, Context } from '../types.js' */
 import * as b from '#compiler/builders';
@@ -11,7 +11,11 @@ import {
 import { dev, locate_node } from '../../../../state.js';
 import { build_getter } from '../utils.js';
 import { should_proxy, get_rune } from '../../../scope.js';
-import { assign_state_field, visit_assignment_expression } from '../../shared/assignments.js';
+import {
+	assign_state_field,
+	visit_assignment_expression,
+	visit_private_assignment
+} from '../../shared/assignments.js';
 import { validate_mutation } from './shared/utils.js';
 import { get_name, get_state_field } from '../../../nodes.js';
 
@@ -78,29 +82,7 @@ function build_assignment(operator, left, right, context) {
 
 			// special case — assignment to private state field
 			if (left.property.type === 'PrivateIdentifier') {
-				const logical_operator = ['||=', '&&=', '??='].includes(operator)
-					? /** @type {LogicalOperator} */ (operator.slice(0, -1))
-					: null;
-				let value = /** @type {Expression} */ (
-					context.visit(
-						logical_operator === null ? build_assignment_value(operator, left, right) : right
-					)
-				);
-
-				const needs_proxy =
-					field.type === '$state' &&
-					is_non_coercive_operator(operator) &&
-					should_proxy(value, context.state.scope);
-
-				const assignment = b.call('$.set', left, value, needs_proxy && b.true);
-
-				return logical_operator === null
-					? assignment
-					: b.logical(
-							logical_operator,
-							/** @type {Expression} */ (context.visit(left)),
-							assignment
-						);
+				return visit_private_assignment(operator, left, right, context, field.type === '$state');
 			}
 		}
 	}
