@@ -1624,6 +1624,17 @@ function migrate_slot_usage(node, path, state) {
 			node.start,
 			`{#snippet ${snippet_name}(${props})}\n${state.indent.repeat(path.length - 2)}`
 		);
+		if (node.type === 'RegularElement' || node.type === 'SvelteElement') {
+			// `{@const}` can't be a child of an element, but a declaration tag can
+			for (const child of node.fragment.nodes) {
+				if (child.type !== 'ConstTag') continue;
+				const declarator = child.declaration.declarations[0];
+				const keyword = state.str.original.indexOf('@const', child.start);
+				state.str.update(keyword, keyword + '@const'.length, 'const');
+				state.str.prependLeft(/** @type {number} */ (declarator.init.start), '$derived(');
+				state.str.appendRight(/** @type {number} */ (declarator.init.end), ')');
+			}
+		}
 		state.str.indent(state.indent, {
 			exclude: [
 				[0, node.start],
