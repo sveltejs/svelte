@@ -558,21 +558,33 @@ const instance_script = {
 			return;
 		}
 
-		let count_removed = 0;
-		for (const specifier of node.specifiers) {
-			if (specifier.local.type !== 'Identifier') continue;
+		const specifiers = node.specifiers;
+		const removed = specifiers.map(
+			(specifier) =>
+				specifier.local.type === 'Identifier' &&
+				state.scope.get(specifier.local.name)?.kind === 'bindable_prop'
+		);
+		if (!removed.includes(false)) {
+			state.str.remove(/** @type {number} */ (node.start), /** @type {number} */ (node.end));
+			return;
+		}
 
-			const binding = state.scope.get(specifier.local.name);
-			if (binding?.kind === 'bindable_prop') {
+		// remove each prop together with the comma that separates it from the next specifier,
+		// and the props after the last kept specifier together with the comma before them
+		const last_kept = removed.lastIndexOf(false);
+		for (let i = 0; i < last_kept; i++) {
+			if (removed[i]) {
 				state.str.remove(
-					/** @type {number} */ (specifier.start),
-					/** @type {number} */ (specifier.end)
+					/** @type {number} */ (specifiers[i].start),
+					/** @type {number} */ (specifiers[i + 1].start)
 				);
-				count_removed++;
 			}
 		}
-		if (count_removed === node.specifiers.length) {
-			state.str.remove(/** @type {number} */ (node.start), /** @type {number} */ (node.end));
+		if (last_kept < specifiers.length - 1) {
+			state.str.remove(
+				/** @type {number} */ (specifiers[last_kept].end),
+				/** @type {number} */ (specifiers[specifiers.length - 1].end)
+			);
 		}
 	},
 	VariableDeclaration(node, { state, path, visit, next }) {
