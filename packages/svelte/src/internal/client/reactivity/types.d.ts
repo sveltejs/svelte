@@ -116,6 +116,8 @@ export interface DerivedRecord extends BatchRecord {
 }
 
 export interface Derived<V = unknown> extends Value<V>, Reaction {
+	/** The last `mark` that visited this derived */
+	mv: number;
 	/** The derived function */
 	fn: () => V;
 	/** Effects created inside this signal. Used to destroy those effects when the derived reruns or is cleaned up */
