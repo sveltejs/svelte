@@ -2,7 +2,7 @@
 /** @import { Binding } from '#compiler' */
 /** @import { ComponentContext } from '../types' */
 import { dev, is_ignored, locate_node } from '../../../../state.js';
-import { extract_paths } from '../../../../utils/ast.js';
+import { extract_paths, extract_paths_in_order } from '../../../../utils/ast.js';
 import * as b from '#compiler/builders';
 import * as assert from '../../../../utils/assert.js';
 import { get_rune, should_proxy } from '../../../scope.js';
@@ -151,24 +151,10 @@ export function VariableDeclaration(node, context) {
 					);
 				} else {
 					const tmp = b.id(context.state.scope.generate('tmp'));
-					const { inserts, paths } = extract_paths(declarator.id, tmp);
+					const paths = extract_paths_in_order(declarator.id, tmp, context.state.scope);
 
 					declarations.push(
 						b.declarator(tmp, /** @type {Expression} */ (context.visit(value))),
-						...inserts.map(({ id, value }) => {
-							id.name = context.state.scope.generate('$$array');
-							context.state.transform[id.name] = { read: get_value };
-
-							const expression = /** @type {Expression} */ (context.visit(b.thunk(value)));
-							let call = b.call('$.derived', expression);
-
-							if (dev) {
-								const label = `[$state ${declarator.id.type === 'ArrayPattern' ? 'iterable' : 'object'}]`;
-								call = b.call('$.tag', call, b.literal(label));
-							}
-
-							return b.declarator(id, call);
-						}),
 						...paths.map((path) => {
 							const value = /** @type {Expression} */ (context.visit(path.expression));
 							const binding = context.state.scope.get(/** @type {Identifier} */ (path.node).name);

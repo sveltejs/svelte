@@ -3,7 +3,7 @@
 /** @import { Context } from '../types.js' */
 /** @import { ComponentAnalysis } from '../../../types.js' */
 /** @import { Scope } from '../../../scope.js' */
-import { build_fallback, extract_paths } from '../../../../utils/ast.js';
+import { build_fallback, extract_paths, extract_paths_in_order } from '../../../../utils/ast.js';
 import * as b from '#compiler/builders';
 import { get_rune } from '../../../scope.js';
 import { async_arrow } from '../../shared/transform-async.js';
@@ -79,8 +79,10 @@ export function VariableDeclaration(node, context) {
 
 			if (rune === '$state' || rune === '$state.raw') {
 				const init = /** @type {CallExpression} */ (declarator.init);
-				const value = /** @type {Expression} */ (context.visit(init));
-				declarations.push(...create_state_declarators(declarator, context.state.scope, value));
+				// Extract paths before visiting so defaults are transformed in their original scope.
+				for (const d of create_state_declarators(declarator, context.state.scope, init)) {
+					declarations.push(/** @type {VariableDeclarator} */ (context.visit(d)));
+				}
 				continue;
 			}
 
@@ -226,16 +228,9 @@ function create_state_declarators(declarator, scope, value) {
 	}
 
 	const tmp = b.id(scope.generate('tmp'));
-	const { paths, inserts } = extract_paths(declarator.id, tmp);
+	const paths = extract_paths_in_order(declarator.id, tmp, scope);
 	return [
-		b.declarator(tmp, value), // TODO inject declarator for opts, so we can use it below
-		...inserts.map(({ id, value }) => {
-			id.name = scope.generate('$$array');
-			return b.declarator(id, value);
-		}),
-		...paths.map((path) => {
-			const value = path.expression;
-			return b.declarator(path.node, value);
-		})
+		b.declarator(tmp, value),
+		...paths.map((path) => b.declarator(path.node, path.expression))
 	];
 }
