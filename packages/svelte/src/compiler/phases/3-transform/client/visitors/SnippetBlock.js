@@ -14,8 +14,6 @@ export function SnippetBlock(node, context) {
 	// TODO hoist where possible
 	/** @type {(Identifier | AssignmentPattern)[]} */
 	const args = [b.id('$$anchor')];
-	/** @type {BlockStatement} */
-	let body;
 
 	/** @type {Statement[]} */
 	const declarations = [];
@@ -68,11 +66,27 @@ export function SnippetBlock(node, context) {
 		}
 	}
 	const block = /** @type {BlockStatement} */ (context.visit(node.body, child_state)).body;
-	body = b.block([
-		dev ? b.stmt(b.call('$.validate_snippet_args', b.spread(b.id('arguments')))) : b.empty,
-		...declarations,
-		...block
-	]);
+	let body = b.block([...declarations, ...block]);
+
+	if (node.metadata.parameters.has_blockers()) {
+		const anchor = b.id('$$anchor');
+		body = b.block([
+			b.stmt(
+				b.call(
+					'$.async',
+					anchor,
+					node.metadata.parameters.blockers(),
+					b.void0,
+					b.arrow([anchor], body)
+				)
+			),
+			b.stmt(b.call('$.next'))
+		]);
+	}
+
+	if (dev) {
+		body.body.unshift(b.stmt(b.call('$.validate_snippet_args', b.spread(b.id('arguments')))));
+	}
 
 	// in dev we use a FunctionExpression (not arrow function) so we can use `arguments`
 	let snippet = dev

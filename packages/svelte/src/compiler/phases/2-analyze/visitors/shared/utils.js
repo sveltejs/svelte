@@ -12,7 +12,26 @@ import {
 import * as w from '../../../../warnings.js';
 import * as b from '#compiler/builders';
 import { get_rune } from '../../../scope.js';
-import { get_state_field } from '../../../nodes.js';
+import { ExpressionMetadata, get_state_field } from '../../../nodes.js';
+
+/**
+ * Binding patterns are evaluated synchronously. Their references can block the
+ * render, but are not dependencies of the collection or promise expression.
+ * @param {Pattern} pattern
+ * @param {ExpressionMetadata} metadata
+ * @param {Context} context
+ */
+export function visit_block_pattern(pattern, metadata, context) {
+	// In legacy mode the collection's references also determine its reactive reads.
+	if (pattern.type === 'Identifier' || !context.state.analysis.runes) {
+		context.visit(pattern);
+		return;
+	}
+
+	const expression = new ExpressionMetadata();
+	context.visit(pattern, { ...context.state, expression });
+	for (const binding of expression.references) metadata.references.add(binding);
+}
 
 /**
  * @param {AssignmentExpression | UpdateExpression | ForOfStatement | AST.BindDirective} node
