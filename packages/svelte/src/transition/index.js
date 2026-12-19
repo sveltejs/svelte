@@ -175,14 +175,13 @@ export function scale(
 	const target_opacity = +style.opacity;
 	const transform = style.transform === 'none' ? '' : style.transform;
 	const sd = 1 - start;
-	const od = target_opacity * (1 - opacity);
 	return {
 		delay,
 		duration,
 		easing,
-		css: (_t, u) => `
+		css: (t, u) => `
 			transform: ${transform} scale(${1 - sd * u});
-			opacity: ${target_opacity - od * u}
+			opacity: ${target_opacity * t + opacity * u}
 		`
 	};
 }
