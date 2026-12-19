@@ -1,6 +1,7 @@
 /** @import { BlockStatement, Statement } from 'estree' */
 /** @import { AST } from '#compiler' */
 /** @import { ComponentContext } from '../types' */
+import { get_boundary_pending } from '../../../nodes.js';
 import * as b from '#compiler/builders';
 import {
 	block_close,
@@ -25,19 +26,9 @@ export function SvelteBoundary(node, context) {
 		node.attributes.find((node) => node.type === 'Attribute' && node.name === 'failed')
 	);
 
-	// Extract the `pending` snippet/attribute
-	const pending_attribute = /** @type {AST.Attribute} */ (
-		node.attributes.find((node) => node.type === 'Attribute' && node.name === 'pending')
-	);
-	const is_pending_attr_nullish =
-		pending_attribute &&
-		typeof pending_attribute.value === 'object' &&
-		!Array.isArray(pending_attribute.value) &&
-		!context.state.scope.evaluate(pending_attribute.value.expression).is_defined;
-	const pending_snippet = /** @type {AST.SnippetBlock | undefined} */ (
-		node.fragment.nodes.find(
-			(node) => node.type === 'SnippetBlock' && node.expression.name === 'pending'
-		)
+	const { pending_attribute, pending_snippet, dynamic } = get_boundary_pending(
+		node,
+		context.state.scope
 	);
 
 	const children_nodes = node.fragment.nodes.filter(
@@ -57,7 +48,7 @@ export function SvelteBoundary(node, context) {
 	let children_body;
 
 	if (pending_attribute || pending_snippet) {
-		if (pending_attribute && is_pending_attr_nullish && !pending_snippet) {
+		if (pending_attribute && dynamic) {
 			const { callee, pending_block } = build_pending_attribute_block(pending_attribute, context);
 
 			children_body = b.block([

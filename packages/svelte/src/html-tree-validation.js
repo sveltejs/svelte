@@ -1,24 +1,54 @@
+/** @typedef {(tag: string, index: number, ancestors: string[]) => boolean} ScopeReset */
+
+/** @param {string} tag */
+function resets_description_list(tag) {
+	return tag === 'dl' || tag.includes('-');
+}
+
+// https://html.spec.whatwg.org/multipage/parsing.html#has-an-element-in-button-scope
+const button_scope_boundaries = [
+	'applet',
+	'button',
+	'caption',
+	'html',
+	'marquee',
+	'object',
+	'table',
+	'td',
+	'template',
+	'th'
+];
+
 /**
  * Map of elements that have certain elements that are not allowed inside them, in the sense that they will auto-close the parent/ancestor element.
  * Theoretically one could take advantage of it but most of the time it will just result in confusing behavior and break when SSR'd.
  * There are more elements that are invalid inside other elements, but they're not auto-closed and so don't break SSR and are therefore not listed here.
- * @type {Record<string, { direct: string[]} | { descendant: string[]; reset_by?: string[] }>}
+ * @type {Record<string, { direct: string[]} | { descendant: string[]; reset_by?: ScopeReset }>}
  */
 const autoclosing_children = {
 	// based on http://developers.whatwg.org/syntax.html#syntax-tag-omission
 	li: { direct: ['li'] },
 	// https://developer.mozilla.org/en-US/docs/Web/HTML/Element/dt#technical_summary
-	dt: { descendant: ['dt', 'dd'], reset_by: ['dl'] },
-	dd: { descendant: ['dt', 'dd'], reset_by: ['dl'] },
+	dt: { descendant: ['dt', 'dd'], reset_by: resets_description_list },
+	dd: { descendant: ['dt', 'dd'], reset_by: resets_description_list },
+	// https://html.spec.whatwg.org/multipage/parsing.html#parsing-main-inbody
 	p: {
 		descendant: [
 			'address',
 			'article',
 			'aside',
 			'blockquote',
+			'center',
+			'dd',
+			'details',
+			'dialog',
+			'dir',
 			'div',
 			'dl',
+			'dt',
 			'fieldset',
+			'figcaption',
+			'figure',
 			'footer',
 			'form',
 			'h1',
@@ -30,16 +60,28 @@ const autoclosing_children = {
 			'header',
 			'hgroup',
 			'hr',
+			'li',
 			'main',
 			'menu',
 			'nav',
 			'ol',
 			'p',
 			'pre',
+			'search',
 			'section',
+			'summary',
 			'table',
 			'ul'
-		]
+		],
+		reset_by(tag, index, ancestors) {
+			if (['desc', 'foreignObject', 'title'].includes(tag)) {
+				return ancestors.includes('svg', index + 1);
+			}
+			if (['annotation-xml', 'mi', 'mn', 'mo', 'ms', 'mtext'].includes(tag)) {
+				return ancestors.includes('math', index + 1);
+			}
+			return button_scope_boundaries.includes(tag);
+		}
 	},
 	rt: { descendant: ['rt', 'rp'] },
 	rp: { descendant: ['rt', 'rp'] },
@@ -76,7 +118,7 @@ export function closing_tag_omitted(current, next) {
 /**
  * Map of elements that have certain elements that are not allowed inside them, in the sense that the browser will somehow repair the HTML.
  * There are more elements that are invalid inside other elements, but they're not repaired and so don't break SSR and are therefore not listed here.
- * @type {Record<string, { direct: string[]} | { descendant: string[]; reset_by?: string[]; only?: string[] } | { only: string[] }>}
+ * @type {Record<string, { direct: string[]} | { descendant: string[]; reset_by?: ScopeReset; only?: string[] } | { only: string[] }>}
  */
 const disallowed_children = {
 	...autoclosing_children,
@@ -148,19 +190,10 @@ export function is_tag_valid_with_ancestor(child_tag, ancestors, child_loc, ance
 	const disallowed = disallowed_children[ancestor_tag];
 	if (!disallowed) return null;
 
-	if ('reset_by' in disallowed && disallowed.reset_by) {
-		for (let i = ancestors.length - 2; i >= 0; i--) {
-			const ancestor = ancestors[i];
-			if (ancestor.includes('-')) return null; // custom elements can be anything
-
-			// A reset means that forbidden descendants are allowed again
-			if (disallowed.reset_by.includes(ancestors[i])) {
-				return null;
-			}
-		}
-	}
-
 	if ('descendant' in disallowed && disallowed.descendant.includes(child_tag)) {
+		// An intervening element can put the ancestor out of scope.
+		if (disallowed.reset_by && ancestors.some(disallowed.reset_by)) return null;
+
 		const child = child_loc ? `\`<${child_tag}>\` (${child_loc})` : `\`<${child_tag}>\``;
 		const ancestor = ancestor_loc
 			? `\`<${ancestor_tag}>\` (${ancestor_loc})`
