@@ -445,7 +445,7 @@ export class Boundary {
 	/**
 	 * Update the source that powers `$effect.pending()` inside this boundary.
 	 * Do not call from inside the class
-	 * @param {1 | -1} d
+	 * @param {number} d
 	 */
 	update_effect_pending(d) {
 		if (!async_mode_flag) return;
