@@ -644,35 +644,66 @@ function has_disabled_attribute(attribute_map) {
  * @returns {typeof ElementInteractivity[keyof typeof ElementInteractivity]}
  */
 function element_interactivity(tag_name, attribute_map) {
-	if (
-		interactive_element_role_schemas.some((schema) => match_schema(schema, tag_name, attribute_map))
-	) {
+	// only schemas with this tag name can match, so look them up instead of testing all of them
+	if (some_match(interactive_element_role_schemas_by_tag, tag_name, attribute_map)) {
 		return ElementInteractivity.Interactive;
 	}
 	if (
 		tag_name !== 'header' &&
-		non_interactive_element_role_schemas.some((schema) =>
-			match_schema(schema, tag_name, attribute_map)
-		)
+		some_match(non_interactive_element_role_schemas_by_tag, tag_name, attribute_map)
 	) {
 		return ElementInteractivity.NonInteractive;
 	}
-	if (
-		interactive_element_ax_object_schemas.some((schema) =>
-			match_schema(schema, tag_name, attribute_map)
-		)
-	) {
+	if (some_match(interactive_element_ax_object_schemas_by_tag, tag_name, attribute_map)) {
 		return ElementInteractivity.Interactive;
 	}
-	if (
-		non_interactive_element_ax_object_schemas.some((schema) =>
-			match_schema(schema, tag_name, attribute_map)
-		)
-	) {
+	if (some_match(non_interactive_element_ax_object_schemas_by_tag, tag_name, attribute_map)) {
 		return ElementInteractivity.NonInteractive;
 	}
 	return ElementInteractivity.Static;
 }
+
+/**
+ * @param {Map<string, ARIARoleRelationConcept[]>} schemas_by_tag
+ * @param {string} tag_name
+ * @param {Map<string, AST.Attribute>} attribute_map
+ */
+function some_match(schemas_by_tag, tag_name, attribute_map) {
+	const schemas = schemas_by_tag.get(tag_name);
+	if (schemas === undefined) return false;
+
+	for (const schema of schemas) {
+		if (match_schema(schema, tag_name, attribute_map)) return true;
+	}
+
+	return false;
+}
+
+/**
+ * @param {ARIARoleRelationConcept[]} schemas
+ * @returns {Map<string, ARIARoleRelationConcept[]>}
+ */
+function group_by_tag(schemas) {
+	/** @type {Map<string, ARIARoleRelationConcept[]>} */
+	const map = new Map();
+	for (const schema of schemas) {
+		const list = map.get(schema.name);
+		if (list) list.push(schema);
+		else map.set(schema.name, [schema]);
+	}
+	return map;
+}
+
+const interactive_element_role_schemas_by_tag = group_by_tag(interactive_element_role_schemas);
+const non_interactive_element_role_schemas_by_tag = group_by_tag(
+	non_interactive_element_role_schemas
+);
+const interactive_element_ax_object_schemas_by_tag = group_by_tag(
+	interactive_element_ax_object_schemas
+);
+const non_interactive_element_ax_object_schemas_by_tag = group_by_tag(
+	non_interactive_element_ax_object_schemas
+);
 
 /**
  * @param {ARIARoleDefinitionKey} role
