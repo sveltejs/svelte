@@ -1,11 +1,41 @@
 // @vitest-environment jsdom
 import '../helpers.js'; // for the matchMedia polyfill
-import { describe, it, assert } from 'vitest';
+import { describe, it, assert, vi } from 'vitest';
 import { get } from 'svelte/store';
 import { spring, tweened, Spring, Tween, type TweenOptions } from 'svelte/motion';
 import { raf } from '../animation-helpers.js';
 
 describe('motion', () => {
+	it('keeps animating after a task throws', ({ onTestFinished }) => {
+		raf.reset();
+		vi.useFakeTimers({ toFake: ['queueMicrotask'] });
+		onTestFinished(() => {
+			vi.useRealTimers();
+		});
+
+		const error = new Error('broken easing');
+		const broken = new Tween(0, {
+			easing: () => {
+				throw error;
+			}
+		});
+		const size = new Tween(0, { duration: 10 });
+
+		broken.target = 1;
+		size.target = 100;
+		assert.throws(() => {
+			raf.tick(16);
+			vi.runAllTicks();
+		}, error);
+		assert.equal(size.current, 100);
+
+		// Unlike requestAnimationFrame, the test helper retains callbacks between frames.
+		raf.ticks.clear();
+		size.target = 0;
+		raf.tick(32);
+		assert.equal(size.current, 0);
+	});
+
 	describe('spring', () => {
 		it('handles initially undefined values', () => {
 			const size = spring();
