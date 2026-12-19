@@ -128,6 +128,7 @@ export {
 	derived_safe_equal
 } from './reactivity/deriveds.js';
 export {
+	effect_allowed,
 	effect_tracking,
 	effect_root,
 	legacy_pre_effect,
