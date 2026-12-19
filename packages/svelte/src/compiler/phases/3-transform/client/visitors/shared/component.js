@@ -429,11 +429,18 @@ export function build_component(node, component_name, loc, context) {
 		push_prop(b.init('$$slots', b.object(serialized_slots)));
 	}
 
-	if (
-		!context.state.analysis.runes &&
-		node.attributes.some((attribute) => attribute.type === 'BindDirective')
-	) {
-		push_prop(b.init('$$legacy', b.true));
+	if (node.attributes.some((attribute) => attribute.type === 'BindDirective')) {
+		if (!context.state.analysis.runes) {
+			push_prop(b.init('$$legacy', b.true));
+		} else if (
+			context.state.analysis.needs_props ||
+			context.state.analysis.uses_props ||
+			context.state.analysis.uses_rest_props
+		) {
+			// propagate the marker so that bindings that ultimately belong to a
+			// legacy component still notify it when a descendant mutates the value
+			push_prop(b.init('$$legacy', b.member(b.id('$$props'), b.id('$$legacy'))));
+		}
 	}
 
 	const props_expression =
