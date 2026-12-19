@@ -60,6 +60,8 @@ export const EFFECT_POST_COMMIT = 1 << 20;
 // Flags used for async
 export const REACTION_IS_UPDATING = 1 << 21;
 export const ASYNC = 1 << 22;
+/** Other batches' results must wait for an initialization script's first value. */
+export const ASYNC_BUFFERED = 1 << 18;
 
 export const ERROR_VALUE = 1 << 23;
 
