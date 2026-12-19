@@ -428,12 +428,12 @@ export function merge_with_preprocessor_map(result, options, source_name) {
  * @param {string} from
  * @param {string} to
  */
-function get_relative_path(from, to) {
+export function get_relative_path(from, to) {
 	// Don't use node's utils here to ensure the compiler is usable in a browser environment
 	const from_parts = from.split(/[/\\]/);
 	const to_parts = to.split(/[/\\]/);
 	from_parts.pop(); // get dirname
-	while (from_parts[0] === to_parts[0]) {
+	while (from_parts.length > 0 && from_parts[0] === to_parts[0]) {
 		from_parts.shift();
 		to_parts.shift();
 	}
