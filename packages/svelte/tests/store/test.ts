@@ -110,6 +110,22 @@ describe('writable', () => {
 		unsubscribe();
 		assert.doesNotThrow(() => unsubscribe());
 	});
+
+	it('continues notifying stores after a subscriber throws', () => {
+		const broken = writable(0);
+		const healthy = writable(0);
+		const values: number[] = [];
+		const error = new Error('subscriber failed');
+
+		broken.subscribe((value) => {
+			if (value === 1) throw error;
+		});
+		healthy.subscribe((value) => values.push(value));
+
+		assert.throws(() => broken.set(1), error);
+		healthy.set(1);
+		assert.deepEqual(values, [0, 1]);
+	});
 });
 
 describe('readable', () => {
