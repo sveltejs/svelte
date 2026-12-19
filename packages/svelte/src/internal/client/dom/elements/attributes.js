@@ -48,10 +48,13 @@ export const STYLE = Symbol('style');
 
 const IS_CUSTOM_ELEMENT = Symbol('is custom element');
 const IS_HTML = Symbol('is html');
+export const VALUE_CHANGED = Symbol('value changed');
+export const CHECKED_CHANGED = Symbol('checked changed');
 
 const LINK_TAG = IS_XHTML ? 'link' : 'LINK';
 const INPUT_TAG = IS_XHTML ? 'input' : 'INPUT';
 const OPTION_TAG = IS_XHTML ? 'option' : 'OPTION';
+const TEXTAREA_TAG = IS_XHTML ? 'textarea' : 'TEXTAREA';
 const SELECT_TAG = IS_XHTML ? 'select' : 'SELECT';
 
 /**
@@ -306,6 +309,7 @@ export function set_custom_element_data(node, prop, value) {
  * @param {string} [css_hash]
  * @param {boolean} [should_remove_defaults]
  * @param {boolean} [skip_warning]
+ * @param {boolean} [was_hydrating]
  * @returns {Record<string, any>}
  */
 function set_attributes(
@@ -314,7 +318,8 @@ function set_attributes(
 	next,
 	css_hash,
 	should_remove_defaults = false,
-	skip_warning = false
+	skip_warning = false,
+	was_hydrating = false
 ) {
 	if (hydrating && should_remove_defaults && node_name(element) === INPUT_TAG) {
 		if (!('defaultValue' in next || 'defaultChecked' in next)) {
@@ -323,6 +328,18 @@ function set_attributes(
 	}
 
 	var attributes = get_attributes(element);
+
+	var is_textarea = node_name(element) === TEXTAREA_TAG;
+	var is_control = attributes[IS_HTML] && (is_textarea || node_name(element) === INPUT_TAG);
+	var hydrating_control = was_hydrating && prev === undefined && is_control;
+	var has_value = false;
+	var has_default_value = false;
+	if (hydrating_control) {
+		// A subsequent binding must distinguish user edits from our own property writes.
+		var control = /** @type {HTMLInputElement} */ (element);
+		attributes[VALUE_CHANGED] = control.value !== control.defaultValue;
+		attributes[CHECKED_CHANGED] = control.checked !== control.defaultChecked;
+	}
 
 	var is_custom_element = attributes[IS_CUSTOM_ELEMENT];
 	var preserve_attribute_case = !attributes[IS_HTML];
@@ -428,6 +445,27 @@ function set_attributes(
 
 			current[key] = value;
 
+			var name = preserve_attribute_case ? key : normalize_attribute(key);
+
+			if (hydrating_control && is_textarea) {
+				// Like SSR, treat differently cased string values as attributes.
+				if (name === 'defaultValue' && value !== undefined) has_default_value = true;
+				if (name === 'value' && value != null && (key === 'value' || typeof value !== 'string')) {
+					has_value = true;
+				}
+			}
+
+			if (is_control && (name === 'value' || name === 'checked')) {
+				// An absent override must not clear an edit, even when the default
+				// reflects to an attribute and an unrelated prop changes later.
+				if (
+					(value == null && prev_value == null) ||
+					(hydrating_control && attributes[name === 'value' ? VALUE_CHANGED : CHECKED_CHANGED])
+				) {
+					continue;
+				}
+			}
+
 			var prefix = key[0] + key[1]; // this is faster than key.slice(0, 2)
 			if (prefix === '$$') continue;
 
@@ -508,11 +546,6 @@ function set_attributes(
 			} else if (key === 'selected' && is_option_element) {
 				set_selected(/** @type {HTMLOptionElement} */ (element), value);
 			} else {
-				var name = key;
-				if (!preserve_attribute_case) {
-					name = normalize_attribute(name);
-				}
-
 				var is_default = name === 'defaultValue' || name === 'defaultChecked';
 
 				// A select's default value is represented by selected options, not a property.
@@ -567,6 +600,16 @@ function set_attributes(
 			}
 		}
 
+		if (
+			hydrating_control &&
+			is_textarea &&
+			(has_value || should_remove_defaults) &&
+			!has_default_value
+		) {
+			// Only clear temporary server text once the (possibly async) value has been applied.
+			set_element_default_value(element, '');
+		}
+
 		if (is_select_element && current_renderer == null) {
 			// The template includes `multiple` even when the spread omits it.
 			set_multiple(/** @type {HTMLSelectElement} */ (element), multiple);
@@ -600,6 +643,7 @@ export function attribute_effect(
 	should_remove_defaults = false,
 	skip_warning = false
 ) {
+	var was_hydrating = hydrating;
 	flatten(blockers, sync, async, (values) => {
 		/** @type {Record<string | symbol, any> | undefined} */
 		var prev = undefined;
@@ -619,7 +663,8 @@ export function attribute_effect(
 				next,
 				css_hash,
 				should_remove_defaults,
-				skip_warning
+				skip_warning,
+				was_hydrating
 			);
 
 			if (inited && is_select) {

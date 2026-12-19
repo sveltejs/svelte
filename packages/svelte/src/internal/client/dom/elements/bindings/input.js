@@ -1,5 +1,7 @@
 /** @import { Batch } from '../../../reactivity/batch.js' */
 import { DEV } from 'esm-env';
+import { ATTRIBUTES_CACHE } from '#client/constants';
+import { VALUE_CHANGED, CHECKED_CHANGED } from '../attributes.js';
 import { render_effect, teardown } from '../../../reactivity/effects.js';
 import { is_selected, listen_to_event_and_reset_event } from './shared.js';
 import * as e from '../../../errors.js';
@@ -65,7 +67,9 @@ export function bind_value(input, get, set = get) {
 	if (
 		// If we are hydrating and the value has since changed,
 		// then use the updated value from the input instead.
-		(hydrating && input.defaultValue !== input.value) ||
+		(hydrating &&
+			(/** @type {any} */ (input)[ATTRIBUTES_CACHE]?.[VALUE_CHANGED] ??
+				input.defaultValue !== input.value)) ||
 		// If defaultValue is set, then value == defaultValue
 		// TODO Svelte 6: remove input.value check and set to empty string?
 		(untrack(get) == null && input.value)
@@ -230,7 +234,9 @@ export function bind_checked(input, get, set = get) {
 	if (
 		// If we are hydrating and the value has since changed,
 		// then use the update value from the input instead.
-		(hydrating && input.defaultChecked !== input.checked) ||
+		(hydrating &&
+			(/** @type {any} */ (input)[ATTRIBUTES_CACHE]?.[CHECKED_CHANGED] ??
+				input.defaultChecked !== input.checked)) ||
 		// If defaultChecked is set, then checked == defaultChecked
 		untrack(get) == null
 	) {
