@@ -51,9 +51,10 @@ export function ClassBody(node, context) {
 	 * @param {PropertyDefinition | AssignmentExpression} node
 	 * @param {Expression | PrivateIdentifier} key
 	 * @param {Expression | null | undefined} value
+	 * @param {import('../../scope.js').Scope} [scope]
 	 */
-	function handle(node, key, value) {
-		const rune = get_rune(value, context.state.scope);
+	function handle(node, key, value, scope = context.state.scope) {
+		const rune = get_rune(value, scope);
 		if (!rune || !is_state_creation_rune(rune)) return;
 
 		const call = /** @type {CallExpression} */ (value);
@@ -122,9 +123,11 @@ export function ClassBody(node, context) {
 	}
 
 	if (constructor) {
+		const scope = context.state.scopes.get(constructor.value);
 		for (const statement of constructor.value.body.body) {
 			if (statement.type !== 'ExpressionStatement') continue;
 			if (statement.expression.type !== 'AssignmentExpression') continue;
+			if (statement.expression.operator !== '=') continue;
 
 			const { left, right } = statement.expression;
 
@@ -132,7 +135,7 @@ export function ClassBody(node, context) {
 			if (left.object.type !== 'ThisExpression') continue;
 			if (left.computed && left.property.type !== 'Literal') continue;
 
-			handle(statement.expression, left.property, right);
+			handle(statement.expression, left.property, right, scope);
 		}
 	}
 
