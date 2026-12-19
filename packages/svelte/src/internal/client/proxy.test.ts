@@ -136,6 +136,30 @@ test('handles array length mutation', () => {
 	assert.deepEqual(state[0], undefined);
 });
 
+test('orders keys like a plain object', () => {
+	const symbol = Symbol();
+	const original: Record<string | symbol, number> = { 10: 0, b: 0, [symbol]: 0 };
+	const state = proxy({ ...original });
+
+	for (const object of [original, state]) {
+		object[2] = 0;
+		object.a = 0;
+		object[1] = 0;
+	}
+
+	assert.deepEqual(Object.keys(original), ['1', '2', '10', 'b', 'a']);
+	assert.deepEqual(Object.keys(state), Object.keys(original));
+	assert.deepEqual(Reflect.ownKeys(state), Reflect.ownKeys(original));
+	assert.equal(JSON.stringify(state), JSON.stringify(original));
+
+	const array: number[] & { extra?: number } = proxy([0]);
+
+	array.extra = 0;
+	array.push(0);
+
+	assert.deepEqual(Reflect.ownKeys(array), ['0', '1', 'length', 'extra']);
+});
+
 test('deleting or truncating an accessor does not invoke its getter', () => {
 	const getter = { get: () => assert.fail('read'), configurable: true, enumerable: true };
 
