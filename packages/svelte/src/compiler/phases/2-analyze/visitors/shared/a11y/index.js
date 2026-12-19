@@ -1,6 +1,6 @@
 /** @import { AST } from '#compiler' */
 /** @import { Context } from '../../../types.js' */
-/** @import { ARIARoleDefinitionKey, ARIARoleRelationConcept, ARIAProperty, ARIAPropertyDefinition, ARIARoleDefinition } from 'aria-query' */
+/** @import { ARIARoleDefinitionKey, ARIARoleRelationConcept, ARIAProperty, ARIAPropertyDefinition } from 'aria-query' */
 import {
 	a11y_distracting_elements,
 	a11y_implicit_semantics,
@@ -106,6 +106,9 @@ export function check_element(node, context) {
 	const is_non_interactive = interactivity === ElementInteractivity.NonInteractive;
 	const is_static = interactivity === ElementInteractivity.Static;
 
+	/** @type {AST.Attribute | undefined} */
+	let role;
+
 	for (const attribute of node.attributes) {
 		if (attribute.type !== 'Attribute') continue;
 
@@ -153,6 +156,7 @@ export function check_element(node, context) {
 		switch (name) {
 			// aria-role
 			case 'role': {
+				role = attribute;
 				if (invisible_elements.includes(node.name)) {
 					// aria-unsupported-elements
 					w.a11y_misplaced_role(attribute, { name: node.name });
@@ -295,7 +299,6 @@ export function check_element(node, context) {
 		}
 	}
 
-	const role = attribute_map.get('role');
 	const role_static_value = /** @type {ARIARoleDefinitionKey} */ (
 		get_effective_role(get_static_text_value(role))
 	);
@@ -319,8 +322,9 @@ export function check_element(node, context) {
 		}
 	}
 
+	// Don't infer an implicit role when a spread could supply one.
 	const role_value = /** @type {ARIARoleDefinitionKey} */ (
-		role ? role_static_value : get_implicit_role(node.name, attribute_map)
+		role || has_spread ? role_static_value : get_implicit_role(node.name, attribute_map)
 	);
 
 	// no-noninteractive-tabindex
@@ -333,13 +337,14 @@ export function check_element(node, context) {
 	}
 
 	// role-supports-aria-props
-	if (typeof role_value === 'string' && roles_map.has(role_value)) {
-		const { props } = /** @type {ARIARoleDefinition} */ (roles_map.get(role_value));
-		const invalid_aria_props = aria.keys().filter((attribute) => !(attribute in props));
-		const is_implicit = role_value && role === undefined;
+	const definition = typeof role_value === 'string' && roles_map.get(role_value);
+	if (definition) {
+		// `@types/aria-query` incorrectly types prohibitedProps as a map rather than an array.
+		const prohibited = /** @type {ARIAProperty[]} */ (definition.prohibitedProps);
 		for (const attr of attributes) {
-			if (invalid_aria_props.includes(/** @type {ARIAProperty} */ (attr.name))) {
-				if (is_implicit) {
+			const name = /** @type {ARIAProperty} */ (attr.name.toLowerCase());
+			if (aria.has(name) && (!(name in definition.props) || prohibited.includes(name))) {
+				if (role === undefined) {
 					w.a11y_role_supports_aria_props_implicit(attr, {
 						attribute: attr.name,
 						role: role_value,
