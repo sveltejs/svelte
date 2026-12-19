@@ -95,7 +95,6 @@ export function is_selected(values, value) {
  * @param {Node | Window} element
  */
 export function is_focused(element) {
-	if (element === window) return false;
 	var is_connected = /** @type {PropertyDescriptor} */ (
 		get_descriptor(Node.prototype, 'isConnected')
 	).get;
