@@ -57,6 +57,7 @@ import {
 	speculating,
 	push_teardown_context,
 	teardown_context,
+	unpruned,
 	view_batch,
 	view_cache
 } from './reactivity/batch.js';
@@ -1001,24 +1002,33 @@ function update_record(reaction, flags, length, value, error) {
 
 	if (dv.length !== length) dv.length = length;
 
-	// The edges — `reaction.edges`, and `reaction` in the `reactions` of each of them — must cover what every
-	// live run of the reaction read (its global run, and the records batches hold of it), so that a change to
-	// any of those values reaches it. A batch-local run only adds edges; a global run replaces the previous
-	// global dependencies, retaining those that batches still need. Their order is independent of the run's reads
-	var keep = should_record || has_batch_record(reaction);
 	var tracking = effect_tracking() && (reaction.f & CONNECTED) !== 0;
 	var edges = reaction.edges;
 
-	if (should_record && edges !== null) {
+	// A block, async effect or imperative read can see new dependencies before the
+	// DOM does. Only a global run during commit can immediately replace its edges.
+	var defer = should_record;
+	if (
+		async_mode_flag &&
+		tracking &&
+		(flags & DERIVED) !== 0 &&
+		first_batch !== null &&
+		edges !== null
+	) {
+		defer ||= current_batch !== null || view_batch === null;
+		if (defer && (read !== deps || edges !== deps)) unpruned.add(/** @type {Derived} */ (reaction));
+	}
+
+	var keep = defer || has_batch_record(reaction);
+	if (defer && edges !== null) {
 		if (new_deps !== null) {
-			// the edges may be a run's `deps` as well, see `update_dependencies`
-			reaction.edges = edges = edges.slice();
-			for (dep of new_deps) {
-				if (!includes.call(edges, dep)) {
-					edges.push(dep);
-					if (tracking) (dep.reactions ??= []).push(reaction);
-				}
+			// Keep the new reads first, followed by old edges we didn't read again.
+			const next = /** @type {Value[]} */ (read).slice();
+			for (dep of edges) {
+				if (dep.rv < read_start) next.push(dep);
 			}
+			if (tracking) for (dep of new_deps) add_reaction(dep, reaction, edges);
+			reaction.edges = next.length === length ? read : next;
 		}
 	} else if (!keep && edges === deps) {
 		// The edges are exactly what the previous global run read (if anything), so — as on `main` —
@@ -1213,36 +1223,60 @@ function has_batch_record(reaction) {
 }
 
 /**
- * Remove the edges of an effect that only runs no batch holds anymore needed (because the batch committed and
- * its record was promoted, or because it was dropped), once no batch holds a record of it, so that its edges are
- * what its global run read again. `update_record` only prunes edges in global runs,
- * which block and async effects hardly ever have: they run in batches.
- * (Not for deriveds: their edges also notify the reactions that read the value of a record that was dropped. They
- * are pruned by their next global run)
- * @param {Reaction} effect
+ * Keep the global run, the displayed run and any runs still held by other batches.
+ * @param {Reaction} reaction
+ * @param {Value[] | null} [committed]
  */
-export function prune_edges(effect) {
-	var edges = effect.edges;
-	var deps = effect.deps;
+export function prune_edges(reaction, committed = reaction.deps) {
+	var { edges, deps } = reaction;
+	if (edges === deps || edges === null) return;
 
-	if (edges === deps || has_batch_record(effect)) return;
+	var needed = committed === deps ? null : new Set([...(deps ?? []), ...(committed ?? [])]);
+	for (let batch = first_batch; batch !== null; batch = batch.next) {
+		const record = batch.records?.get(reaction);
+		if (!record) continue;
+		if ((reaction.f & DERIVED) === 0) return;
 
-	// (the edges are a superset of `deps`, so nothing needs to be connected)
-	for (var dep of /** @type {Value[]} */ (edges)) {
-		if (deps === null || !includes.call(deps, dep)) remove_reaction(effect, dep);
+		// Drop cached runs invalidated by a committed write or a derived it changed.
+		const stale =
+			!batch.is_fork &&
+			!record.ac &&
+			record.deps?.some((dep, i) => {
+				const value = view_batch?.current.get(dep) ?? view_cache?.get(/** @type {Derived} */ (dep));
+				return value && value.wv !== record.dv[i] && !batch.current.has(dep);
+			});
+		if (stale) {
+			batch.records?.delete(reaction);
+		} else if (record.deps !== deps && record.deps !== null) {
+			needed ??= new Set(deps);
+			for (const dep of record.deps) needed.add(dep);
+		}
 	}
 
-	effect.edges = deps;
+	// Usually `deps` is a prefix of `edges`, so there's no need to build a set.
+	var length = deps?.length ?? 0;
+	for (var i = 0; i < edges.length; i++) {
+		var dep = edges[i];
+		if (dep === deps?.[i]) continue;
+		if (i < length) needed ??= new Set(deps);
+		if (!needed?.has(dep)) remove_reaction(reaction, dep);
+	}
+	reaction.edges = needed && needed.size > length ? Array.from(needed) : deps;
 }
 
 /**
  * Connect a reaction outside its normal dependency update, without duplicating subscriptions
  * @param {Value} signal
  * @param {Reaction} reaction
+ * @param {Value[]} [edges] Previously connected edges, so we can search the shorter list
  */
-function add_reaction(signal, reaction) {
+function add_reaction(signal, reaction, edges) {
 	var reactions = (signal.reactions ??= []);
-	if (!includes.call(reactions, reaction)) reactions.push(reaction);
+	var connected =
+		edges && edges.length < reactions.length
+			? includes.call(edges, signal)
+			: includes.call(reactions, reaction);
+	if (!connected) reactions.push(reaction);
 }
 
 /**
@@ -1254,9 +1288,9 @@ function add_reaction(signal, reaction) {
 function remove_reaction(signal, dependency) {
 	let reactions = dependency.reactions;
 	if (reactions !== null) {
-		var index = index_of.call(reactions, signal);
+		var new_length = reactions.length - 1;
+		var index = reactions[new_length] === signal ? new_length : index_of.call(reactions, signal);
 		if (index !== -1) {
-			var new_length = reactions.length - 1;
 			if (new_length === 0) {
 				reactions = dependency.reactions = null;
 			} else {
@@ -1281,6 +1315,7 @@ function remove_reaction(signal, dependency) {
 
 		if ((derived.f & CONNECTED) !== 0) {
 			derived.f ^= CONNECTED;
+			if (async_mode_flag && unpruned.size) unpruned.delete(derived);
 
 			// `mark` no longer reaches the derived, so nothing would remove its view from the cache when it becomes stale
 			view_cache?.delete(derived);

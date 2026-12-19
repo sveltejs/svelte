@@ -25,7 +25,7 @@ import type { Derived, Effect, Source, Value } from '../../src/internal/client/t
 import { proxy } from '../../src/internal/client/proxy';
 import { derived, user_derived } from '../../src/internal/client/reactivity/deriveds';
 import { capture, unset_context } from '../../src/internal/client/reactivity/async';
-import { Batch, eager, source_stacks } from '../../src/internal/client/reactivity/batch';
+import { Batch, eager, source_stacks, unpruned } from '../../src/internal/client/reactivity/batch';
 import { snapshot } from '../../src/internal/shared/clone.js';
 import { SvelteSet } from '../../src/reactivity/set';
 import { CONNECTED, DESTROYED, DIRTY, MAYBE_DIRTY } from '../../src/internal/client/constants';
@@ -2955,6 +2955,62 @@ describe('signals', () => {
 			});
 		}
 	}
+
+	it('releases deferred edges on commit or disconnection through a cached derived', () => {
+		enable_async_mode_flag();
+		push({}, true);
+		const index = state(0);
+		const items = [state(10), state(20)];
+		const selected = derived(() => $.get(items[$.get(index)]));
+		const outer = derived(() => $.get(selected));
+		const destroy = effect_root(() => {
+			render_effect(() => {
+				$.get(outer);
+			});
+		});
+		pop();
+
+		try {
+			flushSync();
+			set(index, 1);
+			assert.equal($.get(outer), 20);
+			assert.include(items[0].reactions ?? [], selected);
+
+			// The effect can reuse `outer` without reading `selected` again.
+			flushSync();
+			assert.isNull(items[0].reactions);
+			assert.isFalse(unpruned.has(selected));
+
+			set(index, 0);
+			assert.equal($.get(outer), 10);
+			assert.isTrue(unpruned.has(selected));
+			destroy();
+			assert.isFalse(unpruned.has(selected));
+		} finally {
+			flushSync();
+			disable_async_mode_flag();
+		}
+	});
+
+	it('does not retain disconnected deriveds read in a discarded fork', () => {
+		enable_async_mode_flag();
+		const index = state(0);
+		const items = [state(10), state(20)];
+		const selected = derived(() => $.get(items[$.get(index)]));
+
+		try {
+			assert.equal($.get(selected), 10);
+			const pending = fork(() => {
+				set(index, 1);
+				assert.equal($.get(selected), 20);
+			});
+			pending.discard();
+			assert.isFalse(unpruned.has(selected));
+			assert.equal($.get(selected), 10);
+		} finally {
+			disable_async_mode_flag();
+		}
+	});
 
 	it('retains derived edges needed by forks while pruning obsolete global reads', () => {
 		enable_async_mode_flag();
