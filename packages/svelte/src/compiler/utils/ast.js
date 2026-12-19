@@ -225,7 +225,6 @@ export function extract_identifiers_from_destructuring(node, nodes = []) {
  * the path of `baz` is `foo.bar`
  * @typedef {Object} DestructuredAssignment
  * @property {ESTree.Identifier | ESTree.MemberExpression} node The node the destructuring path end in. Can be a member expression only for assignment expressions
- * @property {boolean} [is_intermediate] Temporary needed before processing the nested pattern
  * @property {boolean} is_rest `true` if this is a `...rest` destructuring
  * @property {boolean} has_default_value `true` if this has a fallback value like `const { foo = 'bar } = ..`
  * @property {ESTree.Expression} expression The value of the current path
@@ -253,51 +252,29 @@ export function extract_paths(param, initial) {
 	/** @type {DestructuredAssignment[]} */
 	const paths = [];
 
-	_extract_paths(
-		paths,
-		(kind, value) => {
-			// These inserts are hoisted ahead of all the bindings, so don't move
-			// object defaults that may reference an earlier binding here.
-			if (kind === 'object') return value;
-			const id = b.id('#');
-			inserts.push({ id, value });
-			return id;
-		},
-		param,
-		initial,
-		initial,
-		false
-	);
+	_extract_paths(paths, (id, value) => inserts.push({ id, value }), param, initial, initial, false);
 
 	return { inserts, paths };
 }
 
 /**
- * Emit intermediate values in binding order so defaults can reference previous
- * bindings and await in the enclosing scope.
+ * State declarations run once. Emit array conversions in binding order so defaults
+ * can reference previous bindings and await in the enclosing scope.
  * @param {ESTree.Node} param
  * @param {ESTree.Expression} initial
  * @param {Scope} scope
  */
-export function extract_paths_in_order(param, initial, scope) {
+export function extract_state_paths(param, initial, scope) {
 	/** @type {DestructuredAssignment[]} */
 	const paths = [];
 
 	/**
-	 * @param {'array' | 'object'} kind
+	 * @param {ESTree.Identifier} id
 	 * @param {ESTree.Expression} value
 	 */
-	function insert(kind, value) {
-		const id = b.id(scope.generate('$$' + kind));
-		paths.push({
-			node: id,
-			is_intermediate: true,
-			is_rest: false,
-			has_default_value: false,
-			expression: value,
-			update_expression: value
-		});
-		return id;
+	function insert(id, value) {
+		id.name = scope.generate('$$array');
+		_extract_paths(paths, insert, id, value, value, false);
 	}
 
 	return _extract_paths(paths, insert, param, initial, initial, false);
@@ -305,7 +282,7 @@ export function extract_paths_in_order(param, initial, scope) {
 
 /**
  * @param {DestructuredAssignment[]} paths
- * @param {(kind: 'array' | 'object', value: ESTree.Expression) => ESTree.Expression} insert
+ * @param {(id: ESTree.Identifier, value: ESTree.Expression) => void} insert
  * @param {ESTree.Node} param
  * @param {ESTree.Expression} expression
  * @param {ESTree.Expression} update_expression
@@ -385,13 +362,16 @@ function _extract_paths(paths, insert, param, expression, update_expression, has
 
 		case 'ArrayPattern': {
 			// we create an intermediate declaration to convert iterables to arrays if necessary.
+			// the consumer is responsible for setting the name of the identifier
+			const id = b.id('#');
+
 			const value = b.call(
 				'$.to_array',
 				expression,
 				param.elements.at(-1)?.type === 'RestElement' ? undefined : b.literal(param.elements.length)
 			);
 
-			const id = insert('array', value);
+			insert(id, value);
 
 			for (let i = 0; i < param.elements.length; i += 1) {
 				const element = param.elements[i];
@@ -446,10 +426,6 @@ function _extract_paths(paths, insert, param, expression, update_expression, has
 					expression: fallback_expression,
 					update_expression
 				});
-			} else if (param.left.type === 'ObjectPattern') {
-				// All properties must share a single evaluation of the fallback.
-				const value = insert('object', fallback_expression);
-				_extract_paths(paths, insert, param.left, value, update_expression, true);
 			} else {
 				_extract_paths(paths, insert, param.left, fallback_expression, update_expression, true);
 			}
@@ -512,18 +488,6 @@ export function is_simple_expression(node) {
 		);
 	}
 
-	return false;
-}
-
-/**
- * Whether this access can short-circuit due to an earlier `?.` in the same chain.
- * @param {ESTree.Expression | ESTree.Super} node
- */
-export function is_optional_chain(node) {
-	while (node.type === 'MemberExpression' || node.type === 'CallExpression') {
-		if (node.optional) return true;
-		node = node.type === 'MemberExpression' ? node.object : node.callee;
-	}
 	return false;
 }
 

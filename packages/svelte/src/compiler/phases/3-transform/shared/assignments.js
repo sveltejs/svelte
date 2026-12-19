@@ -6,7 +6,7 @@ import { should_proxy } from '../../scope.js';
 import {
 	build_assignment_value,
 	extract_identifiers,
-	extract_paths_in_order,
+	extract_paths,
 	has_await_expression,
 	is_expression_async
 } from '../../../utils/ast.js';
@@ -78,61 +78,63 @@ export function visit_assignment_expression(node, context, build_assignment) {
 		node.left.type === 'RestElement'
 	) {
 		const value = /** @type {Expression} */ (context.visit(node.right));
-		const should_cache =
-			value.type !== 'Identifier' || context.state.scope.get(value.name)?.reassigned;
+		const should_cache = value.type !== 'Identifier';
 		const rhs = should_cache ? b.id('$$value') : value;
 
 		let changed = false;
 
-		const paths = extract_paths_in_order(node.left, rhs, context.state.scope);
-		const needs_block = should_cache || paths.some((path) => path.is_intermediate);
-		/** @type {Statement[]} */
-		const statements = [];
-		/** @type {Expression[]} */
-		const assignments = [];
+		const { inserts, paths } = extract_paths(node.left, rhs);
 
-		for (const path of paths) {
-			if (path.is_intermediate) {
-				statements.push(
-					b.var(path.node, /** @type {Expression} */ (context.visit(path.expression)))
-				);
-				continue;
-			}
+		for (const { id } of inserts) {
+			id.name = context.state.scope.generate('$$array');
+		}
 
-			let assignment = build_assignment('=', path.node, path.expression, context);
-			if (assignment !== null) {
-				changed = true;
-			} else {
-				assignment = b.assignment(
+		const assignments = paths.map((path) => {
+			const value = path.expression;
+
+			let assignment = build_assignment('=', path.node, value, context);
+			if (assignment !== null) changed = true;
+
+			return (
+				assignment ??
+				b.assignment(
 					'=',
 					/** @type {Pattern} */ (context.visit(path.node)),
-					/** @type {Expression} */ (context.visit(path.expression))
-				);
-			}
-
-			if (needs_block) statements.push(b.stmt(assignment));
-			else assignments.push(assignment);
-		}
+					/** @type {Expression} */ (context.visit(value))
+				)
+			);
+		});
 
 		if (!changed) {
 			// No change to output -> nothing to transform -> we can keep the original assignment
 			return null;
 		}
 
-		const is_standalone = context.path.at(-1)?.type === 'ExpressionStatement';
+		const is_standalone = /** @type {Node} */ (context.path.at(-1)).type.endsWith('Statement');
 
-		if (needs_block) {
+		if (inserts.length > 0 || should_cache) {
+			/** @type {Statement[]} */
+			const statements = [
+				...inserts.map(({ id, value }) =>
+					b.var(id, /** @type {Expression} */ (context.visit(value)))
+				),
+				...assignments.map(b.stmt)
+			];
+
 			if (!is_standalone) {
 				// this is part of an expression, we need the sequence to end with the value
 				statements.push(b.return(rhs));
 			}
 
-			const block = b.block(statements);
-			const async = is_expression_async(value) || has_await_expression(block);
+			const async =
+				is_expression_async(value) ||
+				inserts.some(({ value }) => is_expression_async(value)) ||
+				assignments.some((assignment) => is_expression_async(assignment));
+
 			const iife =
 				async && context.state.is_instance && context.state.scope.function_depth === 1
-					? async_arrow(block, [rhs])
-					: b.arrow([rhs], block, async);
+					? async_arrow(b.block(statements), [rhs])
+					: b.arrow([rhs], b.block(statements), async);
 			const call = b.call(iife, value);
 
 			return async ? b.await(call) : call;

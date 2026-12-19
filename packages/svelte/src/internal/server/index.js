@@ -497,23 +497,18 @@ export { escape_html as escape };
 export function derived(fn) {
 	// deriveds created during render are memoized,
 	// deriveds created outside (e.g. SvelteKit `page` stuff) are not
-	return writable_derived(ssr_context === null ? fn : once(fn));
-}
+	const get_value = ssr_context === null ? fn : once(fn);
 
-/**
- * @template T
- * @param {() => T} get_value
- * @returns {(new_value?: T) => (T | undefined)}
- */
-function writable_derived(get_value) {
-	let updated_value = /** @type {T | undefined} */ (UNINITIALIZED);
+	/** @type {T | undefined} */
+	let updated_value;
 
 	return function (new_value) {
-		if (arguments.length > 0) {
-			updated_value = new_value;
+		if (arguments.length === 0) {
+			return updated_value ?? get_value();
 		}
 
-		return updated_value === UNINITIALIZED ? get_value() : updated_value;
+		updated_value = new_value;
+		return updated_value;
 	};
 }
 
@@ -552,6 +547,6 @@ export function update_derived_pre(derived, d = 1) {
  */
 export function async_derived(fn) {
 	return Promise.resolve(with_ssr_context(ssr_context, fn)).then((value) => {
-		return writable_derived(() => value);
+		return () => value;
 	});
 }

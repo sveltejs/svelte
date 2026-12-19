@@ -7,36 +7,12 @@ import * as e from '../../../../errors.js';
 import {
 	extract_identifiers,
 	get_attribute_expression,
-	get_parent,
-	has_await_expression
+	get_parent
 } from '../../../../utils/ast.js';
 import * as w from '../../../../warnings.js';
 import * as b from '#compiler/builders';
 import { get_rune } from '../../../scope.js';
-import { ExpressionMetadata, get_name } from '../../../nodes.js';
-
-/**
- * Binding patterns are evaluated synchronously. Their references can block the
- * render, but are not dependencies of the collection or promise expression.
- * @param {Pattern} pattern
- * @param {ExpressionMetadata} metadata
- * @param {Context} context
- */
-export function visit_block_pattern(pattern, metadata, context) {
-	if (pattern.type !== 'Identifier' && has_await_expression(pattern)) {
-		e.block_invalid_await(pattern);
-	}
-
-	// In legacy mode the collection's references also determine its reactive reads.
-	if (pattern.type === 'Identifier' || !context.state.analysis.runes) {
-		context.visit(pattern);
-		return;
-	}
-
-	const expression = new ExpressionMetadata();
-	context.visit(pattern, { ...context.state, expression });
-	for (const binding of expression.references) metadata.references.add(binding);
-}
+import { get_name } from '../../../nodes.js';
 
 /**
  * @param {AssignmentExpression | UpdateExpression | ForOfStatement | AST.BindDirective} node

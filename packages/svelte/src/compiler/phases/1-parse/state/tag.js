@@ -468,7 +468,6 @@ function open(parser) {
 			body: create_fragment(),
 			metadata: {
 				can_hoist: false,
-				parameters: new ExpressionMetadata(),
 				sites: new Set()
 			}
 		});

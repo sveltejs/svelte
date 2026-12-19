@@ -325,7 +325,6 @@ export interface StateField {
 	proxy: boolean;
 	node: PropertyDefinition | AssignmentExpression;
 	key: PrivateIdentifier;
-	getter?: PrivateIdentifier;
 	value: CallExpression;
 }
 

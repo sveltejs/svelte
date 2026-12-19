@@ -156,12 +156,6 @@ Can only bind to state or props
 %name% cannot appear more than once within a block
 ```
 
-### block_invalid_await
-
-```
-Cannot use `await` in a block binding pattern
-```
-
 ### block_invalid_continuation_placement
 
 ```
