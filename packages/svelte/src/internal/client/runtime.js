@@ -51,6 +51,7 @@ import {
 	Batch,
 	batch_values,
 	current_batch,
+	first_async_owners,
 	first_batch,
 	flushSync,
 	is_eager,
@@ -260,6 +261,13 @@ export function version_of(signal) {
 	if (batch_values === null) {
 		update_derived(signal);
 		return signal.wv;
+	}
+
+	if (async_mode_flag && first_async_owners !== null && first_async_owners.size > 0) {
+		var owner = first_async_owners.get(signal);
+		if (owner !== undefined && owner !== view_batch) {
+			owner.promote_first_async(signal);
+		}
 	}
 
 	if ((signal.f & DERIVED) !== 0) {
@@ -1629,6 +1637,18 @@ export function get(signal) {
 		}
 	} else if (batch_values !== null) {
 		view = batch_values.get(signal);
+	}
+
+	// Check after evaluating a derived so lazy chains (async -> d1 -> d2 -> ...) propagate bottom-up.
+	if (async_mode_flag && first_async_owners !== null && first_async_owners.size > 0) {
+		var owner = first_async_owners.get(signal);
+		if (owner !== undefined) {
+			if (view_batch !== owner) {
+				owner.promote_first_async(signal);
+			} else if (active_reaction !== null && (active_reaction.f & DERIVED) !== 0 && !untracking) {
+				owner.track_first_async(/** @type {Derived} */ (active_reaction));
+			}
+		}
 	}
 
 	if (late_reader !== null) {

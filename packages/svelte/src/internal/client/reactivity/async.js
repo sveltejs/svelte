@@ -378,6 +378,9 @@ class Runner {
 	/** Whether the full initialization promise chain is still pending. */
 	running = true;
 
+	/** Whether `switch()` redirected this runner to a different batch. */
+	#switched = false;
+
 	constructor() {
 		// TODO this should be unnecessary! these should just be class initializers. but
 		// something somewhere (vitest?) must be doing some transpilation that breaks classes
@@ -457,7 +460,11 @@ class Runner {
 				// An adopting batch must also run effects created after it adopted the script's branch.
 				var target = merge_target(batch);
 
-				if (target.linked && (active.f & DESTROYED) === 0) {
+				if (
+					(this.#adopters.size > 1 || this.#switched || target !== batch) &&
+					target.linked &&
+					(active.f & DESTROYED) === 0
+				) {
 					target.revalidate_branch(active);
 				}
 
@@ -476,6 +483,9 @@ class Runner {
 	 * @param {Batch} batch
 	 */
 	switch(batch) {
+		if (merge_target(batch) !== merge_target(this.#batch)) {
+			this.#switched = true;
+		}
 		this.#batch = batch;
 	}
 

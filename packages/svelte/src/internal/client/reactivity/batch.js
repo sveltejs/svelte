@@ -75,6 +75,15 @@ export let current_batch = null;
 export let processing_batch = null;
 
 /**
+ * Unpromoted first-value async sources (and deriveds computed from them solely in their
+ * owning batch's view) mapped to the batch that owns them. As soon as another batch or the
+ * real world observes or writes one of these signals, it is promoted into the owning batch's
+ * `#revalidate_sources` so view switches re-validate its dependents.
+ * @type {Map<Value, Batch> | null}
+ */
+export let first_async_owners = null;
+
+/**
  * @typedef {Object} TeardownContext
  * @property {Map<Value, BatchValue>} reverted_values What teardowns see instead of the values sources hold: the values
  * from before the writes that caused the teardowns (the `previous` of the batch being processed, see `flush`). For
@@ -341,6 +350,43 @@ export class Batch {
 	#unprocessed = null;
 
 	/**
+	 * Post-commit effects (user effects and non-block/non-async render effects) deferred until
+	 * this batch is no longer blocked on pending async work. Kept separate from `#unprocessed`
+	 * so intermediate flushes of a deferred batch don't repeatedly re-resolve and re-traverse them.
+	 * @type {Map<Effect, number> | null}
+	 */
+	#deferred_effects = null;
+
+	/**
+	 * Subset of `this.current` whose values may differ from the real world (fork writes, assigned
+	 * deriveds, writes superseded by a later batch). `activate()` seeds `batch_values` from this
+	 * map instead of copying all of `this.current`.
+	 * @type {Map<Value, BatchValue> | null}
+	 */
+	#overrides = null;
+
+	/**
+	 * Keys of `this.current` that at least one other linked batch also had in its `current`,
+	 * so `#intersects` can skip scanning batch-exclusive first async results.
+	 * @type {Set<Value> | null}
+	 */
+	#shared = null;
+
+	/**
+	 * Subset of `this.current` (plus any promoted deriveds) whose dependents need re-validation
+	 * when processing switches back to this batch. Lazily initialized once this batch captures an
+	 * unshared first-value async result; when `null`, `#revalidate` falls back to `this.current`.
+	 * @type {Set<Value> | null}
+	 */
+	#revalidate_sources = null;
+
+	/**
+	 * Signals currently owned by this batch in {@link first_async_owners}.
+	 * @type {Value[] | null}
+	 */
+	#first_async = null;
+
+	/**
 	 * Effects that were scheduled in this batch but not yet 'resolved' into the
 	 * root effects that need to be flushed. Resolving — the upwards traversal that
 	 * stamps ancestor branches/roots with the pass's `traversal_version` (see `#resolve`) —
@@ -418,6 +464,8 @@ export class Batch {
 	 * @param {Effect} effect
 	 */
 	#skips(effect) {
+		if ((effect.f & BRANCH_EFFECT) === 0) return false;
+
 		if (this.#skipped_branches?.has(effect)) return true;
 		if (this.#unskipped_branches?.has(effect)) return false;
 
@@ -433,12 +481,65 @@ export class Batch {
 	}
 
 	/**
+	 * Register a first-value async source (or a derived reading one in this batch's view)
+	 * as owned by this batch in {@link first_async_owners}.
+	 * @param {Value} value
+	 */
+	track_first_async(value) {
+		if (!async_mode_flag) return;
+		if (this.#revalidate_sources?.has(value)) return;
+
+		var owners = (first_async_owners ??= new Map());
+		var prev = owners.get(value);
+		if (prev === this) return;
+
+		if (prev !== undefined) {
+			prev.promote_first_async(value);
+			(this.#revalidate_sources ??= new Set()).add(value);
+			return;
+		}
+
+		owners.set(value, this);
+		(this.#first_async ??= []).push(value);
+	}
+
+	/**
+	 * Promote `value` out of {@link first_async_owners} into `#revalidate_sources` so that
+	 * subsequent switches back to this batch re-validate its dependents.
+	 * @param {Value} value
+	 */
+	promote_first_async(value) {
+		if (first_async_owners?.get(value) === this) {
+			first_async_owners.delete(value);
+		}
+
+		if (this.linked && this.#revalidate_sources !== null) {
+			this.#revalidate_sources.add(value);
+		}
+	}
+
+	#clear_first_async() {
+		if (this.#first_async !== null) {
+			if (first_async_owners !== null) {
+				for (var i = 0; i < this.#first_async.length; i++) {
+					var value = this.#first_async[i];
+					if (first_async_owners.get(value) === this) {
+						first_async_owners.delete(value);
+					}
+				}
+			}
+
+			this.#first_async = null;
+		}
+	}
+
+	/**
 	 * Whether `effect` is inside a branch that this batch skips, i.e. doesn't exist in its view of the world
 	 * @param {Effect} effect
 	 */
 	is_skipped(effect) {
 		for (var e = /** @type {Effect | null} */ (effect); e !== null; e = e.parent) {
-			if (this.#skips(e)) return true;
+			if ((e.f & BRANCH_EFFECT) !== 0 && this.#skips(e)) return true;
 		}
 
 		return false;
@@ -456,11 +557,15 @@ export class Batch {
 	is_blocked_by(effect, root = null) {
 		if (!async_mode_flag) return false;
 
+		var has_pending_boundaries = pending_boundaries.size > 0;
+
 		for (var e = /** @type {Effect | null} */ (effect); e !== null && e !== root; e = e.parent) {
-			if (this.#skips(e)) return false;
+			var flags = e.f;
+			if ((flags & BRANCH_EFFECT) !== 0 && this.#skips(e)) return false;
 
 			if (
-				(e.f & (BOUNDARY_EFFECT | DESTROYED)) === BOUNDARY_EFFECT &&
+				has_pending_boundaries &&
+				(flags & (BOUNDARY_EFFECT | DESTROYED)) === BOUNDARY_EFFECT &&
 				/** @type {Boundary} */ (e.b).is_pending
 			) {
 				return false;
@@ -649,29 +754,26 @@ export class Batch {
 		teardown_context?.derived_cache?.clear();
 
 		if (async_mode_flag && this.started && last_processed !== this.id) {
-			// Since this batch last ran, reactions may have come to depend on its writes without it
-			// knowing (e.g. effects created by other batches), or have run in the view of other batches.
-			// Re-validate them in this batch's view — this only re-runs those that are out of date
-			this.#revalidate(this.current.keys());
+			var sources = this.#revalidate_sources ?? this.current;
+
+			if (sources.size > 0) {
+				// Since this batch last ran, reactions may have come to depend on its writes without it
+				// knowing (e.g. effects created by other batches), or have run in the view of other batches.
+				// Re-validate them in this batch's view — this only re-runs those that are out of date
+				this.#revalidate(sources.keys());
+			}
 		}
 
 		this.started = true;
 		last_processed = this.id;
 
-		// Deferred effects are rescheduled even if the batch still has pending work, because traversing the
-		// tree could make an if block that contains the last blocking pending effect falsy, causing the batch
-		// to no longer be deferred. If it still is, they are deferred again
+		// Deferred block/async effects are rescheduled even if the batch still has pending work, because
+		// traversing the tree could make an if block that contains the last blocking pending effect falsy,
+		// causing the batch to no longer be deferred. Post-commit effects stay in `#deferred_effects` until
+		// the batch is actually ready to commit.
 		if (this.#unprocessed !== null) {
 			for (const [e, status] of this.#unprocessed) this.#add(e, status);
 			this.#unprocessed.clear();
-		}
-
-		if (DEV) {
-			// track all the values that were updated during this flush,
-			// so that they can be reset afterwards
-			for (const value of this.current.keys()) {
-				source_stacks.add(value);
-			}
 		}
 
 		this.activate();
@@ -690,73 +792,106 @@ export class Batch {
 
 		var first_version = traversal_version + 1;
 
+		/** @type {boolean} */
+		var is_deferred;
+		/** @type {Batch | null} */
+		var earlier_batch = null;
+
 		// Effects can be scheduled during traversal (e.g. because a parent each/await/etc
 		// block updated an internal source, or because an effect invalidated itself)
 		// hence we loop until there are no more scheduled effects.
-		while (this.#scheduled.length > 0) {
-			if (flush_count++ > 1000) {
-				this.#unlink();
-				infinite_loop_guard(); // TODO try to reset the tree here?
-			}
-
-			var version = ++traversal_version;
-			var roots = this.#resolve(version);
-
-			active_roots_stack.push(roots);
-			active_version_stack.push(version);
-
-			try {
-				for (let i = 0; i < roots.length; i++) {
-					var root = roots[i];
-
-					if ((root.f & DESTROYED) !== 0) continue;
-
-					this.#traverse(root, effects, render_effects, version);
+		while (true) {
+			while (this.#scheduled.length > 0) {
+				if (flush_count++ > 1000) {
+					this.#unlink();
+					infinite_loop_guard(); // TODO try to reset the tree here?
 				}
-			} catch (e) {
-				const is_deferred = this.#is_deferred();
 
-				if (is_deferred) {
-					// Preserve collected and scheduled effects before resetting the roots clears their status.
-					this.#defer_effects(render_effects);
-					this.#defer_effects(effects);
-					this.#defer_effects(this.#scheduled);
-					this.#defer_effects(updates);
-				} else {
-					for (const effect of this.#scheduled) {
-						set_signal_status(effect, 0);
+				var version = ++traversal_version;
+				var roots = this.#resolve(version);
+
+				active_roots_stack.push(roots);
+				active_version_stack.push(version);
+
+				try {
+					for (let i = 0; i < roots.length; i++) {
+						var root = roots[i];
+
+						if ((root.f & DESTROYED) !== 0) continue;
+
+						this.#traverse(root, effects, render_effects, version);
 					}
+				} catch (e) {
+					const deferred = this.#is_deferred();
 
-					for (const effect of updates) {
-						set_signal_status(effect, 0);
+					if (deferred) {
+						// Preserve collected and scheduled effects before resetting the roots clears their status.
+						this.#defer_effects(render_effects);
+						this.#defer_effects(effects);
+						this.#defer_effects(this.#scheduled);
+						this.#defer_effects(updates);
+					} else {
+						for (const effect of this.#scheduled) {
+							set_signal_status(effect, 0);
+						}
+
+						for (const effect of updates) {
+							set_signal_status(effect, 0);
+						}
 					}
-				}
-				this.#scheduled = [];
+					this.#scheduled = [];
 
-				for (const root of roots) {
-					reset_branch(root, 0);
+					for (const root of roots) {
+						reset_branch(root, 0);
+					}
+					// If there's no async work left, this branch is now dead and needs
+					// to be discarded to not become a zombie that is never cleaned up.
+					// See https://github.com/sveltejs/svelte/issues/18221#issuecomment-4497918414
+					// for a (non-minimal) reproduction that demonstrates a case where this is necessary
+					// to not get follow-up false-positives via "batch has scheduled roots" invariant errors.
+					if (!deferred) this.discard();
+					throw e;
+				} finally {
+					active_roots_stack.pop();
+					active_version_stack.pop();
 				}
-				// If there's no async work left, this branch is now dead and needs
-				// to be discarded to not become a zombie that is never cleaned up.
-				// See https://github.com/sveltejs/svelte/issues/18221#issuecomment-4497918414
-				// for a (non-minimal) reproduction that demonstrates a case where this is necessary
-				// to not get follow-up false-positives via "batch has scheduled roots" invariant errors.
-				if (!is_deferred) this.discard();
-				throw e;
-			} finally {
-				active_roots_stack.pop();
-				active_version_stack.pop();
+
+				if (this.#scheduled.length > 0) {
+					// A later traversal may discover effects before ones we already collected.
+					// Recollect them together so they are flushed in tree order, rather than
+					// appending earlier effects after their later siblings.
+					for (const effect of render_effects) this.#scheduled.push(effect);
+					for (const effect of effects) this.#scheduled.push(effect);
+					render_effects.length = 0;
+					effects.length = 0;
+				}
 			}
 
-			if (this.#scheduled.length > 0) {
-				// A later traversal may discover effects before ones we already collected.
-				// Recollect them together so they are flushed in tree order, rather than
-				// appending earlier effects after their later siblings.
-				for (const effect of render_effects) this.#scheduled.push(effect);
-				for (const effect of effects) this.#scheduled.push(effect);
-				render_effects.length = 0;
-				effects.length = 0;
+			if (
+				!async_mode_flag ||
+				!this.linked ||
+				(this.merge_requests !== null && this.merge_requests.size > 0)
+			) {
+				is_deferred = async_mode_flag && this.#is_deferred();
+				break;
 			}
+
+			is_deferred = this.#is_deferred();
+			if (is_deferred) break;
+
+			earlier_batch = this.#find_earlier_batch();
+			if (earlier_batch !== null) break;
+
+			if (this.#deferred_effects === null || this.#deferred_effects.size === 0) break;
+
+			// The batch is ready to commit: collect deferred post-commit effects in tree order.
+			for (const effect of render_effects) this.#scheduled.push(effect);
+			for (const effect of effects) this.#scheduled.push(effect);
+			render_effects.length = 0;
+			effects.length = 0;
+
+			for (const [e, status] of this.#deferred_effects) this.#add(e, status);
+			this.#deferred_effects.clear();
 		}
 
 		// any writes should take effect in a subsequent batch
@@ -800,7 +935,7 @@ export class Batch {
 		}
 
 		// if the batch has outstanding pending work, stash effects and bail
-		if (async_mode_flag && this.#is_deferred()) {
+		if (async_mode_flag && is_deferred) {
 			this.#defer_effects(render_effects);
 			this.#defer_effects(effects);
 
@@ -817,7 +952,7 @@ export class Batch {
 			return null;
 		}
 
-		const earlier_batch = this.#find_earlier_batch();
+		earlier_batch ??= this.#find_earlier_batch();
 
 		if (earlier_batch) {
 			// If this batch collected deferred effects during traversal, they still need
@@ -913,6 +1048,20 @@ export class Batch {
 		/** @type {Set<Effect>} */
 		var effects = new Set();
 
+		/**
+		 * Memoized `is_skipped` results for this pass so deep effect trees don't re-walk
+		 * shared ancestor chains for every descendant effect.
+		 * @type {Map<Effect, boolean> | null}
+		 */
+		var skipped = null;
+
+		/** @type {Effect[]} */
+		var path = [];
+
+		var defer_post_commit =
+			processing_batch === this &&
+			(this.is_fork || (this.#pending !== null && this.#pending.size > 0));
+
 		for (const value of values) {
 			var reactions = value.reactions;
 			if (reactions === null) continue;
@@ -930,12 +1079,38 @@ export class Batch {
 				if (effects.has(effect)) continue;
 				effects.add(effect);
 
-				if (
-					(flags & (EAGER_EFFECT | INERT | DESTROYED)) === 0 &&
-					// branches that this batch skips don't exist in its view of the world
-					!this.is_skipped(effect)
-				) {
-					this.schedule(effect, MAYBE_DIRTY);
+				if ((flags & (EAGER_EFFECT | INERT | DESTROYED)) !== 0) continue;
+
+				skipped ??= new Map();
+				var is_effect_skipped = false;
+				path.length = 0;
+
+				for (var e = /** @type {Effect | null} */ (effect); e !== null; e = e.parent) {
+					var cached = skipped.get(e);
+					if (cached !== undefined) {
+						is_effect_skipped = cached;
+						break;
+					}
+
+					path.push(e);
+
+					if (this.#skips(e)) {
+						is_effect_skipped = true;
+						break;
+					}
+				}
+
+				for (var i = 0; i < path.length; i++) {
+					skipped.set(path[i], is_effect_skipped);
+				}
+
+				// branches that this batch skips don't exist in its view of the world
+				if (!is_effect_skipped) {
+					if (defer_post_commit && (flags & (BLOCK_EFFECT | ASYNC)) === 0) {
+						this.#add_deferred_effect(effect, MAYBE_DIRTY);
+					} else {
+						this.schedule(effect, MAYBE_DIRTY);
+					}
 				}
 			}
 		}
@@ -1019,8 +1194,13 @@ export class Batch {
 
 	/** @param {Batch} batch */
 	#intersects(batch) {
-		for (const source of this.current.keys()) {
-			if (batch.current.has(source)) return true;
+		if (this.#shared === null || batch.#shared === null) return false;
+
+		var a = this.#shared.size <= batch.#shared.size ? this.#shared : batch.#shared;
+		var b = a === this.#shared ? batch.current : this.current;
+
+		for (const source of a) {
+			if (b.has(source)) return true;
 		}
 
 		return false;
@@ -1050,6 +1230,54 @@ export class Batch {
 			}
 
 			this.current.set(source, entry);
+
+			if (this.#overrides !== null && this.#overrides.has(source)) {
+				if (this.is_fork || (source.f & DERIVED) !== 0 || source.wv !== entry.wv) {
+					this.#overrides.set(source, entry);
+				} else {
+					this.#overrides.delete(source);
+				}
+			}
+		}
+
+		if (batch.#overrides !== null) {
+			this.#overrides ??= new Map();
+			for (const [source, entry] of batch.#overrides) {
+				this.#overrides.set(source, entry);
+			}
+		}
+
+		if (batch.#shared !== null) {
+			this.#shared ??= new Set();
+			for (const source of batch.#shared) {
+				this.#shared.add(source);
+			}
+		}
+
+		if (async_mode_flag) {
+			if (this.#revalidate_sources !== null) {
+				var merged_sources = batch.#revalidate_sources ?? batch.current;
+				for (const source of merged_sources.keys()) {
+					this.#revalidate_sources.add(source);
+				}
+			} else if (batch.#revalidate_sources !== null) {
+				// Preserve promoted deriveds from the merged batch while keeping all merged writes.
+				this.#revalidate_sources = new Set(this.current.keys());
+				for (const source of batch.#revalidate_sources) {
+					this.#revalidate_sources.add(source);
+				}
+			}
+
+			// Block selections from the merged batch are keyed by that batch, so promote its
+			// first-value async signals so they are re-validated in this batch.
+			if (batch.#first_async !== null) {
+				if (this.#revalidate_sources !== null) {
+					for (var i = 0; i < batch.#first_async.length; i++) {
+						this.#revalidate_sources.add(batch.#first_async[i]);
+					}
+				}
+				batch.#clear_first_async();
+			}
 		}
 
 		if (async_mode_flag && batch.async_deriveds !== null) {
@@ -1109,6 +1337,14 @@ export class Batch {
 			batch.#unprocessed.clear();
 		}
 
+		if (batch.#deferred_effects !== null) {
+			for (const [effect, status] of batch.#deferred_effects) {
+				this.#add_deferred_effect(effect, status);
+			}
+
+			batch.#deferred_effects.clear();
+		}
+
 		// What the merged batch did on its own (e.g. branches it selected) is obsolete once this batch is
 		// done — whether it commits or is discarded (e.g. because of an error)
 		const discard = () => batch.discard();
@@ -1130,6 +1366,18 @@ export class Batch {
 	}
 
 	/**
+	 * Note that a post-commit `effect` needs to be collected when this batch commits,
+	 * without downgrading a DIRTY effect to MAYBE_DIRTY.
+	 * @param {Effect} effect
+	 * @param {number} status DIRTY or MAYBE_DIRTY
+	 */
+	#add_deferred_effect(effect, status) {
+		if (status === DIRTY || this.#deferred_effects?.get(effect) !== DIRTY) {
+			(this.#deferred_effects ??= new Map()).set(effect, status);
+		}
+	}
+
+	/**
 	 * @param {Effect[]} effects
 	 */
 	#defer_effects(effects) {
@@ -1138,7 +1386,13 @@ export class Batch {
 			var status = effect.f & (DIRTY | MAYBE_DIRTY);
 
 			if (status !== 0) {
-				this.#add_dirty_effect(effect, effect.dv === null ? MAYBE_DIRTY : status);
+				var next_status = effect.dv === null ? MAYBE_DIRTY : status;
+
+				if (async_mode_flag && (effect.f & (BLOCK_EFFECT | ASYNC)) === 0) {
+					this.#add_deferred_effect(effect, next_status);
+				} else {
+					this.#add_dirty_effect(effect, next_status);
+				}
 
 				// mark as clean so they get scheduled if they depend on pending async state
 				set_signal_status(effect, 0);
@@ -1204,6 +1458,57 @@ export class Batch {
 		};
 
 		this.current.set(source, entry);
+
+		var shared = false;
+		if (this.prev !== null || this.next !== null) {
+			for (var other = first_batch; other !== null; other = other.next) {
+				if (other === this) continue;
+
+				var other_entry = other.current.get(source);
+				if (other_entry !== undefined) {
+					shared = true;
+					(this.#shared ??= new Set()).add(source);
+					(other.#shared ??= new Set()).add(source);
+
+					if (!this.is_fork && !same && later === null) {
+						(other.#overrides ??= new Map()).set(source, other_entry);
+					}
+				}
+			}
+		}
+
+		if (this.is_fork || (source.f & DERIVED) !== 0 || later !== null) {
+			(this.#overrides ??= new Map()).set(source, entry);
+		} else {
+			this.#overrides?.delete(source);
+		}
+
+		if (async_mode_flag) {
+			if (first_async_owners !== null && first_async_owners.size > 0) {
+				var prev_owner = first_async_owners.get(source);
+				if (prev_owner !== undefined) {
+					prev_owner.promote_first_async(source);
+				}
+			}
+
+			if (
+				!this.is_fork &&
+				!same &&
+				later === null &&
+				previous === undefined &&
+				!shared &&
+				(source.f & ASYNC) !== 0
+			) {
+				if (this.#revalidate_sources === null) {
+					this.#revalidate_sources = new Set(this.current.keys());
+					this.#revalidate_sources.delete(source);
+				}
+
+				this.track_first_async(source);
+			} else if (this.#revalidate_sources !== null) {
+				this.#revalidate_sources.add(source);
+			}
+		}
 
 		if (is_flushing_effects) {
 			(captured_writes ??= new Set()).add(source);
@@ -1323,6 +1628,13 @@ export class Batch {
 					if (is_earlier && entry.v !== own.v && !own.async) {
 						// bring the value up to date
 						batch.current.set(source, entry);
+						batch.#revalidate_sources?.add(source);
+
+						if (batch.is_fork || (source.f & DERIVED) !== 0 || source.wv !== entry.wv) {
+							(batch.#overrides ??= new Map()).set(source, entry);
+						} else {
+							batch.#overrides?.delete(source);
+						}
 					} else {
 						// same value, later batch has more recent value, or the batch's own result
 						// of an async expression — no need to re-run these effects
@@ -1367,6 +1679,10 @@ export class Batch {
 		// only has writes again once that work resolves, which it then commits
 		this.current.clear();
 		this.previous.clear();
+		this.#overrides?.clear();
+		this.#shared?.clear();
+		this.#revalidate_sources = null;
+		this.#clear_first_async();
 	}
 
 	/**
@@ -1506,7 +1822,7 @@ export class Batch {
 
 		// if there are multiple batches, we are 'time travelling' —
 		// we need to override values with the ones in this batch...
-		batch_values = new Map(this.current);
+		batch_values = this.#overrides !== null ? new Map(this.#overrides) : new Map();
 		view_cache = new Map();
 
 		// ...and undo changes belonging to other batches unless they intersect
@@ -1526,6 +1842,7 @@ export class Batch {
 					// assigned derived: its value before may have been computed in another view, see `get_view`)
 					if (
 						!batch_values.has(source) &&
+						!this.current.has(source) &&
 						((source.f & DERIVED) !== 0 || !source.equals(previous.v))
 					) {
 						batch_values.set(source, previous);
@@ -1695,7 +2012,15 @@ export class Batch {
 		}
 
 		// 4. Any started (deferred) batch, fork, or concurrent-batch case: keep private until processed.
-		this.#add_dirty_effect(effect, status);
+		if (
+			async_mode_flag &&
+			(effect.f & (BLOCK_EFFECT | ASYNC)) === 0 &&
+			(this.is_fork || (this.#pending !== null && this.#pending.size > 0))
+		) {
+			this.#add_deferred_effect(effect, status);
+		} else {
+			this.#add_dirty_effect(effect, status);
+		}
 	}
 
 	/**
@@ -1779,6 +2104,24 @@ export class Batch {
 		this.id = first.id - 1;
 	}
 
+	/**
+	 * Update override maps when a fork commits a write to the real world.
+	 * @param {Value} source
+	 */
+	apply_fork_write(source) {
+		if ((source.f & DERIVED) === 0) {
+			this.#overrides?.delete(source);
+		}
+
+		for (var other = first_batch; other !== null; other = other.next) {
+			if (other === this) continue;
+			var other_entry = other.current.get(source);
+			if (other_entry !== undefined) {
+				(other.#overrides ??= new Map()).set(source, other_entry);
+			}
+		}
+	}
+
 	#unlink() {
 		// #merge calls #unlink, discard later on does it again - prevent
 		// running it multiple times to not corrupt the linked list
@@ -1800,6 +2143,7 @@ export class Batch {
 		}
 
 		this.linked = false;
+		this.#clear_first_async();
 		this.#release_records();
 	}
 }
@@ -2395,6 +2739,7 @@ export function fork(fn) {
 				} else {
 					batch.mark(source, MAYBE_DIRTY);
 					apply(source, entry);
+					batch.apply_fork_write(source);
 				}
 			}
 
@@ -2421,4 +2766,5 @@ export function fork(fn) {
 export function clear() {
 	first_batch = last_batch = null;
 	pending_boundaries.clear();
+	first_async_owners?.clear();
 }
