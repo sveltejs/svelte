@@ -417,6 +417,52 @@ If you don't, the node types are inferred from the return types of `createFragme
 
 The `Renderer` type is exported from `svelte/renderer` too, for code that works with renderers, such as a function that wraps one. It takes the same record of node types: `Renderer<{ fragment: ...; element: ...; text: ...; comment: ... }>`.
 
+### Typing tags
+
+To let tooling type check the components that use your renderer, add a `tags` key to the record. Each entry describes a tag (an element): the `attributes` it accepts, and optionally the `node` that `bind:this` and [attachments](@attach) receive (if omitted, it's the renderer's `element` type):
+
+```ts
+// @noErrors
+import { createRenderer } from 'svelte/renderer';
+
+export interface ThreeTags {
+	mesh: {
+		attributes: { position?: [number, number, number] };
+		node: Mesh;
+	};
+	group: {
+		attributes: {};
+	};
+}
+
+export default createRenderer<{
+	fragment: SceneFragment;
+	element: SceneObject;
+	text: SceneText;
+	comment: SceneMarker;
+	tags: ThreeTags;
+}>({
+	// ...
+});
+```
+
+Attachments are always accepted, so you don't need to list them. Other attributes, including `class` and `style`, are only accepted if you list them — if your renderer supports them, add them to the tags that use them.
+
+This only affects the types — `createRenderer` returns its argument unchanged. Since the typings belong to the renderer's default export, they apply however the component refers to the renderer module. They can be read back with `RendererTagsOf<typeof renderer>`.
+
+Exporting the interface lets users add their own tags with [declaration merging](https://www.typescriptlang.org/docs/handbook/declaration-merging.html):
+
+```ts
+// @noErrors
+declare module 'three-renderer' {
+	interface ThreeTags {
+		myCustomObject: { attributes: { speed?: number } };
+	}
+}
+```
+
+The `Attachment` type from `svelte/attachments` works with renderer nodes too, for example `Attachment<Mesh>`.
+
 ## Mixing renderers
 
 Components that use different renderers can be nested, as long as the renderers involved anticipate it. A page can contain a 3D scene, and the scene can in turn contain DOM content, such as HTML labels positioned over the 3D objects. Context, props, snippets, [error boundaries](svelte-boundary) and reactivity all work across the boundary.
