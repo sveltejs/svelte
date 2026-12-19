@@ -2,6 +2,7 @@
 	let win = $state(false);
 	let doc = $state(false);
 	let body = $state(false);
+	let show = $state(true);
 </script>
 
 <svelte:window bind:focused={win} />
@@ -10,4 +11,7 @@
 
 <output>{win} {doc} {body}</output>
 <button>outside</button>
-<iframe title="child" srcdoc="<button>inside</button>"></iframe>
+{#if show}
+	<iframe title="child" srcdoc="<button>inside</button>"></iframe>
+{/if}
+<button onclick={() => (show = false)}>remove</button>

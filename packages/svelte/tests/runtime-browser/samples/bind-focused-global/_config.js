@@ -3,7 +3,7 @@ import { test } from '../../assert';
 export default test({
 	async test_browser({ assert, page }) {
 		const output = page.locator('output');
-		const button = page.locator('button');
+		const button = page.getByRole('button', { name: 'outside' });
 		assert.equal(await output.textContent(), 'true true true');
 
 		await button.click();
@@ -30,6 +30,16 @@ export default test({
 		assert.equal(await output.textContent(), 'false false true');
 
 		await button.click();
+		assert.equal(await output.textContent(), 'true true false');
+
+		// A focus trap can restore focus synchronously when the iframe is removed.
+		await page.locator('iframe').focus();
+		await button.evaluate((button) => {
+			document.addEventListener('focusout', () => button.focus(), { once: true });
+		});
+		await page.getByRole('button', { name: 'remove' }).dispatchEvent('click');
+		assert.equal(await page.locator('iframe').count(), 0);
+		assert.deepEqual(await page.pageErrors(), []);
 		assert.equal(await output.textContent(), 'true true false');
 	}
 });

@@ -1,4 +1,5 @@
 import { listen, without_reactive_context } from './shared.js';
+import { listen_to_window_focus } from './window.js';
 
 /**
  * @param {(activeElement: Element | null) => void} update
@@ -19,7 +20,7 @@ export function bind_active_element(update) {
 
 /** @param {(focused: boolean) => void} set */
 export function bind_document_focused(set) {
-	listen(window, ['focus', 'blur'], () => without_reactive_context(() => set(document.hasFocus())));
+	listen_to_window_focus(['focus', 'blur'], () => set(document.hasFocus()));
 }
 
 /** @param {(focused: boolean) => void} set */
@@ -27,10 +28,9 @@ export function bind_body_focused(set) {
 	bind_active_element((element) => set(element === document.body));
 
 	// Moving focus between the body and an iframe only fires window blur/focus.
-	listen(
-		window,
+	listen_to_window_focus(
 		['focus', 'blur'],
-		() => without_reactive_context(() => set(document.activeElement === document.body)),
+		() => set(document.activeElement === document.body),
 		false
 	);
 }

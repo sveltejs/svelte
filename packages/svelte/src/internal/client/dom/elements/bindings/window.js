@@ -65,14 +65,35 @@ export function bind_window_size(type, set) {
 	listen(window, ['resize'], () => without_reactive_context(() => set(window[type])));
 }
 
+/**
+ * @param {string[]} events
+ * @param {() => void} update
+ * @param {boolean} [init]
+ */
+export function listen_to_window_focus(events, update, init = true) {
+	listen(
+		window,
+		events,
+		(event) => {
+			if (!event) {
+				update();
+				return;
+			}
+
+			// After iframe.focus(), the window can regain focus before the iframe loses it.
+			if (event.type === 'focusout' && !(event.target instanceof HTMLIFrameElement)) return;
+
+			// Removing a focused iframe can fire `focusout` and synchronously restore
+			// window focus (e.g. via a focus trap) while an effect is running.
+			without_reactive_context(update);
+		},
+		init
+	);
+}
+
 /** @param {(focused: boolean) => void} set */
 export function bind_window_focused(set) {
-	listen(window, ['focus', 'blur', 'focusout'], (event) => {
-		// After iframe.focus(), the window can regain focus before the iframe loses it.
-		if (event?.type === 'focusout' && !(event.target instanceof HTMLIFrameElement)) return;
-
-		without_reactive_context(() =>
-			set(document.hasFocus() && document.activeElement?.nodeName !== 'IFRAME')
-		);
-	});
+	listen_to_window_focus(['focus', 'blur', 'focusout'], () =>
+		set(document.hasFocus() && document.activeElement?.nodeName !== 'IFRAME')
+	);
 }
