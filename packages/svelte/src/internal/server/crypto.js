@@ -20,7 +20,7 @@ export async function sha256(data) {
 
 	const hash_buffer = await crypto.subtle.digest('SHA-256', text_encoder.encode(data));
 
-	return base64_encode(hash_buffer);
+	return base64_encode(new Uint8Array(hash_buffer));
 }
 
 /**
