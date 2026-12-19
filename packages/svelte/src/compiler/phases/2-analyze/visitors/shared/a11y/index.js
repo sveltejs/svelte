@@ -43,7 +43,12 @@ import {
 	regex_whitespaces,
 	regex_whitespaces_strict
 } from '../../../../patterns.js';
-import { is_event_attribute, is_text_attribute } from '../../../../../utils/ast.js';
+import {
+	get_attribute_expression,
+	is_event_attribute,
+	is_expression_attribute,
+	is_text_attribute
+} from '../../../../../utils/ast.js';
 import { list } from '../../../../../utils/string.js';
 import { walk } from 'zimmerframe';
 import fuzzymatch from '../../../../../utils/fuzzymatch.js';
@@ -517,7 +522,13 @@ export function check_element(node, context) {
 		case 'audio':
 		case 'video': {
 			const autoplay = attribute_map.get('autoplay');
-			if (autoplay && !has_spread && !attribute_map.has('muted')) {
+			const muted = attribute_map.get('muted');
+			if (
+				autoplay &&
+				!has_spread &&
+				!is_statically_false(autoplay) &&
+				(!muted || is_statically_false(muted))
+			) {
 				w.a11y_autoplay(node, { name: node.name });
 			}
 
@@ -848,6 +859,17 @@ function get_static_value(attribute) {
 	if (attribute.value === true) return true;
 	if (is_text_attribute(attribute)) return attribute.value[0].data;
 	return null;
+}
+
+/**
+ * Returns true when an attribute is explicitly disabled by a falsy literal,
+ * such as `autoplay={false}`.
+ * @param {AST.Attribute | undefined} attribute
+ */
+function is_statically_false(attribute) {
+	if (!attribute || !is_expression_attribute(attribute)) return false;
+	const expression = get_attribute_expression(attribute);
+	return expression.type === 'Literal' && !expression.value;
 }
 
 /**

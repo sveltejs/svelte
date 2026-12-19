@@ -6,3 +6,6 @@
 <video autoplay src="x"><track kind="captions" /></video>
 <video autoplay muted src="x"></video>
 <video autoplay src="x"><track kind="captions" /></video>
+<audio autoplay={false} muted={false} src="x"></audio>
+<audio autoplay muted={false} src="x"></audio>
+<video autoplay={true} muted={false} src="x"><track kind="captions" /></video>

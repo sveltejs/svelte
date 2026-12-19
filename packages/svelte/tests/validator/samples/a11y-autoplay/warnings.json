@@ -34,5 +34,29 @@
 			"column": 0,
 			"line": 8
 		}
+	},
+	{
+		"code": "a11y_autoplay",
+		"end": {
+			"column": 46,
+			"line": 10
+		},
+		"message": "`<audio>` elements should not autoplay unless muted",
+		"start": {
+			"column": 0,
+			"line": 10
+		}
+	},
+	{
+		"code": "a11y_autoplay",
+		"end": {
+			"column": 78,
+			"line": 11
+		},
+		"message": "`<video>` elements should not autoplay unless muted",
+		"start": {
+			"column": 0,
+			"line": 11
+		}
 	}
 ]
