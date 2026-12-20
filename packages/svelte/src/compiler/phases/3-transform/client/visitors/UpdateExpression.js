@@ -42,7 +42,7 @@ export function UpdateExpression(node, context) {
 		return transformers.update(node);
 	}
 
-	let update = /** @type {Expression} */ (context.next());
+	let update = /** @type {Expression} */ (context.next() ?? node);
 
 	if (left && transformers?.mutate) {
 		update = transformers.mutate(
