@@ -1244,17 +1244,14 @@ function calculate_blockers(instance, analysis) {
 					update(node.left, context.state.scope);
 				},
 				ForInStatement(node, context) {
-					if (node.left.type === 'Identifier' || node.left.type === 'MemberExpression') {
+					// legacy components don't track loop targets
+					if (node.left.type !== 'VariableDeclaration' && analysis.runes) {
 						update(node.left, context.state.scope);
 					}
 					context.next();
 				},
 				ForOfStatement(node, context) {
-					if (
-						node.left.type === 'Identifier' ||
-						node.left.type === 'MemberExpression' ||
-						(node.await && node.left.type !== 'VariableDeclaration')
-					) {
+					if (node.left.type !== 'VariableDeclaration' && (node.await || analysis.runes)) {
 						update(node.left, context.state.scope);
 					} else if (
 						node.await &&

@@ -21,14 +21,35 @@ export function object(expression) {
 }
 
 /**
- * Whether `node` is the target of a `for...of` or `for...in` loop, i.e. written rather than read
+ * Whether `node` is written by a `for...of` or `for...in` loop, either as the target itself
+ * or inside its destructuring pattern (but not in a default value or computed key)
  * @param {ESTree.Node} node
- * @param {ESTree.Node} parent
+ * @param {ESTree.Node[]} path
  */
-export function is_loop_target(node, parent) {
-	return (
-		(parent.type === 'ForOfStatement' || parent.type === 'ForInStatement') && parent.left === node
-	);
+export function is_loop_target(node, path) {
+	let child = node;
+
+	for (let i = path.length - 1; i >= 0; i--) {
+		const parent = path[i];
+
+		if (parent.type === 'ForOfStatement' || parent.type === 'ForInStatement') {
+			return parent.left === child;
+		}
+
+		if (
+			parent.type === 'ArrayPattern' ||
+			parent.type === 'ObjectPattern' ||
+			parent.type === 'RestElement' ||
+			(parent.type === 'Property' && parent.value === child) ||
+			(parent.type === 'AssignmentPattern' && parent.left === child)
+		) {
+			child = parent;
+		} else {
+			return false;
+		}
+	}
+
+	return false;
 }
 
 /**
