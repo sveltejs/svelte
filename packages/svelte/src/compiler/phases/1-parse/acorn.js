@@ -318,6 +318,30 @@ export function remove_parens(node) {
  * @param {number} index
  */
 function get_comment_handlers(source, comments, index = 0) {
+	let trailing_end = -1;
+	let trailing_start = 0;
+
+	/**
+	 * Cache the permitted suffix before the pending comment. Failed checks must also be
+	 * constant-time for ancestors, even when a long whitespace gap ends in a newline.
+	 * @param {number} start
+	 * @param {number} end
+	 */
+	function only_trailing(start, end) {
+		if (end !== trailing_end) {
+			trailing_end = end;
+			trailing_start = end;
+
+			while (trailing_start > 0) {
+				const code = source.charCodeAt(trailing_start - 1);
+				if (code !== 44 && code !== 41 && code !== 32 && code !== 9) break;
+				trailing_start -= 1;
+			}
+		}
+
+		return start >= trailing_start;
+	}
+
 	return {
 		/**
 		 * @param {boolean} block
@@ -374,7 +398,6 @@ function get_comment_handlers(source, comments, index = 0) {
 						const parent = /** @type {any} */ (path.at(-1));
 
 						if (parent === undefined || node.end !== parent.end) {
-							const slice = source.slice(node.end, comments[0].start);
 							const is_last_in_body =
 								((parent?.type === 'BlockStatement' || parent?.type === 'Program') &&
 									parent.body.indexOf(node) === parent.body.length - 1) ||
@@ -393,7 +416,10 @@ function get_comment_handlers(source, comments, index = 0) {
 									(node.trailingComments ||= []).push(comment);
 									comments.shift();
 								}
-							} else if (node.end <= comments[0].start && /^[,) \t]*$/.test(slice)) {
+							} else if (
+								node.end <= comments[0].start &&
+								only_trailing(node.end, comments[0].start)
+							) {
 								node.trailingComments = [/** @type {CommentWithLocation} */ (comments.shift())];
 							}
 						}
