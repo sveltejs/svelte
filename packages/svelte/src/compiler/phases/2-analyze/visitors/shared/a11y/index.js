@@ -193,24 +193,21 @@ export function check_element(node, context) {
 					}
 
 					// role-has-required-aria-props
+					const required = role?.required_props;
 					if (
+						required &&
 						!is_dynamic_element &&
-						!is_semantic_role_element(current_role, node.name, attribute_map)
+						!has_spread &&
+						!is_semantic_role_element(current_role, node.name, attribute_map) &&
+						required.some((prop) => !attribute_map.has(prop))
 					) {
-						if (role) {
-							const required_role_props = role.required_props ?? [];
-							const has_missing_props =
-								!has_spread && required_role_props.some((prop) => !attribute_map.has(prop));
-							if (has_missing_props) {
-								w.a11y_role_has_required_aria_props(attribute, {
-									role: current_role,
-									props: list(
-										required_role_props.map((v) => `"${v}"`),
-										'and'
-									)
-								});
-							}
-						}
+						w.a11y_role_has_required_aria_props(attribute, {
+							role: current_role,
+							props: list(
+								required.map((v) => `"${v}"`),
+								'and'
+							)
+						});
 					}
 
 					// interactive-supports-focus
