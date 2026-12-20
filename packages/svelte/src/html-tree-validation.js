@@ -179,10 +179,17 @@ export function is_tag_valid_with_ancestor(child_tag, ancestors, child_loc, ance
  * @param {string} parent_tag
  * @param {string} [child_loc]
  * @param {string} [parent_loc]
+ * @param {boolean} [generated] Whether the child is a compiler-generated wrapper
  * @returns {string | null}
  */
-export function is_tag_valid_with_parent(child_tag, parent_tag, child_loc, parent_loc) {
-	if (child_tag.includes('-') || parent_tag?.includes('-')) return null; // custom elements can be anything
+export function is_tag_valid_with_parent(
+	child_tag,
+	parent_tag,
+	child_loc,
+	parent_loc,
+	generated = false
+) {
+	if ((!generated && child_tag.includes('-')) || parent_tag?.includes('-')) return null;
 
 	if (parent_tag === 'template') return null; // no errors or warning should be thrown in immediate children of template tags
 

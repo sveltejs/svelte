@@ -95,15 +95,20 @@ export function head(hash, renderer, fn) {
  * @param {Record<string, string>} props
  * @param {() => void} component
  * @param {boolean} dynamic
+ * @param {Record<string, any>} [attributes]
  * @returns {void}
  */
-export function css_props(renderer, is_html, props, component, dynamic = false) {
+export function css_props(renderer, is_html, props, component, dynamic = false, attributes) {
+	let attrs = '';
+	for (const name in attributes) attrs += attr(name, attributes[name]);
 	const styles = style_object_to_string(props);
 
 	if (is_html) {
-		renderer.push(`<svelte-css-wrapper style="display: contents; ${styles}">`);
+		renderer.push(
+			`<svelte-css-wrapper${attrs} style="display: contents${styles || !attributes ? `; ${styles}` : ''}">`
+		);
 	} else {
-		renderer.push(`<g style="${styles}">`);
+		renderer.push(`<g${attrs}${styles || !attributes ? ` style="${styles}"` : ''}>`);
 	}
 
 	component();
@@ -470,6 +475,7 @@ export function props_id(renderer) {
 }
 
 export { attr, clsx };
+export { css_match } from '../shared/css.js';
 
 export { html } from './blocks/html.js';
 

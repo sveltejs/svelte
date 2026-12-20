@@ -340,6 +340,7 @@ export namespace AST {
 		type: 'Component';
 		/** @internal */
 		metadata: {
+			css_props?: Map<_CSS.SimpleSelector, string>;
 			expression: ExpressionMetadata;
 			scopes: Record<string, Scope>;
 			dynamic: boolean;

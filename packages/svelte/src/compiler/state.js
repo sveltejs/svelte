@@ -49,6 +49,7 @@ export function get_source_lines() {
 export let dev;
 
 export let runes = false;
+export let scoped_component_styles = false;
 
 /**
  * The custom renderer for the component currently being compiled:
@@ -152,6 +153,7 @@ export function is_ignored(node, code) {
 export function reset(state) {
 	dev = false;
 	runes = false;
+	scoped_component_styles = false;
 	custom_renderer = undefined;
 	component_name = UNKNOWN_FILENAME;
 	source = '';
@@ -169,6 +171,7 @@ export function reset(state) {
  *   component_name?: string;
  *   rootDir?: string;
  *   runes: boolean;
+ *   scoped_component_styles?: boolean;
  *   custom_renderer?: string | null | undefined;
  * }} state
  */
@@ -177,6 +180,7 @@ export function adjust(state) {
 
 	dev = state.dev;
 	runes = state.runes;
+	scoped_component_styles = state.scoped_component_styles ?? false;
 	custom_renderer = state.custom_renderer;
 	component_name = state.component_name ?? UNKNOWN_FILENAME;
 

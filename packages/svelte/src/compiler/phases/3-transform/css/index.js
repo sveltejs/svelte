@@ -2,16 +2,27 @@
 /** @import { AST, ValidatedCompileOptions } from '#compiler' */
 /** @import { ComponentAnalysis } from '../../types.js' */
 import MagicString from 'magic-string';
+import {
+	apply_scopes,
+	scope_rule,
+	scope_declarations,
+	transform_component_selector
+} from './components.js';
 import { walk } from 'zimmerframe';
 import { is_keyframes_node, regex_css_name_boundary, remove_css_prefix } from '../../css.js';
 import { merge_with_preprocessor_map } from '../../../utils/mapped_code.js';
-import { dev } from '../../../state.js';
+import { dev, scoped_component_styles } from '../../../state.js';
 
 /**
  * @typedef {{
  *   code: MagicString;
  *   hash: string;
  *   minify: boolean;
+ *   wrapper_rule?: AST.CSS.Rule;
+ *   roots?: string;
+ *   subject?: AST.CSS.RelativeSelector;
+ *   scopes: { start: number; end: number; prelude: string }[];
+ *   selector_budget: { remaining: number };
  *   selector: string;
  *   keyframes: string[];
  *   specificity: {
@@ -28,10 +39,15 @@ import { dev } from '../../../state.js';
  */
 export function render_stylesheet(source, analysis, options) {
 	const code = new MagicString(source);
+	const ast = /** @type {AST.CSS.StyleSheet} */ (analysis.css.ast);
 
 	/** @type {State} */
 	const state = {
 		code,
+		scopes: [],
+		// Share the budget across nested visitor states. Selector rewrites must not
+		// amplify a small stylesheet into unbounded compiler work or output.
+		selector_budget: { remaining: Math.max(1_000_000, (ast.content.end - ast.content.start) * 10) },
 		hash: analysis.css.hash,
 		minify: analysis.inject_styles && !options.dev,
 		selector: `.${analysis.css.hash}`,
@@ -41,9 +57,9 @@ export function render_stylesheet(source, analysis, options) {
 		}
 	};
 
-	const ast = /** @type {AST.CSS.StyleSheet} */ (analysis.css.ast);
-
 	walk(/** @type {AST.CSS.Node} */ (ast), state, visitors);
+
+	apply_scopes(state);
 
 	code.remove(0, ast.content.start);
 	code.remove(/** @type {number} */ (ast.content.end), source.length);
@@ -95,6 +111,10 @@ const visitors = {
 			return; // don't transform anything within
 		}
 
+		next();
+	},
+	Block(node, { state, next }) {
+		if (state.wrapper_rule) scope_declarations(node, state.wrapper_rule, state);
 		next();
 	},
 	Declaration(node, { state }) {
@@ -226,7 +246,8 @@ const visitors = {
 			}
 		}
 
-		next();
+		if (scoped_component_styles) scope_rule(node, state, next);
+		else next();
 	},
 	SelectorList(node, { state, next, path }) {
 		const parent = path.at(-1);
@@ -318,7 +339,13 @@ const visitors = {
 	ComplexSelector(node, context) {
 		const before_bumped = context.state.specificity.bumped;
 
-		for (const relative_selector of node.children) {
+		for (let i = 0; i < node.children.length; i++) {
+			const relative_selector = node.children[i];
+			if (
+				scoped_component_styles &&
+				transform_component_selector(node, i, context.state, context.path)
+			)
+				continue;
 			if (relative_selector.metadata.is_global) {
 				const global = /** @type {AST.CSS.PseudoClassSelector} */ (relative_selector.selectors[0]);
 				remove_global_pseudo_class(global, relative_selector.combinator, context.state);
@@ -410,6 +437,19 @@ const visitors = {
 		context.state.specificity.bumped = before_bumped;
 	},
 	PseudoClassSelector(node, context) {
+		// A failed :has() inside :not() must remain false, not become :has().
+		if (
+			node.name === 'has' &&
+			node.args &&
+			scoped_component_styles &&
+			node.args.children.every((c) => !c.metadata.used) &&
+			context.path.some(
+				(n) => n.type === 'RelativeSelector' && n.metadata.component?.has.includes(node)
+			)
+		) {
+			context.state.code.update(node.start, node.end, ':not(*)');
+			return;
+		}
 		if (node.name === 'is' || node.name === 'where' || node.name === 'has' || node.name === 'not') {
 			context.next();
 		}

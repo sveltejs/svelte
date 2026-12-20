@@ -80,6 +80,7 @@ export interface ComponentAnalysis extends Analysis {
 	instance: Js;
 	template: Template;
 	/** Used for CSS pruning and scoping */
+	components: AST.Component[];
 	elements: Array<AST.RegularElement | AST.SvelteElement>;
 	runes: boolean;
 	maybe_runes: boolean;

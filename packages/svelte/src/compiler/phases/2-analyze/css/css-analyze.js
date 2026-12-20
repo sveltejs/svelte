@@ -1,16 +1,19 @@
 /** @import { ComponentAnalysis } from '../../types.js' */
 /** @import { AST } from '#compiler' */
 /** @import { Visitors } from 'zimmerframe' */
+import { create_component_selectors } from './css-components.js';
+import { prune } from './css-prune.js';
 import { walk } from 'zimmerframe';
 import * as e from '../../../errors.js';
 import { is_keyframes_node } from '../../css.js';
-import { is_global, is_unscoped_pseudo_class } from './utils.js';
+import { is_global, is_unscoped_pseudo_class, mark_used } from './utils.js';
 
 /**
  * @typedef {{
  *   keyframes: string[];
  *   rule: AST.CSS.Rule | null;
  *   analysis: ComponentAnalysis;
+ *   components: ReturnType<typeof create_component_selectors>;
  * }} CssState
  */
 
@@ -45,6 +48,17 @@ function is_unscoped(path) {
  */
 function is_in_global_block(path) {
 	return path.some((node) => node.type === 'Rule' && node.metadata.is_global_block);
+}
+
+/**
+ * Component names only resolve in local selectors and selector-taking pseudos.
+ * @param {AST.CSS.Node} node
+ */
+function is_unscoped_context(node) {
+	if (node.type === 'Rule') return node.metadata.is_global_block;
+	if (node.type === 'RelativeSelector')
+		return node.metadata.is_global || node.metadata.is_global_like;
+	return node.type === 'PseudoClassSelector' && !/^(is|where|not|has)$/i.test(node.name);
 }
 
 /** @type {CssVisitors} */
@@ -180,15 +194,19 @@ const css_visitors = {
 			// :root.y:has(.x) is not a global selector because while .y is unscoped, .x inside `:has(...)` should be scoped
 			!node.selectors.some((child) => child.type === 'PseudoClassSelector' && child.name === 'has');
 
+		const { components } = context.state;
+		const [first] = node.selectors;
 		if (node.metadata.is_global_like || node.metadata.is_global) {
 			// So that nested selectors like `:root:not(.x)` are not marked as unused
-			for (const child of node.selectors) {
-				walk(/** @type {AST.CSS.Node} */ (child), null, {
-					ComplexSelector(node, context) {
-						node.metadata.used = true;
-						context.next();
-					}
-				});
+			mark_used(node);
+		} else if (
+			components.by_name.size &&
+			first.type === 'TypeSelector' &&
+			first.namespace === undefined
+		) {
+			const name = first.name.replaceAll('\\.', '.');
+			if (components.by_name.has(name) && !context.path.some(is_unscoped_context)) {
+				components.prepare(node, name);
 			}
 		}
 
@@ -325,10 +343,12 @@ const css_visitors = {
 export function analyze_css(stylesheet, analysis) {
 	/** @type {CssState} */
 	const css_state = {
+		components: create_component_selectors(stylesheet.content, analysis.components),
 		keyframes: analysis.css.keyframes,
 		rule: null,
 		analysis
 	};
 
 	walk(stylesheet, css_state, css_visitors);
+	prune(stylesheet, analysis.elements, css_state.components);
 }
