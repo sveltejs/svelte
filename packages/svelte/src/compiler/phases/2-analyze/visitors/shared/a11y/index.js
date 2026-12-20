@@ -546,17 +546,18 @@ export function check_element(node, context) {
 				return;
 			}
 
-			let has_caption = false;
-			const track = /** @type {AST.RegularElement | undefined} */ (
-				node.fragment.nodes.find((i) => i.type === 'RegularElement' && i.name === 'track')
+			const has_caption = node.fragment.nodes.some(
+				(child) =>
+					child.type === 'RegularElement' &&
+					child.name === 'track' &&
+					child.attributes.some(
+						(a) =>
+							a.type === 'SpreadAttribute' ||
+							(a.type === 'Attribute' &&
+								a.name === 'kind' &&
+								String(get_static_value(a)).toLowerCase() === 'captions')
+					)
 			);
-			if (track) {
-				has_caption = track.attributes.some(
-					(a) =>
-						a.type === 'SpreadAttribute' ||
-						(a.type === 'Attribute' && a.name === 'kind' && get_static_value(a) === 'captions')
-				);
-			}
 			if (!has_caption) {
 				w.a11y_media_has_caption(node);
 			}
