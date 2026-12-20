@@ -315,13 +315,11 @@ export function build_bind_this(expression, value, { state, visit }) {
 
 	// If we're mutating a property, then it might already be non-existent.
 	// If we make all the object nodes optional, then it avoids any runtime exceptions.
-	/** @type {Expression | Super} */
-	let node = get;
-
-	while (node.type === 'MemberExpression') {
-		node.optional = true;
-		node = node.object;
-	}
+	/** @type {(node: Expression | Super) => any} */
+	const optional = (node) =>
+		node.type === 'MemberExpression'
+			? { ...node, optional: true, object: optional(node.object) }
+			: node;
 
 	get =
 		get.type === 'ArrowFunctionExpression'
@@ -330,7 +328,7 @@ export function build_bind_this(expression, value, { state, visit }) {
 				? b.function(null, [...ids], get.body)
 				: getter
 					? get
-					: b.arrow([...ids], get);
+					: b.arrow([...ids], optional(get));
 
 	set =
 		set.type === 'ArrowFunctionExpression'
