@@ -16,6 +16,25 @@ import { dev } from '../../state.js';
 import * as b from '#compiler/builders';
 
 /**
+ * When erasing a call, preserve its result as a value rather than a reference.
+ * Otherwise e.g. `delete $state.deep(obj.x)` would delete `obj.x`.
+ * @param {CallExpression} node
+ * @param {Expression} value
+ * @param {AST.SvelteNode | undefined} parent
+ */
+export function unwrap_call(node, value, parent) {
+	if (
+		(parent?.type === 'CallExpression' && parent.callee === node) ||
+		(parent?.type === 'TaggedTemplateExpression' && parent.tag === node) ||
+		(parent?.type === 'UnaryExpression' && parent.operator === 'delete')
+	) {
+		return b.sequence([b.literal(0), value]);
+	}
+
+	return value;
+}
+
+/**
  * Getter and setter keys are evaluated consecutively, so all classes can share one temporary.
  * Cache the coerced key, not just the expression, since coercion can have side effects.
  * @param {import('estree').PropertyDefinition} field

@@ -1,6 +1,7 @@
 /** @import { AssignmentExpression, AssignmentOperator, Expression, Identifier, Pattern } from 'estree' */
 /** @import { AST } from '#compiler' */
 /** @import { ComponentClientTransformState, Context } from '../types.js' */
+import { build_class_field } from './ClassBody.js';
 import * as b from '#compiler/builders';
 import {
 	build_assignment_value,
@@ -10,7 +11,7 @@ import {
 } from '../../../../utils/ast.js';
 import { dev, locate_node } from '../../../../state.js';
 import { build_getter } from '../utils.js';
-import { should_proxy, get_rune } from '../../../scope.js';
+import { should_proxy } from '../../../scope.js';
 import {
 	assign_state_field,
 	visit_assignment_expression,
@@ -55,34 +56,18 @@ function build_assignment(operator, left, right, context) {
 		if (field) {
 			// special case — state declaration in class constructor
 			if (field.node.type === 'AssignmentExpression' && left === field.node.left) {
-				const rune = get_rune(right, context.state.scope);
-
-				if (rune) {
-					const child_state = {
-						...context.state,
-						in_constructor: rune !== '$derived' && rune !== '$derived.by'
-					};
-
-					let value = /** @type {Expression} */ (context.visit(right, child_state));
-
-					if (dev) {
-						const declaration = context.path.findLast(
-							(parent) => parent.type === 'ClassDeclaration' || parent.type === 'ClassExpression'
-						);
-						value = b.call(
-							'$.tag',
-							value,
-							b.literal(`${declaration?.id?.name ?? '[class]'}.${get_name(left.property)}`)
-						);
-					}
-
-					return assign_state_field(left, field.key, value, context);
-				}
+				const value = build_class_field(
+					`.${get_name(left.property)}`,
+					field,
+					context,
+					context.state
+				);
+				return assign_state_field(left, field.key, value, context);
 			}
 
 			// special case — assignment to private state field
 			if (left.property.type === 'PrivateIdentifier') {
-				return visit_private_assignment(operator, left, right, context, field.type === '$state');
+				return visit_private_assignment(operator, left, right, context, field.proxy);
 			}
 		}
 	}
@@ -118,7 +103,7 @@ function build_assignment(operator, left, right, context) {
 			binding.kind !== 'prop' &&
 			binding.kind !== 'bindable_prop' &&
 			binding.kind !== 'raw_state' &&
-			binding.kind !== 'derived' &&
+			(binding.kind !== 'derived' || binding.metadata?.deep === true) &&
 			binding.kind !== 'store_sub' &&
 			context.state.analysis.runes &&
 			should_proxy(right, context.state.scope) &&

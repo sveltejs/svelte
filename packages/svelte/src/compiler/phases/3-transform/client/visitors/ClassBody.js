@@ -1,8 +1,10 @@
-/** @import { CallExpression, ClassBody, ClassDeclaration, ClassExpression, MethodDefinition, PropertyDefinition, StaticBlock } from 'estree' */
-/** @import { Context } from '../types' */
+/** @import { ClassBody, Expression, MethodDefinition, PropertyDefinition, StaticBlock } from 'estree' */
+/** @import { StateField } from '#compiler' */
+/** @import { ClientTransformState, Context } from '../types' */
 import * as b from '#compiler/builders';
 import { dev } from '../../../../state.js';
-import { get_parent } from '../../../../utils/ast.js';
+import { should_proxy } from '../../../scope.js';
+import { is_state_rune } from '../../../../../utils.js';
 import { class_keys } from '../../utils.js';
 import { get_name, get_state_field } from '../../../nodes.js';
 
@@ -39,8 +41,6 @@ export function ClassBody(node, context) {
 		if (field.node.type === 'AssignmentExpression') {
 			const member = b.member(b.this, field.key);
 
-			const should_proxy = field.type === '$state' && true; // TODO
-
 			const key = b.key(name);
 
 			body.push(
@@ -52,15 +52,11 @@ export function ClassBody(node, context) {
 					'set',
 					key,
 					[b.id('value')],
-					[b.stmt(b.call('$.set', member, b.id('value'), should_proxy && b.true))]
+					[b.stmt(b.call('$.set', member, b.id('value'), field.proxy && b.true))]
 				)
 			);
 		}
 	}
-
-	const declaration = /** @type {ClassDeclaration | ClassExpression} */ (
-		get_parent(context.path, -1)
-	);
 
 	// Replace parts of the class body
 	for (const definition of node.body) {
@@ -78,30 +74,19 @@ export function ClassBody(node, context) {
 			continue;
 		}
 
+		if (field.node !== definition) {
+			// Private fields initialized in the constructor still need a declaration.
+			if (definition.key.type === 'PrivateIdentifier') body.push(b.prop_def(definition.key, null));
+			continue;
+		}
+
+		const label = definition.computed ? '[computed]' : `.${get_name(definition.key)}`;
+		const call = build_class_field(label, field, context, child_state);
 		if (definition.key.type === 'PrivateIdentifier') {
-			let value = definition.value
-				? /** @type {CallExpression} */ (context.visit(definition.value, child_state))
-				: undefined;
-
-			if (dev && field.node === definition) {
-				value = b.call(
-					'$.tag',
-					value,
-					b.literal(`${declaration.id?.name ?? '[class]'}.${get_name(definition.key)}`)
-				);
-			}
-
-			body.push(b.prop_def(definition.key, value));
-		} else if (field.node === definition) {
-			let call = /** @type {CallExpression} */ (context.visit(field.value, child_state));
-
-			if (dev) {
-				const label = definition.computed ? '[computed]' : `.${get_name(definition.key)}`;
-				call = b.call('$.tag', call, b.literal(`${declaration.id?.name ?? '[class]'}${label}`));
-			}
+			body.push(b.prop_def(definition.key, call));
+		} else {
 			const member = b.member(b.this, field.key);
 			const [get, set] = class_keys(definition, context);
-			const should_proxy = field.type === '$state' && true; // TODO
 
 			body.push(
 				b.prop_def(field.key, call),
@@ -112,7 +97,7 @@ export function ClassBody(node, context) {
 					'set',
 					set,
 					[b.id('value')],
-					[b.stmt(b.call('$.set', member, b.id('value'), should_proxy && b.true))],
+					[b.stmt(b.call('$.set', member, b.id('value'), field.proxy && b.true))],
 					definition.computed
 				)
 			);
@@ -120,4 +105,41 @@ export function ClassBody(node, context) {
 	}
 
 	return { ...node, body };
+}
+
+/**
+ * @param {string} label
+ * @param {StateField} field
+ * @param {Context} context
+ * @param {ClientTransformState} state
+ */
+export function build_class_field(label, field, context, state) {
+	const arg = /** @type {Expression | undefined} */ (field.value.arguments[0]);
+	const is_state = is_state_rune(field.type);
+	if (field.node.type === 'AssignmentExpression') state = { ...state, in_constructor: is_state };
+	if (!is_state && field.type !== '$derived.by') state = { ...state, in_async: false };
+
+	let value;
+	if (arg) {
+		value = /** @type {Expression} */ (context.visit(arg, state));
+		if (field.proxy && should_proxy(arg, state.scope)) {
+			value = b.call('$.proxy', value);
+		}
+	}
+
+	const call = is_state
+		? b.call(b.id('$.state', field.value.callee.loc), value)
+		: b.call(
+				'$.derived',
+				field.type === '$derived.by' ? value : b.arrow([], /** @type {Expression} */ (value))
+			);
+
+	if (dev) {
+		const declaration = context.path.findLast(
+			(parent) => parent.type === 'ClassDeclaration' || parent.type === 'ClassExpression'
+		);
+		return b.call('$.tag', call, b.literal(`${declaration?.id?.name ?? '[class]'}${label}`));
+	}
+
+	return call;
 }

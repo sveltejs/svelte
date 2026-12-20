@@ -22,7 +22,7 @@ import check_graph_for_cycles from '../../utils/check_graph_for_cycles.js';
 import { create_attribute, is_component_node, is_custom_element_node } from '../nodes.js';
 import { analyze_css } from './css/css-analyze.js';
 import { prune } from './css/css-prune.js';
-import { hash, is_rune } from '../../../utils.js';
+import { hash, is_rune, is_derived_rune } from '../../../utils.js';
 import { warn_unused } from './css/css-warn.js';
 import { extract_svelte_ignore } from '../../utils/extract_svelte_ignore.js';
 import { ignore_map, get_ignore_snapshot, pop_ignore, push_ignore } from '../../state.js';
@@ -424,13 +424,34 @@ export function analyze_component(root, source, options) {
 					declaration.initial.source.value === 'svelte/store'
 				))
 		) {
+			// A store in the instance script can't shadow a rune in <script module>.
+			// Keep module calls in the module scope so they still enable runes mode.
+			const store_references = instance.scope.references.get(name) ?? [];
+			if (store_references.length !== references.length) {
+				const module_references = references.filter(({ path }) => path[0] === module.ast);
+				for (const { node, path } of module_references) {
+					const parent = path.at(-1);
+					const member =
+						runes_option !== false && parent?.type === 'MemberExpression' && parent.object === node;
+					const call = member ? path.at(-2) : parent;
+					if (
+						call?.type !== 'CallExpression' ||
+						call.callee !== (member ? parent : node) ||
+						get_rune(call, module.scope) === null
+					) {
+						e.store_invalid_subscription(node);
+					}
+				}
+				module.scope.references.set(name, module_references);
+				if (store_references.length === 0) continue;
+			} else {
+				module.scope.references.delete(name);
+			}
+
 			let is_nested_store_subscription_node = undefined;
-			search: for (const reference of references) {
+			search: for (const reference of store_references) {
 				for (let i = reference.path.length - 1; i >= 0; i--) {
-					const scope =
-						scopes.get(reference.path[i]) ||
-						module.scopes.get(reference.path[i]) ||
-						instance.scopes.get(reference.path[i]);
+					const scope = scopes.get(reference.path[i]) || instance.scopes.get(reference.path[i]);
 					if (scope) {
 						const owner = scope?.owner(store_name);
 						if (!!owner && owner !== module.scope && owner !== instance.scope) {
@@ -448,26 +469,12 @@ export function analyze_component(root, source, options) {
 
 			if (runes_option !== false) {
 				if (declaration === null && /[a-z]/.test(store_name[0])) {
-					e.global_reference_invalid(references[0].node, { name });
+					e.global_reference_invalid(store_references[0].node, { name });
 				} else if (declaration !== null && is_rune(name)) {
-					for (const { node, path } of references) {
+					for (const { node, path } of store_references) {
 						if (path.at(-1)?.type === 'CallExpression') {
 							w.store_rune_conflict(node, { name: store_name });
 						}
-					}
-				}
-			}
-
-			if (module.ast) {
-				for (const { node, path } of references) {
-					// if the reference is inside module, error. this is a bit hacky but it works
-					if (
-						/** @type {number} */ (node.start) > /** @type {number} */ (module.ast.start) &&
-						/** @type {number} */ (node.end) < /** @type {number} */ (module.ast.end) &&
-						// const state = $state(0) is valid
-						get_rune(/** @type {ESTree.Node} */ (path.at(-1)), module.scope) === null
-					) {
-						e.store_invalid_subscription(node);
 					}
 				}
 			}
@@ -489,9 +496,7 @@ export function analyze_component(root, source, options) {
 			});
 
 			const binding = instance.scope.declare(b.id(name), 'store_sub', 'synthetic');
-			binding.references = references;
-			instance.scope.references.set(name, references);
-			module.scope.references.delete(name);
+			binding.references = store_references;
 		}
 	}
 
@@ -1381,7 +1386,7 @@ function calculate_blockers(instance, analysis) {
 					declarator.init?.type === 'ArrowFunctionExpression' ||
 					declarator.init?.type === 'FunctionExpression';
 
-				if (is_function || (!has_await && (rune === '$derived' || rune === '$derived.by'))) {
+				if (is_function || (!has_await && is_derived_rune(rune))) {
 					deferred.push(declarator);
 				}
 
