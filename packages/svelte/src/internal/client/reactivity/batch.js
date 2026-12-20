@@ -191,8 +191,12 @@ var flush_count = 0;
 /** Sources whose DEV update counts and stack traces need resetting after the flush. @type {Set<Value>} */
 export const source_stacks = new Set();
 
-/** Identifies a walk of `Batch#mark`, which visits every derived once (see `Derived#mv`) */
 var mark_version = 0;
+
+/** Issue a unique stamp for a reaction or dependency walk (see `Derived#mv`). */
+export function next_mark_version() {
+	return ++mark_version;
+}
 
 let uid = 1;
 
