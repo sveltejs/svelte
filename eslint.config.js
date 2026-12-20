@@ -109,6 +109,7 @@ export default [
 			'packages/svelte/scripts/_bundle.js',
 			'packages/svelte/scripts/_baseline/**',
 			'packages/svelte/src/compiler/errors.js',
+			'packages/svelte/src/compiler/phases/2-analyze/visitors/shared/a11y/data.js',
 			'packages/svelte/src/internal/client/errors.js',
 			'packages/svelte/src/internal/client/warnings.js',
 			'packages/svelte/src/internal/shared/warnings.js',

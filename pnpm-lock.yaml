@@ -80,12 +80,6 @@ importers:
       acorn:
         specifier: ^8.18.0
         version: 8.19.0
-      aria-query:
-        specifier: 5.3.1
-        version: 5.3.1
-      axobject-query:
-        specifier: ^4.1.0
-        version: 4.1.0
       devalue:
         specifier: ^6.0.4
         version: 6.0.4
@@ -138,6 +132,12 @@ importers:
       '@types/trusted-types':
         specifier: ^2.0.7
         version: 2.0.7
+      aria-query:
+        specifier: 5.3.1
+        version: 5.3.1
+      axobject-query:
+        specifier: ^4.1.0
+        version: 4.1.0
       baseline-browser-mapping:
         specifier: ^2.11.0
         version: 2.11.0

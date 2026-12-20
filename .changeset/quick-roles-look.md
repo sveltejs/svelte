@@ -2,4 +2,4 @@
 'svelte': patch
 ---
 
-perf: speed up a11y checks
+chore: remove `aria-query` and `axobject-query` dependencies

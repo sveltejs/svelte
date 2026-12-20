@@ -1,6 +1,6 @@
 /** @import { AST } from '#compiler' */
 /** @import { Context } from '../../../types.js' */
-/** @import { ARIARoleDefinitionKey, ARIARoleRelationConceptAttribute, ARIAProperty, ARIAPropertyDefinition } from 'aria-query' */
+/** @import { SchemaAttribute } from './data.js' */
 import {
 	a11y_distracting_elements,
 	a11y_implicit_semantics,
@@ -11,26 +11,27 @@ import {
 	a11y_recommended_interactive_handlers,
 	a11y_required_attributes,
 	a11y_required_content,
-	abstract_roles,
 	address_type_tokens,
-	aria_attributes,
-	aria_properties,
-	aria_roles,
 	autofill_contact_field_name_tokens,
 	autofill_field_name_tokens,
 	combobox_if_list,
 	contact_type_tokens,
-	element_interactivity_candidates,
-	element_semantic_roles,
 	ElementInteractivity,
 	input_type_to_implicit_role,
-	interactive_roles,
 	invisible_elements,
 	menuitem_type_to_implicit_role,
-	non_interactive_roles,
-	presentation_roles,
-	roles
+	presentation_roles
 } from './constants.js';
+import {
+	abstract_roles,
+	aria_properties,
+	element_interactivity_candidates,
+	element_semantic_roles,
+	global_aria_properties,
+	interactive_roles,
+	non_interactive_roles,
+	roles
+} from './data.js';
 import {
 	regex_heading_tags,
 	regex_js_prefix,
@@ -120,8 +121,11 @@ export function check_element(node, context) {
 			}
 
 			const type = name.slice(5);
-			if (!aria_attributes.includes(type)) {
-				const match = fuzzymatch(type, aria_attributes);
+			if (!aria_properties.has(name)) {
+				const match = fuzzymatch(
+					type,
+					[...aria_properties.keys()].map((name) => name.slice('aria-'.length))
+				);
 				w.a11y_unknown_aria_attribute(
 					attribute,
 					match === null ? { attribute: type } : { attribute: type, suggestion: match }
@@ -135,9 +139,9 @@ export function check_element(node, context) {
 			// aria-proptypes
 			let value = get_static_value(attribute);
 
-			const schema = aria_properties.get(/** @type {ARIAProperty} */ (name));
+			const schema = aria_properties.get(name);
 			if (schema !== undefined) {
-				validate_aria_attribute_value(attribute, /** @type {ARIAProperty} */ (name), schema, value);
+				validate_aria_attribute_value(attribute, name, schema, value);
 			}
 
 			// aria-activedescendant-has-tabindex
@@ -168,7 +172,7 @@ export function check_element(node, context) {
 					if (current_role && abstract_roles.has(current_role)) {
 						w.a11y_no_abstract_role(attribute, { role: current_role });
 					} else if (current_role && !roles.has(current_role)) {
-						const match = fuzzymatch(current_role, aria_roles);
+						const match = fuzzymatch(current_role, [...roles.keys()]);
 						w.a11y_unknown_role(
 							attribute,
 							match === null ? { role: current_role } : { role: current_role, suggestion: match }
@@ -203,7 +207,7 @@ export function check_element(node, context) {
 					) {
 						const role = roles.get(current_role);
 						if (role) {
-							const required_role_props = Object.keys(role.requiredProps);
+							const required_role_props = role.required_props ?? [];
 							const has_missing_props =
 								!has_spread &&
 								required_role_props.some((prop) => !attributes.find((a) => a.name === prop));
@@ -298,9 +302,7 @@ export function check_element(node, context) {
 	}
 
 	const role = attribute_map.get('role');
-	const role_static_value = /** @type {ARIARoleDefinitionKey} */ (
-		get_effective_role(get_static_text_value(role))
-	);
+	const role_static_value = /** @type {string} */ (get_effective_role(get_static_text_value(role)));
 
 	// click-events-have-key-events
 	if (handlers.has('click')) {
@@ -321,7 +323,7 @@ export function check_element(node, context) {
 		}
 	}
 
-	const role_value = /** @type {ARIARoleDefinitionKey} */ (
+	const role_value = /** @type {string} */ (
 		role ? role_static_value : get_implicit_role(node.name, attribute_map)
 	);
 
@@ -340,8 +342,9 @@ export function check_element(node, context) {
 		const is_implicit = role === undefined;
 		for (const attr of attributes) {
 			if (
-				aria_properties.has(/** @type {ARIAProperty} */ (attr.name)) &&
-				!(attr.name in role_definition.props)
+				aria_properties.has(attr.name) &&
+				!(role_definition.global !== false && global_aria_properties.has(attr.name)) &&
+				!role_definition.props.includes(attr.name)
 			) {
 				if (is_implicit) {
 					w.a11y_role_supports_aria_props_implicit(attr, {
@@ -667,7 +670,7 @@ function element_interactivity(tag_name, attribute_map) {
 }
 
 /**
- * @param {ARIARoleDefinitionKey} role
+ * @param {string} role
  * @param {string} tag_name
  * @param {Map<string, AST.Attribute>} attribute_map
  */
@@ -762,7 +765,7 @@ function get_implicit_role(name, attribute_map) {
  * @param {string} value
  */
 function get_role_tokens(value) {
-	return /** @type {ARIARoleDefinitionKey[]} */ (
+	return /** @type {string[]} */ (
 		// we use this instead of value.toLowerCase() to avoid lowercasing non-ASCII characters
 		value.replace(/[A-Z]/g, (char) => char.toLowerCase()).split(regex_whitespaces_strict)
 	);
@@ -869,7 +872,7 @@ function has_content(element) {
 }
 
 /**
- * @param {ARIARoleRelationConceptAttribute[] | undefined} schema_attributes
+ * @param {SchemaAttribute[] | undefined} schema_attributes
  * @param {Map<string, AST.Attribute>} attribute_map
  */
 function has_schema_attributes(schema_attributes, attribute_map) {
@@ -902,8 +905,8 @@ function is_parent(path, elements) {
 
 /**
  * @param {AST.Attribute} attribute
- * @param {ARIAProperty} name
- * @param {ARIAPropertyDefinition} schema
+ * @param {string} name
+ * @param {{ type: string, values?: Array<string | boolean> }} schema
  * @param {string | true | null} value
  */
 function validate_aria_attribute_value(attribute, name, schema, value) {
