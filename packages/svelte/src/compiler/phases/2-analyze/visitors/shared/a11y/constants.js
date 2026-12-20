@@ -249,4 +249,102 @@ export const ElementInteractivity = /** @type {const} */ ({
 
 export const invisible_elements = ['meta', 'html', 'script', 'style'];
 
+// `<a>` and `<area>` with `href`, and labelled `<section>`s, are handled separately
+export const a11y_interactive_elements = new Set([
+	'audio',
+	'button',
+	'canvas',
+	'datalist',
+	'dialog',
+	'embed',
+	'input',
+	'menuitem',
+	'option',
+	'select',
+	'summary',
+	'td',
+	'textarea',
+	'th',
+	'tr',
+	'video'
+]);
+
+export const a11y_non_interactive_elements = new Set([
+	'abbr',
+	'address',
+	'article',
+	'aside',
+	'blockquote',
+	'br',
+	'caption',
+	'code',
+	'dd',
+	'del',
+	'details',
+	'dfn',
+	'dir',
+	'dl',
+	'dt',
+	'em',
+	'fieldset',
+	'figcaption',
+	'figure',
+	'footer',
+	'form',
+	'h1',
+	'h2',
+	'h3',
+	'h4',
+	'h5',
+	'h6',
+	'hr',
+	'html',
+	'img',
+	'ins',
+	'label',
+	'legend',
+	'li',
+	'main',
+	'mark',
+	'marquee',
+	'math',
+	'menu',
+	'meter',
+	'nav',
+	'ol',
+	'optgroup',
+	'output',
+	'p',
+	'pre',
+	'progress',
+	'ruby',
+	'strong',
+	'sub',
+	'sup',
+	'table',
+	'tbody',
+	'tfoot',
+	'thead',
+	'time',
+	'ul'
+]);
+
+// elements that have a role natively, and so don't need its required ARIA properties
+export const a11y_native_roles = new Map([
+	['h1', ['heading']],
+	['h2', ['heading']],
+	['h3', ['heading']],
+	['h4', ['heading']],
+	['h5', ['heading']],
+	['h6', ['heading']],
+	['option', ['option']],
+	['select', ['combobox']]
+]);
+
+export const input_type_to_native_roles = new Map([
+	['checkbox', ['checkbox', 'switch']],
+	['radio', ['radio']],
+	['range', ['slider']]
+]);
+
 export const presentation_roles = new Set(['presentation', 'none']);
