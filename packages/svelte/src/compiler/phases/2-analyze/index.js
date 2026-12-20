@@ -187,19 +187,21 @@ const visitors = {
 	ExportNamedDeclaration,
 	ExportSpecifier,
 	ExpressionTag,
-	ForOfStatement(node, context) {
-		if (node.await) {
-			if (
-				context.state.ast_type === 'instance' &&
-				context.state.function_depth === 1 &&
-				node.left.type !== 'VariableDeclaration'
-			) {
-				for (const target of unwrap_pattern(node.left)) {
-					validate_assignment(node, target, context);
-				}
+	ForInStatement(node, context) {
+		if (node.left.type !== 'VariableDeclaration') {
+			for (const target of unwrap_pattern(node.left)) {
+				validate_assignment(node, target, context);
 			}
-			return AwaitExpression(node, context);
 		}
+		context.next();
+	},
+	ForOfStatement(node, context) {
+		if (node.left.type !== 'VariableDeclaration') {
+			for (const target of unwrap_pattern(node.left)) {
+				validate_assignment(node, target, context);
+			}
+		}
+		if (node.await) return AwaitExpression(node, context);
 		context.next();
 	},
 	Fragment,
@@ -1223,16 +1225,24 @@ function calculate_blockers(instance, analysis) {
 				AssignmentExpression(node, context) {
 					update(node.left, context.state.scope);
 				},
+				ForInStatement(node, context) {
+					if (node.left.type !== 'VariableDeclaration') {
+						update(node.left, context.state.scope);
+					}
+					context.next();
+				},
 				ForOfStatement(node, context) {
-					if (node.await) {
-						if (node.left.type !== 'VariableDeclaration') {
-							update(node.left, context.state.scope);
-						} else if (node.left.kind === 'var' && context.state.scope.function_depth === 1) {
-							// `var` escapes the async thunk, unlike `let` and `const`.
-							const pattern = node.left.declarations[0].id;
-							analysis.instance_body.declarations.push(...extract_identifiers(pattern));
-							update(pattern, context.state.scope);
-						}
+					if (node.left.type !== 'VariableDeclaration') {
+						update(node.left, context.state.scope);
+					} else if (
+						node.await &&
+						node.left.kind === 'var' &&
+						context.state.scope.function_depth === 1
+					) {
+						// `var` escapes the async thunk, unlike `let` and `const`.
+						const pattern = node.left.declarations[0].id;
+						analysis.instance_body.declarations.push(...extract_identifiers(pattern));
+						update(pattern, context.state.scope);
 					}
 					context.next();
 				},

@@ -1,4 +1,4 @@
-/** @import { AssignmentExpression, AssignmentOperator, Expression, ForOfStatement, LogicalOperator, MemberExpression, Node, Pattern, PrivateIdentifier, Statement } from 'estree' */
+/** @import { AssignmentExpression, AssignmentOperator, Expression, ForInStatement, ForOfStatement, LogicalOperator, MemberExpression, Node, Pattern, PrivateIdentifier, Statement } from 'estree' */
 /** @import { Context as ClientContext } from '../client/types.js' */
 /** @import { Context as ServerContext } from '../server/types.js' */
 import { walk } from 'zimmerframe';
@@ -211,26 +211,33 @@ function with_setters(target, context) {
 }
 
 /**
- * Move complex loop targets into the body so they run with context restored,
- * and assignments to reactive bindings go through the usual assignment transform.
- * @param {ForOfStatement} node
+ * Move loop targets into the body so they run with context restored after a top-level
+ * `for await`, and assignments to reactive bindings go through the usual assignment transform.
+ * @param {ForOfStatement | ForInStatement} node
  * @param {ClientContext | ServerContext} context
  */
 export function visit_for_of_statement(node, context) {
 	const { left } = node;
 	const target = left.type === 'VariableDeclaration' ? left.declarations[0].id : left;
 	const lexical = left.type === 'VariableDeclaration' && left.kind !== 'var';
-	if (
-		!node.await ||
-		!context.state.is_instance ||
-		context.state.scope.function_depth !== 1 ||
-		(lexical && target.type === 'Identifier')
-	) {
-		context.next();
-		return;
+	const top_level_await =
+		node.type === 'ForOfStatement' &&
+		node.await &&
+		context.state.is_instance &&
+		context.state.scope.function_depth === 1;
+	const rewrite = top_level_await
+		? !lexical || target.type !== 'Identifier'
+		: left.type !== 'VariableDeclaration' &&
+			unwrap_pattern(target).some(
+				(node) =>
+					node.type === 'MemberExpression' ||
+					(context.state.scope.get(node.name)?.kind ?? 'normal') !== 'normal'
+			);
+	if (!rewrite) {
+		return context.next();
 	}
 
-	const value = b.id('$$value');
+	const value = b.id(context.state.scope.generate('$$value'));
 	/** @type {Statement} */
 	let init;
 	if (lexical) {
@@ -243,13 +250,13 @@ export function visit_for_of_statement(node, context) {
 	} else {
 		init = b.stmt(b.assignment('=', target, value));
 	}
-	return b.for_of(
-		b.const(value, null),
-		/** @type {Expression} */ (context.visit(node.right)),
-		b.block([
+	return {
+		...node,
+		left: b.const(value, null),
+		right: /** @type {Expression} */ (context.visit(node.right)),
+		body: b.block([
 			/** @type {Statement} */ (context.visit(init)),
 			/** @type {Statement} */ (context.visit(node.body))
-		]),
-		true
-	);
+		])
+	};
 }

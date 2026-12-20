@@ -1,4 +1,4 @@
-/** @import { AssignmentExpression, Expression, ForOfStatement, Literal, Node, Pattern, Super, UpdateExpression, VariableDeclarator } from 'estree' */
+/** @import { AssignmentExpression, Expression, ForInStatement, ForOfStatement, Literal, Node, Pattern, Super, UpdateExpression, VariableDeclarator } from 'estree' */
 /** @import { AST, Binding } from '#compiler' */
 /** @import { AnalysisState, Context } from '../../types' */
 /** @import { Scope } from '../../../scope' */
@@ -34,7 +34,7 @@ export function visit_block_pattern(pattern, metadata, context) {
 }
 
 /**
- * @param {AssignmentExpression | UpdateExpression | ForOfStatement | AST.BindDirective} node
+ * @param {AssignmentExpression | UpdateExpression | ForOfStatement | ForInStatement | AST.BindDirective} node
  * @param {Pattern | Expression} argument
  * @param {Context} context
  */

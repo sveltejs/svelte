@@ -20,6 +20,7 @@ import { EachBlock } from './visitors/EachBlock.js';
 import { ExpressionStatement } from './visitors/ExpressionStatement.js';
 import { ExpressionTag } from './visitors/ExpressionTag.js';
 import { ForOfStatement } from './visitors/ForOfStatement.js';
+import { visit_for_of_statement } from '../shared/assignments.js';
 import { Fragment } from './visitors/Fragment.js';
 import { HtmlTag } from './visitors/HtmlTag.js';
 import { Identifier } from './visitors/Identifier.js';
@@ -51,6 +52,7 @@ const global_visitors = {
 	CallExpression,
 	ClassBody,
 	ExpressionStatement,
+	ForInStatement: visit_for_of_statement,
 	ForOfStatement,
 	Identifier,
 	LabeledStatement,
