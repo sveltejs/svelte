@@ -2,13 +2,11 @@
 /** @import { Context } from '../../../types.js' */
 import {
 	a11y_distracting_elements,
-	a11y_implicit_semantics,
-	a11y_interactive_elements,
+	a11y_elements,
 	a11y_interactive_handlers,
 	a11y_labelable,
 	a11y_nested_implicit_semantics,
 	a11y_non_interactive_element_to_interactive_role_exceptions,
-	a11y_non_interactive_elements,
 	a11y_recommended_interactive_handlers,
 	a11y_required_attributes,
 	address_type_tokens,
@@ -90,12 +88,15 @@ export function check_element(node, context) {
 		}
 	}
 
+	const element = a11y_elements.get(node.name);
+	const kind = element?.kind ?? (element?.role ? roles.get(element.role)?.kind : undefined);
+
 	const is_interactive =
-		a11y_interactive_elements.has(node.name) ||
+		kind === 'interactive' ||
 		((node.name === 'a' || node.name === 'area') && attribute_map.has('href'));
 
 	const is_non_interactive =
-		a11y_non_interactive_elements.has(node.name) ||
+		kind === 'non-interactive' ||
 		(node.name === 'section' &&
 			(attribute_map.has('aria-label') || attribute_map.has('aria-labelledby')));
 
@@ -649,7 +650,7 @@ function is_semantic_role_element(role, tag_name, attribute_map) {
 
 	if (tag_name === 'select') return role === 'combobox';
 
-	return role === a11y_implicit_semantics.get(tag_name);
+	return role === a11y_elements.get(tag_name)?.role;
 }
 
 /**
@@ -718,7 +719,7 @@ function get_implicit_role(name, attribute_map) {
 	} else if (name === 'input') {
 		return input_implicit_role(attribute_map);
 	} else {
-		return a11y_implicit_semantics.get(name);
+		return a11y_elements.get(name)?.role;
 	}
 }
 
