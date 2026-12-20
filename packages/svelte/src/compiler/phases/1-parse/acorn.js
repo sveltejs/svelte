@@ -10,6 +10,19 @@ import { extract_identifiers } from '../../utils/ast.js';
 
 class JSParser extends /** @type {any} */ (acorn.Parser) {
 	/**
+	 * @param {any} options
+	 * @param {string} input
+	 * @param {number} [start]
+	 */
+	constructor(options, input, start) {
+		super(options, input, start);
+		// acorn builds the options with computed keys, which leaves them in slow dictionary mode.
+		// A spread copy is fast. This runs before the plugin constructors, so they only see the copy
+		/** @type {Record<string, any>} */
+		this.options = { .../** @type {any} */ (this).options };
+	}
+
+	/**
 	 * acorn adds the line and column to the message, and counts all lines before `pos` to do so.
 	 * That is slow, since errors are also how it finds out that something isn't a type or an arrow function
 	 * @param {number} pos
