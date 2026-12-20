@@ -269,7 +269,7 @@ export function has_lf_line_breaks_only(template) {
  * @returns {never}
  */
 function handle_parse_error(err) {
-	e.js_parse_error(err.pos, err.message);
+	e.js_parse_error(err.pos, { message: err.message });
 }
 
 /**

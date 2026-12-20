@@ -1,7 +1,7 @@
 [
 	{
 		"code": "svelte_component_deprecated",
-		"message": "`<svelte:component>` is deprecated in runes mode — components are dynamic by default",
+		"message": "`<svelte:component>` is deprecated — components are dynamic by default in runes mode",
 		"start": {
 			"line": 7,
 			"column": 0

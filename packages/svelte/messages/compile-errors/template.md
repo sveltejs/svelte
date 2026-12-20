@@ -104,6 +104,10 @@ Note that this will evaluate to `color`, ignoring `size`.
 
 > %name% cannot appear more than once within a block
 
+## block_invalid_await
+
+> Cannot use `await` in a block binding pattern
+
 ## block_invalid_continuation_placement
 
 > {:...} block is invalid at this position (did you forget to close the preceding element or block?)

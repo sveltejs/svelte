@@ -98,6 +98,7 @@ async function run_test(
 
 						compiled.warnings.forEach((warning) => {
 							if (warning.code === 'options_deprecated_accessors') return;
+							if (warning.code === 'legacy_mode_deprecated') return;
 							warnings.push(warning);
 						});
 

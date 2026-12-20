@@ -126,7 +126,7 @@ Svelte provides reactive implementations of built-in classes like `Set`, `Map`, 
 
 ## `$state.deep`
 
-> [!NOTE] `$state.deep` is available since Svelte 5.62.
+> [!NOTE] `$state.deep` is available since Svelte 5.63.
 
 In a declaration, `$state.deep` behaves exactly like `$state`. You can also use it anywhere an expression is allowed, for example to return a deeply reactive proxy from a function:
 

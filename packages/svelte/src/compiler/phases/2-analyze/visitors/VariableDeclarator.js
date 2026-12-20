@@ -21,7 +21,7 @@ export function VariableDeclarator(node, context) {
 		const init = node.init;
 		const rune = get_rune(init, context.state.scope);
 
-		// Destructured deriveds use a synchronous getter for each path, even if the RHS is async.
+		// Each destructured path is evaluated in a synchronous derived getter.
 		if (is_derived_rune(rune) && node.id.type !== 'Identifier' && has_await_expression(node.id)) {
 			e.derived_invalid_await(node.id);
 		}
@@ -145,7 +145,7 @@ export function VariableDeclarator(node, context) {
 				(callee.name === '$state' || callee.name === '$derived' || callee.name === '$props') &&
 				context.state.scope.get(callee.name)?.kind !== 'store_sub'
 			) {
-				e.rune_invalid_usage(node.init, callee.name);
+				e.rune_invalid_usage(node.init, { rune: callee.name });
 			}
 		}
 	}

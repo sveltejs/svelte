@@ -11,16 +11,15 @@ import { visit_private_field } from '../../shared/assignments.js';
 export function UpdateExpression(node, context) {
 	const argument = node.argument;
 
-	if (
-		argument.type === 'MemberExpression' &&
-		argument.property.type === 'PrivateIdentifier' &&
-		is_derived_rune(context.state.state_fields.get('#' + argument.property.name)?.type)
-	) {
-		return b.call(
-			node.prefix ? '$.update_derived_pre' : '$.update_derived',
-			visit_private_field(argument, context),
-			node.operator === '--' && b.literal(-1)
-		);
+	if (argument.type === 'MemberExpression' && argument.property.type === 'PrivateIdentifier') {
+		const field = context.state.state_fields?.private.get(argument.property.name);
+		if (is_derived_rune(field?.type)) {
+			return b.call(
+				node.prefix ? '$.update_derived_pre' : '$.update_derived',
+				visit_private_field(argument, context),
+				node.operator === '--' && b.literal(-1)
+			);
+		}
 	}
 
 	if (argument.type === 'Identifier') {

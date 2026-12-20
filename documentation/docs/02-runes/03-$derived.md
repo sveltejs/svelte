@@ -109,7 +109,7 @@ let selected = $derived(items[index]);
 
 ## `$derived.deep`
 
-> [!NOTE] `$derived.deep` is available since Svelte 5.62.
+> [!NOTE] `$derived.deep` is available since Svelte 5.63.
 
 Like `$derived`, `$derived.deep` can only be used in a declaration. It turns arrays and simple objects into [deeply reactive proxies]($state#Deep-state), both when the expression is evaluated and when you override the derived value:
 

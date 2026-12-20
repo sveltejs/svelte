@@ -1245,7 +1245,10 @@ export class Batch {
 	}
 
 	deactivate() {
-		current_batch = processing_batch = batch_values = view_cache = view_batch = null;
+		current_batch = processing_batch = view_batch = null;
+
+		// Keep these assignments guarded so the async value view is statically null in sync-only bundles
+		if (async_mode_flag) batch_values = view_cache = null;
 	}
 
 	flush() {
@@ -1491,10 +1494,7 @@ export class Batch {
 		// processing it. The next flush must re-validate those reactions in its own view.
 		if (last_processed !== this.id) last_processed = null;
 
-		if (!async_mode_flag) {
-			batch_values = view_cache = null;
-			return;
-		}
+		if (!async_mode_flag) return;
 
 		this.folded = [];
 
@@ -2271,13 +2271,16 @@ export function in_real_world(fn) {
 	var previous_view_batch = view_batch;
 
 	// the real world doesn't belong to a batch, so what runs in it doesn't touch the active batch's records
-	batch_values = view_cache = view_batch = null;
+	view_batch = null;
+	if (async_mode_flag) batch_values = view_cache = null;
 
 	try {
 		return fn();
 	} finally {
-		batch_values = previous_batch_values;
-		view_cache = previous_view_cache;
+		if (async_mode_flag) {
+			batch_values = previous_batch_values;
+			view_cache = previous_view_cache;
+		}
 		view_batch = previous_view_batch;
 	}
 }
@@ -2324,7 +2327,7 @@ function reset_branch(effect, min_version) {
  */
 export function fork(fn) {
 	if (!async_mode_flag) {
-		e.experimental_async_required('fork');
+		e.experimental_async_required({ name: 'fork' });
 	}
 
 	if (active_effect !== null || is_flush_blocked()) {
