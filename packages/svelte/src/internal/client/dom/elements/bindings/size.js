@@ -29,11 +29,19 @@ class ResizeObserverSingleton {
 	 * @param {(entry: ResizeObserverEntry) => any} listener
 	 */
 	observe(element, listener) {
+		var observer = this.#getObserver();
+		try {
+			observer.observe(element, this.#options);
+		} catch (error) {
+			if (this.#options.box === 'device-pixel-content-box' && error instanceof TypeError) {
+				e.bind_device_pixel_content_box_unsupported();
+			}
+			throw error;
+		}
+
 		var listeners = this.#listeners.get(element) || new Set();
 		listeners.add(listener);
-
 		this.#listeners.set(element, listeners);
-		this.#getObserver().observe(element, this.#options);
 
 		return () => {
 			var listeners = this.#listeners.get(element);
@@ -81,14 +89,6 @@ var resize_observer_device_pixel_content_box = /* @__PURE__ */ new ResizeObserve
  * @param {(entry: keyof ResizeObserverEntry) => void} set
  */
 export function bind_resize_observer(element, type, set) {
-	if (
-		type === 'devicePixelContentBoxSize' &&
-		typeof ResizeObserverEntry !== 'undefined' &&
-		!('devicePixelContentBoxSize' in ResizeObserverEntry.prototype)
-	) {
-		e.bind_device_pixel_content_box_unsupported();
-	}
-
 	var observer =
 		type === 'contentRect' || type === 'contentBoxSize'
 			? resize_observer_content_box
