@@ -858,7 +858,7 @@ function is_parent(path, elements) {
 /**
  * @param {AST.Attribute} attribute
  * @param {string} name
- * @param {{ type: string, values?: Array<string | boolean> }} schema
+ * @param {{ type: string, values?: string[] }} schema
  * @param {string | true | null} value
  */
 function validate_aria_attribute_value(attribute, name, schema, value) {
@@ -903,7 +903,7 @@ function validate_aria_attribute_value(attribute, name, schema, value) {
 			break;
 		}
 		case 'token': {
-			const values = (schema.values ?? []).map((value) => value.toString());
+			const values = schema.values ?? [];
 			if (!values.includes(value.toLowerCase())) {
 				w.a11y_incorrect_aria_attribute_type_token(attribute, {
 					attribute: name,
@@ -913,7 +913,7 @@ function validate_aria_attribute_value(attribute, name, schema, value) {
 			break;
 		}
 		case 'tokenlist': {
-			const values = (schema.values ?? []).map((value) => value.toString());
+			const values = schema.values ?? [];
 			if (
 				value
 					.toLowerCase()
