@@ -212,6 +212,19 @@ export async function save(value) {
 	};
 }
 
+/** Capture context for the implicit awaits in a `for await` loop. */
+export function save_context() {
+	var restore = capture();
+
+	return () => {
+		// Getting the iterator can throw synchronously, before we suspend.
+		if (active_effect === null) {
+			restore();
+			restored = true;
+		}
+	};
+}
+
 /**
  * Unset the context if a `save` thunk restored it in the current synchronous segment,
  * so that a foreign microtask can never run inside a restored reaction context.

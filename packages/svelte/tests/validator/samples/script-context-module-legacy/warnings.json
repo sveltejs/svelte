@@ -1,1 +1,14 @@
-[]
+[
+	{
+		"code": "script_context_deprecated",
+		"message": "`context=\"module\"` is deprecated, use the `module` attribute instead",
+		"start": {
+			"line": 1,
+			"column": 8
+		},
+		"end": {
+			"line": 1,
+			"column": 24
+		}
+	}
+]

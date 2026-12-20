@@ -2,7 +2,7 @@
 /** @import { Binding } from '#compiler' */
 /** @import { ComponentContext } from '../types' */
 import { dev, is_ignored, locate_node } from '../../../../state.js';
-import { extract_paths } from '../../../../utils/ast.js';
+import { extract_paths, extract_paths_in_order } from '../../../../utils/ast.js';
 import * as b from '#compiler/builders';
 import * as assert from '../../../../utils/assert.js';
 import { get_rune, should_proxy } from '../../../scope.js';
@@ -151,24 +151,10 @@ export function VariableDeclaration(node, context) {
 					);
 				} else {
 					const tmp = b.id(context.state.scope.generate('tmp'));
-					const { inserts, paths } = extract_paths(declarator.id, tmp);
+					const paths = extract_paths_in_order(declarator.id, tmp, context.state.scope);
 
 					declarations.push(
 						b.declarator(tmp, /** @type {Expression} */ (context.visit(value))),
-						...inserts.map(({ id, value }) => {
-							id.name = context.state.scope.generate('$$array');
-							context.state.transform[id.name] = { read: get_value };
-
-							const expression = /** @type {Expression} */ (context.visit(b.thunk(value)));
-							let call = b.call('$.derived', expression);
-
-							if (dev) {
-								const label = `[$state ${declarator.id.type === 'ArrayPattern' ? 'iterable' : 'object'}]`;
-								call = b.call('$.tag', call, b.literal(label));
-							}
-
-							return b.declarator(id, call);
-						}),
 						...paths.map((path) => {
 							const value = /** @type {Expression} */ (context.visit(path.expression));
 							const binding = context.state.scope.get(/** @type {Identifier} */ (path.node).name);
@@ -208,7 +194,8 @@ export function VariableDeclaration(node, context) {
 
 						declarations.push(b.declarator(declarator.id, b.await(call)));
 					} else {
-						if (rune === '$derived') expression = b.thunk(expression);
+						// Don't unthunk `() => get()` — `get` may not be initialized yet.
+						if (rune === '$derived') expression = b.arrow([], expression);
 
 						let call = b.call('$.derived', expression);
 						if (dev) call = b.call('$.tag', call, b.literal(declarator.id.name));
@@ -223,7 +210,10 @@ export function VariableDeclaration(node, context) {
 						const id = b.id(context.state.scope.generate('$$d'));
 
 						/** @type {Expression} */
-						let call = b.call('$.derived', rune === '$derived' ? b.thunk(expression) : expression);
+						let call = b.call(
+							'$.derived',
+							rune === '$derived' ? b.arrow([], expression) : expression
+						);
 
 						rhs = b.call('$.get', id);
 

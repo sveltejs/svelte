@@ -5,7 +5,7 @@ import { get_rune, validate_identifier_name } from '../../scope.js';
 import { ensure_no_module_import_conflict } from './shared/utils.js';
 import * as e from '../../../errors.js';
 import * as w from '../../../warnings.js';
-import { extract_paths } from '../../../utils/ast.js';
+import { extract_paths, has_await_expression } from '../../../utils/ast.js';
 import { equal } from '../../../utils/assert.js';
 import * as b from '#compiler/builders';
 
@@ -19,6 +19,16 @@ export function VariableDeclarator(node, context) {
 	if (context.state.analysis.runes) {
 		const init = node.init;
 		const rune = get_rune(init, context.state.scope);
+
+		// Each destructured path is evaluated in a synchronous derived getter.
+		if (
+			(rune === '$derived' || rune === '$derived.by') &&
+			node.id.type !== 'Identifier' &&
+			has_await_expression(node.id)
+		) {
+			e.derived_invalid_await(node.id);
+		}
+
 		const { paths } = extract_paths(node.id, b.id('dummy'));
 
 		for (const path of paths) {
@@ -141,7 +151,7 @@ export function VariableDeclarator(node, context) {
 				(callee.name === '$state' || callee.name === '$derived' || callee.name === '$props') &&
 				context.state.scope.get(callee.name)?.kind !== 'store_sub'
 			) {
-				e.rune_invalid_usage(node.init, callee.name);
+				e.rune_invalid_usage(node.init, { rune: callee.name });
 			}
 		}
 	}

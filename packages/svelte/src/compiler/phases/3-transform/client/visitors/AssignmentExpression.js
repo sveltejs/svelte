@@ -1,6 +1,6 @@
-/** @import { AssignmentExpression, AssignmentOperator, Expression, Identifier, LogicalOperator, Pattern } from 'estree' */
+/** @import { AssignmentExpression, AssignmentOperator, Expression, Identifier, Pattern } from 'estree' */
 /** @import { AST } from '#compiler' */
-/** @import { Context } from '../types.js' */
+/** @import { ComponentClientTransformState, Context } from '../types.js' */
 import * as b from '#compiler/builders';
 import {
 	build_assignment_value,
@@ -11,9 +11,13 @@ import {
 import { dev, locate_node } from '../../../../state.js';
 import { build_getter } from '../utils.js';
 import { should_proxy, get_rune } from '../../../scope.js';
-import { visit_assignment_expression } from '../../shared/assignments.js';
+import {
+	assign_state_field,
+	visit_assignment_expression,
+	visit_private_assignment
+} from '../../shared/assignments.js';
 import { validate_mutation } from './shared/utils.js';
-import { get_name } from '../../../nodes.js';
+import { get_name, get_state_field } from '../../../nodes.js';
 
 /**
  * @param {AssignmentExpression} node
@@ -46,8 +50,7 @@ function is_non_coercive_operator(operator) {
  */
 function build_assignment(operator, left, right, context) {
 	if (context.state.analysis.runes && left.type === 'MemberExpression') {
-		const name = get_name(left.property);
-		const field = name && context.state.state_fields.get(name);
+		const field = get_state_field(context.state.state_fields, left);
 
 		if (field) {
 			// special case — state declaration in class constructor
@@ -69,39 +72,17 @@ function build_assignment(operator, left, right, context) {
 						value = b.call(
 							'$.tag',
 							value,
-							b.literal(`${declaration?.id?.name ?? '[class]'}.${name}`)
+							b.literal(`${declaration?.id?.name ?? '[class]'}.${get_name(left.property)}`)
 						);
 					}
 
-					return b.assignment(operator, b.member(b.this, field.key), value);
+					return assign_state_field(left, field.key, value, context);
 				}
 			}
 
 			// special case — assignment to private state field
 			if (left.property.type === 'PrivateIdentifier') {
-				const logical_operator = ['||=', '&&=', '??='].includes(operator)
-					? /** @type {LogicalOperator} */ (operator.slice(0, -1))
-					: null;
-				let value = /** @type {Expression} */ (
-					context.visit(
-						logical_operator === null ? build_assignment_value(operator, left, right) : right
-					)
-				);
-
-				const needs_proxy =
-					field.type === '$state' &&
-					is_non_coercive_operator(operator) &&
-					should_proxy(value, context.state.scope);
-
-				const assignment = b.call('$.set', left, value, needs_proxy && b.true);
-
-				return logical_operator === null
-					? assignment
-					: b.logical(
-							logical_operator,
-							/** @type {Expression} */ (context.visit(left)),
-							assignment
-						);
+				return visit_private_assignment(operator, left, right, context, field.type === '$state');
 			}
 		}
 	}
@@ -128,27 +109,48 @@ function build_assignment(operator, left, right, context) {
 
 	// reassignment
 	if (object === left && transform?.assign) {
-		// special case — if an element binding, we know it's a primitive
-
-		const is_primitive = path.at(-1) === 'BindDirective' && path.at(-2) === 'RegularElement';
-
 		let value = /** @type {Expression} */ (
 			context.visit(build_assignment_value(operator, left, right))
 		);
 
-		return transform.assign(
-			object,
-			value,
-			!is_primitive &&
-				binding.kind !== 'prop' &&
-				binding.kind !== 'bindable_prop' &&
-				binding.kind !== 'raw_state' &&
-				binding.kind !== 'derived' &&
-				binding.kind !== 'store_sub' &&
-				context.state.analysis.runes &&
-				should_proxy(right, context.state.scope) &&
-				is_non_coercive_operator(operator)
-		);
+		let proxy = false;
+		if (
+			binding.kind !== 'prop' &&
+			binding.kind !== 'bindable_prop' &&
+			binding.kind !== 'raw_state' &&
+			binding.kind !== 'derived' &&
+			binding.kind !== 'store_sub' &&
+			context.state.analysis.runes &&
+			should_proxy(right, context.state.scope) &&
+			is_non_coercive_operator(operator)
+		) {
+			const directive = context.path.at(-1);
+			const element = context.path.at(-2);
+
+			if (directive?.type === 'BindDirective' && element?.type === 'RegularElement') {
+				// Only checkbox groups and multiple selects create fresh arrays. Check the
+				// element itself since `type` and `multiple` can come from spread attributes.
+				const node = /** @type {ComponentClientTransformState} */ (context.state).node;
+				let multiple;
+				if (directive.name === 'group') {
+					multiple = b.binary('===', b.member(node, 'type'), b.literal('checkbox'));
+				} else if (directive.name === 'value' && element.name === 'select') {
+					multiple = b.member(node, 'multiple');
+				}
+
+				if (multiple) {
+					value = b.conditional(
+						multiple,
+						b.call('$.proxy_selection', transform.read(object), value),
+						value
+					);
+				}
+			} else {
+				proxy = true;
+			}
+		}
+
+		return transform.assign(object, value, proxy);
 	}
 
 	// mutation

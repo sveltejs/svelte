@@ -2,7 +2,9 @@
 /** @import { Context, Visitors } from 'esrap' */
 import * as esrap from 'esrap';
 import ts from 'esrap/languages/ts';
+import { walk } from 'zimmerframe';
 import { is_void } from '../../utils.js';
+import { parse } from '../phases/1-parse/acorn.js';
 import { regex_ends_with_whitespaces, regex_starts_with_whitespaces } from '../phases/patterns.js';
 
 /** Threshold for when content should be formatted on separate lines */
@@ -96,6 +98,55 @@ function escape_identifier(name) {
 }
 
 /**
+ * Snippet type parameters are printed verbatim. Exclude their comments before
+ * esrap visits any nodes, since even a script after a snippet is printed first.
+ * @param {AST.Root} ast
+ */
+function get_comments(ast) {
+	const comments = ast.comments ?? [];
+	if (comments.length === 0) return comments;
+
+	/** @type {Set<AST.JSComment>} */
+	const verbatim = new Set();
+	walk(/** @type {AST.SvelteNode} */ (ast.fragment), null, {
+		SnippetBlock(node, { visit }) {
+			visit(node.body);
+
+			const start = node.expression.end;
+			if (start == null || !node.typeParams || !/\/[/*]/.test(node.typeParams)) return;
+
+			const limit = node.parameters[0]?.start ?? node.end;
+			let i = comments.findIndex((comment) => comment.start > start);
+			if (i === -1 || comments[i].end >= limit) return;
+
+			// Use the TypeScript parser to distinguish comments from literals. A JS
+			// tokenizer alone can mistake division after a non-null assertion for a regexp.
+			const signature = `<${node.typeParams}>`;
+			/** @type {AST.JSComment[]} */
+			const local = [];
+			parse(`${signature}() => {}`, local, true);
+			if (local.length === 0) return;
+
+			// Whitespace can separate the name and `<`, so align the first comment
+			// in the signature with the first one after the name.
+			const offset = comments[i].start - local[0].start;
+			if (offset + signature.length >= limit) return;
+
+			for (const { type, value, start, end } of local) {
+				const comment = comments[i++];
+				if (!comment || comment.start !== offset + start || comment.end !== offset + end) break;
+				// The parser de-indents multiline block comments.
+				if (comment.value === value || (type === 'Block' && value.includes('\n'))) {
+					verbatim.add(comment);
+				}
+			}
+		}
+	});
+
+	return comments.filter((comment) => !verbatim.has(comment));
+}
+
+/**
  * `print` converts a Svelte AST node back into Svelte source code.
  * It is primarily intended for tools that parse and transform components using the compiler’s modern AST representation.
  *
@@ -106,7 +157,7 @@ function escape_identifier(name) {
  * @param {import('./types.js').Options | undefined} options
  */
 export function print(ast, options = undefined) {
-	const comments = (ast.type === 'Root' && ast.comments) || [];
+	const comments = ast.type === 'Root' ? get_comments(ast) : [];
 	const state = {
 		preserve_whitespace: ast.type === 'Root' && ast.options?.preserveWhitespace ? 1 : 0
 	};

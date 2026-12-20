@@ -8,7 +8,7 @@ import * as b from '#compiler/builders';
  */
 export function MemberExpression(node, context) {
 	if (context.state.analysis.runes && node.property.type === 'PrivateIdentifier') {
-		const field = context.state.state_fields?.get(`#${node.property.name}`);
+		const field = context.state.state_fields?.private.get(node.property.name);
 
 		if (field?.type === '$derived' || field?.type === '$derived.by') {
 			return b.call(node);

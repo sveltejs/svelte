@@ -1,15 +1,14 @@
 /** @import { PropertyDefinition } from 'estree' */
 /** @import { Context } from '../types' */
 import * as e from '../../../errors.js';
-import { get_name } from '../../nodes.js';
+import { get_state_field } from '../../nodes.js';
 
 /**
  * @param {PropertyDefinition} node
  * @param {Context} context
  */
 export function PropertyDefinition(node, context) {
-	const name = get_name(node.key);
-	const field = name && context.state.state_fields.get(name);
+	const field = get_state_field(context.state.state_fields, node);
 
 	if (field && node !== field.node && node.value) {
 		if (/** @type {number} */ (node.start) < /** @type {number} */ (field.node.start)) {

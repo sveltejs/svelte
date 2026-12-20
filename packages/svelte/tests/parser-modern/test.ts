@@ -126,6 +126,26 @@ export { test };
 
 await run(__dirname);
 
+it('preserves snippet type parameter comments before and after printing', () => {
+	const source = `<script lang="ts"></script>
+{#snippet row<T /* item type */>(x: T)}{x}{/snippet}`;
+	const ast = parse(source, { modern: true });
+	const expected = [
+		{
+			type: 'Block',
+			value: ' item type ',
+			start: 44,
+			end: 59,
+			loc: { start: { line: 2, column: 16 }, end: { line: 2, column: 31 } }
+		}
+	];
+
+	assert.deepEqual(structuredClone(ast.comments), expected);
+	assert.deepEqual(structuredClone(parse(source)._comments), expected);
+	print(ast);
+	assert.deepEqual(structuredClone(ast.comments), expected);
+});
+
 it('Strips BOM from the input', () => {
 	const input = '\uFEFF<div></div>';
 	const actual = parse(input, { modern: true });
