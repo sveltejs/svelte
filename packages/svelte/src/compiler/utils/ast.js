@@ -21,6 +21,17 @@ export function object(expression) {
 }
 
 /**
+ * Whether `node` is the target of a `for...of` or `for...in` loop, i.e. written rather than read
+ * @param {ESTree.Node} node
+ * @param {ESTree.Node} parent
+ */
+export function is_loop_target(node, parent) {
+	return (
+		(parent.type === 'ForOfStatement' || parent.type === 'ForInStatement') && parent.left === node
+	);
+}
+
+/**
  * Returns true if the attribute contains a single static text node.
  * @param {AST.Attribute} attribute
  * @returns {attribute is AST.Attribute & { value: [AST.Text] }}

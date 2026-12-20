@@ -1,4 +1,4 @@
-/** @import { Expression, Identifier } from 'estree' */
+/** @import { Expression, Identifier, Node } from 'estree' */
 /** @import { Binding } from '#compiler' */
 /** @import { Context } from '../types' */
 import is_reference from 'is-reference';
@@ -8,6 +8,7 @@ import * as w from '../../../warnings.js';
 import { is_rune } from '../../../../utils.js';
 import { mark_subtree_dynamic } from './shared/fragment.js';
 import { is_component_node } from '../../nodes.js';
+import { is_loop_target } from '../../../utils/ast.js';
 
 /**
  * @param {Identifier} node
@@ -135,6 +136,7 @@ export function Identifier(node, context) {
 						binding.kind === 'snippet'))) &&
 			// We're only concerned with reads here
 			(parent.type !== 'AssignmentExpression' || parent.left !== node) &&
+			!is_loop_target(node, /** @type {Node} */ (parent)) &&
 			parent.type !== 'UpdateExpression'
 		) {
 			let type = 'closure';

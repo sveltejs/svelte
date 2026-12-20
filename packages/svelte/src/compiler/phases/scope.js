@@ -1198,15 +1198,22 @@ export function create_scopes(ast, root, allow_reactive_declarations, parent) {
 
 		ForStatement: create_block_scope,
 		ForInStatement(node, context) {
-			if (node.left.type !== 'VariableDeclaration') {
+			if (node.left.type === 'Identifier' || node.left.type === 'MemberExpression') {
 				updates.push([context.state.scope, node.left, b.id('$$value')]);
 			}
 			create_block_scope(node, context);
 		},
 		ForOfStatement(node, context) {
 			if (node.await) check_await(context.path);
-			if (node.left.type !== 'VariableDeclaration') {
-				updates.push([context.state.scope, node.left, b.id('$$value')]);
+			if (
+				node.left.type === 'Identifier' ||
+				node.left.type === 'MemberExpression' ||
+				(node.await &&
+					parent &&
+					context.state.scope.function_depth === 1 &&
+					node.left.type !== 'VariableDeclaration')
+			) {
+				updates.push([context.state.scope, node.left, node.right]);
 			}
 			create_block_scope(node, context);
 		},

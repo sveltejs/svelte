@@ -13,6 +13,7 @@ import {
 } from '../../../utils/ast.js';
 import * as b from '#compiler/builders';
 import { async_arrow } from './transform-async.js';
+import { ignore_map } from '../../../state.js';
 
 /**
  * @param {MemberExpression} left
@@ -227,12 +228,9 @@ export function visit_for_of_statement(node, context) {
 		context.state.scope.function_depth === 1;
 	const rewrite = top_level_await
 		? !lexical || target.type !== 'Identifier'
-		: left.type !== 'VariableDeclaration' &&
-			unwrap_pattern(target).some(
-				(node) =>
-					node.type === 'MemberExpression' ||
-					(context.state.scope.get(node.name)?.kind ?? 'normal') !== 'normal'
-			);
+		: left.type === 'MemberExpression' ||
+			(left.type === 'Identifier' &&
+				(context.state.scope.get(left.name)?.kind ?? 'normal') !== 'normal');
 	if (!rewrite) {
 		return context.next();
 	}
@@ -248,7 +246,10 @@ export function visit_for_of_statement(node, context) {
 	) {
 		init = b.stmt(b.assignment('=', with_setters(target, context), value));
 	} else {
-		init = b.stmt(b.assignment('=', target, value));
+		const assignment = b.assignment('=', target, value);
+		// carry `svelte-ignore` comments on the loop over to the generated assignment
+		ignore_map.set(assignment, ignore_map.get(node) ?? []);
+		init = b.stmt(assignment);
 	}
 	return {
 		...node,

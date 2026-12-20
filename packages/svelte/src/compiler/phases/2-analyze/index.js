@@ -1,6 +1,6 @@
 /** @import * as ESTree from 'estree' */
 /** @import { Binding, AST, ValidatedCompileOptions, ValidatedModuleCompileOptions } from '#compiler' */
-/** @import { AnalysisState, Visitors } from './types' */
+/** @import { AnalysisState, Context, Visitors } from './types' */
 /** @import { Analysis, ComponentAnalysis, Js, ReactiveStatement, Template } from '../types' */
 /** @import { Scope } from '../scope.js' */
 /** @import { RuneName } from '../../../utils.js' */
@@ -120,6 +120,29 @@ function get_template_ignores(nodes, index, runes, start) {
 }
 
 /**
+ * Treat a loop target that isn't a declaration like the left side of an assignment.
+ * @param {ESTree.ForInStatement | ESTree.ForOfStatement} node
+ * @param {Context} context
+ */
+function visit_loop_target(node, context) {
+	if (node.left.type === 'VariableDeclaration') return;
+
+	for (const target of unwrap_pattern(node.left)) {
+		validate_assignment(node, target, context);
+	}
+
+	if (context.state.reactive_statement) {
+		const id = node.left.type === 'MemberExpression' ? object(node.left) : node.left;
+		if (id !== null) {
+			for (const id of extract_identifiers(node.left)) {
+				const binding = context.state.scope.get(id.name);
+				if (binding) context.state.reactive_statement.assignments.add(binding);
+			}
+		}
+	}
+}
+
+/**
  * @type {Visitors}
  */
 const visitors = {
@@ -188,19 +211,11 @@ const visitors = {
 	ExportSpecifier,
 	ExpressionTag,
 	ForInStatement(node, context) {
-		if (node.left.type !== 'VariableDeclaration') {
-			for (const target of unwrap_pattern(node.left)) {
-				validate_assignment(node, target, context);
-			}
-		}
+		visit_loop_target(node, context);
 		context.next();
 	},
 	ForOfStatement(node, context) {
-		if (node.left.type !== 'VariableDeclaration') {
-			for (const target of unwrap_pattern(node.left)) {
-				validate_assignment(node, target, context);
-			}
-		}
+		visit_loop_target(node, context);
 		if (node.await) return AwaitExpression(node, context);
 		context.next();
 	},
@@ -1194,10 +1209,10 @@ function calculate_blockers(instance, analysis) {
 		function update(node, scope) {
 			for (const pattern of unwrap_pattern(node)) {
 				const node = object(pattern);
-				if (!node) return;
+				if (!node) continue;
 
 				const binding = scope.get(node.name);
-				if (!binding) return;
+				if (!binding) continue;
 
 				writes.add(binding);
 			}
@@ -1226,16 +1241,21 @@ function calculate_blockers(instance, analysis) {
 					update(node.left, context.state.scope);
 				},
 				ForInStatement(node, context) {
-					if (node.left.type !== 'VariableDeclaration') {
+					if (node.left.type === 'Identifier' || node.left.type === 'MemberExpression') {
 						update(node.left, context.state.scope);
 					}
 					context.next();
 				},
 				ForOfStatement(node, context) {
-					if (node.left.type !== 'VariableDeclaration') {
+					if (
+						node.left.type === 'Identifier' ||
+						node.left.type === 'MemberExpression' ||
+						(node.await && node.left.type !== 'VariableDeclaration')
+					) {
 						update(node.left, context.state.scope);
 					} else if (
 						node.await &&
+						node.left.type === 'VariableDeclaration' &&
 						node.left.kind === 'var' &&
 						context.state.scope.function_depth === 1
 					) {
