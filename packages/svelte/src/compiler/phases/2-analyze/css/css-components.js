@@ -36,11 +36,10 @@ export function create_component_selectors(content, all) {
 			if (selector.type === 'PseudoClassSelector' || selector.type === 'PseudoElementSelector') {
 				const { start, styles } = content;
 				const text = styles.slice(selector.start - start, selector.end - start);
-				e.css_component_root_selector(
-					selector,
-					text,
-					first.type === 'TypeSelector' ? first.name : '&'
-				);
+				e.css_component_root_selector(selector, {
+					selector: text,
+					component: first.type === 'TypeSelector' ? first.name : '&'
+				});
 			}
 		}
 	}
@@ -81,11 +80,11 @@ export function create_component_selectors(content, all) {
 					else element = true;
 				}
 			}
-			if (wrapper && element) e.css_component_mixed_selector(selector, selector.name);
+			if (wrapper && element) e.css_component_mixed_selector(selector, { name: selector.name });
 			return wrapper;
 		}
 		if (/^(?:first|last|only|nth|nth-last)-of-type$/.test(name)) {
-			e.css_component_invalid_pseudo_class(selector, selector.name);
+			e.css_component_invalid_pseudo_class(selector, { name: selector.name });
 		}
 		if (name === 'nth-child' || name === 'nth-last-child') {
 			if (
@@ -94,7 +93,7 @@ export function create_component_selectors(content, all) {
 					args[0].children.length !== 1 ||
 					args[0].children[0].selectors.length !== 1)
 			) {
-				e.css_component_invalid_pseudo_class(selector, `${selector.name}(... of ...)`);
+				e.css_component_invalid_pseudo_class(selector, { name: `${selector.name}(... of ...)` });
 			}
 			return true;
 		}

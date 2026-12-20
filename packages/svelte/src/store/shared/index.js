@@ -86,8 +86,10 @@ export function writable(value, start = noop) {
 		return () => {
 			subscribers.delete(subscriber);
 			if (subscribers.size === 0 && stop) {
-				stop();
+				// Cleanup can start a new subscription with its own stop function.
+				const cleanup = stop;
 				stop = null;
+				cleanup();
 			}
 		};
 	}

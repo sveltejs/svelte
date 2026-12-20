@@ -1,6 +1,6 @@
 import type { Scope } from '../scope.js';
-import type { ComponentAnalysis, ReactiveStatement } from '../types.js';
-import type { AST, StateField, ValidatedCompileOptions } from '#compiler';
+import type { ComponentAnalysis, ReactiveStatement, StateFields } from '../types.js';
+import type { AST, ValidatedCompileOptions } from '#compiler';
 import type { ExpressionMetadata } from '../nodes.js';
 import type { Identifier } from 'estree';
 
@@ -30,17 +30,14 @@ export interface AnalysisState {
 	expression: ExpressionMetadata | null;
 
 	/** Used to analyze class state */
-	state_fields: Map<string, StateField>;
+	state_fields: StateFields | null;
+	/** Private names visible in the current class and its enclosing classes. */
+	private_names?: Set<string>;
 
 	function_depth: number;
 
 	// legacy stuff
 	reactive_statement: null | ReactiveStatement;
-
-	/**
-	 * Set when we're inside a `$derived(...)` expression (but not `$derived.by(...)`) or `@const`
-	 */
-	derived_function_depth: number;
 
 	/** Collected info about async `{@const }`/`{let/const ...}` declarations */
 	async_consts?: {

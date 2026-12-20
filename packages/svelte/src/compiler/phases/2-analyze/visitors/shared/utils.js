@@ -1,4 +1,4 @@
-/** @import { AssignmentExpression, Expression, Literal, Node, Pattern, Super, UpdateExpression, VariableDeclarator } from 'estree' */
+/** @import { AssignmentExpression, Expression, ForOfStatement, Literal, Node, Pattern, Super, UpdateExpression, VariableDeclarator } from 'estree' */
 /** @import { AST, Binding } from '#compiler' */
 /** @import { AnalysisState, Context } from '../../types' */
 /** @import { Scope } from '../../../scope' */
@@ -12,10 +12,29 @@ import {
 import * as w from '../../../../warnings.js';
 import * as b from '#compiler/builders';
 import { get_rune } from '../../../scope.js';
-import { get_name } from '../../../nodes.js';
+import { ExpressionMetadata, get_state_field } from '../../../nodes.js';
 
 /**
- * @param {AssignmentExpression | UpdateExpression | AST.BindDirective} node
+ * Binding patterns are evaluated synchronously. Their references can block the
+ * render, but are not dependencies of the collection or promise expression.
+ * @param {Pattern} pattern
+ * @param {ExpressionMetadata} metadata
+ * @param {Context} context
+ */
+export function visit_block_pattern(pattern, metadata, context) {
+	// In legacy mode the collection's references also determine its reactive reads.
+	if (pattern.type === 'Identifier' || !context.state.analysis.runes) {
+		context.visit(pattern);
+		return;
+	}
+
+	const expression = new ExpressionMetadata();
+	context.visit(pattern, { ...context.state, expression });
+	for (const binding of expression.references) metadata.references.add(binding);
+}
+
+/**
+ * @param {AssignmentExpression | UpdateExpression | ForOfStatement | AST.BindDirective} node
  * @param {Pattern | Expression} argument
  * @param {Context} context
  */
@@ -30,12 +49,14 @@ export function validate_assignment(node, argument, context) {
 				context.state.analysis.props_id != null &&
 				binding?.node === context.state.analysis.props_id
 			) {
-				e.constant_assignment(node, '$props.id()');
+				e.constant_assignment(node, { thing: '$props.id()' });
 			}
 
 			if (binding?.kind === 'each') {
 				e.each_item_invalid_assignment(node);
 			}
+		} else if (binding?.kind === 'each') {
+			context.state.analysis.legacy_each_assignment ??= node;
 		}
 
 		if (binding?.kind === 'snippet') {
@@ -44,12 +65,7 @@ export function validate_assignment(node, argument, context) {
 	}
 
 	if (argument.type === 'MemberExpression' && argument.object.type === 'ThisExpression') {
-		const name =
-			argument.computed && argument.property.type !== 'Literal'
-				? null
-				: get_name(argument.property);
-
-		const field = name !== null && context.state.state_fields?.get(name);
+		const field = get_state_field(context.state.state_fields, argument);
 
 		// check we're not assigning to a state field before its declaration in the constructor
 		if (field && field.node.type === 'AssignmentExpression' && node !== field.node) {
@@ -118,9 +134,9 @@ export function validate_no_const_assignment(node, argument, scope, is_binding) 
 			const thing = binding.declaration_kind === 'import' ? 'import' : 'constant';
 
 			if (is_binding) {
-				e.constant_binding(node, thing);
+				e.constant_binding(node, { thing });
 			} else {
-				e.constant_assignment(node, thing);
+				e.constant_assignment(node, { thing });
 			}
 		}
 	}
@@ -136,7 +152,10 @@ export function validate_no_const_assignment(node, argument, scope, is_binding) 
 export function validate_opening_tag(node, state, expected) {
 	if (state.analysis.source[node.start + 1] !== expected) {
 		// avoid a sea of red and only mark the first few characters
-		e.block_unexpected_character({ start: node.start, end: node.start + 5 }, expected);
+		e.block_unexpected_character(
+			{ start: node.start, end: node.start + 5 },
+			{ character: expected }
+		);
 	}
 }
 
@@ -279,6 +298,6 @@ export function check_global_event_reference(attribute, context) {
 		value.name === attribute.name &&
 		!context.state.scope.get(value.name)
 	) {
-		w.attribute_global_event_reference(attribute, attribute.name);
+		w.attribute_global_event_reference(attribute, { name: attribute.name });
 	}
 }
