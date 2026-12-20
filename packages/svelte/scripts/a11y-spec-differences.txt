@@ -1,0 +1,102 @@
+property aria-braillelabel: not in the specs
+property aria-brailleroledescription: not in the specs
+property aria-description: not in the specs
+role caption: supports aria-label, aria-labelledby, the specs do not
+role cell: not a widget in the specs
+role code: supports aria-label, aria-labelledby, the specs do not
+role deletion: supports aria-label, aria-labelledby, the specs do not
+role doc-abstract: does not support aria-braillelabel, aria-brailleroledescription, aria-description, the specs do
+role doc-abstract: supports aria-expanded, the specs do not
+role doc-acknowledgments: does not support aria-braillelabel, aria-brailleroledescription, aria-description, the specs do
+role doc-acknowledgments: supports aria-expanded, the specs do not
+role doc-afterword: does not support aria-braillelabel, aria-brailleroledescription, aria-description, the specs do
+role doc-afterword: supports aria-expanded, the specs do not
+role doc-appendix: does not support aria-braillelabel, aria-brailleroledescription, aria-description, the specs do
+role doc-appendix: supports aria-expanded, the specs do not
+role doc-backlink: does not support aria-braillelabel, aria-brailleroledescription, aria-description, the specs do
+role doc-biblioentry: does not support aria-braillelabel, aria-brailleroledescription, aria-description, the specs do
+role doc-biblioentry: supports aria-expanded, aria-level, the specs do not
+role doc-bibliography: does not support aria-braillelabel, aria-brailleroledescription, aria-description, the specs do
+role doc-bibliography: supports aria-expanded, the specs do not
+role doc-biblioref: does not support aria-braillelabel, aria-brailleroledescription, aria-description, the specs do
+role doc-chapter: does not support aria-braillelabel, aria-brailleroledescription, aria-description, the specs do
+role doc-chapter: supports aria-expanded, the specs do not
+role doc-colophon: does not support aria-braillelabel, aria-brailleroledescription, aria-description, the specs do
+role doc-colophon: supports aria-expanded, the specs do not
+role doc-conclusion: does not support aria-braillelabel, aria-brailleroledescription, aria-description, the specs do
+role doc-conclusion: supports aria-expanded, the specs do not
+role doc-cover: does not support aria-braillelabel, aria-brailleroledescription, aria-description, the specs do
+role doc-cover: supports aria-expanded, the specs do not
+role doc-credit: does not support aria-braillelabel, aria-brailleroledescription, aria-description, the specs do
+role doc-credit: supports aria-expanded, the specs do not
+role doc-credits: does not support aria-braillelabel, aria-brailleroledescription, aria-description, the specs do
+role doc-credits: supports aria-expanded, the specs do not
+role doc-dedication: does not support aria-braillelabel, aria-brailleroledescription, aria-description, the specs do
+role doc-dedication: supports aria-expanded, the specs do not
+role doc-endnote: does not support aria-braillelabel, aria-brailleroledescription, aria-description, the specs do
+role doc-endnote: supports aria-expanded, aria-level, the specs do not
+role doc-endnotes: does not support aria-braillelabel, aria-brailleroledescription, aria-description, the specs do
+role doc-endnotes: supports aria-expanded, the specs do not
+role doc-epigraph: does not support aria-braillelabel, aria-brailleroledescription, aria-description, the specs do
+role doc-epigraph: supports aria-expanded, the specs do not
+role doc-epilogue: does not support aria-braillelabel, aria-brailleroledescription, aria-description, the specs do
+role doc-epilogue: supports aria-expanded, the specs do not
+role doc-errata: does not support aria-braillelabel, aria-brailleroledescription, aria-description, the specs do
+role doc-errata: supports aria-expanded, the specs do not
+role doc-example: does not support aria-braillelabel, aria-brailleroledescription, aria-description, the specs do
+role doc-example: supports aria-expanded, the specs do not
+role doc-footnote: does not support aria-braillelabel, aria-brailleroledescription, aria-description, the specs do
+role doc-footnote: supports aria-expanded, the specs do not
+role doc-foreword: does not support aria-braillelabel, aria-brailleroledescription, aria-description, the specs do
+role doc-foreword: supports aria-expanded, the specs do not
+role doc-glossary: does not support aria-braillelabel, aria-brailleroledescription, aria-description, the specs do
+role doc-glossary: supports aria-expanded, the specs do not
+role doc-glossref: does not support aria-braillelabel, aria-brailleroledescription, aria-description, the specs do
+role doc-index: does not support aria-braillelabel, aria-brailleroledescription, aria-description, the specs do
+role doc-index: supports aria-expanded, the specs do not
+role doc-introduction: does not support aria-braillelabel, aria-brailleroledescription, aria-description, the specs do
+role doc-introduction: supports aria-expanded, the specs do not
+role doc-noteref: does not support aria-braillelabel, aria-brailleroledescription, aria-description, the specs do
+role doc-notice: does not support aria-braillelabel, aria-brailleroledescription, aria-description, the specs do
+role doc-notice: supports aria-expanded, the specs do not
+role doc-pagebreak: a widget in the specs
+role doc-pagebreak: does not support aria-braillelabel, aria-brailleroledescription, aria-description, the specs do
+role doc-pagebreak: supports aria-expanded, the specs do not
+role doc-pagelist: does not support aria-braillelabel, aria-brailleroledescription, aria-description, the specs do
+role doc-pagelist: supports aria-expanded, the specs do not
+role doc-part: does not support aria-braillelabel, aria-brailleroledescription, aria-description, the specs do
+role doc-part: supports aria-expanded, the specs do not
+role doc-preface: does not support aria-braillelabel, aria-brailleroledescription, aria-description, the specs do
+role doc-preface: supports aria-expanded, the specs do not
+role doc-prologue: does not support aria-braillelabel, aria-brailleroledescription, aria-description, the specs do
+role doc-prologue: supports aria-expanded, the specs do not
+role doc-pullquote: does not support aria-atomic, aria-braillelabel, aria-brailleroledescription, aria-busy, aria-controls, aria-current, aria-describedby, aria-description, aria-details, aria-disabled, aria-dropeffect, aria-errormessage, aria-flowto, aria-grabbed, aria-haspopup, aria-hidden, aria-invalid, aria-keyshortcuts, aria-label, aria-labelledby, aria-live, aria-owns, aria-relevant, aria-roledescription, the specs do
+role doc-qna: does not support aria-braillelabel, aria-brailleroledescription, aria-description, the specs do
+role doc-qna: supports aria-expanded, the specs do not
+role doc-subtitle: does not support aria-braillelabel, aria-brailleroledescription, aria-description, the specs do
+role doc-subtitle: supports aria-expanded, the specs do not
+role doc-tip: does not support aria-braillelabel, aria-brailleroledescription, aria-description, the specs do
+role doc-tip: supports aria-expanded, the specs do not
+role doc-toc: does not support aria-braillelabel, aria-brailleroledescription, aria-description, the specs do
+role doc-toc: supports aria-expanded, the specs do not
+role emphasis: supports aria-label, aria-labelledby, the specs do not
+role generic: supports aria-label, aria-labelledby, aria-roledescription, the specs do not
+role insertion: supports aria-label, aria-labelledby, the specs do not
+role mark: not in the specs
+role menuitemcheckbox: supports aria-errormessage, aria-invalid, aria-readonly, aria-required, the specs do not
+role menuitemradio: requires aria-checked, the specs require nothing
+role menuitemradio: supports aria-errormessage, aria-invalid, aria-readonly, aria-required, the specs do not
+role paragraph: supports aria-label, aria-labelledby, the specs do not
+role presentation: supports aria-label, aria-labelledby, the specs do not
+role progressbar: a widget in the specs
+role range: does not support aria-valuetext, the specs do
+role roletype: does not support aria-disabled, aria-errormessage, aria-haspopup, aria-invalid, the specs do
+role separator: a widget in the specs
+role separator: requires nothing, the specs require aria-valuenow
+role strong: supports aria-label, aria-labelledby, the specs do not
+role subscript: supports aria-label, aria-labelledby, the specs do not
+role superscript: supports aria-label, aria-labelledby, the specs do not
+role tablist: supports aria-level, the specs do not
+role tabpanel: not a widget in the specs
+role toolbar: not a widget in the specs
+role treeitem: requires aria-selected, the specs require nothing

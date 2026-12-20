@@ -167,6 +167,7 @@
     "generate:version": "node ./scripts/generate-version.js",
     "generate:types": "node ./scripts/generate-types.js && tsc -p tsconfig.generated.json",
     "generate:browser-support": "node ./scripts/generate-browser-support.ts",
+    "check:a11y-spec": "node ./scripts/check-a11y-spec.js",
     "prepublishOnly": "pnpm build",
     "knip": "pnpm dlx knip"
   },
