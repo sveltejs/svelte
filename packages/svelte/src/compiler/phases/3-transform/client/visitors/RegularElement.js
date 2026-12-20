@@ -256,7 +256,10 @@ export function RegularElement(node, context) {
 				name === 'muted' &&
 				(attribute.value === true || is_text_attribute(attribute))
 			) {
-				context.state.template.set_prop('muted', '');
+				context.state.template.set_prop(
+					'muted',
+					is_text_attribute(attribute) ? attribute.value[0].data : ''
+				);
 				context.state.init.push(b.stmt(b.assignment('=', b.member(node_id, 'muted'), b.true)));
 			} else if (
 				!is_custom_element &&

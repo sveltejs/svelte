@@ -165,7 +165,7 @@ export function is_static_element(node) {
 			return false;
 		}
 
-		if (cannot_be_set_statically(attribute.name)) {
+		if (cannot_be_set_statically(attribute.name, custom_renderer ? undefined : node.name)) {
 			return false;
 		}
 

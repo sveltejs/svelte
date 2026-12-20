@@ -25,7 +25,12 @@ export function Attribute(node, context) {
 		mark_subtree_dynamic(context.path);
 	}
 
-	if (cannot_be_set_statically(node.name)) {
+	if (
+		cannot_be_set_statically(
+			node.name,
+			!custom_renderer && parent.type === 'RegularElement' ? parent.name : undefined
+		)
+	) {
 		mark_subtree_dynamic(context.path);
 	}
 
