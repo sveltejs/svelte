@@ -21,7 +21,7 @@ const value_types = {
 	token_list: 'tokenlist',
 	tristate: 'tristate',
 	'true-false': 'boolean',
-	'true-false-undefined': 'boolean'
+	'true-false-undefined': 'boolean or undefined'
 };
 
 // the start of each role, property and state, then the table cells and allowed values we read from it
@@ -37,13 +37,16 @@ const ours = new Set();
 /** @type {Set<string>} */
 const theirs = new Set();
 
-/** @type {Map<string, string[]>} */
+/**
+ * The parents of each role, with the condition under which each one applies
+ * @type {Map<string, Array<[string, string]>>}
+ */
 const parents = new Map();
 
 for (const [name, role] of roles) {
 	ours.add(`role ${name} exists`);
 	if (role.kind === 'abstract') ours.add(`role ${name} is abstract`);
-	if (role.kind === 'interactive') ours.add(`role ${name} is a widget`);
+	if (role.kind === 'interactive') ours.add(`role ${name} descends from widget or window`);
 	for (const prop of role.required_props ?? []) ours.add(`role ${name} requires ${prop}`);
 
 	for (const prop of [...role.props, ...(role.global === false ? [] : global_aria_properties)]) {
@@ -60,14 +63,14 @@ for (const [name, property] of aria_properties) {
 }
 
 const pages = await Promise.all(
-	['wai-aria', 'dpub-aria', 'graphics-aria'].map(async (name) => {
-		const response = await fetch(`https://www.w3.org/TR/${name}/`);
-		if (!response.ok) throw new Error(`Failed to fetch the ${name} spec: ${response.status}`);
-		return response.text();
+	['wai-aria', 'dpub-aria', 'graphics-aria'].map(async (spec) => {
+		const response = await fetch(`https://www.w3.org/TR/${spec}/`);
+		if (!response.ok) throw new Error(`Failed to fetch the ${spec} spec: ${response.status}`);
+		return [spec, await response.text()];
 	})
 );
 
-for (const html of pages) {
+for (const [spec, html] of pages) {
 	let name = '';
 	let has_tokens = false;
 
@@ -87,38 +90,61 @@ for (const html of pages) {
 			has_tokens = type === 'token' || type === 'tokenlist';
 			theirs.add(`property ${name} is ${type}`);
 		} else {
-			// what the cell links to, without the properties deprecated for this role
-			const references = content
-				.split('<li>')
-				.filter((item) => !item.includes('deprecated on this role'))
-				.flatMap((item) => [...item.matchAll(/-reference"[^>]*><code>([^<]+)<\/code>/g)])
-				.map((match) => match[1].replace(' (state)', ''));
+			if (cell === 'parent') parents.set(name, []);
 
-			if (cell === 'parent') {
-				parents.set(name, references);
-			} else {
-				for (const prop of references) {
-					theirs.add(`role ${name} supports ${prop}`);
-					if (cell === 'required-properties') theirs.add(`role ${name} requires ${prop}`);
+			for (const item of content.split('<li>')) {
+				const reference = item.match(/-reference"[^>]*><code>([^<]+)<\/code>/)?.[1];
+				if (!reference || item.includes('deprecated on this role')) continue;
+
+				// such as `(if focusable)`
+				const condition = item.match(/\(((?:if|when) [^)]+)\)/)?.[1] ?? '';
+
+				if (cell === 'parent') {
+					parents.get(name)?.push([reference, condition]);
+					continue;
+				}
+
+				const prop = `${reference.replace(' (state)', '')}${condition && ` ${condition}`}`;
+				theirs.add(`role ${name} supports ${prop}`);
+
+				if (cell === 'required-properties' || item.includes('(required)')) {
+					theirs.add(`role ${name} requires ${prop}`);
 				}
 			}
 		}
 	}
+
+	if (name === '') throw new Error(`Found nothing to compare in the ${spec} spec`);
+}
+
+// `none` is a synonym of `presentation` and has no table of its own
+for (const line of theirs) {
+	if (line.startsWith('role presentation ')) theirs.add(line.replace('presentation', 'none'));
 }
 
 /**
  * @param {string} name
- * @returns {boolean} whether the role descends from `widget` or `window`
+ * @returns {string | undefined} `''` if the role descends from `widget` or `window`, or the condition under which it does
  */
-function is_widget(name) {
-	return (parents.get(name) ?? []).some(
-		(parent) => parent === 'widget' || parent === 'window' || is_widget(parent)
-	);
+function widget_condition(name) {
+	let result;
+
+	for (const [parent, condition] of parents.get(name) ?? []) {
+		const inherited = parent === 'widget' || parent === 'window' ? '' : widget_condition(parent);
+		if (inherited === undefined) continue;
+
+		result = condition || inherited;
+		if (result === '') break;
+	}
+
+	return result;
 }
 
 for (const name of parents.keys()) {
-	if (!theirs.has(`role ${name} is abstract`) && is_widget(name)) {
-		theirs.add(`role ${name} is a widget`);
+	const condition = widget_condition(name);
+
+	if (condition !== undefined && !theirs.has(`role ${name} is abstract`)) {
+		theirs.add(`role ${name} descends from widget or window${condition && ` ${condition}`}`);
 	}
 }
 
@@ -140,7 +166,7 @@ const differences = new Set(
 if (process.argv.includes('--update')) {
 	fs.writeFileSync(known_file, [...differences].join('\n') + '\n');
 } else {
-	const known = new Set(fs.readFileSync(known_file, 'utf-8').trim().split('\n'));
+	const known = new Set(fs.readFileSync(known_file, 'utf-8').split(/\r?\n/).filter(Boolean));
 	const changes = [
 		...only(differences, known).map((line) => `+ ${line}`),
 		...only(known, differences).map((line) => `- ${line}`)

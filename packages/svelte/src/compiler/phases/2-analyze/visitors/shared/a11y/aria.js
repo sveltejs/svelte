@@ -105,7 +105,7 @@ export const roles = new Map([
 	['blockquote', { kind: 'non-interactive', props: [] }],
 	['button', { kind: 'interactive', props: ['aria-disabled', 'aria-expanded', 'aria-haspopup', 'aria-pressed'] }],
 	['caption', { kind: 'non-interactive', props: [] }],
-	// not a widget in the specs, but the AXObject `CellRole` is interactive
+	// does not descend from `widget` in the specs, but the AXObject `CellRole` is interactive
 	['cell', { kind: 'interactive', props: ['aria-colindex', 'aria-colspan', 'aria-rowindex', 'aria-rowspan'] }],
 	['checkbox', { kind: 'interactive', props: ['aria-checked', 'aria-errormessage', 'aria-expanded', 'aria-invalid', 'aria-readonly', 'aria-required', 'aria-disabled'], required_props: ['aria-checked'] }],
 	['code', { kind: 'non-interactive', props: [] }],
@@ -151,7 +151,7 @@ export const roles = new Map([
 	['option', { kind: 'interactive', props: ['aria-checked', 'aria-posinset', 'aria-setsize', 'aria-selected', 'aria-disabled'], required_props: ['aria-selected'] }],
 	['paragraph', { kind: 'non-interactive', props: [] }],
 	['presentation', { kind: 'non-interactive', props: [] }],
-	// a widget in the specs, but in practice its value is always read-only
+	// descends from `widget` in the specs, but in practice its value is always read-only
 	['progressbar', { kind: 'non-interactive', props: ['aria-valuetext', 'aria-valuemax', 'aria-valuemin', 'aria-valuenow'] }],
 	['radio', { kind: 'interactive', props: ['aria-checked', 'aria-posinset', 'aria-setsize', 'aria-disabled'], required_props: ['aria-checked'] }],
 	['radiogroup', { kind: 'interactive', props: ['aria-errormessage', 'aria-invalid', 'aria-readonly', 'aria-required', 'aria-activedescendant', 'aria-disabled', 'aria-orientation'] }],
@@ -173,13 +173,13 @@ export const roles = new Map([
 	['tab', { kind: 'interactive', props: ['aria-disabled', 'aria-expanded', 'aria-haspopup', 'aria-posinset', 'aria-setsize', 'aria-selected'] }],
 	['table', { kind: 'non-interactive', props: ['aria-colcount', 'aria-rowcount'] }],
 	['tablist', { kind: 'interactive', props: ['aria-level', 'aria-multiselectable', 'aria-orientation', 'aria-activedescendant', 'aria-disabled'] }],
-	// not a widget in the specs, but a panel is focusable when its first element is not
+	// does not descend from `widget` in the specs, but a panel is focusable when its first element is not
 	['tabpanel', { kind: 'interactive', props: [] }],
 	['term', { kind: 'non-interactive', props: [] }],
 	['textbox', { kind: 'interactive', props: ['aria-activedescendant', 'aria-autocomplete', 'aria-errormessage', 'aria-haspopup', 'aria-invalid', 'aria-multiline', 'aria-placeholder', 'aria-readonly', 'aria-required', 'aria-disabled'] }],
 	['time', { kind: 'non-interactive', props: [] }],
 	['timer', { kind: 'non-interactive', props: [] }],
-	// not a widget in the specs, but it supports `aria-activedescendant`
+	// does not descend from `widget` in the specs, but it supports `aria-activedescendant`
 	['toolbar', { kind: 'interactive', props: ['aria-orientation', 'aria-activedescendant', 'aria-disabled'] }],
 	['tooltip', { kind: 'non-interactive', props: [] }],
 	['tree', { kind: 'interactive', props: ['aria-errormessage', 'aria-invalid', 'aria-multiselectable', 'aria-required', 'aria-orientation', 'aria-activedescendant', 'aria-disabled'] }],
