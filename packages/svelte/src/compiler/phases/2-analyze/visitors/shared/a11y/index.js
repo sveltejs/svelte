@@ -6,17 +6,14 @@ import {
 	a11y_interactive_elements,
 	a11y_interactive_handlers,
 	a11y_labelable,
-	a11y_native_roles,
 	a11y_nested_implicit_semantics,
 	a11y_non_interactive_element_to_interactive_role_exceptions,
 	a11y_non_interactive_elements,
 	a11y_recommended_interactive_handlers,
 	a11y_required_attributes,
-	a11y_required_content,
 	address_type_tokens,
 	autofill_contact_field_name_tokens,
 	autofill_field_name_tokens,
-	combobox_if_list,
 	contact_type_tokens,
 	input_type_to_implicit_role,
 	input_type_to_native_roles,
@@ -597,7 +594,7 @@ export function check_element(node, context) {
 		!has_spread &&
 		!is_labelled &&
 		!has_contenteditable_binding &&
-		a11y_required_content.includes(node.name) &&
+		regex_heading_tags.test(node.name) &&
 		!has_content(node)
 	) {
 		w.a11y_missing_content(node, { name: node.name });
@@ -648,14 +645,14 @@ function has_disabled_attribute(attribute_map) {
  * @param {Map<string, AST.Attribute>} attribute_map
  */
 function is_semantic_role_element(role, tag_name, attribute_map) {
-	const native_roles =
-		tag_name === 'input'
-			? input_type_to_native_roles.get(
-					/** @type {string} */ (get_static_value(attribute_map.get('type')))
-				)
-			: a11y_native_roles.get(tag_name);
+	if (tag_name === 'input') {
+		const type = /** @type {string} */ (get_static_value(attribute_map.get('type')));
+		return input_type_to_native_roles.get(type)?.includes(role) ?? false;
+	}
 
-	return native_roles !== undefined && native_roles.includes(role);
+	if (tag_name === 'select') return role === 'combobox';
+
+	return role === a11y_implicit_semantics.get(tag_name);
 }
 
 /**
@@ -694,15 +691,15 @@ function is_valid_autocomplete(autocomplete) {
 
 /** @param {Map<string, AST.Attribute>} attribute_map */
 function input_implicit_role(attribute_map) {
-	const type_attribute = attribute_map.get('type');
-	if (!type_attribute) return;
-	const type = get_static_text_value(type_attribute);
+	const type = get_static_text_value(attribute_map.get('type'));
 	if (!type) return;
-	const list_attribute_exists = attribute_map.has('list');
-	if (list_attribute_exists && combobox_if_list.includes(type)) {
-		return 'combobox';
-	}
-	return input_type_to_implicit_role.get(type);
+
+	const role = input_type_to_implicit_role.get(type);
+
+	// a text field with a `list` is a combobox
+	if ((role === 'textbox' || role === 'searchbox') && attribute_map.has('list')) return 'combobox';
+
+	return role;
 }
 
 /** @param {Map<string, AST.Attribute>} attribute_map */

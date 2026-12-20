@@ -12,17 +12,6 @@ export const a11y_required_attributes = {
 
 export const a11y_distracting_elements = ['blink', 'marquee'];
 
-// this excludes `<a>` and `<button>` because they are handled separately
-export const a11y_required_content = [
-	// heading-has-content
-	'h1',
-	'h2',
-	'h3',
-	'h4',
-	'h5',
-	'h6'
-];
-
 export const a11y_labelable = [
 	'button',
 	'input',
@@ -34,13 +23,18 @@ export const a11y_labelable = [
 	'textarea'
 ];
 
-export const a11y_interactive_handlers = [
-	// Keyboard events
+export const a11y_recommended_interactive_handlers = [
+	'click',
+	'mousedown',
+	'mouseup',
 	'keypress',
 	'keydown',
-	'keyup',
+	'keyup'
+];
+
+export const a11y_interactive_handlers = [
+	...a11y_recommended_interactive_handlers,
 	// Click events
-	'click',
 	'contextmenu',
 	'dblclick',
 	'drag',
@@ -51,13 +45,11 @@ export const a11y_interactive_handlers = [
 	'dragover',
 	'dragstart',
 	'drop',
-	'mousedown',
 	'mouseenter',
 	'mouseleave',
 	'mousemove',
 	'mouseout',
 	'mouseover',
-	'mouseup',
 	// Pointer events
 	'pointerdown',
 	'pointerup',
@@ -72,15 +64,6 @@ export const a11y_interactive_handlers = [
 	'touchend',
 	'touchmove',
 	'touchcancel'
-];
-
-export const a11y_recommended_interactive_handlers = [
-	'click',
-	'mousedown',
-	'mouseup',
-	'keypress',
-	'keydown',
-	'keyup'
 ];
 
 export const a11y_nested_implicit_semantics = new Map([
@@ -156,22 +139,22 @@ export const input_type_to_implicit_role = new Map([
 	['url', 'textbox']
 ]);
 
+const list_roles = ['listbox', 'menu', 'menubar', 'radiogroup', 'tablist', 'tree', 'treegrid'];
+
 /**
  * Exceptions to the rule which follows common A11y conventions
  * TODO make this configurable by the user
  * @type {Record<string, string[]>}
  */
 export const a11y_non_interactive_element_to_interactive_role_exceptions = {
-	ul: ['listbox', 'menu', 'menubar', 'radiogroup', 'tablist', 'tree', 'treegrid'],
-	ol: ['listbox', 'menu', 'menubar', 'radiogroup', 'tablist', 'tree', 'treegrid'],
-	menu: ['listbox', 'menu', 'menubar', 'radiogroup', 'tablist', 'tree', 'treegrid'],
+	ul: list_roles,
+	ol: list_roles,
+	menu: list_roles,
 	li: ['menuitem', 'option', 'row', 'tab', 'treeitem'],
 	table: ['grid'],
 	td: ['gridcell'],
 	fieldset: ['radiogroup', 'presentation']
 };
-
-export const combobox_if_list = ['email', 'search', 'tel', 'text', 'url'];
 
 // https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#autofilling-form-controls:-the-autocomplete-attribute
 export const address_type_tokens = ['shipping', 'billing'];
@@ -324,18 +307,7 @@ export const a11y_non_interactive_elements = new Set([
 	'ul'
 ]);
 
-// elements that have a role natively, and so don't need its required ARIA properties
-export const a11y_native_roles = new Map([
-	['h1', ['heading']],
-	['h2', ['heading']],
-	['h3', ['heading']],
-	['h4', ['heading']],
-	['h5', ['heading']],
-	['h6', ['heading']],
-	['option', ['option']],
-	['select', ['combobox']]
-]);
-
+// `<input>`s that have a role natively, and so don't need its required ARIA properties
 export const input_type_to_native_roles = new Map([
 	['checkbox', ['checkbox', 'switch']],
 	['radio', ['radio']],
