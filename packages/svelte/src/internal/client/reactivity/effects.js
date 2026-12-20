@@ -28,7 +28,6 @@ import {
 	EFFECT_OFFSCREEN,
 	DERIVED,
 	EAGER_EFFECT,
-	HEAD_EFFECT,
 	MAYBE_DIRTY,
 	EFFECT_PRESERVED,
 	ASYNC,
@@ -62,14 +61,14 @@ import { async_mode_flag, custom_renderers_flag } from '../../flags/index.js';
 export function validate_effect(rune) {
 	if (active_effect === null) {
 		if (active_reaction === null) {
-			e.effect_orphan(rune);
+			e.effect_orphan({ rune });
 		}
 
 		e.effect_in_unowned_derived();
 	}
 
 	if (is_destroying_effect) {
-		e.effect_in_teardown(rune);
+		e.effect_in_teardown({ rune });
 	}
 }
 
@@ -558,11 +557,7 @@ export function destroy_effect(effect, remove_dom = true) {
 	var previous_renderer = custom_renderers_flag ? push_renderer(effect.r) : null;
 
 	try {
-		if (
-			(remove_dom || (effect.f & HEAD_EFFECT) !== 0) &&
-			effect.nodes !== null &&
-			effect.nodes.end !== null
-		) {
+		if (remove_dom && effect.nodes !== null && effect.nodes.end !== null) {
 			remove_effect_dom(effect.nodes.start, /** @type {TemplateNode} */ (effect.nodes.end));
 			removed = true;
 		}
@@ -686,7 +681,7 @@ export function pause_effect(effect, callback, destroy = true) {
 					if (context) {
 						// Other outros can share this context, and state may have changed
 						// since its derived values were cached.
-						context.derived_cache.clear();
+						context.derived_cache?.clear();
 						set_teardown_context(context);
 					}
 					fn();

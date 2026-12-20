@@ -1,5 +1,23 @@
 [
 	{
+		"code": "event_directive_deprecated",
+		"message": "Using `on:click` to forward events is deprecated. Accept and forward a callback prop such as `onclick` instead",
+		"start": {
+			"line": 5,
+			"column": 8
+		},
+		"end": {
+			"line": 5,
+			"column": 16
+		}
+	},
+	{
+		"code": "event_directive_deprecated",
+		"message": "Using `on:click` to forward events is deprecated. Accept and forward a callback prop such as `onclick` instead",
+		"start": { "line": 9, "column": 3 },
+		"end": { "line": 9, "column": 11 }
+	},
+	{
 		"code": "attribute_illegal_colon",
 		"end": {
 			"column": 15,
