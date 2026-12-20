@@ -21,6 +21,8 @@ export function create_component_selectors(content, all) {
 	}
 
 	let index = 0;
+	// One budget for the entire analysis, including nested and sibling rules.
+	const budget = { remaining: Math.max(1_000_000, content.styles.length * 10) };
 
 	/**
 	 * @param {AST.CSS.RelativeSelector} relative
@@ -29,7 +31,7 @@ export function create_component_selectors(content, all) {
 	function prepare(relative, name) {
 		const { metadata, selectors } = relative;
 		if (metadata.component) return;
-		metadata.component = { name, props: new Map(), has: [], instances: new Set() };
+		metadata.component = { name, props: new Map(), has: [], instances: new Set(), budget, cost: 1 };
 		const [first] = selectors;
 		for (const selector of selectors) {
 			if (collect(selector, metadata.component)) continue;
@@ -53,10 +55,14 @@ export function create_component_selectors(content, all) {
 		switch (selector.type) {
 			case 'ClassSelector':
 			case 'IdSelector':
-			case 'AttributeSelector':
+			case 'AttributeSelector': {
 				// Publish a match marker, never the prop value.
-				component.props.set(selector, `data-svelte-${index++}`);
+				const alias = `data-svelte-${index++}`;
+				component.props.set(selector, alias);
+				// Reserve both the marker-map entry and its generated attribute/predicate.
+				component.cost += 64 + alias.length + selector.end - selector.start;
 				return true;
+			}
 			case 'PseudoClassSelector':
 				break;
 			default:

@@ -16,6 +16,12 @@ For example, `Button:is(.large, :disabled)` would have to check the `class` prop
 
 For example, `Button > :hover` selects hovered top-level elements rendered by `Button`, and `Button > ::before` selects their `::before` pseudo-elements. To style all the roots when any one of them is hovered, use `Button:has(> :hover)`.
 
+## css_component_selector_limit
+
+> Component selector matching exceeds the compilation limit
+
+Matching component selectors would retain too many selector-instance associations or generate too many prop markers. Simplify component selectors or reduce the number of matching component calls. The compiler shares a budget across the entire stylesheet and checks it during analysis, before retaining matches. Each match costs one unit, plus 64 units and the selector and marker-name lengths for each prop predicate, reserving space for marker maps, generated attributes and predicate code. The budget is one million units or ten times the stylesheet's source length, whichever is larger.
+
 ## css_empty_declaration
 
 > Declaration cannot be empty

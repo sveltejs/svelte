@@ -652,6 +652,16 @@ export function css_component_root_selector(node, values) {
 }
 
 /**
+ * Component selector matching exceeds the compilation limit
+ * @param {null | number | NodeLike} node
+ * @param {void} values
+ * @returns {never}
+ */
+export function css_component_selector_limit(node, values) {
+	e(node, 'css_component_selector_limit', `${`Component selector matching exceeds the compilation limit`}\nhttps://svelte.dev/e/${'css_component_selector_limit'}`);
+}
+
+/**
  * Declaration cannot be empty
  * @param {null | number | NodeLike} node
  * @param {void} values

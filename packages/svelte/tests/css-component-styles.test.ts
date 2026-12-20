@@ -133,3 +133,64 @@ describe('component selector expansion', () => {
 		assert.include(css!.code, 'color: red');
 	});
 });
+
+describe('component selector analysis budget', () => {
+	function source(instances: number, styles: string) {
+		return `<script>let { disabled } = $props();</script>
+			${'<Button {disabled}/>'.repeat(instances)}<style>${styles}</style>`;
+	}
+
+	const repeated = source(160, `${'Button[disabled],'.repeat(159)}Button[disabled] { color: red }`);
+
+	for (const generate of ['client', 'server', false] as const) {
+		for (const dev of [false, true]) {
+			for (const css of ['external', 'injected'] as const) {
+				it(`rejects marker fan-out during analysis (${generate}, dev=${dev}, css=${css})`, () => {
+					expect(() => compile(repeated, { ...options, generate, dev, css })).toThrowError(
+						expect.objectContaining({ code: 'css_component_selector_limit' })
+					);
+				});
+			}
+		}
+	}
+
+	for (const [name, input] of [
+		['sibling rules', source(160, 'Button[disabled] { color: red }'.repeat(160))],
+		['compound predicates', source(160, `Button${'[disabled]'.repeat(160)} { color: red }`)],
+		['nested selectors', source(160, `Button { ${'&[disabled] { color: red }'.repeat(160)} }`)],
+		[
+			'alternative selectors',
+			source(160, `:is(${'Button[disabled],'.repeat(159)}Button[disabled]) { color: red }`)
+		],
+		['marker-free associations', source(1100, `${'Button,'.repeat(1099)}Button { color: red }`)],
+		['long predicates', source(60, `Button[disabled="${'x'.repeat(20_000)}"] { color: red }`)]
+	]) {
+		it(`shares the budget across ${name}`, () => {
+			expect(() => compile(input, { ...options, generate: false })).toThrowError(
+				expect.objectContaining({ code: 'css_component_selector_limit' })
+			);
+		});
+	}
+
+	it('resets the budget between compilations', () => {
+		const input = source(100, 'Button[disabled] { color: red }'.repeat(100));
+		for (let i = 0; i < 3; i++) compile(input, { ...options, generate: false });
+	});
+
+	it('scales the budget with the stylesheet source length', () => {
+		const styles = 'Button[disabled] { color: red }'.repeat(160);
+		compile(source(160, `${styles}/*${'x'.repeat(250_000)}*/`), {
+			...options,
+			generate: false
+		});
+	});
+
+	it('preserves ordinary markers', () => {
+		const input = source(10, 'Button[disabled] { color: red }'.repeat(10));
+		const first = compile(input, options);
+		const second = compile(input, options);
+		assert.equal(first.js.code, second.js.code);
+		assert.equal(first.css!.code, second.css!.code);
+		assert.lengthOf(first.js.code.match(/\$\.css_match/g) ?? [], 100);
+	});
+});

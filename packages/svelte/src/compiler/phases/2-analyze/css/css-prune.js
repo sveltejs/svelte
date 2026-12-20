@@ -1,6 +1,7 @@
 /** @import * as Compiler from '#compiler' */
 /** @import { ComponentSelectors } from './css-components.js' */
 import { analyze_scope, analyze_rule_scope } from './css-components.js';
+import * as e from '../../../errors.js';
 import { scoped_component_styles } from '../../../state.js';
 import { regex_valid_component_name } from '../../1-parse/state/element.js';
 import { is_alternative, is_sibling } from '../../css.js';
@@ -372,7 +373,11 @@ function inside_component(node, parents, seen = new Set()) {
  */
 function register_component(relative, instance) {
 	const component = relative.metadata.component;
-	if (!component) return;
+	if (!component || component.instances.has(instance)) return;
+	// Charge before growing the set. This also reserves all possible css_props
+	// entries and their output, even if this selector is subsequently pruned.
+	component.budget.remaining -= component.cost;
+	if (component.budget.remaining < 0) e.css_component_selector_limit(relative);
 	if (component.instances.size === 0) mark_used(relative);
 	component.instances.add(instance);
 }
