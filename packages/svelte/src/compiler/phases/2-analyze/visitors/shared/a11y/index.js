@@ -864,7 +864,7 @@ function validate_aria_attribute_value(attribute, name, schema, value) {
 
 	switch (schema.type) {
 		case 'id':
-		case 'string': {
+		case 'string':
 			if (value === '') {
 				w.a11y_incorrect_aria_attribute_type(attribute, {
 					attribute: name,
@@ -872,62 +872,48 @@ function validate_aria_attribute_value(attribute, name, schema, value) {
 				});
 			}
 			break;
-		}
-		case 'number': {
+		case 'number':
 			if (value === '' || isNaN(+value)) {
 				w.a11y_incorrect_aria_attribute_type(attribute, { attribute: name, type: 'number' });
 			}
 			break;
-		}
-		case 'boolean': {
+		case 'boolean':
 			if (value !== 'true' && value !== 'false') {
 				w.a11y_incorrect_aria_attribute_type_boolean(attribute, { attribute: name });
 			}
 			break;
-		}
-		case 'idlist': {
+		case 'idlist':
 			if (value === '') {
 				w.a11y_incorrect_aria_attribute_type_idlist(attribute, { attribute: name });
 			}
 			break;
-		}
-		case 'integer': {
+		case 'integer':
 			if (value === '' || !Number.isInteger(+value)) {
 				w.a11y_incorrect_aria_attribute_type_integer(attribute, { attribute: name });
 			}
 			break;
-		}
-		case 'token': {
-			const values = schema.values;
-			if (!values.includes(value.toLowerCase())) {
-				w.a11y_incorrect_aria_attribute_type_token(attribute, {
-					attribute: name,
-					values: list(values.map((v) => `"${v}"`))
-				});
+		case 'token':
+			if (!schema.values.includes(value.toLowerCase())) {
+				const values = list(schema.values.map((v) => `"${v}"`));
+				w.a11y_incorrect_aria_attribute_type_token(attribute, { attribute: name, values });
 			}
 			break;
-		}
-		case 'tokenlist': {
-			const values = schema.values;
+		case 'tokenlist':
 			if (
-				value
+				!value
 					.toLowerCase()
 					.split(regex_whitespaces)
-					.some((value) => !values.includes(value))
+					.every((v) => schema.values.includes(v))
 			) {
-				w.a11y_incorrect_aria_attribute_type_tokenlist(attribute, {
-					attribute: name,
-					values: list(values.map((v) => `"${v}"`))
-				});
+				const values = list(schema.values.map((v) => `"${v}"`));
+				w.a11y_incorrect_aria_attribute_type_tokenlist(attribute, { attribute: name, values });
 			}
 			break;
-		}
-		case 'tristate': {
+		case 'tristate':
 			if (value !== 'true' && value !== 'false' && value !== 'mixed') {
 				w.a11y_incorrect_aria_attribute_type_tristate(attribute, { attribute: name });
 			}
 			break;
-		}
 	}
 }
 
