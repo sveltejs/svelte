@@ -219,40 +219,62 @@ function processed_tag_to_code(
 }
 
 /**
- * Find the end of a braced expression without mistaking `>` in an arrow or
- * `}` in a string, comment or regular expression for the end of the attribute.
+ * Find the end of braced expressions without mistaking `>` in an arrow or
+ * `}` in a string, comment or regular expression for the end of an attribute.
  * @param {string} source
- * @param {number} start
  */
-function expression_end(source, start) {
-	// Most expressions don't contain nested braces, strings, comments or regexps.
-	const simple = /\{[^{}'"`/]*\}/y;
-	simple.lastIndex = start;
-	if (simple.test(source)) return simple.lastIndex;
+function create_expression_scanner(source) {
+	/** @type {Map<number, number>} */
+	const ends = new Map();
 
-	// Skip the opening brace and any Svelte prefix, e.g. `{@attach ` or `{@html `.
-	const prefix = /\{\s*(?:[@#:]\w+\s+)?/y;
-	prefix.lastIndex = start;
-	prefix.exec(source);
-	let depth = 1;
-	try {
-		const tokens = tokenizer(source.slice(prefix.lastIndex), { ecmaVersion: 'latest' });
-		for (const { type, end } of tokens) {
-			if (type === tokTypes.braceL || type === tokTypes.dollarBraceL) depth++;
-			if (type === tokTypes.braceR && --depth === 0) return prefix.lastIndex + end;
+	/** @param {number} start */
+	return (start) => {
+		// Reuse the results for nested braces visited by an earlier speculative scan.
+		// Do not cache braces inside strings/comments: a later scan can start there
+		// after a literal attribute value has ended.
+		const cached = ends.get(start);
+		if (cached !== undefined) return cached;
+
+		// Most expressions don't contain nested braces, strings, comments or regexps.
+		const simple = /\{[^{}'"`/]*\}/y;
+		simple.lastIndex = start;
+		if (simple.test(source)) return simple.lastIndex;
+
+		// Skip the opening brace and any Svelte prefix, e.g. `{@attach ` or `{@html `.
+		const prefix = /\{\s*(?:[@#:]\w+\s+)?/y;
+		prefix.lastIndex = start;
+		prefix.exec(source);
+		const offset = prefix.lastIndex;
+		const openings = [start];
+		try {
+			const tokens = tokenizer(source.slice(offset), { ecmaVersion: 'latest' });
+			for (const { type, start: from, end } of tokens) {
+				if (type === tokTypes.braceL || type === tokTypes.dollarBraceL) {
+					const opening = offset + from + (type === tokTypes.dollarBraceL ? 1 : 0);
+					if (ends.get(opening) === -1) break;
+					openings.push(opening);
+				}
+				if (type === tokTypes.braceR) {
+					ends.set(/** @type {number} */ (openings.pop()), offset + end);
+					if (openings.length === 0) return offset + end;
+				}
+			}
+		} catch {
+			// Preprocessor input may not be valid JavaScript yet. Leave the tag alone.
 		}
-	} catch {
-		// Preprocessor input may not be valid JavaScript yet. Leave the tag alone.
-	}
-	return -1;
+		// Every unmatched opening brace in this scan has the same failed suffix.
+		for (const opening of openings) ends.set(opening, -1);
+		return -1;
+	};
 }
 
 /**
  * Read the attributes and locate the end of the opening tag in one pass.
  * @param {string} source
  * @param {number} start
+ * @param {(start: number) => number} expression_end
  */
-function read_attributes(source, start) {
+function read_attributes(source, start, expression_end) {
 	/** @type {Record<string, string | boolean>} */
 	const attributes = Object.create(null);
 	const tokens = [];
@@ -272,7 +294,7 @@ function read_attributes(source, start) {
 
 		if (name === '{') {
 			const from = index - 1;
-			index = expression_end(source, from);
+			index = expression_end(from);
 			if (index === -1) return;
 			name = source.slice(from, index).replace(/^\{\s*([\w$]+)\s*\}$/, '$1');
 		} else if (match[2]) {
@@ -286,7 +308,7 @@ function read_attributes(source, start) {
 				// In `src=/>` the slash is the value, not a self-closing marker.
 				if (!quote && index > from && source.startsWith('/>', index)) break;
 				if (char === '{') {
-					const end = expression_end(source, index);
+					const end = expression_end(index);
 					if (end !== -1) {
 						index = end;
 						continue;
@@ -360,6 +382,7 @@ function update_tag_attributes(original, attributes) {
  */
 async function process_tag(tag_name, preprocessor, source) {
 	const { filename, source: markup } = source;
+	const expression_end = create_expression_scanner(markup);
 	/** @type {string[]} */
 	const dependencies = [];
 
@@ -410,11 +433,11 @@ async function process_tag(tag_name, preprocessor, source) {
 		const name = match[1];
 		if (match[0].startsWith('<!--')) continue;
 		if (match[0] === '{') {
-			const end = expression_end(markup, match.index);
+			const end = expression_end(match.index);
 			if (end !== -1) tags.lastIndex = end;
 			continue;
 		}
-		const original = read_attributes(markup, tags.lastIndex);
+		const original = read_attributes(markup, tags.lastIndex, expression_end);
 		if (!original) continue;
 		tags.lastIndex = original.end;
 		if (!name) continue;
