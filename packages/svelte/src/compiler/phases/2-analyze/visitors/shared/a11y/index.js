@@ -64,9 +64,6 @@ export function check_element(node, context) {
 	/** @type {Set<string>} */
 	const handlers = new Set();
 
-	/** @type {AST.Attribute[]} */
-	const attributes = [];
-
 	const is_dynamic_element = node.type === 'SvelteElement';
 
 	let has_spread = false;
@@ -79,7 +76,6 @@ export function check_element(node, context) {
 				if (is_event_attribute(attribute)) {
 					handlers.add(attribute.name.slice(2));
 				} else {
-					attributes.push(attribute);
 					attribute_map.set(attribute.name, attribute);
 					if (attribute.name === 'contenteditable') {
 						has_contenteditable_attr = true;
@@ -120,8 +116,9 @@ export function check_element(node, context) {
 				w.a11y_aria_attributes(attribute, { name: node.name });
 			}
 
-			const type = name.slice(5);
-			if (!aria_properties.has(name)) {
+			const schema = aria_properties.get(name);
+			if (schema === undefined) {
+				const type = name.slice(5);
 				const match = fuzzymatch(
 					type,
 					[...aria_properties.keys()].map((name) => name.slice('aria-'.length))
@@ -137,11 +134,8 @@ export function check_element(node, context) {
 			}
 
 			// aria-proptypes
-			let value = get_static_value(attribute);
-
-			const schema = aria_properties.get(name);
 			if (schema !== undefined) {
-				validate_aria_attribute_value(attribute, name, schema, value);
+				validate_aria_attribute_value(attribute, name, schema, get_static_value(attribute));
 			}
 
 			// aria-activedescendant-has-tabindex
@@ -209,8 +203,7 @@ export function check_element(node, context) {
 						if (role) {
 							const required_role_props = role.required_props ?? [];
 							const has_missing_props =
-								!has_spread &&
-								required_role_props.some((prop) => !attributes.find((a) => a.name === prop));
+								!has_spread && required_role_props.some((prop) => !attribute_map.has(prop));
 							if (has_missing_props) {
 								w.a11y_role_has_required_aria_props(attribute, {
 									role: current_role,
@@ -340,7 +333,7 @@ export function check_element(node, context) {
 	const role_definition = roles.get(role_value);
 	if (role_definition !== undefined) {
 		const is_implicit = role === undefined;
-		for (const attr of attributes) {
+		for (const attr of attribute_map.values()) {
 			if (
 				aria_properties.has(attr.name) &&
 				!(role_definition.global !== false && global_aria_properties.has(attr.name)) &&
