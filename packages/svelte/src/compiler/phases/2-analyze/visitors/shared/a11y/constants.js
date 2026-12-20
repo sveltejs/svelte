@@ -1,12 +1,7 @@
-/** @import { ARIARoleRelationConcept  } from 'aria-query' */
-import { roles as roles_map, elementRoles } from 'aria-query';
+/** @import { ARIARoleRelationConcept, ARIARoleRelationConceptAttribute } from 'aria-query' */
+import { roles as roles_map, aria, elementRoles } from 'aria-query';
 // @ts-expect-error package doesn't provide typings
-import { AXObjects, elementAXObjects } from 'axobject-query';
-
-export const aria_attributes =
-	'activedescendant atomic autocomplete braillelabel brailleroledescription busy checked colcount colindex colspan controls current describedby description details disabled dropeffect errormessage expanded flowto grabbed haspopup hidden invalid keyshortcuts label labelledby level live modal multiline multiselectable orientation owns placeholder posinset pressed readonly relevant required roledescription rowcount rowindex rowspan selected setsize sort valuemax valuemin valuenow valuetext'.split(
-		' '
-	);
+import { AXObjects, AXObjectRoles, elementAXObjects } from 'axobject-query';
 
 /** @type {Record<string, string[]>} */
 export const a11y_required_attributes = {
@@ -257,17 +252,26 @@ export const ElementInteractivity = /** @type {const} */ ({
 	Static: 'static'
 });
 
+/** @typedef {typeof ElementInteractivity[keyof typeof ElementInteractivity]} Interactivity */
+
 export const invisible_elements = ['meta', 'html', 'script', 'style'];
+
+// aria-query and axobject-query look things up by scanning arrays, so we copy what we need into maps and sets
+export const roles = new Map(roles_map.entries());
+
+export const aria_properties = new Map(aria.entries());
+
+export const aria_attributes = aria.keys().map((name) => name.slice('aria-'.length));
 
 export const aria_roles = roles_map.keys();
 
-export const abstract_roles = aria_roles.filter((role) => roles_map.get(role)?.abstract);
+export const abstract_roles = new Set(aria_roles.filter((role) => roles.get(role)?.abstract));
 
-const non_abstract_roles = aria_roles.filter((name) => !abstract_roles.includes(name));
+const non_abstract_roles = aria_roles.filter((name) => !abstract_roles.has(name));
 
-export const non_interactive_roles = non_abstract_roles
-	.filter((name) => {
-		const role = roles_map.get(name);
+export const non_interactive_roles = new Set(
+	non_abstract_roles.filter((name) => {
+		const role = roles.get(name);
 		return (
 			// 'toolbar' does not descend from widget, but it does support
 			// aria-activedescendant, thus in practice we treat it as a widget.
@@ -278,57 +282,90 @@ export const non_interactive_roles = non_abstract_roles
 			!role?.superClass.some((classes) => classes.includes('widget') || classes.includes('window'))
 		);
 	})
-	.concat(
-		// The `progressbar` is descended from `widget`, but in practice, its
-		// value is always `readonly`, so we treat it as a non-interactive role.
-		'progressbar'
-	);
-
-export const interactive_roles = non_abstract_roles.filter(
-	(name) =>
-		!non_interactive_roles.includes(name) &&
-		// 'generic' is meant to have no semantic meaning.
-		name !== 'generic'
 );
 
-export const presentation_roles = ['presentation', 'none'];
+// The `progressbar` is descended from `widget`, but in practice, its
+// value is always `readonly`, so we treat it as a non-interactive role.
+non_interactive_roles.add('progressbar');
 
-/** @type {ARIARoleRelationConcept[]} */
-export const non_interactive_element_role_schemas = [];
+export const interactive_roles = new Set(
+	non_abstract_roles.filter(
+		(name) =>
+			!non_interactive_roles.has(name) &&
+			// 'generic' is meant to have no semantic meaning.
+			name !== 'generic'
+	)
+);
 
-/** @type {ARIARoleRelationConcept[]} */
-export const interactive_element_role_schemas = [];
+export const presentation_roles = new Set(['presentation', 'none']);
 
-for (const [schema, roles] of elementRoles.entries()) {
-	if ([...roles].every((role) => role !== 'generic' && non_interactive_roles.includes(role))) {
-		non_interactive_element_role_schemas.push(schema);
-	}
+const interactive_ax_objects = new Set(
+	[...AXObjects.keys()].filter((name) => AXObjects.get(name).type === 'widget')
+);
 
-	if ([...roles].every((role) => interactive_roles.includes(role))) {
-		interactive_element_role_schemas.push(schema);
+const non_interactive_ax_objects = new Set(
+	[...AXObjects.keys()].filter((name) =>
+		['windows', 'structure'].includes(AXObjects.get(name).type)
+	)
+);
+
+/**
+ * The first candidate whose attributes an element has decides its interactivity.
+ * An element that matches none of them is static
+ * @type {Map<string, Array<{ attributes?: ARIARoleRelationConceptAttribute[], interactivity: Interactivity }>>}
+ */
+export const element_interactivity_candidates = new Map();
+
+/** @type {Array<[Array<[ARIARoleRelationConcept, Set<string>]>, Set<string>, Interactivity]>} */
+const interactivity_sources = [
+	[elementRoles.entries(), interactive_roles, ElementInteractivity.Interactive],
+	[elementRoles.entries(), non_interactive_roles, ElementInteractivity.NonInteractive],
+	[elementAXObjects.entries(), interactive_ax_objects, ElementInteractivity.Interactive],
+	[elementAXObjects.entries(), non_interactive_ax_objects, ElementInteractivity.NonInteractive]
+];
+
+for (const [schemas, names, interactivity] of interactivity_sources) {
+	for (const [schema, values] of schemas) {
+		// `<header>` only has the `banner` role when it isn't inside sectioning content
+		if (schema.name === 'header' && names === non_interactive_roles) continue;
+		if (![...values].every((value) => names.has(value))) continue;
+
+		const candidates = element_interactivity_candidates.get(schema.name);
+		const candidate = { attributes: schema.attributes, interactivity };
+		if (candidates) candidates.push(candidate);
+		else element_interactivity_candidates.set(schema.name, [candidate]);
 	}
 }
 
-const interactive_ax_objects = [...AXObjects.keys()].filter(
-	(name) => AXObjects.get(name).type === 'widget'
-);
+for (const candidates of element_interactivity_candidates.values()) {
+	const unconditional = candidates.findIndex((candidate) => !candidate.attributes);
+	if (unconditional === -1) continue;
 
-/** @type {ARIARoleRelationConcept[]} */
-export const interactive_element_ax_object_schemas = [];
+	// drop the candidates that can't change the answer
+	const { interactivity } = candidates[unconditional];
+	let start = unconditional;
+	while (start > 0 && candidates[start - 1].interactivity === interactivity) start -= 1;
+	candidates.splice(start, candidates.length - start, { interactivity });
+}
 
-/** @type {ARIARoleRelationConcept[]} */
-export const non_interactive_element_ax_object_schemas = [];
+/**
+ * The roles that an element has natively, depending on its attributes
+ * @type {Map<string, Array<{ attributes?: ARIARoleRelationConceptAttribute[], semantic_roles: Set<string> }>>}
+ */
+export const element_semantic_roles = new Map();
 
-const non_interactive_ax_objects = [...AXObjects.keys()].filter((name) =>
-	['windows', 'structure'].includes(AXObjects.get(name).type)
-);
+for (const [schema, ax_objects] of elementAXObjects.entries()) {
+	/** @type {Set<string>} */
+	const semantic_roles = new Set();
 
-for (const [schema, ax_object] of elementAXObjects.entries()) {
-	if ([...ax_object].every((role) => interactive_ax_objects.includes(role))) {
-		interactive_element_ax_object_schemas.push(schema);
+	for (const name of ax_objects) {
+		for (const role of AXObjectRoles.get(name) ?? []) {
+			semantic_roles.add(role.name);
+		}
 	}
 
-	if ([...ax_object].every((role) => non_interactive_ax_objects.includes(role))) {
-		non_interactive_element_ax_object_schemas.push(schema);
-	}
+	const candidate = { attributes: schema.attributes, semantic_roles };
+	const candidates = element_semantic_roles.get(schema.name);
+	if (candidates) candidates.push(candidate);
+	else element_semantic_roles.set(schema.name, [candidate]);
 }

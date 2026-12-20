@@ -1,6 +1,6 @@
 /** @import { AST } from '#compiler' */
 /** @import { Context } from '../../../types.js' */
-/** @import { ARIARoleDefinitionKey, ARIARoleRelationConcept, ARIAProperty, ARIAPropertyDefinition, ARIARoleDefinition } from 'aria-query' */
+/** @import { ARIARoleDefinitionKey, ARIARoleRelationConceptAttribute, ARIAProperty, ARIAPropertyDefinition } from 'aria-query' */
 import {
 	a11y_distracting_elements,
 	a11y_implicit_semantics,
@@ -14,26 +14,23 @@ import {
 	abstract_roles,
 	address_type_tokens,
 	aria_attributes,
+	aria_properties,
 	aria_roles,
 	autofill_contact_field_name_tokens,
 	autofill_field_name_tokens,
 	combobox_if_list,
 	contact_type_tokens,
+	element_interactivity_candidates,
+	element_semantic_roles,
 	ElementInteractivity,
 	input_type_to_implicit_role,
-	interactive_element_ax_object_schemas,
-	interactive_element_role_schemas,
 	interactive_roles,
 	invisible_elements,
 	menuitem_type_to_implicit_role,
-	non_interactive_element_ax_object_schemas,
-	non_interactive_element_role_schemas,
 	non_interactive_roles,
-	presentation_roles
+	presentation_roles,
+	roles
 } from './constants.js';
-import { roles as roles_map, aria } from 'aria-query';
-// @ts-expect-error package doesn't provide typings
-import { AXObjectRoles, elementAXObjects } from 'axobject-query';
 import {
 	regex_heading_tags,
 	regex_js_prefix,
@@ -138,7 +135,7 @@ export function check_element(node, context) {
 			// aria-proptypes
 			let value = get_static_value(attribute);
 
-			const schema = aria.get(/** @type {ARIAProperty} */ (name));
+			const schema = aria_properties.get(/** @type {ARIAProperty} */ (name));
 			if (schema !== undefined) {
 				validate_aria_attribute_value(attribute, /** @type {ARIAProperty} */ (name), schema, value);
 			}
@@ -168,9 +165,9 @@ export function check_element(node, context) {
 					break;
 				}
 				for (const current_role of get_role_tokens(value)) {
-					if (current_role && is_abstract_role(current_role)) {
+					if (current_role && abstract_roles.has(current_role)) {
 						w.a11y_no_abstract_role(attribute, { role: current_role });
-					} else if (current_role && !aria_roles.includes(current_role)) {
+					} else if (current_role && !roles.has(current_role)) {
 						const match = fuzzymatch(current_role, aria_roles);
 						w.a11y_unknown_role(
 							attribute,
@@ -204,7 +201,7 @@ export function check_element(node, context) {
 						!is_dynamic_element &&
 						!is_semantic_role_element(current_role, node.name, attribute_map)
 					) {
-						const role = roles_map.get(current_role);
+						const role = roles.get(current_role);
 						if (role) {
 							const required_role_props = Object.keys(role.requiredProps);
 							const has_missing_props =
@@ -227,8 +224,8 @@ export function check_element(node, context) {
 						!has_spread &&
 						!has_disabled_attribute(attribute_map) &&
 						!is_hidden_from_screen_reader(node.name, attribute_map) &&
-						!is_presentation_role(current_role) &&
-						is_interactive_roles(current_role) &&
+						!presentation_roles.has(current_role) &&
+						interactive_roles.has(current_role) &&
 						is_static &&
 						!attribute_map.get('tabindex')
 					) {
@@ -244,7 +241,7 @@ export function check_element(node, context) {
 					if (
 						!has_spread &&
 						is_interactive &&
-						(is_non_interactive_roles(current_role) || is_presentation_role(current_role))
+						(non_interactive_roles.has(current_role) || presentation_roles.has(current_role))
 					) {
 						w.a11y_no_interactive_element_to_noninteractive_role(node, {
 							element: node.name,
@@ -256,7 +253,7 @@ export function check_element(node, context) {
 					if (
 						!has_spread &&
 						is_non_interactive &&
-						is_interactive_roles(current_role) &&
+						interactive_roles.has(current_role) &&
 						!a11y_non_interactive_element_to_interactive_role_exceptions[node.name]?.includes(
 							current_role
 						)
@@ -308,7 +305,7 @@ export function check_element(node, context) {
 	// click-events-have-key-events
 	if (handlers.has('click')) {
 		const is_non_presentation_role =
-			role_static_value !== null && !is_presentation_role(role_static_value);
+			role_static_value !== null && !presentation_roles.has(role_static_value);
 		if (
 			!is_dynamic_element &&
 			!is_hidden_from_screen_reader(node.name, attribute_map) &&
@@ -329,7 +326,7 @@ export function check_element(node, context) {
 	);
 
 	// no-noninteractive-tabindex
-	if (!is_dynamic_element && !is_interactive && !is_interactive_roles(role_static_value)) {
+	if (!is_dynamic_element && !is_interactive && !interactive_roles.has(role_static_value)) {
 		const tab_index = attribute_map.get('tabindex');
 		const tab_index_value = get_static_text_value(tab_index);
 		if (tab_index && (tab_index_value === null || Number(tab_index_value) >= 0)) {
@@ -338,12 +335,14 @@ export function check_element(node, context) {
 	}
 
 	// role-supports-aria-props
-	if (typeof role_value === 'string' && roles_map.has(role_value)) {
-		const { props } = /** @type {ARIARoleDefinition} */ (roles_map.get(role_value));
-		const invalid_aria_props = aria.keys().filter((attribute) => !(attribute in props));
-		const is_implicit = role_value && role === undefined;
+	const role_definition = roles.get(role_value);
+	if (role_definition !== undefined) {
+		const is_implicit = role === undefined;
 		for (const attr of attributes) {
-			if (invalid_aria_props.includes(/** @type {ARIAProperty} */ (attr.name))) {
+			if (
+				aria_properties.has(/** @type {ARIAProperty} */ (attr.name)) &&
+				!(attr.name in role_definition.props)
+			) {
 				if (is_implicit) {
 					w.a11y_role_supports_aria_props_implicit(attr, {
 						attribute: attr.name,
@@ -362,8 +361,8 @@ export function check_element(node, context) {
 		!has_spread &&
 		!has_contenteditable_attr &&
 		!is_hidden_from_screen_reader(node.name, attribute_map) &&
-		!is_presentation_role(role_static_value) &&
-		((!is_interactive && is_non_interactive_roles(role_static_value)) ||
+		!presentation_roles.has(role_static_value) &&
+		((!is_interactive && non_interactive_roles.has(role_static_value)) ||
 			(is_non_interactive && !role))
 	) {
 		const has_interactive_handlers = [...handlers].some((handler) =>
@@ -379,12 +378,12 @@ export function check_element(node, context) {
 		!has_spread &&
 		(!role || role_static_value !== null) &&
 		!is_hidden_from_screen_reader(node.name, attribute_map) &&
-		!is_presentation_role(role_static_value) &&
+		!presentation_roles.has(role_static_value) &&
 		!is_interactive &&
-		!is_interactive_roles(role_static_value) &&
+		!interactive_roles.has(role_static_value) &&
 		!is_non_interactive &&
-		!is_non_interactive_roles(role_static_value) &&
-		!is_abstract_role(role_static_value)
+		!non_interactive_roles.has(role_static_value) &&
+		!abstract_roles.has(role_static_value)
 	) {
 		const interactive_handlers = [...handlers].filter((handler) =>
 			a11y_interactive_handlers.includes(handler)
@@ -613,13 +612,6 @@ export function check_element(node, context) {
 }
 
 /**
- * @param {ARIARoleDefinitionKey} role
- */
-function is_presentation_role(role) {
-	return presentation_roles.includes(role);
-}
-
-/**
  * @param {string} tag_name
  * @param {Map<string, AST.Attribute>} attribute_map
  */
@@ -663,33 +655,14 @@ function has_disabled_attribute(attribute_map) {
  * @returns {typeof ElementInteractivity[keyof typeof ElementInteractivity]}
  */
 function element_interactivity(tag_name, attribute_map) {
-	if (
-		interactive_element_role_schemas.some((schema) => match_schema(schema, tag_name, attribute_map))
-	) {
-		return ElementInteractivity.Interactive;
+	const candidates = element_interactivity_candidates.get(tag_name);
+
+	if (candidates !== undefined) {
+		for (const { attributes, interactivity } of candidates) {
+			if (has_schema_attributes(attributes, attribute_map)) return interactivity;
+		}
 	}
-	if (
-		tag_name !== 'header' &&
-		non_interactive_element_role_schemas.some((schema) =>
-			match_schema(schema, tag_name, attribute_map)
-		)
-	) {
-		return ElementInteractivity.NonInteractive;
-	}
-	if (
-		interactive_element_ax_object_schemas.some((schema) =>
-			match_schema(schema, tag_name, attribute_map)
-		)
-	) {
-		return ElementInteractivity.Interactive;
-	}
-	if (
-		non_interactive_element_ax_object_schemas.some((schema) =>
-			match_schema(schema, tag_name, attribute_map)
-		)
-	) {
-		return ElementInteractivity.NonInteractive;
-	}
+
 	return ElementInteractivity.Static;
 }
 
@@ -699,30 +672,19 @@ function element_interactivity(tag_name, attribute_map) {
  * @param {Map<string, AST.Attribute>} attribute_map
  */
 function is_semantic_role_element(role, tag_name, attribute_map) {
-	for (const [schema, ax_object] of elementAXObjects.entries()) {
-		if (
-			schema.name === tag_name &&
-			(!schema.attributes ||
-				schema.attributes.every(
-					/** @param {any} attr */
+	const candidates = element_semantic_roles.get(tag_name);
+	if (candidates === undefined) return false;
+
+	return candidates.some(
+		({ attributes, semantic_roles }) =>
+			semantic_roles.has(role) &&
+			(!attributes ||
+				attributes.every(
 					(attr) =>
 						attribute_map.has(attr.name) &&
 						get_static_value(attribute_map.get(attr.name)) === attr.value
 				))
-		) {
-			for (const name of ax_object) {
-				const roles = AXObjectRoles.get(name);
-				if (roles) {
-					for (const { name } of roles) {
-						if (name === role) {
-							return true;
-						}
-					}
-				}
-			}
-		}
-	}
-	return false;
+	);
 }
 
 /**
@@ -796,27 +758,6 @@ function get_implicit_role(name, attribute_map) {
 }
 
 /**
- * @param {ARIARoleDefinitionKey} role
- */
-function is_non_interactive_roles(role) {
-	return non_interactive_roles.includes(role);
-}
-
-/**
- * @param {ARIARoleDefinitionKey} role
- */
-function is_interactive_roles(role) {
-	return interactive_roles.includes(role);
-}
-
-/**
- * @param {ARIARoleDefinitionKey} role
- */
-function is_abstract_role(role) {
-	return abstract_roles.includes(role);
-}
-
-/**
  * Role tokens use ASCII whitespace and ASCII case-insensitive matching.
  * @param {string} value
  */
@@ -835,9 +776,9 @@ function get_role_tokens(value) {
  */
 function get_effective_role(value) {
 	if (value === null) return null;
-	const roles = get_role_tokens(value);
+	const tokens = get_role_tokens(value);
 	// we return the whole value here in case there's no known, non-abstract role in the list
-	return roles.find((role) => aria_roles.includes(role) && !is_abstract_role(role)) ?? value;
+	return tokens.find((role) => roles.has(role) && !abstract_roles.has(role)) ?? value;
 }
 
 /**
@@ -928,14 +869,12 @@ function has_content(element) {
 }
 
 /**
- * @param {ARIARoleRelationConcept} schema
- * @param {string} tag_name
+ * @param {ARIARoleRelationConceptAttribute[] | undefined} schema_attributes
  * @param {Map<string, AST.Attribute>} attribute_map
  */
-function match_schema(schema, tag_name, attribute_map) {
-	if (schema.name !== tag_name) return false;
-	if (!schema.attributes) return true;
-	return schema.attributes.every((schema_attribute) => {
+function has_schema_attributes(schema_attributes, attribute_map) {
+	if (!schema_attributes) return true;
+	return schema_attributes.every((schema_attribute) => {
 		const attribute = attribute_map.get(schema_attribute.name);
 		if (!attribute) return false;
 		if (schema_attribute.value && schema_attribute.value !== get_static_text_value(attribute)) {
