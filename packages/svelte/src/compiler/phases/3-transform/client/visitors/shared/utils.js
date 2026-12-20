@@ -321,6 +321,8 @@ export function build_bind_this(expression, value, { state, visit }) {
 			? { ...node, optional: true, object: optional(node.object) }
 			: node;
 
+	get = optional(get);
+
 	get =
 		get.type === 'ArrowFunctionExpression'
 			? b.arrow([...ids], get.body)
@@ -328,7 +330,7 @@ export function build_bind_this(expression, value, { state, visit }) {
 				? b.function(null, [...ids], get.body)
 				: getter
 					? get
-					: b.arrow([...ids], optional(get));
+					: b.arrow([...ids], get);
 
 	set =
 		set.type === 'ArrowFunctionExpression'
