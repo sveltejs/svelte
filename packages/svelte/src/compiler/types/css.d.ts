@@ -130,6 +130,8 @@ export namespace _CSS {
 				props: Map<SimpleSelector, string>;
 				has: PseudoClassSelector[];
 				instances: Set<AST.Component>;
+				budget: { remaining: number };
+				cost: number;
 			};
 		};
 	}
