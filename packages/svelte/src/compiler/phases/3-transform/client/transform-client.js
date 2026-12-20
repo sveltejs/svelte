@@ -144,6 +144,7 @@ export function client_component(analysis, options) {
 		scope: analysis.module.scope,
 		scopes: analysis.module.scopes,
 		is_instance: false,
+		shared: {},
 		hoisted: [b.import_all('$', 'svelte/internal/client'), ...analysis.instance_body.hoisted],
 		templates: new Map(),
 		node: /** @type {any} */ (null), // populated by the root node
@@ -155,9 +156,10 @@ export function client_component(analysis, options) {
 		},
 		events: new Set(),
 		preserve_whitespace: options.preserveWhitespace,
-		state_fields: new Map(),
+		state_fields: null,
 		transform: {},
 		in_constructor: false,
+		in_async: false,
 		instance_level_snippets: [],
 		module_level_snippets: [],
 		is_standalone: false,
@@ -201,8 +203,6 @@ export function client_component(analysis, options) {
 			visitors
 		)
 	);
-
-	module.body.unshift(...state.legacy_reactive_imports);
 
 	/** @type {ESTree.Statement[]} */
 	const store_setup = [];
@@ -497,7 +497,7 @@ export function client_component(analysis, options) {
 	/** @type {ESTree.Program['body']} */
 	let body = [];
 
-	for (const entry of [...module.body, ...state.hoisted]) {
+	for (const entry of [...state.legacy_reactive_imports, ...module.body, ...state.hoisted]) {
 		if (entry.type === 'ImportDeclaration') {
 			imports.push(entry);
 		} else {
@@ -762,9 +762,12 @@ export function client_module(analysis, options) {
 		options,
 		scope: analysis.module.scope,
 		scopes: analysis.module.scopes,
-		state_fields: new Map(),
+		state_fields: null,
 		transform: {},
 		in_constructor: false,
+		in_async: false,
+		shared: {},
+		hoisted: [b.import_all('$', 'svelte/internal/client')],
 		is_instance: false
 	};
 
@@ -772,7 +775,7 @@ export function client_module(analysis, options) {
 		walk(/** @type {AST.SvelteNode} */ (analysis.module.ast), state, visitors)
 	);
 
-	const body = [b.import_all('$', 'svelte/internal/client')];
+	const body = state.hoisted;
 
 	if (analysis.tracing) {
 		body.push(b.imports([], 'svelte/internal/flags/tracing'));

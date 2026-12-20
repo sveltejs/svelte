@@ -9,7 +9,7 @@ import { custom_renderer } from '../../../state.js';
  */
 export function AnimateDirective(node, context) {
 	if (custom_renderer) {
-		e.incompatible_with_custom_renderer(node, '`animate:`');
+		e.incompatible_with_custom_renderer(node, { message: '`animate:`' });
 	}
 
 	context.next({ ...context.state, expression: node.metadata.expression });
