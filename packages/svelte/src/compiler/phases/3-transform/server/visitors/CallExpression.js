@@ -38,7 +38,19 @@ export function CallExpression(node, context) {
 	}
 
 	if (is_state_rune(rune)) {
-		return node.arguments[0] ? context.visit(node.arguments[0]) : b.void0;
+		if (!node.arguments[0]) return b.void0;
+		const value = /** @type {Expression} */ (context.visit(node.arguments[0]));
+		const parent = context.path.at(-1);
+
+		// `$state.deep(obj.method)()` must call the function without a receiver.
+		if (
+			(parent?.type === 'CallExpression' && parent.callee === node) ||
+			(parent?.type === 'TaggedTemplateExpression' && parent.tag === node)
+		) {
+			return b.sequence([b.literal(0), value]);
+		}
+
+		return value;
 	}
 
 	if (is_derived_rune(rune)) {
