@@ -1,3 +1,4 @@
+import * as e from '../../../errors.js';
 import { effect, teardown } from '../../../reactivity/effects.js';
 import { untrack } from '../../../runtime.js';
 
@@ -80,6 +81,14 @@ var resize_observer_device_pixel_content_box = /* @__PURE__ */ new ResizeObserve
  * @param {(entry: keyof ResizeObserverEntry) => void} set
  */
 export function bind_resize_observer(element, type, set) {
+	if (
+		type === 'devicePixelContentBoxSize' &&
+		typeof ResizeObserverEntry !== 'undefined' &&
+		!('devicePixelContentBoxSize' in ResizeObserverEntry.prototype)
+	) {
+		e.bind_device_pixel_content_box_unsupported();
+	}
+
 	var observer =
 		type === 'contentRect' || type === 'contentBoxSize'
 			? resize_observer_content_box
