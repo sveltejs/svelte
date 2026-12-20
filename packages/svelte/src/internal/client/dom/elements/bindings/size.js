@@ -16,12 +16,19 @@ class ResizeObserverSingleton {
 	/** @type {ResizeObserverOptions} */
 	#options;
 
+	/** @type {(() => never) | undefined} */
+	#unsupported;
+
 	/** @static */
 	static entries = new WeakMap();
 
-	/** @param {ResizeObserverOptions} options */
-	constructor(options) {
+	/**
+	 * @param {ResizeObserverOptions} options
+	 * @param {() => never} [unsupported]
+	 */
+	constructor(options, unsupported) {
 		this.#options = options;
+		this.#unsupported = unsupported;
 	}
 
 	/**
@@ -33,12 +40,8 @@ class ResizeObserverSingleton {
 		try {
 			observer.observe(element, this.#options);
 		} catch (error) {
-			if (
-				this.#options.box === 'device-pixel-content-box' &&
-				error instanceof TypeError &&
-				element?.nodeType === 1
-			) {
-				e.bind_device_pixel_content_box_unsupported();
+			if (this.#unsupported && error instanceof TypeError && element?.nodeType === 1) {
+				this.#unsupported();
 			}
 			throw error;
 		}
@@ -83,9 +86,10 @@ var resize_observer_border_box = /* @__PURE__ */ new ResizeObserverSingleton({
 	box: 'border-box'
 });
 
-var resize_observer_device_pixel_content_box = /* @__PURE__ */ new ResizeObserverSingleton({
-	box: 'device-pixel-content-box'
-});
+var resize_observer_device_pixel_content_box = /* @__PURE__ */ new ResizeObserverSingleton(
+	{ box: 'device-pixel-content-box' },
+	e.bind_device_pixel_content_box_unsupported
+);
 
 /**
  * @param {Element} element
