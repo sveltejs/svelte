@@ -115,10 +115,26 @@ export function push_teardown_context(values) {
  * A write in a teardown remains visible after returning to an enclosing teardown view,
  * and the deriveds that teardowns evaluated may depend on it
  * @param {Value} source
+ * @param {Source} [invalidate] A dependent source to invalidate only in views changed by this write
  */
-export function teardown_write(source) {
+export function teardown_write(source, invalidate) {
 	for (var context = teardown_context; context !== null; context = context.parent) {
-		context.reverted_values.delete(source);
+		var values = context.reverted_values;
+
+		if (invalidate !== undefined) {
+			var previous = values.get(source);
+			if (previous === undefined || previous.v === batch_value(source)) continue;
+
+			// This view can differ from both the old and current views, so it needs its own version
+			values.set(invalidate, {
+				v: invalidate.v,
+				wv: increment_write_version(),
+				e: false,
+				assigned: false
+			});
+		}
+
+		values.delete(source);
 		context.derived_cache?.clear();
 	}
 }
@@ -134,6 +150,16 @@ export function teardown_write(source) {
  * @type {Map<Value, BatchValue> | null}
  */
 export let batch_values = null;
+
+/**
+ * The value of a source in the active batch (which inside a fork differs from `source.v`)
+ * @template T
+ * @param {Value<T>} source
+ * @returns {T}
+ */
+export function batch_value(source) {
+	return (batch_values?.get(source) ?? source).v;
+}
 
 /**
  * The values of deriveds in the active view of the world, for as long as it is active (see `get_view`):
