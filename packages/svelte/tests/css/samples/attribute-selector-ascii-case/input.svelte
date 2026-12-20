@@ -11,4 +11,5 @@
 	:is([autocomplete="on"], [autocomplete="off"]) { color: blue; }
 </style>
 
+<!-- svelte-ignore class_directive_deprecated -->
 <span class:Selected={true}></span>
