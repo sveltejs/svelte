@@ -1,10 +1,10 @@
-/** @import { AssignmentPattern, BlockStatement, Expression, Identifier, Statement } from 'estree' */
+/** @import { AssignmentPattern, BlockStatement, Identifier, Statement } from 'estree' */
 /** @import { AST } from '#compiler' */
 /** @import { ComponentContext } from '../types' */
 import { dev, custom_renderer } from '../../../../state.js';
-import { extract_paths } from '../../../../utils/ast.js';
+import { extract_paths_in_order } from '../../../../utils/ast.js';
 import * as b from '#compiler/builders';
-import { get_value } from './shared/declarations.js';
+import { build_block_binding } from './shared/declarations.js';
 
 /**
  * @param {AST.SnippetBlock} node
@@ -14,8 +14,6 @@ export function SnippetBlock(node, context) {
 	// TODO hoist where possible
 	/** @type {(Identifier | AssignmentPattern)[]} */
 	const args = [b.id('$$anchor')];
-	/** @type {BlockStatement} */
-	let body;
 
 	/** @type {Statement[]} */
 	const declarations = [];
@@ -38,41 +36,38 @@ export function SnippetBlock(node, context) {
 		let arg_alias = `$$arg${i}`;
 		args.push(b.id(arg_alias));
 
-		const { inserts, paths } = extract_paths(argument, b.maybe_call(b.id(arg_alias)));
-
-		for (const { id, value } of inserts) {
-			id.name = context.state.scope.generate('$$array');
-			transform[id.name] = { read: get_value };
-
-			declarations.push(
-				b.var(id, b.call('$.derived', /** @type {Expression} */ (context.visit(b.thunk(value)))))
-			);
-		}
+		const paths = extract_paths_in_order(
+			argument,
+			b.maybe_call(b.id(arg_alias)),
+			context.state.scope
+		);
 
 		for (const path of paths) {
-			const name = /** @type {Identifier} */ (path.node).name;
-			const needs_derived = path.has_default_value; // to ensure that default value is only called once
-			const fn = b.thunk(/** @type {Expression} */ (context.visit(path.expression, child_state)));
-
-			declarations.push(b.let(path.node, needs_derived ? b.call('$.derived_safe_equal', fn) : fn));
-
-			transform[name] = {
-				read: needs_derived ? get_value : b.call
-			};
-
-			// we need to eagerly evaluate the expression in order to hit any
-			// 'Cannot access x before initialization' errors
-			if (dev) {
-				declarations.push(b.stmt(transform[name].read(b.id(name))));
-			}
+			build_block_binding(path, context, child_state, declarations);
 		}
 	}
 	const block = /** @type {BlockStatement} */ (context.visit(node.body, child_state)).body;
-	body = b.block([
-		dev ? b.stmt(b.call('$.validate_snippet_args', b.spread(b.id('arguments')))) : b.empty,
-		...declarations,
-		...block
-	]);
+	let body = b.block([...declarations, ...block]);
+
+	if (node.metadata.parameters.has_blockers()) {
+		const anchor = b.id('$$anchor');
+		body = b.block([
+			b.stmt(
+				b.call(
+					'$.async',
+					anchor,
+					node.metadata.parameters.blockers(),
+					b.void0,
+					b.arrow([anchor], body)
+				)
+			),
+			b.stmt(b.call('$.next'))
+		]);
+	}
+
+	if (dev) {
+		body.body.unshift(b.stmt(b.call('$.validate_snippet_args', b.spread(b.id('arguments')))));
+	}
 
 	// in dev we use a FunctionExpression (not arrow function) so we can use `arguments`
 	let snippet = dev

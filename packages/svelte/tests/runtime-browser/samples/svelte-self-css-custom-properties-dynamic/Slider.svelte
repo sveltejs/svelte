@@ -11,6 +11,7 @@
 </div>
 
 {#if count === 0}
+	<!-- svelte-ignore svelte_self_deprecated -->
 	<svelte:self
 		id="nest-{id}"
 		count="{count + 1}"
