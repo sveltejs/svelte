@@ -34,6 +34,7 @@
 	function pick() {
 		for (selected of items) if (selected.startsWith('b')) break;
 		for (key in { a: 1, b: 2 });
+		for ({ key } of [{ key: key + 'c' }]);
 		picker.pick();
 	}
 </script>

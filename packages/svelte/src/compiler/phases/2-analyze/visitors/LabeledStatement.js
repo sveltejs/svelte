@@ -1,8 +1,8 @@
-/** @import { Expression, LabeledStatement, Node } from 'estree' */
+/** @import { Expression, LabeledStatement } from 'estree' */
 /** @import { AST, ReactiveStatement } from '#compiler' */
 /** @import { Context } from '../types' */
 import * as e from '../../../errors.js';
-import { extract_identifiers, is_loop_target, object } from '../../../utils/ast.js';
+import { extract_identifiers, object } from '../../../utils/ast.js';
 import * as w from '../../../warnings.js';
 
 /**
@@ -52,10 +52,9 @@ export function LabeledStatement(node, context) {
 					}
 
 					if (
-						(parent.type === 'AssignmentExpression' &&
-							parent.operator === '=' &&
-							parent.left === left) ||
-						(left === node && is_loop_target(node, /** @type {Node} */ (parent)))
+						parent.type === 'AssignmentExpression' &&
+						parent.operator === '=' &&
+						parent.left === left
 					) {
 						continue;
 					}

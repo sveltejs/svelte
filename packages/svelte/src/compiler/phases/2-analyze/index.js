@@ -120,25 +120,16 @@ function get_template_ignores(nodes, index, runes, start) {
 }
 
 /**
- * Treat a loop target that isn't a declaration like the left side of an assignment.
+ * In runes mode, validate a loop target that isn't a declaration like the left side of an assignment.
  * @param {ESTree.ForInStatement | ESTree.ForOfStatement} node
  * @param {Context} context
  */
 function visit_loop_target(node, context) {
-	if (node.left.type === 'VariableDeclaration') return;
+	// legacy components don't track loop targets
+	if (node.left.type === 'VariableDeclaration' || !context.state.analysis.runes) return;
 
 	for (const target of unwrap_pattern(node.left)) {
 		validate_assignment(node, target, context);
-	}
-
-	if (context.state.reactive_statement) {
-		const id = node.left.type === 'MemberExpression' ? object(node.left) : node.left;
-		if (id !== null) {
-			for (const id of extract_identifiers(node.left)) {
-				const binding = context.state.scope.get(id.name);
-				if (binding) context.state.reactive_statement.assignments.add(binding);
-			}
-		}
 	}
 }
 
@@ -277,14 +268,14 @@ function js(script, root, allow_reactive_declarations, parent) {
 		body: []
 	};
 
-	const { scope, scopes, has_await } = create_scopes(
+	const { scope, scopes, has_await, apply_loop_updates } = create_scopes(
 		ast,
 		root,
 		allow_reactive_declarations,
 		parent
 	);
 
-	return { ast, scope, scopes, has_await };
+	return { ast, scope, scopes, has_await, apply_loop_updates };
 }
 
 /**
@@ -315,7 +306,13 @@ export function analyze_module(source, options) {
 	state.set_source(source);
 	const ast = parse(source, comments, false, false);
 
-	const { scope, scopes, has_await } = create_scopes(ast, new ScopeRoot(), false, null);
+	const { scope, scopes, has_await, apply_loop_updates } = create_scopes(
+		ast,
+		new ScopeRoot(),
+		false,
+		null
+	);
+	apply_loop_updates();
 
 	for (const [name, references] of scope.references) {
 		if (name[0] !== '$' || RESERVED.includes(name)) continue;
@@ -332,7 +329,7 @@ export function analyze_module(source, options) {
 
 	/** @type {Analysis} */
 	const analysis = {
-		module: { ast, scope, scopes, has_await },
+		module: { ast, scope, scopes, has_await, apply_loop_updates },
 		name: options.filename,
 		accessors: false,
 		runes: true,
@@ -388,7 +385,7 @@ export function analyze_component(root, source, options) {
 	const module = js(root.module, scope_root, false, null);
 	const instance = js(root.instance, scope_root, true, module.scope);
 
-	const { scope, scopes, has_await } = create_scopes(
+	const { scope, scopes, has_await, apply_loop_updates } = create_scopes(
 		root.fragment,
 		scope_root,
 		false,
@@ -517,6 +514,12 @@ export function analyze_component(root, source, options) {
 	const runes =
 		runes_option ??
 		(has_await || instance.has_await || Array.from(module.scope.references.keys()).some(is_rune));
+
+	if (runes) {
+		module.apply_loop_updates();
+		instance.apply_loop_updates();
+		apply_loop_updates();
+	}
 
 	if (!runes) {
 		for (let check of synthetic_stores_legacy_check) {

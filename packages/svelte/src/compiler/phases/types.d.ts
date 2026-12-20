@@ -32,6 +32,8 @@ export interface Js {
 	scope: Scope;
 	scopes: Map<AST.SvelteNode, Scope>;
 	has_await: boolean;
+	/** Marks `for...of` and `for...in` loop targets as written, in runes mode */
+	apply_loop_updates: () => void;
 }
 
 export interface Template {

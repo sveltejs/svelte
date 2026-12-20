@@ -232,6 +232,16 @@ export function visit_for_of_statement(node, context) {
 			(left.type === 'Identifier' &&
 				(context.state.scope.get(left.name)?.kind ?? 'normal') !== 'normal');
 	if (!rewrite) {
+		if (!top_level_await && (left.type === 'ArrayPattern' || left.type === 'ObjectPattern')) {
+			// keep the native pattern, so keys and iterators are evaluated in order,
+			// but write reactive identifiers through setters
+			return {
+				...node,
+				left: /** @type {Pattern} */ (context.visit(with_setters(left, context))),
+				right: /** @type {Expression} */ (context.visit(node.right)),
+				body: /** @type {Statement} */ (context.visit(node.body))
+			};
+		}
 		return context.next();
 	}
 

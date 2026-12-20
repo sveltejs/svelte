@@ -964,6 +964,13 @@ export function create_scopes(ast, root, allow_reactive_declarations, parent) {
 	const updates = [];
 
 	/**
+	 * Writes to `for...of` and `for...in` loop targets. Legacy components leave these untracked,
+	 * so they are only applied once the caller knows it is in runes mode
+	 * @type {[Scope, Pattern | MemberExpression, Expression][]}
+	 */
+	const loop_updates = [];
+
+	/**
 	 * An array of reactive declarations, i.e. the `a` in `$: a = b * 2`
 	 * @type {Identifier[]}
 	 */
@@ -1198,22 +1205,25 @@ export function create_scopes(ast, root, allow_reactive_declarations, parent) {
 
 		ForStatement: create_block_scope,
 		ForInStatement(node, context) {
-			if (node.left.type === 'Identifier' || node.left.type === 'MemberExpression') {
-				updates.push([context.state.scope, node.left, b.id('$$value')]);
+			if (node.left.type !== 'VariableDeclaration') {
+				loop_updates.push([context.state.scope, node.left, b.id('$$value')]);
 			}
 			create_block_scope(node, context);
 		},
 		ForOfStatement(node, context) {
-			if (node.await) check_await(context.path);
-			if (
-				node.left.type === 'Identifier' ||
-				node.left.type === 'MemberExpression' ||
-				(node.await &&
+			if (node.await) {
+				check_await(context.path);
+				if (
 					parent &&
 					context.state.scope.function_depth === 1 &&
-					node.left.type !== 'VariableDeclaration')
-			) {
-				updates.push([context.state.scope, node.left, node.right]);
+					node.left.type !== 'VariableDeclaration'
+				) {
+					updates.push([context.state.scope, node.left, b.id('$$value')]);
+				} else if (node.left.type !== 'VariableDeclaration') {
+					loop_updates.push([context.state.scope, node.left, node.right]);
+				}
+			} else if (node.left.type !== 'VariableDeclaration') {
+				loop_updates.push([context.state.scope, node.left, node.right]);
 			}
 			create_block_scope(node, context);
 		},
@@ -1456,26 +1466,32 @@ export function create_scopes(ast, root, allow_reactive_declarations, parent) {
 		scope.reference(node, path);
 	}
 
-	for (const [scope, node, value] of updates) {
-		for (const expression of unwrap_pattern(node)) {
-			const left = object(expression);
-			const binding = left && scope.get(left.name);
+	/** @param {[Scope, Pattern | MemberExpression, Expression][]} updates */
+	function apply(updates) {
+		for (const [scope, node, value] of updates) {
+			for (const expression of unwrap_pattern(node)) {
+				const left = object(expression);
+				const binding = left && scope.get(left.name);
 
-			if (binding !== null && left !== binding.node) {
-				if (left === expression) {
-					binding.reassigned = true;
-					binding.touches.push({ value, scope });
-				} else {
-					binding.mutated = true;
+				if (binding !== null && left !== binding.node) {
+					if (left === expression) {
+						binding.reassigned = true;
+						binding.touches.push({ value, scope });
+					} else {
+						binding.mutated = true;
+					}
 				}
 			}
 		}
 	}
 
+	apply(updates);
+
 	return {
 		has_await,
 		scope,
-		scopes
+		scopes,
+		apply_loop_updates: () => apply(loop_updates)
 	};
 }
 

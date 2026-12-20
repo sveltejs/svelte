@@ -13,11 +13,11 @@ export default test({
 		const [output] = target.querySelectorAll('output');
 
 		flushSync(() => pick.click());
-		assert.htmlEqual(output.innerHTML, 'apple banana b cherry 0');
+		assert.htmlEqual(output.innerHTML, 'apple banana bc cherry 0');
 
 		count.click();
 		await new Promise((resolve) => setTimeout(resolve));
 		flushSync();
-		assert.htmlEqual(output.innerHTML, 'apple banana b cherry 2');
+		assert.htmlEqual(output.innerHTML, 'apple banana bc cherry 2');
 	}
 });
