@@ -58,6 +58,7 @@ export function ClassBody(node, context) {
 		if (!rune || !is_state_creation_rune(rune)) return;
 
 		const call = /** @type {CallExpression} */ (value);
+		const proxy = rune === '$state' || rune === '$state.deep' || rune === '$derived.deep';
 		if (key.type === 'PrivateIdentifier') {
 			if (state_fields.private.has(key.name)) {
 				e.state_field_duplicate(node, { name: '#' + key.name });
@@ -70,7 +71,7 @@ export function ClassBody(node, context) {
 			) {
 				e.duplicate_class_field(node, { name: '#' + key.name });
 			}
-			state_fields.private.set(key.name, { node, type: rune, key, value: call });
+			state_fields.private.set(key.name, { node, type: rune, proxy, key, value: call });
 			return;
 		}
 
@@ -89,7 +90,7 @@ export function ClassBody(node, context) {
 				: `_${index++}`;
 		while (private_names.has(id) || private_ids.has(id)) id = '_' + id;
 		private_ids.set(id, null);
-		state_fields.public.set(name, { node, type: rune, key: b.private_id(id), value: call });
+		state_fields.public.set(name, { node, type: rune, proxy, key: b.private_id(id), value: call });
 	}
 
 	for (const child of node.body) {

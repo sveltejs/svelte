@@ -340,6 +340,7 @@ export type DeclarationKind =
 
 export interface StateField {
 	type: StateCreationRuneName;
+	proxy: boolean;
 	node: PropertyDefinition | AssignmentExpression;
 	key: PrivateIdentifier;
 	getter?: PrivateIdentifier;

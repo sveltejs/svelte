@@ -242,7 +242,9 @@ export function is_pure(node, context) {
 		return false;
 	}
 
-	if (get_rune(b.call(node), context.state.scope) === '$effect.tracking') {
+	// A fresh proxy must be memoized even when its input is a literal.
+	const rune = get_rune(b.call(node), context.state.scope);
+	if (rune === '$effect.tracking' || rune === '$state.deep') {
 		return false;
 	}
 

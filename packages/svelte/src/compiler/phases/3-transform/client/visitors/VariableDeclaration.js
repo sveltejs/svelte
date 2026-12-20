@@ -1,6 +1,7 @@
 /** @import { CallExpression, Expression, Identifier, Literal, VariableDeclaration, VariableDeclarator } from 'estree' */
 /** @import { Binding } from '#compiler' */
 /** @import { ComponentContext } from '../types' */
+import { is_derived_rune, is_state_rune } from '../../../../../utils.js';
 import { dev, is_ignored, locate_node } from '../../../../state.js';
 import { extract_paths, extract_paths_in_order } from '../../../../utils/ast.js';
 import * as b from '#compiler/builders';
@@ -108,7 +109,7 @@ export function VariableDeclaration(node, context) {
 				continue;
 			}
 
-			if (rune === '$state' || rune === '$state.raw') {
+			if (is_state_rune(rune)) {
 				const init = /** @type {CallExpression} */ (declarator.init);
 				const value = /** @type {Expression} */ (init.arguments[0]) ?? b.void0;
 
@@ -123,7 +124,7 @@ export function VariableDeclaration(node, context) {
 					const is_state = is_state_source(binding, context.state.analysis);
 					const is_proxy = should_proxy(value, context.state.scope);
 
-					if (rune === '$state' && is_proxy) {
+					if (rune !== '$state.raw' && is_proxy) {
 						value = b.call('$.proxy', value);
 
 						if (dev && !is_state) {
@@ -171,15 +172,18 @@ export function VariableDeclaration(node, context) {
 				continue;
 			}
 
-			if (rune === '$derived' || rune === '$derived.by') {
+			if (is_derived_rune(rune)) {
 				const init = /** @type {CallExpression} */ (declarator.init);
 				const value = /** @type {Expression} */ (init.arguments[0]);
 				const is_async = context.state.analysis.async_deriveds.has(init);
 				const child_state =
-					rune === '$derived' ? { ...context.state, in_async: false } : context.state;
+					rune !== '$derived.by' ? { ...context.state, in_async: false } : context.state;
 
 				if (declarator.id.type === 'Identifier') {
 					let expression = /** @type {Expression} */ (context.visit(value, child_state));
+					if (rune === '$derived.deep' && should_proxy(value, context.state.scope)) {
+						expression = b.call('$.proxy', expression);
+					}
 
 					if (is_async) {
 						const location = dev && !is_ignored(init, 'await_waterfall') && locate_node(init);
@@ -195,7 +199,7 @@ export function VariableDeclaration(node, context) {
 						declarations.push(b.declarator(declarator.id, b.await(call)));
 					} else {
 						// Don't unthunk `() => get()` — `get` may not be initialized yet.
-						if (rune === '$derived') expression = b.arrow([], expression);
+						if (rune !== '$derived.by') expression = b.arrow([], expression);
 
 						let call = b.call('$.derived', expression);
 						if (dev) call = b.call('$.tag', call, b.literal(declarator.id.name));
@@ -212,7 +216,7 @@ export function VariableDeclaration(node, context) {
 						/** @type {Expression} */
 						let call = b.call(
 							'$.derived',
-							rune === '$derived' ? b.arrow([], expression) : expression
+							rune !== '$derived.by' ? b.arrow([], expression) : expression
 						);
 
 						rhs = b.call('$.get', id);
@@ -254,7 +258,8 @@ export function VariableDeclaration(node, context) {
 					}
 
 					for (const path of paths) {
-						const expression = /** @type {Expression} */ (context.visit(path.expression));
+						let expression = /** @type {Expression} */ (context.visit(path.expression));
+						if (rune === '$derived.deep') expression = b.call('$.proxy', expression);
 						const call = b.call('$.derived', b.thunk(expression));
 						declarations.push(
 							b.declarator(
