@@ -25,7 +25,12 @@ import type { Derived, Effect, Source, Value } from '../../src/internal/client/t
 import { proxy } from '../../src/internal/client/proxy';
 import { derived, user_derived } from '../../src/internal/client/reactivity/deriveds';
 import { capture, unset_context } from '../../src/internal/client/reactivity/async';
-import { Batch, eager, source_stacks } from '../../src/internal/client/reactivity/batch';
+import {
+	Batch,
+	eager,
+	source_stacks,
+	view_cache
+} from '../../src/internal/client/reactivity/batch';
 import { snapshot } from '../../src/internal/shared/clone.js';
 import { SvelteSet } from '../../src/reactivity/set';
 import { CONNECTED, DESTROYED, DIRTY, MAYBE_DIRTY } from '../../src/internal/client/constants';
@@ -1924,6 +1929,32 @@ describe('signals', () => {
 			}
 			assert.equal(input.reactions, null);
 		};
+	});
+
+	it('caches a connected derived that reconnects a dependency in a batch view', () => {
+		enable_async_mode_flag();
+		const show = source(false);
+		const input = source(1);
+		const extra = derived(() => $.get(input));
+		const value = derived(() => ($.get(show) ? $.get(extra) : 0));
+		$.get(extra); // initialized but disconnected
+		const destroy = effect_root(() => {
+			render_effect(() => void $.get(value));
+		});
+
+		try {
+			fork(() => {
+				set(show, true);
+				assert.equal($.get(value), 1);
+				assert.ok(view_cache?.has(value));
+
+				set(input, 2);
+				assert.equal($.get(value), 2);
+			}).discard();
+		} finally {
+			destroy();
+			disable_async_mode_flag();
+		}
 	});
 
 	it('nonreactive derived validation bounds diamond work in a batch view', () => {

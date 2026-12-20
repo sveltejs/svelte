@@ -214,16 +214,21 @@ let checked_deps = 0;
 export let derived_checks = null;
 
 /**
- * `is_dirty` and `get_view` snapshot this before checking dependencies. If a write or abort
- * invalidates the check before it finishes, don't stamp the derived or cache its result.
- * Computing a new derived value doesn't invalidate checks of the same inputs.
+ * `is_dirty` uses a fresh stamp for each outermost disconnected read. Such a read can
+ * start inside `get_view`, so it must not invalidate the enclosing batch view check.
+ */
+let read_stamp = 0;
+
+/**
+ * `get_view` snapshots this to avoid caching a result after a write or abort.
  */
 export let derived_checks_version = 0;
 
 export function invalidate_derived_checks() {
 	if (checked_deps !== 0 || batch_values !== null) {
 		derived_checks?.clear();
-		derived_checks_version = next_mark_version();
+		derived_checks_version++;
+		read_stamp = next_mark_version();
 	}
 }
 
@@ -437,12 +442,12 @@ export function is_dirty(reaction) {
 		) {
 			// Disconnected deriveds stay MAYBE_DIRTY. Check them once per read, not once per path.
 			var derived = /** @type {Derived} */ (reaction);
-			var version = derived_checks_version;
+			var version = read_stamp;
 			if (derived.mv === version) return false;
 			if (!is_current(deps, dv, owner)) return true;
 
 			// A write or abort may have invalidated dependencies we already checked.
-			if (version === derived_checks_version && !is_destroyed(owner)) derived.mv = version;
+			if (version === read_stamp && !is_destroyed(owner)) derived.mv = version;
 		} else if (!is_current(deps, dv, owner)) {
 			return true;
 		}
@@ -1571,7 +1576,7 @@ export function get(signal) {
 			var outermost = checked_deps === 0;
 			if (outermost) {
 				checked_deps = 1;
-				derived_checks_version = next_mark_version();
+				read_stamp = next_mark_version();
 			}
 
 			try {
