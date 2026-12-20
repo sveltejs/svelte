@@ -1,4 +1,4 @@
-// Reports where `src/compiler/phases/2-analyze/visitors/shared/a11y/data.js` differs from the ARIA specs.
+// Reports where `src/compiler/phases/2-analyze/visitors/shared/a11y/aria.js` differs from the ARIA specs.
 // Differences we already know about are listed in `a11y-spec-differences.txt`, pass `--update` to rewrite it
 import fs from 'node:fs';
 import process from 'node:process';
@@ -6,7 +6,7 @@ import {
 	aria_properties,
 	global_aria_properties,
 	roles
-} from '../src/compiler/phases/2-analyze/visitors/shared/a11y/data.js';
+} from '../src/compiler/phases/2-analyze/visitors/shared/a11y/aria.js';
 
 const known_file = new URL('./a11y-spec-differences.txt', import.meta.url);
 
@@ -128,7 +128,7 @@ for (const name of new Set([...roles.keys(), ...spec_roles.keys()])) {
 	const spec = spec_roles.get(name);
 
 	if (!role || !spec) {
-		differences.push(`role ${name}: not in ${role ? 'the specs' : 'data.js'}`);
+		differences.push(`role ${name}: not in ${role ? 'the specs' : 'aria.js'}`);
 		continue;
 	}
 
@@ -163,7 +163,7 @@ for (const name of new Set([...aria_properties.keys(), ...spec_properties.keys()
 	const spec = spec_properties.get(name);
 
 	if (!property || !spec) {
-		differences.push(`property ${name}: not in ${property ? 'the specs' : 'data.js'}`);
+		differences.push(`property ${name}: not in ${property ? 'the specs' : 'aria.js'}`);
 		continue;
 	}
 

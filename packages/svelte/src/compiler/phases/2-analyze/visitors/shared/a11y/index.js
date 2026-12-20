@@ -19,7 +19,7 @@ import {
 	menuitem_type_to_implicit_role,
 	presentation_roles
 } from './constants.js';
-import { aria_properties, global_aria_properties, roles } from './data.js';
+import { aria_properties, global_aria_properties, roles } from './aria.js';
 import {
 	regex_heading_tags,
 	regex_js_prefix,
@@ -853,7 +853,7 @@ function is_parent(path, elements) {
 /**
  * @param {AST.Attribute} attribute
  * @param {string} name
- * @param {import('./data.js').AriaProperty} schema
+ * @param {import('./aria.js').AriaProperty} schema
  * @param {string | true | null} value
  */
 function validate_aria_attribute_value(attribute, name, schema, value) {
