@@ -241,15 +241,9 @@ export const autofill_contact_field_name_tokens = [
 	'impp'
 ];
 
-export const ElementInteractivity = /** @type {const} */ ({
-	Interactive: 'interactive',
-	NonInteractive: 'non-interactive',
-	Static: 'static'
-});
-
 export const invisible_elements = ['meta', 'html', 'script', 'style'];
 
-// `<a>` and `<area>` with `href`, and labelled `<section>`s, are handled separately
+// `<a>` and `<area>` are also interactive if they have an `href`
 export const a11y_interactive_elements = new Set([
 	'audio',
 	'button',
@@ -269,6 +263,7 @@ export const a11y_interactive_elements = new Set([
 	'video'
 ]);
 
+// `<section>` is also non-interactive if it is labelled
 export const a11y_non_interactive_elements = new Set([
 	'abbr',
 	'address',

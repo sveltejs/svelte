@@ -18,7 +18,6 @@ import {
 	autofill_field_name_tokens,
 	combobox_if_list,
 	contact_type_tokens,
-	ElementInteractivity,
 	input_type_to_implicit_role,
 	input_type_to_native_roles,
 	invisible_elements,
@@ -94,10 +93,16 @@ export function check_element(node, context) {
 		}
 	}
 
-	const interactivity = element_interactivity(node.name, attribute_map);
-	const is_interactive = interactivity === ElementInteractivity.Interactive;
-	const is_non_interactive = interactivity === ElementInteractivity.NonInteractive;
-	const is_static = interactivity === ElementInteractivity.Static;
+	const is_interactive =
+		a11y_interactive_elements.has(node.name) ||
+		((node.name === 'a' || node.name === 'area') && attribute_map.has('href'));
+
+	const is_non_interactive =
+		a11y_non_interactive_elements.has(node.name) ||
+		(node.name === 'section' &&
+			(attribute_map.has('aria-label') || attribute_map.has('aria-labelledby')));
+
+	const is_static = !is_interactive && !is_non_interactive;
 
 	for (const attribute of node.attributes) {
 		if (attribute.type !== 'Attribute') continue;
@@ -370,8 +375,7 @@ export function check_element(node, context) {
 		(!role || role_static_value !== null) &&
 		!is_hidden_from_screen_reader(node.name, attribute_map) &&
 		!presentation_roles.has(role_static_value) &&
-		!is_interactive &&
-		!is_non_interactive &&
+		is_static &&
 		role_kind === undefined
 	) {
 		const interactive_handlers = [...handlers].filter((handler) =>
@@ -636,29 +640,6 @@ function has_disabled_attribute(attribute_map) {
 		}
 	}
 	return false;
-}
-
-/**
- * @param {string} tag_name
- * @param {Map<string, AST.Attribute>} attribute_map
- * @returns {typeof ElementInteractivity[keyof typeof ElementInteractivity]}
- */
-function element_interactivity(tag_name, attribute_map) {
-	if (a11y_interactive_elements.has(tag_name)) return ElementInteractivity.Interactive;
-	if (a11y_non_interactive_elements.has(tag_name)) return ElementInteractivity.NonInteractive;
-
-	if ((tag_name === 'a' || tag_name === 'area') && attribute_map.has('href')) {
-		return ElementInteractivity.Interactive;
-	}
-
-	if (
-		tag_name === 'section' &&
-		(attribute_map.has('aria-label') || attribute_map.has('aria-labelledby'))
-	) {
-		return ElementInteractivity.NonInteractive;
-	}
-
-	return ElementInteractivity.Static;
 }
 
 /**
