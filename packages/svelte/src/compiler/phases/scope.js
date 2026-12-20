@@ -29,6 +29,20 @@ function normalize(value) {
 	return Object.is(value, -0) ? NEGATIVE_ZERO : value;
 }
 
+/**
+ * Static evaluation visits branches that may never run, e.g. `options && 'muted' in options`
+ * when `options` is null. Don't fail compilation if an operation would throw.
+ * @param {Function} fn
+ * @param {any[]} args
+ */
+function evaluate_operation(fn, ...args) {
+	try {
+		return normalize(fn(...args));
+	} catch {
+		return UNKNOWN;
+	}
+}
+
 /** @type {Record<string, [type: typeof NUMBER | typeof  STRING | typeof  UNKNOWN, fn?: Function]>} */
 const globals = {
 	BigInt: [NUMBER],
@@ -330,7 +344,7 @@ class Evaluation {
 				const b = scope.evaluate(expression.right);
 
 				if (a.is_known && b.is_known) {
-					this.values.add(normalize(binary[expression.operator](a.value, b.value)));
+					this.values.add(evaluate_operation(binary[expression.operator], a.value, b.value));
 					break;
 				}
 
@@ -440,7 +454,7 @@ class Evaluation {
 				const argument = scope.evaluate(expression.argument);
 
 				if (argument.is_known) {
-					this.values.add(normalize(unary[expression.operator](argument.value)));
+					this.values.add(evaluate_operation(unary[expression.operator], argument.value));
 					break;
 				}
 
@@ -523,7 +537,7 @@ class Evaluation {
 						const values = expression.arguments.map((arg) => scope.evaluate(arg));
 
 						if (fn && values.every((e) => e.is_known)) {
-							this.values.add(normalize(fn(...values.map((e) => e.value))));
+							this.values.add(evaluate_operation(fn, ...values.map((e) => e.value)));
 						} else {
 							this.values.add(type);
 						}

@@ -52,7 +52,7 @@ import {
 import { list } from '../../../../../utils/string.js';
 import { walk } from 'zimmerframe';
 import fuzzymatch from '../../../../../utils/fuzzymatch.js';
-import { is_content_editable_binding } from '../../../../../../utils.js';
+import { cannot_be_set_statically, is_content_editable_binding } from '../../../../../../utils.js';
 import * as w from '../../../../../warnings.js';
 
 /**
@@ -521,13 +521,10 @@ export function check_element(node, context) {
 		}
 		case 'audio':
 		case 'video': {
-			const autoplay = attribute_map.get('autoplay');
-			const muted = attribute_map.get('muted');
 			if (
-				autoplay &&
 				!has_spread &&
-				!is_statically_false(autoplay) &&
-				(!muted || is_statically_false(muted))
+				has_media_attribute(node, 'autoplay', context) &&
+				!has_media_attribute(node, 'muted', context)
 			) {
 				w.a11y_autoplay(node, { name: node.name });
 			}
@@ -862,14 +859,33 @@ function get_static_value(attribute) {
 }
 
 /**
- * Returns true when an attribute is explicitly disabled by a falsy literal,
- * such as `autoplay={false}`.
- * @param {AST.Attribute | undefined} attribute
+ * Treat dynamic values as potentially enabled unless we know otherwise.
+ * @param {AST.RegularElement | AST.SvelteElement} node
+ * @param {'autoplay' | 'muted'} name
+ * @param {Context} context
  */
-function is_statically_false(attribute) {
-	if (!attribute || !is_expression_attribute(attribute)) return false;
-	const expression = get_attribute_expression(attribute);
-	return expression.type === 'Literal' && !expression.value;
+function has_media_attribute(node, name, context) {
+	const server = context.state.options.generate === 'server';
+
+	return node.attributes.some((attribute) => {
+		// bind:muted only sets the property on the client.
+		if (attribute.type === 'BindDirective') return !server && attribute.name === name;
+		if (attribute.type !== 'Attribute' || attribute.name.toLowerCase() !== name) return false;
+
+		// An empty string enables a boolean attribute in HTML, but not a DOM property.
+		if (is_expression_attribute(attribute)) {
+			const { is_known, value } = context.state.scope.evaluate(get_attribute_expression(attribute));
+			if (!is_known) return true;
+			return value === '' ? server : !!value;
+		}
+
+		// Even a static muted="" is assigned as a property on the client.
+		if (!server && cannot_be_set_statically(attribute.name)) {
+			return get_static_value(attribute) !== '';
+		}
+
+		return true;
+	});
 }
 
 /**
