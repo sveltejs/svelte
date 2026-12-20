@@ -48,7 +48,7 @@ A `<script>` tag with a `module` attribute runs once when the module first evalu
 </script>
 ```
 
-You can `export` bindings from this block, and they will become exports of the compiled module. You cannot `export default`, since the default export is the component itself.
+Because `total` is declared in the module script, it is shared by every instance of the component, so it keeps counting up as new instances are created rather than starting again from `0` for each one.You can `export` bindings from this block, and they will become exports of the compiled module. You cannot `export default`, since the default export is the component itself.
 
 > [!NOTE] If you are using TypeScript and import such exports from a `module` block into a `.ts` file, make sure to have your editor setup so that TypeScript knows about them. This is the case for our VS Code extension and the IntelliJ plugin, but in other cases you might need to setup our [TypeScript editor plugin](https://www.npmjs.com/package/typescript-svelte-plugin).
 
