@@ -202,8 +202,9 @@ export function set_update_version(value) {
 /**
  * Disconnected deriveds checked in a batch view during this read. Unlike the real world,
  * where a stamp suffices, we need the entry `get_view` resolved and its version, since a
- * real-world evaluation can replace the run of the derived itself.
- * @type {Map<Derived, { entry: Derived | DerivedRecord | BatchValue, wv: number }> | null}
+ * real-world evaluation can replace the run of the derived itself. One read can span
+ * multiple views (e.g. an abort listener can create successive forks).
+ * @type {Map<Derived, { view: typeof view_cache, entry: Derived | DerivedRecord | BatchValue, wv: number }> | null}
  */
 export let derived_checks = null;
 
@@ -238,10 +239,10 @@ function end_derived_checks() {
  * @returns {Derived | DerivedRecord | BatchValue | undefined}
  */
 export function get_view_check(derived) {
-	if (derived.mv !== -read_stamp) return;
+	if (Math.abs(derived.mv) !== read_stamp) return;
 
 	var check = derived_checks?.get(derived);
-	if (check && check.entry.wv === check.wv) return check.entry;
+	if (check && check.view === view_cache && check.entry.wv === check.wv) return check.entry;
 }
 
 /**
@@ -251,10 +252,10 @@ export function get_view_check(derived) {
 export function set_view_check(derived, entry) {
 	if (read_stamp === 0) return;
 
-	// Only memoize shared dependencies. A negative stamp records a visit in this
-	// view without telling `is_dirty` that the real-world value is current.
-	if (derived.mv === -read_stamp) {
-		(derived_checks ??= new Map()).set(derived, { entry, wv: entry.wv });
+	// Either sign means we've visited this derived. Preserve a positive stamp so
+	// alternating batch and real-world reads don't undo each other's validation.
+	if (Math.abs(derived.mv) === read_stamp) {
+		(derived_checks ??= new Map()).set(derived, { view: view_cache, entry, wv: entry.wv });
 	} else {
 		derived.mv = -read_stamp;
 	}

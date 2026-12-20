@@ -2045,6 +2045,64 @@ describe('signals', () => {
 		}
 	});
 
+	it('does not reuse a disconnected derived from a discarded fork during the same read', () => {
+		enable_async_mode_flag();
+		try {
+			const input = source(0);
+			const value = derived(() => $.get(input) * 2);
+			const trigger = source(0);
+			const log: number[] = [];
+			const outer = derived(() => {
+				$.get_abort_signal($.active_reaction!).addEventListener('abort', () => {
+					fork(() => {
+						set(input, 1);
+						log.push($.get(value), $.get(value));
+					}).discard();
+					fork(() => {
+						log.push($.get(input), $.get(value));
+					}).discard();
+				});
+				return $.get(trigger);
+			});
+
+			$.get(outer);
+			set(trigger, 1);
+			$.get(outer);
+			assert.deepEqual(log, [2, 2, 0, 0]);
+		} finally {
+			disable_async_mode_flag();
+		}
+	});
+
+	it('alternating batch and eager reads preserve both validation results', () => {
+		enable_async_mode_flag();
+		try {
+			const input = source(1);
+			const value = derived(() => $.get(input));
+			const trigger = source(false);
+			const result = derived(() => {
+				if (!$.get(trigger)) return 0;
+				let sum = 0;
+				for (let i = 0; i < 10; i++) {
+					sum += $.get(value) + eager(() => $.untrack(() => $.get(value)));
+				}
+				return sum;
+			});
+
+			$.get(value);
+			$.get(result);
+			const checks = count_dependency_checks([value]);
+			fork(() => {
+				set(trigger, true);
+				assert.equal($.get(result), 20);
+				// One real-world check and at most two in the fork.
+				assert.isAtMost(checks.count, 3);
+			}).discard();
+		} finally {
+			disable_async_mode_flag();
+		}
+	});
+
 	it('batch view validation memo expires after an exception', () => {
 		enable_async_mode_flag();
 		try {
