@@ -16,10 +16,8 @@ class JSParser extends /** @type {any} */ (acorn.Parser) {
 	 */
 	constructor(options, input, start) {
 		super(options, input, start);
-		// acorn adds the options one at a time with computed keys, which turns `this.options`
-		// into a slow dictionary-mode object: every `this.options.x` read in acorn and in the
-		// TypeScript plugin is then a hash lookup. A spread copy has fast properties. This runs
-		// before the plugin constructors, so they only ever see the copy.
+		// acorn builds the options with computed keys, which leaves them in slow dictionary mode.
+		// A spread copy is fast. This runs before the plugin constructors, so they only see the copy
 		/** @type {Record<string, any>} */
 		this.options = { .../** @type {any} */ (this).options };
 	}
