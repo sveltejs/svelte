@@ -33,7 +33,11 @@ class ResizeObserverSingleton {
 		try {
 			observer.observe(element, this.#options);
 		} catch (error) {
-			if (this.#options.box === 'device-pixel-content-box' && error instanceof TypeError) {
+			if (
+				this.#options.box === 'device-pixel-content-box' &&
+				error instanceof TypeError &&
+				element?.nodeType === 1
+			) {
 				e.bind_device_pixel_content_box_unsupported();
 			}
 			throw error;
