@@ -4,7 +4,7 @@ import { is_derived_rune, is_state_rune } from '../../../../../utils.js';
 import { dev, is_ignored } from '../../../../state.js';
 import * as b from '#compiler/builders';
 import { get_rune } from '../../../scope.js';
-import { get_inspect_args } from '../../utils.js';
+import { get_inspect_args, unwrap_call } from '../../utils.js';
 
 /**
  * @param {CallExpression} node
@@ -40,17 +40,7 @@ export function CallExpression(node, context) {
 	if (is_state_rune(rune)) {
 		if (!node.arguments[0]) return b.void0;
 		const value = /** @type {Expression} */ (context.visit(node.arguments[0]));
-		const parent = context.path.at(-1);
-
-		// `$state.deep(obj.method)()` must call the function without a receiver.
-		if (
-			(parent?.type === 'CallExpression' && parent.callee === node) ||
-			(parent?.type === 'TaggedTemplateExpression' && parent.tag === node)
-		) {
-			return b.sequence([b.literal(0), value]);
-		}
-
-		return value;
+		return unwrap_call(node, value, context.path.at(-1));
 	}
 
 	if (is_derived_rune(rune)) {
