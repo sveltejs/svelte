@@ -27,7 +27,6 @@ export const PAUSED = 1 << 8;
  * GC'd or reconnected later if an effect comes to depend on it again
  */
 export const CONNECTED = 1 << 9;
-export const CLEAN = 1 << 10;
 export const DIRTY = 1 << 11;
 export const MAYBE_DIRTY = 1 << 12;
 /** Prevents updates during an outro. Set on the paused root and its affected descendants. */
@@ -45,7 +44,6 @@ export const DESTROYING = 1 << 25;
  */
 export const EFFECT_TRANSPARENT = 1 << 16;
 export const EAGER_EFFECT = 1 << 17;
-export const HEAD_EFFECT = 1 << 18;
 export const EFFECT_PRESERVED = 1 << 19;
 /**
  * A branch created offscreen or kept there after an outro. Only batches that

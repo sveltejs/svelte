@@ -1,15 +1,17 @@
 /** @import { Expression, ForOfStatement, Pattern, Statement, VariableDeclaration } from 'estree' */
-/** @import { ComponentContext } from '../types' */
+/** @import { Context } from '../types' */
 import * as b from '#compiler/builders';
+import { visit_for_of_statement } from '../../shared/assignments.js';
 import { dev, is_ignored } from '../../../../state.js';
 
 /**
  * @param {ForOfStatement} node
- * @param {ComponentContext} context
+ * @param {Context} context
  */
 export function ForOfStatement(node, context) {
 	if (
 		node.await &&
+		context.state.in_async &&
 		dev &&
 		!is_ignored(node, 'await_reactivity_loss') &&
 		context.state.options.experimental.async
@@ -21,5 +23,5 @@ export function ForOfStatement(node, context) {
 		return b.for_of(left, right, body, true);
 	}
 
-	context.next();
+	return visit_for_of_statement(node, context);
 }

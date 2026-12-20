@@ -49,7 +49,7 @@ export function CallExpression(node, context) {
 				})
 			);
 
-			return b.call('$.derived', b.thunk(fn));
+			return b.call('$.derived', b.arrow([], fn));
 		}
 
 		case '$derived.by': {

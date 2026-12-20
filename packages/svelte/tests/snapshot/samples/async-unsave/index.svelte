@@ -6,6 +6,7 @@
 <p>{await fn()}</p>
 <div style:color="{(await obj).b} {await 3}"></div>
 
+<!-- svelte-ignore const_tag_deprecated -->
 {#if true}
 	{@const a = (await 1) + 2}
 	{@const { b = 1 } = await obj}

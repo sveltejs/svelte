@@ -546,6 +546,7 @@ export namespace AST {
 		/** @internal */
 		metadata: {
 			can_hoist: boolean;
+			parameters: ExpressionMetadata;
 			/** The set of components/render tags that could render this snippet,
 			 * used for CSS pruning */
 			sites: Set<Component | SvelteComponent | SvelteSelf | RenderTag>;
