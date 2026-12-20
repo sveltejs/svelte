@@ -4,9 +4,13 @@
 import { is_derived_rune, is_state_rune } from '../../../../../utils.js';
 import * as b from '#compiler/builders';
 import { build_assignment_value } from '../../../../utils/ast.js';
-import { get_name } from '../../../nodes.js';
+import { get_state_field } from '../../../nodes.js';
 import { get_rune } from '../../../scope.js';
-import { visit_assignment_expression, visit_private_assignment } from '../../shared/assignments.js';
+import {
+	assign_state_field,
+	visit_assignment_expression,
+	visit_private_assignment
+} from '../../shared/assignments.js';
 
 /**
  * @param {AssignmentExpression} node
@@ -28,27 +32,19 @@ function build_assignment(operator, left, right, context) {
 	if (
 		context.state.analysis.runes &&
 		left.type === 'MemberExpression' &&
-		(left.object.type === 'ThisExpression' || left.property.type === 'PrivateIdentifier') &&
-		(!left.computed || left.property.type === 'Literal')
+		(left.object.type === 'ThisExpression' || left.property.type === 'PrivateIdentifier')
 	) {
-		const name = get_name(left.property);
-		const field = name && context.state.state_fields.get(name);
+		const field = get_state_field(context.state.state_fields, left);
 
 		// special case — state declaration in class constructor
 		if (field && field.node.type === 'AssignmentExpression' && left === field.node.left) {
 			const rune = get_rune(right, context.state.scope);
 
 			if (rune) {
-				const key =
-					left.property.type === 'PrivateIdentifier' || is_state_rune(rune)
-						? left.property
-						: field.key;
-
-				return b.assignment(
-					operator,
-					b.member(b.this, key, key.type === 'Literal'),
-					/** @type {Expression} */ (context.visit(right))
-				);
+				const value = /** @type {Expression} */ (context.visit(right));
+				return is_state_rune(rune)
+					? b.assignment(operator, left, value)
+					: assign_state_field(left, field.key, value, context);
 			}
 		} else if (field && is_derived_rune(field.type) && left.property.type === 'PrivateIdentifier') {
 			return visit_private_assignment(operator, left, right, context);

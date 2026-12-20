@@ -12,9 +12,13 @@ import {
 import { dev, locate_node } from '../../../../state.js';
 import { build_getter } from '../utils.js';
 import { should_proxy } from '../../../scope.js';
-import { visit_assignment_expression, visit_private_assignment } from '../../shared/assignments.js';
+import {
+	assign_state_field,
+	visit_assignment_expression,
+	visit_private_assignment
+} from '../../shared/assignments.js';
 import { validate_mutation } from './shared/utils.js';
-import { get_name } from '../../../nodes.js';
+import { get_name, get_state_field } from '../../../nodes.js';
 
 /**
  * @param {AssignmentExpression} node
@@ -47,14 +51,18 @@ function is_non_coercive_operator(operator) {
  */
 function build_assignment(operator, left, right, context) {
 	if (context.state.analysis.runes && left.type === 'MemberExpression') {
-		const name = get_name(left.property);
-		const field = name && context.state.state_fields.get(name);
+		const field = get_state_field(context.state.state_fields, left);
 
 		if (field) {
 			// special case — state declaration in class constructor
 			if (field.node.type === 'AssignmentExpression' && left === field.node.left) {
-				const value = build_class_field(name, field, context, context.state);
-				return b.assignment(operator, b.member(b.this, field.key), value);
+				const value = build_class_field(
+					`.${get_name(left.property)}`,
+					field,
+					context,
+					context.state
+				);
+				return assign_state_field(left, field.key, value, context);
 			}
 
 			// special case — assignment to private state field

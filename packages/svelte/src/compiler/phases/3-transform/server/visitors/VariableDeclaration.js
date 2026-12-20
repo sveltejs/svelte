@@ -4,7 +4,7 @@
 /** @import { ComponentAnalysis } from '../../../types.js' */
 /** @import { Scope } from '../../../scope.js' */
 import { is_derived_rune, is_state_rune } from '../../../../../utils.js';
-import { build_fallback, extract_paths, extract_state_paths } from '../../../../utils/ast.js';
+import { build_fallback, extract_paths, extract_paths_in_order } from '../../../../utils/ast.js';
 import * as b from '#compiler/builders';
 import { get_rune } from '../../../scope.js';
 import { async_arrow } from '../../shared/transform-async.js';
@@ -80,7 +80,7 @@ export function VariableDeclaration(node, context) {
 
 			if (is_state_rune(rune)) {
 				const init = /** @type {CallExpression} */ (declarator.init);
-				// Extract paths before visiting so defaults like `$state.deep(value)` stay lazy.
+				// Extract paths before visiting so defaults are transformed in their original scope.
 				for (const d of create_state_declarators(declarator, context.state.scope, init)) {
 					declarations.push(/** @type {VariableDeclarator} */ (context.visit(d)));
 				}
@@ -229,7 +229,7 @@ function create_state_declarators(declarator, scope, value) {
 	}
 
 	const tmp = b.id(scope.generate('tmp'));
-	const paths = extract_state_paths(declarator.id, tmp, scope);
+	const paths = extract_paths_in_order(declarator.id, tmp, scope);
 	return [
 		b.declarator(tmp, value),
 		...paths.map((path) => b.declarator(path.node, path.expression))

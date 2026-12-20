@@ -1,8 +1,8 @@
 /** @import { AssignmentExpression, Expression, UpdateExpression } from 'estree' */
 /** @import { Context } from '../types' */
 import { object } from '../../../../utils/ast.js';
-import * as b from '#compiler/builders';
 import { visit_private_field } from '../../shared/assignments.js';
+import * as b from '#compiler/builders';
 import { validate_mutation } from './shared/utils.js';
 
 /**
@@ -15,7 +15,7 @@ export function UpdateExpression(node, context) {
 	if (
 		argument.type === 'MemberExpression' &&
 		argument.property.type === 'PrivateIdentifier' &&
-		context.state.state_fields.has('#' + argument.property.name)
+		context.state.state_fields?.private.has(argument.property.name)
 	) {
 		let fn = '$.update';
 		if (node.prefix) fn += '_pre';

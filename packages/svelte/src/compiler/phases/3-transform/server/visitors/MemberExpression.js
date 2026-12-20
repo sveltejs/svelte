@@ -10,7 +10,7 @@ import { visit_private_field } from '../../shared/assignments.js';
  */
 export function MemberExpression(node, context) {
 	if (context.state.analysis.runes && node.property.type === 'PrivateIdentifier') {
-		const field = context.state.state_fields?.get(`#${node.property.name}`);
+		const field = context.state.state_fields?.private.get(node.property.name);
 
 		if (is_derived_rune(field?.type)) {
 			return b.call(visit_private_field(node, context));

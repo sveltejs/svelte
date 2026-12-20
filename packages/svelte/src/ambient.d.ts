@@ -106,7 +106,7 @@ declare namespace $state {
 	 * proxy of an array or simple object.
 	 *
 	 * @see {@link https://svelte.dev/docs/svelte/$state#$state.deep Documentation}
-	 * @since 5.62
+	 * @since 5.63
 	 */
 	export function deep<T>(initial: T): T;
 	export function deep<T>(): T | undefined;
@@ -236,7 +236,7 @@ declare namespace $derived {
 	 * on evaluation and reassignment. Only valid in declarations.
 	 *
 	 * @see {@link https://svelte.dev/docs/svelte/$derived#$derived.deep Documentation}
-	 * @since 5.62
+	 * @since 5.63
 	 */
 	export function deep<T>(expression: T): T;
 

@@ -1,10 +1,10 @@
 <script lang="ts">
 	class Model {
-		#items = $state.deep<number[] | null>(null);
+		#items = $state<number[] | null>(null);
 
 		initialize() {
-			const self = () => this;
-			(self().#items ??= []).push(1);
+			const models = [this];
+			(models.pop()!.#items ??= []).push(1);
 		}
 
 		get length() {

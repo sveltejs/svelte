@@ -3,7 +3,7 @@
 /** @import { ComponentContext } from '../types' */
 import { is_derived_rune, is_state_rune } from '../../../../../utils.js';
 import { dev, is_ignored, locate_node } from '../../../../state.js';
-import { extract_paths, extract_state_paths } from '../../../../utils/ast.js';
+import { extract_paths, extract_paths_in_order } from '../../../../utils/ast.js';
 import * as b from '#compiler/builders';
 import * as assert from '../../../../utils/assert.js';
 import { get_rune, should_proxy } from '../../../scope.js';
@@ -152,7 +152,7 @@ export function VariableDeclaration(node, context) {
 					);
 				} else {
 					const tmp = b.id(context.state.scope.generate('tmp'));
-					const paths = extract_state_paths(declarator.id, tmp, context.state.scope);
+					const paths = extract_paths_in_order(declarator.id, tmp, context.state.scope);
 
 					declarations.push(
 						b.declarator(tmp, /** @type {Expression} */ (context.visit(value))),

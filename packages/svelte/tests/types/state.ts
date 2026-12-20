@@ -1,4 +1,4 @@
-import type { ClassValue } from 'clsx';
+import type { ClassValue } from 'svelte/elements';
 
 // Regression tests for #17117: recursive array types should not trigger TS2589
 const cls = $state.raw<ClassValue[]>([]);
