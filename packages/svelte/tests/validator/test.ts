@@ -85,6 +85,45 @@ export { test };
 
 await run(__dirname);
 
+it.each(['client', 'server', false] as const)(
+	'checks media autoplay with generate: %s',
+	(generate) => {
+		const server = generate === 'server';
+		const cases = [
+			['autoplay={disabled}', false],
+			["autoplay={options && 'autoplay' in options}", false],
+			['autoplay muted={undefined}', true],
+			['autoPlay', true],
+			['autoplay MUTED', false],
+			['autoplay={dynamic}', true],
+			['autoplay muted={dynamic}', false],
+			['autoplay bind:muted', server],
+			["autoplay={''}", server],
+			["autoplay muted={''}", !server],
+			['autoplay=""', true],
+			['autoplay muted=""', !server]
+		] as const;
+
+		for (const [attributes, warn] of cases) {
+			const { warnings } = compile(
+				`<script>
+					const disabled = false;
+					const options = null;
+					let muted = $state(true);
+					let { dynamic } = $props();
+				</script>
+				<video ${attributes}></video>`,
+				{ generate }
+			);
+			assert.deepEqual(
+				warnings.map((w) => w.code),
+				warn ? ['a11y_autoplay'] : [],
+				attributes
+			);
+		}
+	}
+);
+
 it.each([
 	[
 		'<script>let x = 0; export let y; $: z = y;</script><button onclick={() => x++}>{x}{z}</button>',

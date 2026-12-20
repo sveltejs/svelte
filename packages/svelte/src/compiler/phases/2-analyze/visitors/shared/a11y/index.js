@@ -43,11 +43,16 @@ import {
 	regex_whitespaces,
 	regex_whitespaces_strict
 } from '../../../../patterns.js';
-import { is_event_attribute, is_text_attribute } from '../../../../../utils/ast.js';
+import {
+	get_attribute_expression,
+	is_event_attribute,
+	is_expression_attribute,
+	is_text_attribute
+} from '../../../../../utils/ast.js';
 import { list } from '../../../../../utils/string.js';
 import { walk } from 'zimmerframe';
 import fuzzymatch from '../../../../../utils/fuzzymatch.js';
-import { is_content_editable_binding } from '../../../../../../utils.js';
+import { cannot_be_set_statically, is_content_editable_binding } from '../../../../../../utils.js';
 import * as w from '../../../../../warnings.js';
 
 /**
@@ -514,7 +519,20 @@ export function check_element(node, context) {
 			}
 			break;
 		}
+		case 'audio':
 		case 'video': {
+			if (
+				!has_spread &&
+				has_media_attribute(node, 'autoplay', context) &&
+				!has_media_attribute(node, 'muted', context)
+			) {
+				w.a11y_autoplay(node, { name: node.name });
+			}
+
+			if (node.name !== 'video') {
+				break;
+			}
+
 			const aria_hidden_attribute = attribute_map.get('aria-hidden');
 			const aria_hidden_exist = aria_hidden_attribute && get_static_value(aria_hidden_attribute);
 
@@ -838,6 +856,36 @@ function get_static_value(attribute) {
 	if (attribute.value === true) return true;
 	if (is_text_attribute(attribute)) return attribute.value[0].data;
 	return null;
+}
+
+/**
+ * Treat dynamic values as potentially enabled unless we know otherwise.
+ * @param {AST.RegularElement | AST.SvelteElement} node
+ * @param {'autoplay' | 'muted'} name
+ * @param {Context} context
+ */
+function has_media_attribute(node, name, context) {
+	const server = context.state.options.generate === 'server';
+
+	return node.attributes.some((attribute) => {
+		// bind:muted only sets the property on the client.
+		if (attribute.type === 'BindDirective') return !server && attribute.name === name;
+		if (attribute.type !== 'Attribute' || attribute.name.toLowerCase() !== name) return false;
+
+		// An empty string enables a boolean attribute in HTML, but not a DOM property.
+		if (is_expression_attribute(attribute)) {
+			const { is_known, value } = context.state.scope.evaluate(get_attribute_expression(attribute));
+			if (!is_known) return true;
+			return value === '' ? server : !!value;
+		}
+
+		// Even a static muted="" is assigned as a property on the client.
+		if (!server && cannot_be_set_statically(attribute.name)) {
+			return get_static_value(attribute) !== '';
+		}
+
+		return true;
+	});
 }
 
 /**
