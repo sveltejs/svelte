@@ -1179,6 +1179,40 @@ describe('signals', () => {
 		};
 	});
 
+	test('a write marks shared deriveds once', () => {
+		const input = state(0);
+		const { value } = create_diamond_chain(input, 6);
+		const log: number[] = [];
+
+		render_effect(() => {
+			log.push($.get(value));
+		});
+
+		let visits = 0;
+		let reactions = value.reactions;
+		Object.defineProperty(value, 'reactions', {
+			get() {
+				visits++;
+				return reactions;
+			},
+			set(value) {
+				reactions = value;
+			}
+		});
+
+		return () => {
+			for (let i = 1; i <= 3; i++) {
+				visits = 0;
+				set(input, i);
+				// there are 2 ** 6 paths from `input` to `value`
+				assert.equal(visits, 1);
+				flushSync();
+			}
+
+			assert.deepEqual(log, [0, 1, 2, 3]);
+		};
+	});
+
 	for (const async of [false, true]) {
 		test(`self-invalidation walks shared deriveds once (async: ${async})`, () => {
 			if (async) enable_async_mode_flag();

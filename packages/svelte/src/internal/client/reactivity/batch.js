@@ -191,16 +191,8 @@ var flush_count = 0;
 /** Sources whose DEV update counts and stack traces need resetting after the flush. @type {Set<Value>} */
 export const source_stacks = new Set();
 
-/**
- * A set of signals we have already seen while traversing in `batch.mark`.
- * Not always set to balance the common case of sources only having a couple
- * of (transitive) dependencies (where always creating a Set would be bad for perf)
- * with the edge case of extremely deep or wide dependency arrays with cycles.
- * @type {Set<any> | null}
- */
-var seen = null;
-/** Number of transitive dependencies, see {@link seen} for more info */
-var count_deps = 0;
+/** Identifies a walk of `Batch#mark`, which visits every derived once (see `Derived#mv`) */
+var mark_version = 0;
 
 let uid = 1;
 
@@ -1231,10 +1223,8 @@ export class Batch {
 		// A value that equals the real one, with the same version, changes nothing that reactions
 		// could read outside this batch's view — which is revalidated when the batch is processed
 		if (!same) {
-			seen = null;
-			count_deps = 0;
+			mark_version++;
 			this.mark(source, DIRTY, updated_during_traversal);
-			seen = null;
 
 			// Only $inspect flushes synchronously, to preserve the stack trace.
 			// $state.eager waits until the next microtask (see `eager_flush`).
@@ -1584,18 +1574,6 @@ export class Batch {
 		var runes = is_runes();
 		var length = reactions.length;
 
-		count_deps += length;
-		// Activate the `seen` Set if we think from the unusually high number of deps that
-		// there might be cycles in the graph, to avoid repeated lookups for reactions
-		// Example: https://github.com/sveltejs/svelte/issues/16658 has a graph with one source
-		// reaching ~10000 distinct deriveds/effects each, resulting in 65 million walks through repeated visits.
-		if (count_deps > 100000 && seen === null) seen = new Set();
-
-		if (seen !== null) {
-			if (seen.has(signal)) return;
-			seen.add(signal);
-		}
-
 		for (var i = 0; i < length; i++) {
 			var reaction = reactions[i];
 			var flags = reaction.f;
@@ -1634,7 +1612,10 @@ export class Batch {
 				var derived = /** @type {Derived} */ (reaction);
 
 				view_cache?.delete(derived);
-				this.mark(derived, MAYBE_DIRTY, updated_during_traversal);
+				if (derived.mv !== mark_version) {
+					derived.mv = mark_version;
+					this.mark(derived, MAYBE_DIRTY, updated_during_traversal);
+				}
 			} else if (not_dirty) {
 				var effect = /** @type {Effect} */ (reaction);
 
@@ -2393,6 +2374,7 @@ export function fork(fn) {
 					// in order, the fork's write comes before the later batch's, which replaces it
 					later.previous.set(source, entry);
 				} else {
+					mark_version++;
 					batch.mark(source, MAYBE_DIRTY);
 					apply(source, entry);
 				}
