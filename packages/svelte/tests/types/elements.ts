@@ -1,4 +1,12 @@
-import type { ClassValue, SvelteHTMLElements } from 'svelte/elements';
+import type {
+	ClassValue,
+	HTMLAttributes,
+	HTMLDialogAttributes,
+	HTMLInputAttributes,
+	HTMLSlotAttributes,
+	HTMLTemplateAttributes,
+	SvelteHTMLElements
+} from 'svelte/elements';
 
 interface Conditions {
 	selected: number;
@@ -15,3 +23,26 @@ const svg: SvelteHTMLElements['svg']['class'] = nested;
 
 // @ts-expect-error booleans are allowed in arrays, not as standalone class values
 const invalid: ClassValue = false;
+
+// Events and attributes that are in the DOM lib or the HTML spec
+const dialog: HTMLDialogAttributes = { oncommand: (e) => e.type };
+const animationcancel: HTMLAttributes<HTMLDivElement> = {
+	onanimationcancel: (e) => e.animationName
+};
+const securitypolicyviolation: HTMLAttributes<HTMLDivElement> = {
+	onsecuritypolicyviolation: (e) => e.blockedURI
+};
+const slot: HTMLSlotAttributes = { onslotchange: () => {} };
+const slotchange: HTMLAttributes<HTMLDivElement> = { onslotchange: () => {} };
+const exportparts: HTMLAttributes<HTMLDivElement> = { exportparts: 'a, b:c' };
+const template: HTMLTemplateAttributes = {
+	shadowrootmode: 'open',
+	shadowrootclonable: true,
+	shadowrootdelegatesfocus: true,
+	shadowrootserializable: true
+};
+const popover: HTMLInputAttributes = {
+	type: 'button',
+	popovertarget: 'p',
+	popovertargetaction: 'toggle'
+};
