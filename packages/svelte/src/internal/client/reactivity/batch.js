@@ -75,30 +75,29 @@ export let current_batch = null;
 export let processing_batch = null;
 
 /**
- * A source's latest write in a flush, numbered in order, linked to the write it replaced while a snapshot can see that
- * @typedef {{ write: BatchValue, index: number, previous: EarlierWrite | null }} EarlierWrite
+ * The latest writes of the effects that ran while a batch committed (see `flush_queued_effects`), by source,
+ * and the latest snapshot of them, if any
+ * @typedef {{ latest: Map<Value, BatchValue>, snapshot: EarlierWrites | null }} WriteLog
  */
 
 /**
- * The writes of the effects that ran while a batch committed (see `flush_queued_effects`), by source. `count` numbers
- * them, and `snapshot` is the `length` of the latest snapshot: a write replaced after it isn't seen by any, so it is
- * dropped rather than kept
- * @typedef {{ latest: Map<Value, EarlierWrite>, count: number, snapshot: number }} WriteLog
+ * A snapshot of the writes in `log`, which stays the same while the flush continues. Rather than a copy, it is
+ * what changed since: `replaced` holds what the writes between this snapshot and the `next` one replaced
+ * (`undefined` if a source had no write yet). Snapshots only link forwards, so an unused one is garbage collected
+ * together with the values that only it can see
+ * @typedef {{ log: WriteLog, replaced: Map<Value, BatchValue | undefined>, next: EarlierWrites | null }} EarlierWrites
  */
 
-/**
- * The writes in `log` numbered below `length`, which stay the same while the flush continues
- * @typedef {{ log: WriteLog, length: number }} EarlierWrites
- */
-
-/** @type {WriteLog} */
-const no_writes = { latest: new Map(), count: 0, snapshot: 0 };
+/** @type {EarlierWrites} */
+const no_writes = { log: { latest: new Map(), snapshot: null }, replaced: new Map(), next: null };
 
 /**
  * @typedef {Object} TeardownContext
  * @property {Map<Value, BatchValue> | null} reverted_values What teardowns see instead of the values sources hold
  * (see `get_reverted_values`), or `null` until something reads it
  * @property {EarlierWrites | null} writes Writes that apply in this view, until `reverted_values` is built
+ * @property {Map<Value, BatchValue> | null} reverted Values from before writes that this view reverts in addition to
+ * those that the parent view does, until `reverted_values` is built
  * @property {boolean} only_reverted Whether `writes` only apply to sources whose values the parent view reverts
  * @property {Map<Derived, BatchValue> | null} derived_cache The values of deriveds in this view (see `runtime.js#teardown_view`),
  * until it changes
@@ -126,6 +125,7 @@ export function push_teardown_context(writes = null, only_reverted = false) {
 	return (teardown_context = {
 		reverted_values: null,
 		writes,
+		reverted: null,
 		only_reverted,
 		derived_cache: null,
 		parent: teardown_context
@@ -153,17 +153,36 @@ export function get_reverted_values(context) {
 	var writes = context.writes;
 
 	if (writes !== null) {
-		for (var [source, entry] of writes.log.latest) {
-			/** @type {EarlierWrite | null} */
-			var write = entry;
-			while (write !== null && write.index >= writes.length) write = write.previous;
+		var latest = writes.log.latest;
 
-			if (write !== null && (!context.only_reverted || values.has(source))) {
-				values.set(source, write.write);
+		/** @type {Map<Value, BatchValue | undefined>} */
+		var replaced = new Map();
+
+		// the first write after the snapshot replaced the value that the snapshot sees
+		for (
+			var snapshot = /** @type {EarlierWrites | null} */ (writes);
+			snapshot !== null;
+			snapshot = snapshot.next
+		) {
+			for (const [source, write] of snapshot.replaced) {
+				if (!replaced.has(source)) replaced.set(source, write);
+			}
+		}
+
+		for (const [source, current] of latest) {
+			var write = replaced.has(source) ? replaced.get(source) : current;
+
+			if (write !== undefined && (!context.only_reverted || values.has(source))) {
+				values.set(source, write);
 			}
 		}
 
 		context.writes = null;
+	}
+
+	if (context.reverted !== null) {
+		for (const [source, value] of context.reverted) values.set(source, value);
+		context.reverted = null;
 	}
 
 	return values;
@@ -1272,7 +1291,11 @@ export class Batch {
 			teardown_write(source);
 		} else if (previous !== undefined) {
 			if (teardown_context !== null) {
-				get_reverted_values(teardown_context).set(source, previous);
+				// (doesn't build the view, as eager block runs can write state, e.g. the items of an each block)
+				(teardown_context.reverted_values ?? (teardown_context.reverted ??= new Map())).set(
+					source,
+					previous
+				);
 				teardown_context.derived_cache?.clear();
 			}
 		}
@@ -1500,7 +1523,7 @@ export class Batch {
 	oncommit(fn) {
 		(this.#commit_callbacks ??= new Map()).set(
 			fn,
-			eager_block_writes?.length ? eager_block_writes : null
+			eager_block_writes === no_writes ? null : eager_block_writes
 		);
 	}
 
@@ -1508,7 +1531,7 @@ export class Batch {
 	ondiscard(fn) {
 		(this.#discard_callbacks ??= new Map()).set(
 			fn,
-			eager_block_writes?.length ? eager_block_writes : null
+			eager_block_writes === no_writes ? null : eager_block_writes
 		);
 	}
 
@@ -2098,14 +2121,15 @@ function flush_queued_effects(effects, earlier_writes = null) {
 				var previous_teardown_context = teardown_context;
 
 				// (a snapshot, as `earlier_writes` changes while the flush continues)
-				/** @type {EarlierWrites} */
-				var writes = { log: earlier_writes ?? no_writes, length: earlier_writes?.count ?? 0 };
+				var writes = no_writes;
 
 				// if state was written by an effect before the one that caused the eager
 				// block rerun, its writes apply in this view. Deriveds must be evaluated
 				// afresh rather than reusing results cached before those writes.
 				if (earlier_writes !== null) {
-					earlier_writes.snapshot = earlier_writes.count;
+					writes = { log: earlier_writes, replaced: new Map(), next: null };
+					if (earlier_writes.snapshot !== null) earlier_writes.snapshot.next = writes;
+					earlier_writes.snapshot = writes;
 					push_teardown_context(writes);
 				}
 
@@ -2150,18 +2174,14 @@ function flush_queued_effects(effects, earlier_writes = null) {
 				for (const value of captured_writes) {
 					var write = current_batch.current.get(value);
 					if (write !== undefined && write.wv > version) {
-						earlier_writes ??= { latest: new Map(), count: 0, snapshot: 0 };
-						var latest = earlier_writes.latest.get(value) ?? null;
+						earlier_writes ??= { latest: new Map(), snapshot: null };
 
-						// no snapshot sees a write that is replaced before the next one is taken
-						if (latest !== null && latest.index >= earlier_writes.snapshot)
-							latest = latest.previous;
+						var replaced = earlier_writes.snapshot?.replaced;
+						if (replaced !== undefined && !replaced.has(value)) {
+							replaced.set(value, earlier_writes.latest.get(value));
+						}
 
-						earlier_writes.latest.set(value, {
-							write,
-							index: earlier_writes.count++,
-							previous: latest
-						});
+						earlier_writes.latest.set(value, write);
 					}
 				}
 			}

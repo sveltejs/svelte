@@ -26,5 +26,5 @@
 <button onclick={() => count++}>increment</button>
 
 {#if show}
-	<div transition:fade><Child getLater={() => later} /></div>
+	<div transition:fade><Child getOther={() => other} getLater={() => later} /></div>
 {/if}

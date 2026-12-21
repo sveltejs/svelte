@@ -1,10 +1,10 @@
 <script lang="ts">
-	let { getLater }: { getLater: () => number } = $props();
+	let { getOther, getLater }: { getOther: () => number; getLater: () => number } = $props();
 
 	$effect(() => {
 		console.log('setup');
 
-		return () => console.log(`teardown: later=${getLater()}`);
+		return () => console.log(`teardown: other=${getOther()}, later=${getLater()}`);
 	});
 </script>
 
