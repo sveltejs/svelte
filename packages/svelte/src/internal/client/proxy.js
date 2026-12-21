@@ -14,7 +14,9 @@ import {
 	array_prototype,
 	get_descriptor,
 	get_prototype_of,
+	has_own_property,
 	is_array,
+	is_extensible,
 	object_prototype
 } from '../shared/utils.js';
 import {
@@ -31,20 +33,16 @@ import * as e from './errors.js';
 import { tag } from './dev/tracing.js';
 import { get_error } from '../shared/dev.js';
 import { tracing_mode_flag } from '../flags/index.js';
-import { batch_values, is_eager, teardown_context } from './reactivity/batch.js';
+import {
+	batch_value,
+	batch_values,
+	is_eager,
+	teardown_context,
+	teardown_write
+} from './reactivity/batch.js';
 
 // TODO move all regexes into shared module?
 const regex_is_valid_identifier = /^[a-zA-Z_$][a-zA-Z_$0-9]*$/;
-
-/**
- * The value of a source in the active batch (which inside a fork differs from `source.v`)
- * @template T
- * @param {Source<T>} source
- * @returns {T}
- */
-function batch_value(source) {
-	return (batch_values?.get(source) ?? source).v;
-}
 
 /**
  * What `get(source)` returns, without tracking it: a teardown sees the value from before the flush
@@ -207,15 +205,20 @@ export function proxy(value) {
 
 			var s = sources.get(prop);
 
-			if (s === undefined && prop in target) {
-				s = initial_source(prop, get_descriptor(target, prop));
+			if (s === undefined) {
+				var descriptor = get_descriptor(target, prop);
+				if (descriptor === undefined) return true;
+
+				s = initial_source(prop, descriptor);
 				sources.set(prop, s);
+			} else if (batch_value(s) === UNINITIALIZED) {
+				// The teardown may still see the key, even though the batch already deleted it
+				if (is_destroying_effect) teardown_write(s, version);
+				return true;
 			}
 
-			if (s !== undefined) {
-				unchecked_set(s, UNINITIALIZED);
-				unchecked_increment(version);
-			}
+			unchecked_set(s, UNINITIALIZED);
+			unchecked_increment(version);
 
 			return true;
 		},
@@ -230,27 +233,38 @@ export function proxy(value) {
 			}
 
 			var s = sources.get(prop);
-			var exists = prop in target;
 
-			// create a source, but only if it's an own property and not a prototype property
-			if (s === undefined && (!exists || get_descriptor(target, prop)?.writable)) {
-				s = with_parent(() => {
-					var p = proxy(exists ? target[prop] : UNINITIALIZED);
-					var s = source(p, stack);
+			if (s === undefined) {
+				var exists = prop in target;
+				var descriptor = exists ? get_descriptor(target, prop) : undefined;
 
-					if (DEV) {
-						tag(s, get_label(path, prop));
-					}
+				// Track inherited reads only in reactions, where a later assignment can shadow them
+				if (!exists || descriptor?.writable || (!descriptor && active_reaction !== null)) {
+					s = with_parent(() => {
+						var p = descriptor ? proxy(target[prop]) : UNINITIALIZED;
+						var s = source(p, stack);
 
-					return s;
-				});
+						if (DEV) {
+							tag(s, get_label(path, prop));
+						}
 
-				sources.set(prop, s);
+						return s;
+					});
+
+					sources.set(prop, s);
+				}
 			}
 
 			if (s !== undefined) {
 				var v = get(s);
-				return v === UNINITIALIZED ? undefined : v;
+				if (v !== UNINITIALIZED) return v;
+
+				// A deleted own property may reveal an inherited one
+				return Reflect.get(
+					DEV && is_proxied_array ? inspectable_prototype : prototype,
+					prop,
+					receiver
+				);
 			}
 
 			return Reflect.get(target, prop, receiver);
@@ -261,6 +275,12 @@ export function proxy(value) {
 
 			var descriptor = Reflect.getOwnPropertyDescriptor(target, prop);
 			var s = sources.get(prop);
+
+			// `has` doesn't track inherited keys, but Object.hasOwn must react to shadowing
+			if (s === undefined && descriptor === undefined && active_reaction !== null) {
+				s = initial_source(prop, descriptor);
+				sources.set(prop, s);
+			}
 
 			if (s !== undefined) {
 				var value = get(s);
@@ -313,7 +333,7 @@ export function proxy(value) {
 				}
 
 				var value = get(s);
-				return value !== UNINITIALIZED;
+				return value !== UNINITIALIZED || prop in prototype;
 			}
 
 			return has;
@@ -323,7 +343,14 @@ export function proxy(value) {
 			check_mutation(version);
 
 			var s = sources.get(prop);
-			var has = prop in target;
+			var descriptor = get_descriptor(target, prop);
+			var has = s === undefined ? descriptor !== undefined : batch_value(s) !== UNINITIALIZED;
+
+			if (!has && descriptor === undefined && prop in target) {
+				// Only writable data properties can be shadowed by assignment
+				var inherited = get_descriptor(prototype, prop) ?? get_descriptor(object_prototype, prop);
+				if (!inherited?.writable || !is_extensible(target)) return true;
+			}
 
 			// variable.length = value -> clear all signals with index >= value
 			if (is_proxied_array && prop === 'length') {
@@ -341,8 +368,6 @@ export function proxy(value) {
 				}
 			}
 
-			var descriptor = get_descriptor(target, prop);
-
 			// If we haven't yet created a source for this property, we need to ensure
 			// we do so otherwise if we read it later, then the write won't be tracked and
 			// the heuristics of effects will be different vs if we had read the proxied
@@ -355,8 +380,6 @@ export function proxy(value) {
 					sources.set(prop, s);
 				}
 			} else {
-				has = batch_value(s) !== UNINITIALIZED;
-
 				var p = with_parent(() => proxy(value));
 				unchecked_set(s, p);
 			}
@@ -395,7 +418,7 @@ export function proxy(value) {
 			});
 
 			for (var [key, source] of sources) {
-				if (observed_value(source) !== UNINITIALIZED && !(key in target)) {
+				if (observed_value(source) !== UNINITIALIZED && !has_own_property.call(target, key)) {
 					own_keys.push(key);
 				}
 			}
@@ -447,6 +470,9 @@ export function get_proxied_value(value) {
 export function is(a, b) {
 	return Object.is(get_proxied_value(a), get_proxied_value(b));
 }
+
+// Keep $inspect batching when a source falls back to an inherited array method
+const inspectable_prototype = DEV ? inspectable_array(array_prototype) : array_prototype;
 
 const ARRAY_MUTATING_METHODS = new Set([
 	'copyWithin',

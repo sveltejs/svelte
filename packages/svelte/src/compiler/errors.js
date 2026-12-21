@@ -132,6 +132,16 @@ export function declaration_duplicate_module_import(node, values) {
 }
 
 /**
+ * Cannot use `await` in the destructuring pattern of a derived declaration. Move the `await` into the derived expression instead
+ * @param {null | number | NodeLike} node
+ * @param {void} values
+ * @returns {never}
+ */
+export function derived_invalid_await(node, values) {
+	e(node, 'derived_invalid_await', `${`Cannot use \`await\` in the destructuring pattern of a derived declaration. Move the \`await\` into the derived expression instead`}\nhttps://svelte.dev/e/${'derived_invalid_await'}`);
+}
+
+/**
  * Cannot export derived state from a module. To expose the current derived value, export a function returning its value
  * @param {null | number | NodeLike} node
  * @param {void} values
@@ -959,6 +969,16 @@ export function bind_invalid_value(node, values) {
  */
 export function block_duplicate_clause(node, values) {
 	e(node, 'block_duplicate_clause', `${`${values.name} cannot appear more than once within a block`}\nhttps://svelte.dev/e/${'block_duplicate_clause'}`);
+}
+
+/**
+ * Cannot use `await` in a block binding pattern
+ * @param {null | number | NodeLike} node
+ * @param {void} values
+ * @returns {never}
+ */
+export function block_invalid_await(node, values) {
+	e(node, 'block_invalid_await', `${`Cannot use \`await\` in a block binding pattern`}\nhttps://svelte.dev/e/${'block_invalid_await'}`);
 }
 
 /**

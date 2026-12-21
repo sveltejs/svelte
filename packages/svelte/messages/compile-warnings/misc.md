@@ -8,6 +8,23 @@ Bidirectional control characters can alter the direction in which text appears t
 
 > `%code%` is no longer valid — please use `%suggestion%` instead
 
+## legacy_mode_deprecated
+
+> Legacy mode is deprecated. %suggestion%
+
+Migrate this component to [runes mode](what-are-runes). The compiler reports only one instance of legacy syntax per component, so you may need to make several changes together:
+
+- Replace `export let`, `$$props` and `$$restProps` with [`$props()`]($props)
+- Replace reactive `$:` statements with [`$derived(...)`]($derived) for computed values or [`$effect(...)`]($effect) for side effects
+- Declare reactive state with [`$state(...)`]($state) rather than relying on assignments to ordinary variables
+- Remove any explicit `runes={false}` setting from `<svelte:options>` or `runes: false` from your compiler options
+
+See the [migration guide](v5-migration-guide) for details, including how to automate most of these changes with the [migration script](v5-migration-guide#Migration-script):
+
+```bash
+npx sv migrate svelte-5
+```
+
 ## unknown_code
 
 > `%code%` is not a recognised code

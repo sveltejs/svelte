@@ -1,5 +1,5 @@
 <script>
-	export let language;
+	let { language } = $props();
 </script>
 
 <html lang="en"></html>
