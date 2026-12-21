@@ -4,7 +4,6 @@ import {
 	BLOCK_EFFECT,
 	BOUNDARY_EFFECT,
 	BRANCH_EFFECT,
-	CLEAN,
 	CONNECTED,
 	DERIVED,
 	DIRTY,
@@ -77,7 +76,7 @@ export function log_effect_tree(effect, highlighted = [], depth = 0) {
 	let label = effect_label(effect);
 
 	let status =
-		(flags & CLEAN) !== 0 ? 'clean' : (flags & MAYBE_DIRTY) !== 0 ? 'maybe dirty' : 'dirty';
+		(flags & DIRTY) !== 0 ? 'dirty' : (flags & MAYBE_DIRTY) !== 0 ? 'maybe dirty' : 'clean';
 
 	let styles = [`font-weight: ${status === 'clean' ? 'normal' : 'bold'}`];
 
@@ -192,9 +191,9 @@ export function log_reactions(signal) {
 		/** @type {string[]} */
 		const names = [];
 
-		if ((flags & CLEAN) !== 0) names.push('CLEAN');
 		if ((flags & DIRTY) !== 0) names.push('DIRTY');
-		if ((flags & MAYBE_DIRTY) !== 0) names.push('MAYBE_DIRTY');
+		else if ((flags & MAYBE_DIRTY) !== 0) names.push('MAYBE_DIRTY');
+		else if ((flags & DERIVED) !== 0) names.push('CLEAN');
 		if ((flags & CONNECTED) !== 0) names.push('CONNECTED');
 		if ((flags & INERT) !== 0) names.push('INERT');
 		if ((flags & DESTROYED) !== 0) names.push('DESTROYED');

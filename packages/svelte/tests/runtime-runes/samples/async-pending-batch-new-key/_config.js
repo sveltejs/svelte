@@ -11,13 +11,13 @@ export default test({
 		add.click();
 		await tick();
 
-		// an unrelated batch commits while the batch that added `x` and `y` is still pending
+		// an unrelated batch commits while the batch that added `x`, `y` and `toString` is still pending
 		increment.click();
 		await tick();
-		assert.htmlEqual(output.innerHTML, '<p></p><p>1 []</p>');
+		assert.htmlEqual(output.innerHTML, '<p></p><p>1 false []</p>');
 
 		resolve.click();
 		await tick();
-		assert.htmlEqual(output.innerHTML, '<p>xy</p><p>1 ["y","x"]</p>');
+		assert.htmlEqual(output.innerHTML, '<p>xy</p><p>1 true ["toString","x","y"]</p>');
 	}
 });

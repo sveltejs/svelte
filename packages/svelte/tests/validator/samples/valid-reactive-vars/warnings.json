@@ -1,0 +1,8 @@
+[
+	{
+		"code": "legacy_mode_deprecated",
+		"message": "Legacy mode is deprecated. Replace `$:` statements with `$derived(...)` or `$effect(...)`",
+		"start": { "line": 5, "column": 2 },
+		"end": { "line": 15, "column": 3 }
+	}
+]

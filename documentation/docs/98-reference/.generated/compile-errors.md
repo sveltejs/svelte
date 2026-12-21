@@ -156,6 +156,12 @@ Can only bind to state or props
 %name% cannot appear more than once within a block
 ```
 
+### block_invalid_await
+
+```
+Cannot use `await` in a block binding pattern
+```
+
 ### block_invalid_continuation_placement
 
 ```
@@ -409,6 +415,12 @@ Declaration tags must be `let` or `const` declarations
 
 ```
 Declaration tags cannot be used in legacy mode
+```
+
+### derived_invalid_await
+
+```
+Cannot use `await` in the destructuring pattern of a derived declaration. Move the `await` into the derived expression instead
 ```
 
 ### derived_invalid_export

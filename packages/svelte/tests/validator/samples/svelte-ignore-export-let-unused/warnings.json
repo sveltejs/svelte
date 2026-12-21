@@ -1,1 +1,8 @@
-[]
+[
+	{
+		"code": "legacy_mode_deprecated",
+		"message": "Legacy mode is deprecated. Declare props with `$props()` instead of exporting variables",
+		"start": { "line": 3, "column": 1 },
+		"end": { "line": 3, "column": 17 }
+	}
+]
