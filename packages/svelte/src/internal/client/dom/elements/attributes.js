@@ -406,7 +406,7 @@ function set_attributes(
 
 			if (key === 'class') {
 				var is_html = current_renderer == null && element.namespaceURI === NAMESPACE_HTML;
-				set_class(element, is_html, value, css_hash, prev?.[CLASS], next[CLASS]);
+				set_class(element, is_html, value, css_hash, prev?.[CLASS], next[CLASS], !!prev);
 				current[key] = value;
 				current[CLASS] = next[CLASS];
 				continue;
