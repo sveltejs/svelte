@@ -82,7 +82,7 @@ export const global_aria_properties = new Set([
 
 /**
  * `props` are the ARIA properties that a role supports besides the global ones
- * @type {Map<string, { kind?: 'abstract' | 'interactive' | 'non-interactive', props: string[], required_props?: string[], global?: false }>}
+ * @type {Map<string, { kind?: 'abstract' | 'interactive' | 'non-interactive', props: string[], required_props?: string[], prohibited_props?: string[], global?: false }>}
  */
 export const roles = new Map([
 	['command', { kind: 'abstract', props: [] }],
@@ -104,32 +104,32 @@ export const roles = new Map([
 	['banner', { kind: 'non-interactive', props: [] }],
 	['blockquote', { kind: 'non-interactive', props: [] }],
 	['button', { kind: 'interactive', props: ['aria-disabled', 'aria-expanded', 'aria-haspopup', 'aria-pressed'] }],
-	['caption', { kind: 'non-interactive', props: [] }],
+	['caption', { kind: 'non-interactive', props: [], prohibited_props: ['aria-label', 'aria-labelledby'] }],
 	// does not descend from `widget` in the specs, but the AXObject `CellRole` is interactive
 	['cell', { kind: 'interactive', props: ['aria-colindex', 'aria-colspan', 'aria-rowindex', 'aria-rowspan'] }],
 	['checkbox', { kind: 'interactive', props: ['aria-checked', 'aria-errormessage', 'aria-expanded', 'aria-invalid', 'aria-readonly', 'aria-required', 'aria-disabled'], required_props: ['aria-checked'] }],
-	['code', { kind: 'non-interactive', props: [] }],
+	['code', { kind: 'non-interactive', props: [], prohibited_props: ['aria-label', 'aria-labelledby'] }],
 	['columnheader', { kind: 'interactive', props: ['aria-sort', 'aria-colindex', 'aria-colspan', 'aria-rowindex', 'aria-rowspan', 'aria-disabled', 'aria-errormessage', 'aria-expanded', 'aria-haspopup', 'aria-invalid', 'aria-readonly', 'aria-required', 'aria-selected'] }],
 	['combobox', { kind: 'interactive', props: ['aria-activedescendant', 'aria-autocomplete', 'aria-errormessage', 'aria-invalid', 'aria-readonly', 'aria-required', 'aria-expanded', 'aria-haspopup', 'aria-disabled'], required_props: ['aria-controls', 'aria-expanded'] }],
 	['complementary', { kind: 'non-interactive', props: [] }],
 	['contentinfo', { kind: 'non-interactive', props: [] }],
 	['definition', { kind: 'non-interactive', props: [] }],
-	['deletion', { kind: 'non-interactive', props: [] }],
+	['deletion', { kind: 'non-interactive', props: [], prohibited_props: ['aria-label', 'aria-labelledby'] }],
 	['dialog', { kind: 'interactive', props: ['aria-modal'] }],
 	['directory', { kind: 'non-interactive', props: [] }],
 	['document', { kind: 'non-interactive', props: [] }],
-	['emphasis', { kind: 'non-interactive', props: [] }],
+	['emphasis', { kind: 'non-interactive', props: [], prohibited_props: ['aria-label', 'aria-labelledby'] }],
 	['feed', { kind: 'non-interactive', props: [] }],
 	['figure', { kind: 'non-interactive', props: [] }],
 	['form', { kind: 'non-interactive', props: [] }],
 	// has no kind because it is meant to have no semantic meaning
-	['generic', { props: [] }],
+	['generic', { props: [], prohibited_props: ['aria-label', 'aria-labelledby'] }],
 	['grid', { kind: 'interactive', props: ['aria-multiselectable', 'aria-readonly', 'aria-activedescendant', 'aria-disabled', 'aria-colcount', 'aria-rowcount'] }],
 	['gridcell', { kind: 'interactive', props: ['aria-disabled', 'aria-errormessage', 'aria-expanded', 'aria-haspopup', 'aria-invalid', 'aria-readonly', 'aria-required', 'aria-selected', 'aria-colindex', 'aria-colspan', 'aria-rowindex', 'aria-rowspan'] }],
 	['group', { kind: 'non-interactive', props: ['aria-activedescendant', 'aria-disabled'] }],
 	['heading', { kind: 'non-interactive', props: ['aria-level'], required_props: ['aria-level'] }],
 	['img', { kind: 'non-interactive', props: [] }],
-	['insertion', { kind: 'non-interactive', props: [] }],
+	['insertion', { kind: 'non-interactive', props: [], prohibited_props: ['aria-label', 'aria-labelledby'] }],
 	['link', { kind: 'interactive', props: ['aria-disabled', 'aria-expanded', 'aria-haspopup'] }],
 	['list', { kind: 'non-interactive', props: [] }],
 	['listbox', { kind: 'interactive', props: ['aria-errormessage', 'aria-expanded', 'aria-invalid', 'aria-multiselectable', 'aria-readonly', 'aria-required', 'aria-orientation', 'aria-activedescendant', 'aria-disabled'] }],
@@ -149,8 +149,8 @@ export const roles = new Map([
 	['none', { kind: 'non-interactive', props: [], global: false }],
 	['note', { kind: 'non-interactive', props: [] }],
 	['option', { kind: 'interactive', props: ['aria-checked', 'aria-posinset', 'aria-setsize', 'aria-selected', 'aria-disabled'], required_props: ['aria-selected'] }],
-	['paragraph', { kind: 'non-interactive', props: [] }],
-	['presentation', { kind: 'non-interactive', props: [] }],
+	['paragraph', { kind: 'non-interactive', props: [], prohibited_props: ['aria-label', 'aria-labelledby'] }],
+	['presentation', { kind: 'non-interactive', props: [], prohibited_props: ['aria-label', 'aria-labelledby'] }],
 	// descends from `widget` in the specs, but in practice its value is always read-only
 	['progressbar', { kind: 'non-interactive', props: ['aria-valuetext', 'aria-valuemax', 'aria-valuemin', 'aria-valuenow'] }],
 	['radio', { kind: 'interactive', props: ['aria-checked', 'aria-posinset', 'aria-setsize', 'aria-disabled'], required_props: ['aria-checked'] }],
@@ -166,9 +166,9 @@ export const roles = new Map([
 	['slider', { kind: 'interactive', props: ['aria-errormessage', 'aria-haspopup', 'aria-invalid', 'aria-readonly', 'aria-valuetext', 'aria-orientation', 'aria-valuemax', 'aria-valuemin', 'aria-disabled', 'aria-valuenow'], required_props: ['aria-valuenow'] }],
 	['spinbutton', { kind: 'interactive', props: ['aria-errormessage', 'aria-invalid', 'aria-readonly', 'aria-required', 'aria-valuetext', 'aria-valuenow', 'aria-activedescendant', 'aria-disabled', 'aria-valuemax', 'aria-valuemin'] }],
 	['status', { kind: 'non-interactive', props: [] }],
-	['strong', { kind: 'non-interactive', props: [] }],
-	['subscript', { kind: 'non-interactive', props: [] }],
-	['superscript', { kind: 'non-interactive', props: [] }],
+	['strong', { kind: 'non-interactive', props: [], prohibited_props: ['aria-label', 'aria-labelledby'] }],
+	['subscript', { kind: 'non-interactive', props: [], prohibited_props: ['aria-label', 'aria-labelledby'] }],
+	['superscript', { kind: 'non-interactive', props: [], prohibited_props: ['aria-label', 'aria-labelledby'] }],
 	['switch', { kind: 'interactive', props: ['aria-disabled', 'aria-checked', 'aria-errormessage', 'aria-expanded', 'aria-invalid', 'aria-readonly', 'aria-required'], required_props: ['aria-checked'] }],
 	['tab', { kind: 'interactive', props: ['aria-disabled', 'aria-expanded', 'aria-haspopup', 'aria-posinset', 'aria-setsize', 'aria-selected'] }],
 	['table', { kind: 'non-interactive', props: ['aria-colcount', 'aria-rowcount'] }],

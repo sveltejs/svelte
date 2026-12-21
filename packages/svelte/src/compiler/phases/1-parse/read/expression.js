@@ -48,7 +48,7 @@ export default function read_expression(parser, opening_token, parse = parse_exp
 
 		parser.index = index;
 
-		return /** @type {Expression} */ (remove_parens(node));
+		return /** @type {Expression} */ (remove_parens(node, parser.template));
 	} catch (err) {
 		if (parser.loose) {
 			const expression = get_loose_identifier(parser, opening_token);

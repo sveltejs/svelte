@@ -9,7 +9,8 @@ export interface AnalysisState {
 	scopes: Map<AST.SvelteNode, Scope>;
 	analysis: ComponentAnalysis;
 	options: ValidatedCompileOptions;
-	ast_type: 'instance' | 'template' | 'module';
+	/** The part of the component being analyzed, or `null` for a standalone module. */
+	ast_type: 'instance' | 'template' | 'module' | null;
 	fragment: AST.Fragment | null;
 	/**
 	 * Tag name of the parent element. `null` if the parent is `svelte:element`, `#snippet`, a component or the root.

@@ -102,6 +102,9 @@ export function check_element(node, context) {
 
 	const is_static = !is_interactive && !is_non_interactive;
 
+	/** @type {AST.Attribute | undefined} */
+	let role;
+
 	for (const attribute of node.attributes) {
 		if (attribute.type !== 'Attribute') continue;
 
@@ -150,6 +153,7 @@ export function check_element(node, context) {
 		switch (name) {
 			// aria-role
 			case 'role': {
+				role = attribute;
 				if (invisible_elements.includes(node.name)) {
 					// aria-unsupported-elements
 					w.a11y_misplaced_role(attribute, { name: node.name });
@@ -284,7 +288,6 @@ export function check_element(node, context) {
 		}
 	}
 
-	const role = attribute_map.get('role');
 	const role_static_value = /** @type {string} */ (get_effective_role(get_static_text_value(role)));
 	const role_kind = roles.get(role_static_value)?.kind;
 
@@ -307,8 +310,9 @@ export function check_element(node, context) {
 		}
 	}
 
+	// Don't infer an implicit role when a spread could supply one.
 	const role_value = /** @type {string} */ (
-		role ? role_static_value : get_implicit_role(node.name, attribute_map)
+		role || has_spread ? role_static_value : get_implicit_role(node.name, attribute_map)
 	);
 
 	// no-noninteractive-tabindex
@@ -323,14 +327,15 @@ export function check_element(node, context) {
 	// role-supports-aria-props
 	const role_definition = roles.get(role_value);
 	if (role_definition !== undefined) {
-		const is_implicit = role === undefined;
 		for (const attr of attribute_map.values()) {
+			const name = attr.name.toLowerCase();
 			if (
-				aria_properties.has(attr.name) &&
-				!(role_definition.global !== false && global_aria_properties.has(attr.name)) &&
-				!role_definition.props.includes(attr.name)
+				aria_properties.has(name) &&
+				((!(role_definition.global !== false && global_aria_properties.has(name)) &&
+					!role_definition.props.includes(name)) ||
+					role_definition.prohibited_props?.includes(name))
 			) {
-				if (is_implicit) {
+				if (role === undefined) {
 					w.a11y_role_supports_aria_props_implicit(attr, {
 						attribute: attr.name,
 						role: role_value,

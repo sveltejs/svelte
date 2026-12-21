@@ -50,7 +50,7 @@ for (const [name, role] of roles) {
 	for (const prop of role.required_props ?? []) ours.add(`role ${name} requires ${prop}`);
 
 	for (const prop of [...role.props, ...(role.global === false ? [] : global_aria_properties)]) {
-		ours.add(`role ${name} supports ${prop}`);
+		if (!role.prohibited_props?.includes(prop)) ours.add(`role ${name} supports ${prop}`);
 	}
 }
 
