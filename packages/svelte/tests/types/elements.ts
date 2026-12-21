@@ -25,7 +25,17 @@ const svg: SvelteHTMLElements['svg']['class'] = nested;
 const invalid: ClassValue = false;
 
 // Events and attributes that are in the DOM lib or the HTML spec
-const dialog: HTMLDialogAttributes = { oncommand: (e) => e.type };
+const dialog: HTMLDialogAttributes = {
+	oncommand(e) {
+		if (e.command === '--archive') e.currentTarget.close(e.source?.id);
+	},
+	oncommandcapture: (e: Event & { readonly command: string; readonly source: Element | null }) =>
+		e.command
+};
+const commandevent: HTMLDialogAttributes = {
+	oncommand: (e: CommandEvent) => e.command,
+	oncommandcapture: (e: CommandEvent) => e.source
+};
 const animationcancel: HTMLAttributes<HTMLDivElement> = {
 	onanimationcancel: (e) => e.animationName
 };

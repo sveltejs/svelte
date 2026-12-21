@@ -189,8 +189,11 @@ export interface DOMAttributes<T extends EventTarget> {
 	ontogglecapture?: ToggleEventHandler<T> | undefined | null;
 
 	// Invoker Command Events
-	oncommand?: EventHandler<Event, T> | undefined | null;
-	oncommandcapture?: EventHandler<Event, T> | undefined | null;
+	oncommand?:
+		| EventHandler<Event & { readonly command: string; readonly source: Element | null }, T>
+		| undefined
+		| null;
+	oncommandcapture?: DOMAttributes<T>['oncommand'];
 
 	// Slot Events
 	onslotchange?: EventHandler<Event, T> | undefined | null;
