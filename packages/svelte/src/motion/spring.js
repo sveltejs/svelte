@@ -21,6 +21,8 @@ import { DEV } from 'esm-env';
  * @returns {T}
  */
 function tick_spring(ctx, last_value, current_value, target_value) {
+	if (current_value == null || last_value == null) return target_value;
+
 	if (typeof current_value === 'number' || is_date(current_value)) {
 		// @ts-ignore
 		const delta = target_value - current_value;
@@ -39,13 +41,13 @@ function tick_spring(ctx, last_value, current_value, target_value) {
 		}
 	} else if (Array.isArray(current_value)) {
 		// @ts-ignore
-		return current_value.map((_, i) =>
+		return target_value.map((_, i) =>
 			// @ts-ignore
 			tick_spring(ctx, last_value[i], current_value[i], target_value[i])
 		);
 	} else if (typeof current_value === 'object') {
 		const next_value = {};
-		for (const k in current_value) {
+		for (const k in target_value) {
 			// @ts-ignore
 			next_value[k] = tick_spring(ctx, last_value[k], current_value[k], target_value[k]);
 		}

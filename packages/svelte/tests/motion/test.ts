@@ -7,6 +7,23 @@ import { raf } from '../animation-helpers.js';
 
 describe('motion', () => {
 	describe('spring', () => {
+		it('handles new array entries', async () => {
+			raf.reset();
+			const values = spring([1]);
+			const done = values.set([2, 3]);
+
+			raf.tick(16);
+			assert.equal(get(values)[1], 3);
+
+			for (let time = 32; time <= 10000; time += 16) {
+				raf.tick(time);
+				await Promise.resolve();
+			}
+
+			await done;
+			assert.deepEqual(get(values), [2, 3]);
+		});
+
 		it('handles initially undefined values', () => {
 			const size = spring();
 
@@ -41,6 +58,31 @@ describe('motion', () => {
 	});
 
 	describe('Spring', () => {
+		it.each([
+			{ from: [1], to: [2, 3], snapped: { 1: 3 } },
+			{ from: [1, 2], to: [2], snapped: {} },
+			{ from: { x: 1 }, to: { x: 2, y: 3 }, snapped: { y: 3 } }
+		])('snaps missing values when springing from $from to $to', async ({ from, to, snapped }) => {
+			raf.reset();
+			const spring = new Spring<any>(from);
+			const done = spring.set(to);
+
+			raf.tick(16);
+			for (const [key, value] of Object.entries(snapped)) {
+				assert.equal(spring.current[key], value);
+			}
+			assert.deepEqual(Object.keys(spring.current), Object.keys(to));
+			assert.notDeepEqual(spring.current, to);
+
+			for (let time = 32; time <= 10000; time += 16) {
+				raf.tick(time);
+				await Promise.resolve();
+			}
+
+			await done;
+			assert.deepEqual(spring.current, to);
+		});
+
 		it('preserves momentum when set while moving', () => {
 			raf.reset();
 			const size = new Spring(0);
