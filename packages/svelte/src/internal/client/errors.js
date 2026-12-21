@@ -20,6 +20,21 @@ export function async_derived_orphan(values) {
 }
 
 /**
+ * `bind:devicePixelContentBoxSize` is not supported by this browser. Use `bind:contentBoxSize` if CSS pixel sizes are sufficient
+ * @param {void} values
+ * @returns {never}
+ */
+export function bind_device_pixel_content_box_unsupported(values) {
+	if (DEV) {
+		const error = new Error(`${'bind_device_pixel_content_box_unsupported'}\n${`\`bind:devicePixelContentBoxSize\` is not supported by this browser. Use \`bind:contentBoxSize\` if CSS pixel sizes are sufficient`}\nhttps://svelte.dev/e/${'bind_device_pixel_content_box_unsupported'}`);
+		error.name = 'Svelte error';
+		throw error;
+	} else {
+		throw new Error(`https://svelte.dev/e/${'bind_device_pixel_content_box_unsupported'}`);
+	}
+}
+
+/**
  * Using `bind:value` together with a checkbox input is not allowed. Use `bind:checked` instead
  * @param {void} values
  * @returns {never}

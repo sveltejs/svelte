@@ -48,12 +48,15 @@ const global_aria_properties = aria_property_names.filter((name) =>
 const role_data = role_definitions.map(([name, role]) => {
 	const props = Object.keys(role.props);
 	const required_props = Object.keys(role.requiredProps);
+	// `@types/aria-query` types prohibitedProps as a map, but it is an array
+	const prohibited_props = /** @type {string[]} */ (/** @type {unknown} */ (role.prohibitedProps));
 	return [
 		name,
 		{
 			kind: get_kind(name, role),
 			props: props.filter((name) => !global_aria_properties.includes(name)),
 			required_props: required_props.length > 0 ? required_props : undefined,
+			prohibited_props: prohibited_props.length > 0 ? prohibited_props : undefined,
 			global: props.length > 0 ? undefined : false
 		}
 	];
@@ -100,7 +103,7 @@ export const global_aria_properties = new Set(${print_lines(global_aria_properti
 
 /**
  * \`props\` are the ARIA properties that a role supports besides the global ones
- * @type {Map<string, { kind?: 'abstract' | 'interactive' | 'non-interactive', props: string[], required_props?: string[], global?: false }>}
+ * @type {Map<string, { kind?: 'abstract' | 'interactive' | 'non-interactive', props: string[], required_props?: string[], prohibited_props?: string[], global?: false }>}
  */
 export const roles = new Map(${print_lines(role_data)});
 `;

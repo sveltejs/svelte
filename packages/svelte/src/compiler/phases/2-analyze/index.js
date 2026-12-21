@@ -339,9 +339,9 @@ export function analyze_module(source, options) {
 			scopes,
 			analysis: /** @type {ComponentAnalysis} */ (analysis),
 			state_fields: null,
+			ast_type: null,
 			// TODO the following are not needed for modules, but we have to pass them in order to avoid type error,
 			// and reducing the type would result in a lot of tedious type casts elsewhere - find a good solution one day
-			ast_type: /** @type {any} */ (null),
 			component_slots: /** @type {Set<string>} */ (new Set()),
 			expression: null,
 			function_depth: 0,
