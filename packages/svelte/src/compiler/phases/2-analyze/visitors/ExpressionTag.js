@@ -17,7 +17,7 @@ export function ExpressionTag(node, context) {
 	if (in_template && !is_inspect && context.state.parent_element && !custom_renderer) {
 		const message = is_tag_valid_with_parent('#text', context.state.parent_element);
 		if (message) {
-			e.node_invalid_placement(node, message);
+			e.node_invalid_placement(node, { message });
 		}
 	}
 

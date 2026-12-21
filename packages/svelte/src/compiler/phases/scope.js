@@ -29,6 +29,20 @@ function normalize(value) {
 	return Object.is(value, -0) ? NEGATIVE_ZERO : value;
 }
 
+/**
+ * Static evaluation visits branches that may never run, e.g. `options && 'muted' in options`
+ * when `options` is null. Don't fail compilation if an operation would throw.
+ * @param {Function} fn
+ * @param {any[]} args
+ */
+function evaluate_operation(fn, ...args) {
+	try {
+		return normalize(fn(...args));
+	} catch {
+		return UNKNOWN;
+	}
+}
+
 /** @type {Record<string, [type: typeof NUMBER | typeof  STRING | typeof  UNKNOWN, fn?: Function]>} */
 const globals = {
 	BigInt: [NUMBER],
@@ -143,7 +157,7 @@ export class Binding {
 
 	/**
 	 * Additional metadata, varies per binding type
-	 * @type {null | { inside_rest?: boolean; is_template_declaration?: boolean; exclude_props?: string[] }}
+	 * @type {null | { inside_rest?: boolean; is_template_declaration?: boolean; exclude_props?: string[]; deep?: boolean }}
 	 */
 	metadata = null;
 
@@ -330,7 +344,7 @@ class Evaluation {
 				const b = scope.evaluate(expression.right);
 
 				if (a.is_known && b.is_known) {
-					this.values.add(normalize(binary[expression.operator](a.value, b.value)));
+					this.values.add(evaluate_operation(binary[expression.operator], a.value, b.value));
 					break;
 				}
 
@@ -440,7 +454,7 @@ class Evaluation {
 				const argument = scope.evaluate(expression.argument);
 
 				if (argument.is_known) {
-					this.values.add(normalize(unary[expression.operator](argument.value)));
+					this.values.add(evaluate_operation(unary[expression.operator], argument.value));
 					break;
 				}
 
@@ -481,6 +495,8 @@ class Evaluation {
 						switch (keypath) {
 							case '$state':
 							case '$state.raw':
+							case '$state.deep':
+							case '$derived.deep':
 							case '$derived':
 								if (arg) {
 									scope.evaluate(arg, this.values);
@@ -523,7 +539,7 @@ class Evaluation {
 						const values = expression.arguments.map((arg) => scope.evaluate(arg));
 
 						if (fn && values.every((e) => e.is_known)) {
-							this.values.add(normalize(fn(...values.map((e) => e.value))));
+							this.values.add(evaluate_operation(fn, ...values.map((e) => e.value)));
 						} else {
 							this.values.add(type);
 						}
@@ -697,7 +713,7 @@ export class Scope {
 			if (binding && binding.declaration_kind !== 'var' && declaration_kind !== 'var') {
 				// This also errors on function types, but that's arguably a good thing
 				// declaring function twice is also caught by acorn in the parse phase
-				e.declaration_duplicate(node, node.name);
+				e.declaration_duplicate(node, { name: node.name });
 			}
 		}
 
@@ -1385,7 +1401,7 @@ export function create_scopes(ast, root, allow_reactive_declarations, parent) {
 			const body_scope = /** @type {Scope} */ (scopes.get(node.body));
 			for (const [name, binding] of body_scope.declarations) {
 				if (child_scope.declarations.has(name)) {
-					e.declaration_duplicate(binding.node, name);
+					e.declaration_duplicate(binding.node, { name });
 				}
 			}
 		},

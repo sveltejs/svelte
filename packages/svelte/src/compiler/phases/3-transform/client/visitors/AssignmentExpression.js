@@ -1,6 +1,7 @@
-/** @import { AssignmentExpression, AssignmentOperator, Expression, Identifier, LogicalOperator, Pattern } from 'estree' */
+/** @import { AssignmentExpression, AssignmentOperator, Expression, Identifier, Pattern } from 'estree' */
 /** @import { AST } from '#compiler' */
 /** @import { ComponentClientTransformState, Context } from '../types.js' */
+import { build_class_field } from './ClassBody.js';
 import * as b from '#compiler/builders';
 import {
 	build_assignment_value,
@@ -10,10 +11,14 @@ import {
 } from '../../../../utils/ast.js';
 import { dev, locate_node } from '../../../../state.js';
 import { build_getter } from '../utils.js';
-import { should_proxy, get_rune } from '../../../scope.js';
-import { visit_assignment_expression } from '../../shared/assignments.js';
+import { should_proxy } from '../../../scope.js';
+import {
+	assign_state_field,
+	visit_assignment_expression,
+	visit_private_assignment
+} from '../../shared/assignments.js';
 import { validate_mutation } from './shared/utils.js';
-import { get_name } from '../../../nodes.js';
+import { get_name, get_state_field } from '../../../nodes.js';
 
 /**
  * @param {AssignmentExpression} node
@@ -46,62 +51,23 @@ function is_non_coercive_operator(operator) {
  */
 function build_assignment(operator, left, right, context) {
 	if (context.state.analysis.runes && left.type === 'MemberExpression') {
-		const name = get_name(left.property);
-		const field = name && context.state.state_fields.get(name);
+		const field = get_state_field(context.state.state_fields, left);
 
 		if (field) {
 			// special case — state declaration in class constructor
 			if (field.node.type === 'AssignmentExpression' && left === field.node.left) {
-				const rune = get_rune(right, context.state.scope);
-
-				if (rune) {
-					const child_state = {
-						...context.state,
-						in_constructor: rune !== '$derived' && rune !== '$derived.by'
-					};
-
-					let value = /** @type {Expression} */ (context.visit(right, child_state));
-
-					if (dev) {
-						const declaration = context.path.findLast(
-							(parent) => parent.type === 'ClassDeclaration' || parent.type === 'ClassExpression'
-						);
-						value = b.call(
-							'$.tag',
-							value,
-							b.literal(`${declaration?.id?.name ?? '[class]'}.${name}`)
-						);
-					}
-
-					return b.assignment(operator, b.member(b.this, field.key), value);
-				}
+				const value = build_class_field(
+					`.${get_name(left.property)}`,
+					field,
+					context,
+					context.state
+				);
+				return assign_state_field(left, field.key, value, context);
 			}
 
 			// special case — assignment to private state field
 			if (left.property.type === 'PrivateIdentifier') {
-				const logical_operator = ['||=', '&&=', '??='].includes(operator)
-					? /** @type {LogicalOperator} */ (operator.slice(0, -1))
-					: null;
-				let value = /** @type {Expression} */ (
-					context.visit(
-						logical_operator === null ? build_assignment_value(operator, left, right) : right
-					)
-				);
-
-				const needs_proxy =
-					field.type === '$state' &&
-					is_non_coercive_operator(operator) &&
-					should_proxy(value, context.state.scope);
-
-				const assignment = b.call('$.set', left, value, needs_proxy && b.true);
-
-				return logical_operator === null
-					? assignment
-					: b.logical(
-							logical_operator,
-							/** @type {Expression} */ (context.visit(left)),
-							assignment
-						);
+				return visit_private_assignment(operator, left, right, context, field.proxy);
 			}
 		}
 	}
@@ -137,7 +103,7 @@ function build_assignment(operator, left, right, context) {
 			binding.kind !== 'prop' &&
 			binding.kind !== 'bindable_prop' &&
 			binding.kind !== 'raw_state' &&
-			binding.kind !== 'derived' &&
+			(binding.kind !== 'derived' || binding.metadata?.deep === true) &&
 			binding.kind !== 'store_sub' &&
 			context.state.analysis.runes &&
 			should_proxy(right, context.state.scope) &&

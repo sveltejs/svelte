@@ -269,6 +269,18 @@ Since event handlers are just functions, you can create your own wrappers as nec
 <button onclick={once(preventDefault(handler))}>...</button>
 ```
 
+For `self`, compare `event.target` with `event.currentTarget`. This handler logs clicks on the button itself:
+
+```svelte
+<button onclick={(event) => {
+	if (event.target === event.currentTarget) {
+		console.log('clicked the button');
+	}
+}}>
+	Click <span>this</span> button
+</button>
+```
+
 There are three modifiers — `capture`, `passive` and `nonpassive` — that can't be expressed as wrapper functions, since they need to be applied when the event handler is bound rather than when it runs.
 
 For `capture`, we add the modifier to the event name:
@@ -277,7 +289,20 @@ For `capture`, we add the modifier to the event name:
 <button onclickcapture={...}>...</button>
 ```
 
-Changing the [`passive`](https://developer.mozilla.org/en-US/docs/Web/API/EventTarget/addEventListener#using_passive_listeners) option of an event handler, meanwhile, is not something to be done lightly. If you have a use case for it — and you probably don't! — then you will need to use an action to apply the event handler yourself.
+Changing the [`passive`](https://developer.mozilla.org/en-US/docs/Web/API/EventTarget/addEventListener#using_passive_listeners) option of an event handler, meanwhile, is not something to be done lightly. If you have a use case for it — and you probably don't! — then you will need to use an attachment to apply the event handler yourself, using [`on`](svelte-events#on) (return the cleanup function from `on` so Svelte removes the listener when the attachment is destroyed):
+
+```svelte
+<script>
+	import { on } from 'svelte/events';
+
+	/** @param {HTMLElement} node */
+	function listenForWheel(node) {
+		return on(node, 'wheel', (event) => console.log(event.deltaY), { passive: true });
+	}
+</script>
+
+<div {@attach listenForWheel}>Scroll here</div>
+```
 
 ### Multiple event handlers
 
@@ -862,6 +887,12 @@ In Svelte 4, you were allowed to write HTML code that would be repaired by the b
 Svelte 5 is more strict about the HTML structure and will throw a compiler error in cases where the browser would repair the DOM.
 
 ## Other breaking changes
+
+### Legacy component bindings during teardown
+
+In legacy mode, when a parent uses `bind:` to read a child's `export const`, the binding can be cleared before the parent's `onDestroy` callback runs. In [this example](/playground/e7886cdc76d14523bec2b84ea5ace46f?version=5.60.2), the callback reads `null` in Svelte 5 and the exported value in Svelte 4.
+
+If cleanup needs the value, save it while the child is mounted. For a child that mounts with its parent, capture the value in [`onMount`](/docs/svelte/lifecycle-hooks#onMount) and return the cleanup function from `onMount`.
 
 ### Stricter `@const` assignment validation
 
