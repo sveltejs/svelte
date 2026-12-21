@@ -80,73 +80,16 @@ export let processing_batch = null;
  * @typedef {{ log: Array<[Value, BatchValue]>, length: number }} EarlierWrites
  */
 
-class TeardownContext {
-	/** @type {Map<Value, BatchValue> | null} */
-	#reverted_values = null;
-
-	/** @type {EarlierWrites | null} */
-	#writes;
-
-	#only_reverted;
-
-	/**
-	 * The values of deriveds in this view (see `runtime.js#teardown_view`), until it changes
-	 * @type {Map<Derived, BatchValue> | null}
-	 */
-	derived_cache = null;
-
-	/**
-	 * The context to restore after a nested flush or eager block
-	 * @type {TeardownContext | null}
-	 */
-	parent;
-
-	/**
-	 * @param {TeardownContext | null} parent
-	 * @param {EarlierWrites | null} writes
-	 * @param {boolean} only_reverted
-	 */
-	constructor(parent, writes, only_reverted) {
-		this.parent = parent;
-		this.#writes = writes;
-		this.#only_reverted = only_reverted;
-	}
-
-	/**
-	 * What teardowns see instead of the values sources hold: the values from before the writes that caused the
-	 * teardowns (the `previous` of the batch being processed, see `flush`). For block effects that re-run right
-	 * away because of a user effect's writes, also the writes of the effects that ran before it in the same commit,
-	 * which apply (see `flush_queued_effects`).
-	 * It's built on first use: most eager block runs and commit callbacks run no teardown, and copying the
-	 * parent's values and the earlier writes for each of them makes mounting many such blocks quadratic
-	 * @type {Map<Value, BatchValue>}
-	 */
-	get reverted_values() {
-		return this.#reverted_values ?? this.snapshot();
-	}
-
-	/**
-	 * Builds the view now, for a context that is used after the values it is built from have changed
-	 * (see `pause_effect`)
-	 */
-	snapshot() {
-		if (this.#reverted_values !== null) return this.#reverted_values;
-
-		var values = (this.#reverted_values = new Map(this.parent?.reverted_values));
-		var writes = this.#writes;
-
-		if (writes !== null) {
-			for (var i = 0; i < writes.length; i++) {
-				var [source, write] = writes.log[i];
-				if (!this.#only_reverted || values.has(source)) values.set(source, write);
-			}
-
-			this.#writes = null;
-		}
-
-		return values;
-	}
-}
+/**
+ * @typedef {Object} TeardownContext
+ * @property {Map<Value, BatchValue> | null} reverted_values What teardowns see instead of the values sources hold
+ * (see `get_reverted_values`), or `null` until something reads it
+ * @property {EarlierWrites | null} writes Writes that apply in this view, until `reverted_values` is built
+ * @property {boolean} only_reverted Whether `writes` only apply to sources whose values the parent view reverts
+ * @property {Map<Derived, BatchValue> | null} derived_cache The values of deriveds in this view (see `runtime.js#teardown_view`),
+ * until it changes
+ * @property {TeardownContext | null} parent The context to restore after a nested flush or eager block
+ */
 
 /**
  * Effect teardowns revert the writes that caused them (see `runtime.js#teardown_view`).
@@ -166,7 +109,45 @@ export function set_teardown_context(context) {
  * @param {boolean} [only_reverted] Whether `writes` only apply to sources whose values the view reverts
  */
 export function push_teardown_context(writes = null, only_reverted = false) {
-	return (teardown_context = new TeardownContext(teardown_context, writes, only_reverted));
+	return (teardown_context = {
+		reverted_values: null,
+		writes,
+		only_reverted,
+		derived_cache: null,
+		parent: teardown_context
+	});
+}
+
+/**
+ * What teardowns see instead of the values sources hold: the values from before the writes that caused the
+ * teardowns (the `previous` of the batch being processed, see `flush`). For block effects that re-run right
+ * away because of a user effect's writes, also the writes of the effects that ran before it in the same commit,
+ * which apply (see `flush_queued_effects`).
+ * It's built on first use: most eager block runs and commit callbacks run no teardown, and copying the
+ * parent's values and the earlier writes for each of them makes mounting many such blocks quadratic.
+ * A context that is used after the values it is built from have changed builds it right away (see `pause_effect`)
+ * @param {TeardownContext} context
+ * @returns {Map<Value, BatchValue>}
+ */
+export function get_reverted_values(context) {
+	if (context.reverted_values !== null) return context.reverted_values;
+
+	var parent = context.parent;
+	var values = (context.reverted_values = new Map(
+		parent === null ? undefined : get_reverted_values(parent)
+	));
+	var writes = context.writes;
+
+	if (writes !== null) {
+		for (var i = 0; i < writes.length; i++) {
+			var [source, write] = writes.log[i];
+			if (!context.only_reverted || values.has(source)) values.set(source, write);
+		}
+
+		context.writes = null;
+	}
+
+	return values;
 }
 
 /**
@@ -177,7 +158,7 @@ export function push_teardown_context(writes = null, only_reverted = false) {
  */
 export function teardown_write(source, invalidate) {
 	for (var context = teardown_context; context !== null; context = context.parent) {
-		var values = context.reverted_values;
+		var values = get_reverted_values(context);
 
 		if (invalidate !== undefined) {
 			var previous = values.get(source);
@@ -966,9 +947,11 @@ export class Batch {
 			// values, keep those that are the next batch's values from before its writes. (Writes made in teardowns
 			// aren't among them, see `teardown_write`, so they stay visible)
 			if (teardown_context !== null) {
-				for (const [source, snapshot] of teardown_context.reverted_values) {
+				var reverted_values = get_reverted_values(teardown_context);
+
+				for (const [source, snapshot] of reverted_values) {
 					if (next_batch.previous.get(source)?.wv !== snapshot.wv) {
-						teardown_context.reverted_values.delete(source);
+						reverted_values.delete(source);
 					}
 				}
 			}
@@ -1269,8 +1252,10 @@ export class Batch {
 		if (is_destroying_effect) {
 			teardown_write(source);
 		} else if (previous !== undefined) {
-			teardown_context?.reverted_values.set(source, previous);
-			teardown_context?.derived_cache?.clear();
+			if (teardown_context !== null) {
+				get_reverted_values(teardown_context).set(source, previous);
+				teardown_context.derived_cache?.clear();
+			}
 		}
 
 		/** @type {BatchValue} */
@@ -1332,7 +1317,7 @@ export class Batch {
 	flush() {
 		// flushes can be nested, e.g. if an effect calls `flushSync`
 		var context = push_teardown_context();
-		var reverted_values = context.reverted_values;
+		var reverted_values = get_reverted_values(context);
 
 		for (const [source, value] of this.previous) reverted_values.set(source, value);
 

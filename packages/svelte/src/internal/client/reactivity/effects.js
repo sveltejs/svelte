@@ -48,6 +48,7 @@ import {
 	collected_effects,
 	enqueue_detached_root,
 	set_teardown_context,
+	get_reverted_values,
 	teardown_context
 } from './batch.js';
 import { flatten } from './async.js';
@@ -674,7 +675,7 @@ export function pause_effect(effect, callback, destroy = true) {
 		var context = teardown_context;
 
 		// the outro outlives the flush, whose values the context's view is built from
-		context?.snapshot();
+		if (context !== null) get_reverted_values(context);
 
 		var check = () => {
 			if (!--remaining) {
