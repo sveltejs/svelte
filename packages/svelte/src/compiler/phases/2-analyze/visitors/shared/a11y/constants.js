@@ -8,6 +8,17 @@ export const aria_attributes =
 		' '
 	);
 
+/**
+ * Global ARIA 1.3 attributes that `aria-query` only lists on a handful of roles, mapped to
+ * the older attribute whose role support they share
+ * @type {Map<string, string>}
+ */
+export const aria_1_3_global_attributes = new Map([
+	['aria-description', 'aria-describedby'],
+	['aria-braillelabel', 'aria-label'],
+	['aria-brailleroledescription', 'aria-roledescription']
+]);
+
 /** @type {Record<string, string[]>} */
 export const a11y_required_attributes = {
 	a: ['href'],

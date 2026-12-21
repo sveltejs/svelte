@@ -14,6 +14,7 @@ import {
 	abstract_roles,
 	address_type_tokens,
 	aria_attributes,
+	aria_1_3_global_attributes,
 	aria_roles,
 	autofill_contact_field_name_tokens,
 	autofill_field_name_tokens,
@@ -347,7 +348,10 @@ export function check_element(node, context) {
 		// `@types/aria-query` incorrectly types prohibitedProps as a map rather than an array.
 		const prohibited = /** @type {ARIAProperty[]} */ (definition.prohibitedProps);
 		for (const attr of attributes) {
-			const name = /** @type {ARIAProperty} */ (attr.name.toLowerCase());
+			const lowercase_name = attr.name.toLowerCase();
+			const name = /** @type {ARIAProperty} */ (
+				aria_1_3_global_attributes.get(lowercase_name) ?? lowercase_name
+			);
 			if (aria.has(name) && (!(name in definition.props) || prohibited.includes(name))) {
 				if (role === undefined) {
 					w.a11y_role_supports_aria_props_implicit(attr, {
