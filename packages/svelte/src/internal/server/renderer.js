@@ -4,16 +4,16 @@
 /** @import { MaybePromise } from '#shared' */
 import { async_mode_flag } from '../flags/index.js';
 import { STALE_REACTION } from '../client/constants.js';
-import { pop, push, set_ssr_context, ssr_context } from './context.js';
+import { pop, push, set_ssr_context, ssr_context, with_ssr_context } from './context.js';
 import * as e from './errors.js';
 import * as w from './warnings.js';
-import { BLOCK_CLOSE, BLOCK_OPEN } from './hydration.js';
+import { BLOCK_CLOSE, BLOCK_OPEN, EMPTY_COMMENT } from './hydration.js';
 import { HYDRATION_START_FAILED } from '../../constants.js';
 import { attributes } from './index.js';
 import { get_render_context, with_render_context, init_render_context } from './render-context.js';
 import { sha256 } from './crypto.js';
 import * as devalue from 'devalue';
-import { has_own_property, is_array, noop } from '../shared/utils.js';
+import { has_own_property, is_array, noop, push_array } from '../shared/utils.js';
 import { escape_html } from '../../escaping.js';
 
 /** @typedef {'head' | 'body'} RendererType */
@@ -22,6 +22,87 @@ import { escape_html } from '../../escaping.js';
 /**
  * @typedef {string | Renderer} RendererItem
  */
+
+class RenderResult {
+	/** @type {() => AccumulatedContent} */
+	#render;
+
+	/** @type {() => Promise<AccumulatedContent & { hashes: { script: Sha256Source[] } }>} */
+	#render_async;
+
+	/** @type {AccumulatedContent | undefined} */
+	#sync;
+
+	/** @type {{ script: '' }} */
+	#hashes = { script: '' };
+
+	/** @type {Promise<AccumulatedContent & { hashes: { script: Sha256Source[] } }> | undefined} */
+	#promise;
+
+	/**
+	 * @param {() => AccumulatedContent} render
+	 * @param {() => Promise<AccumulatedContent & { hashes: { script: Sha256Source[] } }>} render_async
+	 */
+	constructor(render, render_async) {
+		this.#render = render;
+		this.#render_async = render_async;
+	}
+
+	#get() {
+		return (this.#sync ??= this.#render());
+	}
+
+	get html() {
+		return this.#get().body;
+	}
+
+	get head() {
+		return this.#get().head;
+	}
+
+	get body() {
+		return this.#get().body;
+	}
+
+	get hashes() {
+		return this.#hashes;
+	}
+
+	/**
+	 * This is not type-safe, but honestly it's the best I can do right now, and it's a straightforward function.
+	 *
+	 * @template TResult1
+	 * @template [TResult2=never]
+	 * @param {(value: SyncRenderOutput) => TResult1} onfulfilled
+	 * @param {(reason: unknown) => TResult2} onrejected
+	 */
+	then(onfulfilled, onrejected) {
+		if (!async_mode_flag) {
+			const result = this.#get();
+			const user_result = onfulfilled({
+				head: result.head,
+				body: result.body,
+				html: result.body,
+				hashes: { script: [] }
+			});
+			return Promise.resolve(user_result);
+		}
+
+		this.#promise ??= this.#render_async().then((result) => {
+			Object.defineProperty(result, 'html', {
+				// eslint-disable-next-line getter-return
+				get: () => {
+					e.html_deprecated();
+				}
+			});
+			return result;
+		});
+		return this.#promise.then(
+			(result) => onfulfilled(/** @type {SyncRenderOutput} */ (result)),
+			onrejected
+		);
+	}
+}
 
 /**
  * Renderers are basically a tree of `string | Renderer`s, where each `Renderer` in the tree represents
@@ -50,6 +131,9 @@ export class Renderer {
 	 * @type {boolean}
 	 */
 	#is_component_body = false;
+
+	/** @type {boolean} */
+	#is_title = false;
 
 	/**
 	 * If set, this renderer is an error boundary. When async collection
@@ -137,16 +221,7 @@ export class Renderer {
 			const context = ssr_context;
 
 			callback = (renderer) => {
-				return Promise.all(blockers).then(() => {
-					const previous_context = ssr_context;
-
-					try {
-						set_ssr_context(context);
-						return fn(renderer);
-					} finally {
-						set_ssr_context(previous_context);
-					}
-				});
+				return Promise.all(blockers).then(() => with_ssr_context(context, () => fn(renderer)));
 			};
 		}
 
@@ -159,25 +234,19 @@ export class Renderer {
 	run(thunks) {
 		const context = ssr_context;
 
-		let promise = Promise.resolve(thunks[0]());
+		let promise = Promise.resolve(with_ssr_context(context, thunks[0]));
 		const promises = [promise];
 
-		if (context !== null && thunks.length > 1) {
-			// the remaining thunks run after an `await`, by which point it is too late to set context
+		if (
+			context !== null &&
+			(thunks.length > 1 || (context.r === this && this.#is_component_body))
+		) {
+			// Later thunks and continuations within the first thunk run after initialization.
 			context.i = true;
 		}
 
 		for (const fn of thunks.slice(1)) {
-			promise = promise.then(() => {
-				const previous_context = ssr_context;
-				set_ssr_context(context);
-
-				try {
-					return fn();
-				} finally {
-					set_ssr_context(previous_context);
-				}
-			});
+			promise = promise.then(() => with_ssr_context(context, fn));
 
 			promises.push(promise);
 		}
@@ -210,22 +279,20 @@ export class Renderer {
 
 		const parent = ssr_context;
 
-		set_ssr_context({
-			...ssr_context,
-			p: parent,
-			c: null,
-			r: child,
-			i: ssr_context?.i ?? false
-		});
-
-		const result = fn(child);
-
-		set_ssr_context(parent);
+		const result = with_ssr_context(
+			{
+				...ssr_context,
+				p: parent,
+				c: null,
+				r: child,
+				i: ssr_context?.i ?? false
+			},
+			() => fn(child)
+		);
 
 		if (result instanceof Promise) {
 			// catch to avoid unhandled promise rejections - we'll end up throwing in `collect_async` if something fails
 			result.catch(noop);
-			result.finally(() => set_ssr_context(null)).catch(noop);
 
 			if (child.global.mode === 'sync') {
 				e.await_invalid();
@@ -262,18 +329,17 @@ export class Renderer {
 			};
 		}
 
-		set_ssr_context({
-			...ssr_context,
-			p: parent_context,
-			c: null,
-			r: child,
-			i: ssr_context?.i ?? false
-		});
-
 		try {
-			const result = children_fn(child);
-
-			set_ssr_context(parent_context);
+			const result = with_ssr_context(
+				{
+					...ssr_context,
+					p: parent_context,
+					c: null,
+					r: child,
+					i: ssr_context?.i ?? false
+				},
+				() => children_fn(child)
+			);
 
 			if (result instanceof Promise) {
 				if (child.global.mode === 'sync') {
@@ -284,13 +350,11 @@ export class Renderer {
 			}
 		} catch (error) {
 			// synchronous errors are handled here, async errors will be handled in #collect_content_async
-			set_ssr_context(parent_context);
-
 			const failed_snippet = props.failed;
 
 			if (!failed_snippet) throw error;
 
-			const result = this.global.transformError(error);
+			const result = with_ssr_context(parent_context, () => this.global.transformError(error));
 
 			child.#out.length = 0;
 			child.#boundary = null;
@@ -302,17 +366,20 @@ export class Renderer {
 
 				child.promise = child.global.track(
 					/** @type {Promise<unknown>} */ (result).then((transformed) => {
-						set_ssr_context(parent_context);
-						child.#out.push(Renderer.#serialize_failed_boundary(transformed));
-						failed_snippet(child, transformed, noop);
-						child.#out.push(BLOCK_CLOSE);
+						with_ssr_context(parent_context, () => {
+							child.#out.push(Renderer.#serialize_failed_boundary(transformed));
+							failed_snippet(child, transformed, noop);
+							child.#out.push(BLOCK_CLOSE);
+						});
 					})
 				);
 				child.promise.catch(noop);
 			} else {
-				child.#out.push(Renderer.#serialize_failed_boundary(result));
-				failed_snippet(child, result, noop);
-				child.#out.push(BLOCK_CLOSE);
+				with_ssr_context(parent_context, () => {
+					child.#out.push(Renderer.#serialize_failed_boundary(result));
+					failed_snippet(child, result, noop);
+					child.#out.push(BLOCK_CLOSE);
+				});
 			}
 		}
 	}
@@ -354,7 +421,7 @@ export class Renderer {
 			renderer.local.multiple = !!select_attrs.multiple;
 			fn(renderer);
 		});
-		this.push(`${is_rich ? '<!>' : ''}</select>`);
+		this.push(`${is_rich ? EMPTY_COMMENT : ''}</select>`);
 	}
 
 	/**
@@ -391,7 +458,7 @@ export class Renderer {
 				renderer.#out.push(' selected=""');
 			}
 
-			renderer.#out.push(`>${body}${is_rich ? '<!>' : ''}</option>`);
+			renderer.#out.push(`>${body}${is_rich ? EMPTY_COMMENT : ''}</option>`);
 
 			// super edge case, but may as well handle it
 			if (head) {
@@ -422,26 +489,12 @@ export class Renderer {
 	 * @param {(renderer: Renderer) => void} fn
 	 */
 	title(fn) {
-		const path = this.get_path();
+		const title = new Renderer(this.global, this);
+		title.type = 'head';
+		title.#is_title = true;
 
-		/** @param {string} head */
-		const close = (head) => {
-			this.global.set_title(head, path);
-		};
-
-		this.child((renderer) => {
-			const r = new Renderer(renderer.global, renderer);
-			fn(r);
-
-			if (renderer.global.mode === 'async') {
-				return r.#collect_content_async().then((content) => {
-					close(content.head);
-				});
-			} else {
-				const content = r.#collect_content();
-				close(content.head);
-			}
-		});
+		this.#out.push(title);
+		title.child(fn);
 	}
 
 	/**
@@ -463,18 +516,12 @@ export class Renderer {
 	}
 
 	/**
-	 * @returns {number[]}
-	 */
-	get_path() {
-		return this.#parent ? [...this.#parent.get_path(), this.#parent.#out.indexOf(this)] : [];
-	}
-
-	/**
 	 * @deprecated this is needed for legacy component bindings
 	 */
 	copy() {
 		const copy = new Renderer(this.global, this.#parent);
 		copy.type = this.type;
+		copy.#is_title = this.#is_title;
 		copy.#out = this.#out.map((item) => (item instanceof Renderer ? item.copy() : item));
 		copy.promise = this.promise;
 		return copy;
@@ -504,6 +551,7 @@ export class Renderer {
 		});
 		this.promise = other.promise;
 		this.type = other.type;
+		this.#is_title = other.#is_title;
 	}
 
 	get length() {
@@ -534,139 +582,55 @@ export class Renderer {
 	 * @returns {RenderOutput}
 	 */
 	static render(component, options = {}) {
-		/** @type {AccumulatedContent | undefined} */
-		let sync;
-		/** @type {Promise<AccumulatedContent & { hashes: { script: Sha256Source[] } }> | undefined} */
-		let async;
-
-		const result = /** @type {RenderOutput} */ ({});
-		// making these properties non-enumerable so that console.logging
-		// doesn't trigger a sync render
-		Object.defineProperties(result, {
-			html: {
-				get: () => {
-					return (sync ??= Renderer.#render(component, options)).body;
-				}
-			},
-			head: {
-				get: () => {
-					return (sync ??= Renderer.#render(component, options)).head;
-				}
-			},
-			body: {
-				get: () => {
-					return (sync ??= Renderer.#render(component, options)).body;
-				}
-			},
-			hashes: {
-				value: {
-					script: ''
-				}
-			},
-			then: {
-				value:
-					/**
-					 * this is not type-safe, but honestly it's the best I can do right now, and it's a straightforward function.
-					 *
-					 * @template TResult1
-					 * @template [TResult2=never]
-					 * @param { (value: SyncRenderOutput) => TResult1 } onfulfilled
-					 * @param { (reason: unknown) => TResult2 } onrejected
-					 */
-					(onfulfilled, onrejected) => {
-						if (!async_mode_flag) {
-							const result = (sync ??= Renderer.#render(component, options));
-							const user_result = onfulfilled({
-								head: result.head,
-								body: result.body,
-								html: result.body,
-								hashes: { script: [] }
-							});
-							return Promise.resolve(user_result);
-						}
-						async ??= init_render_context().then(() =>
+		return /** @type {RenderOutput} */ (
+			/** @type {unknown} */ (
+				new RenderResult(
+					() => Renderer.#render(component, options),
+					() =>
+						init_render_context().then(() =>
 							with_render_context(() => Renderer.#render_async(component, options))
-						);
-						return async.then((result) => {
-							Object.defineProperty(result, 'html', {
-								// eslint-disable-next-line getter-return
-								get: () => {
-									e.html_deprecated();
-								}
-							});
-							return onfulfilled(/** @type {SyncRenderOutput} */ (result));
-						}, onrejected);
-					}
-			}
-		});
-
-		return result;
+						)
+				)
+			)
+		);
 	}
 
 	/**
-	 * Collect all of the `onDestroy` callbacks registered during rendering. In an async context, this is only safe to call
-	 * after awaiting `collect_async`.
-	 *
-	 * Child renderers are "porous" and don't affect execution order, but component body renderers
-	 * create ordering boundaries. Within a renderer, callbacks run in order until hitting a component boundary.
-	 * @returns {Iterable<() => void>}
-	 */
-	*#collect_on_destroy() {
-		for (const component of this.#traverse_components()) {
-			yield* component.#collect_ondestroy();
-		}
-	}
-
-	/**
-	 * Performs a depth-first search of renderers, yielding the deepest components first, then additional components as we backtrack up the tree.
-	 * @returns {Iterable<Renderer>}
-	 */
-	*#traverse_components() {
-		for (const child of this.#out) {
-			if (typeof child !== 'string') {
-				yield* child.#traverse_components();
-			}
-		}
-		if (this.#is_component_body) {
-			yield this;
-		}
-	}
-
-	/**
-	 * @returns {Iterable<() => void>}
-	 */
-	*#collect_ondestroy() {
-		if (this.#on_destroy) {
-			for (const fn of this.#on_destroy) {
-				yield fn;
-			}
-		}
-		for (const child of this.#out) {
-			if (child instanceof Renderer && !child.#is_component_body) {
-				yield* child.#collect_ondestroy();
-			}
-		}
-	}
-
-	/**
-	 * Runs every `onDestroy` callback in this renderer tree. On a failed render,
-	 * cleanup errors are suppressed so they do not mask the render error.
-	 * @param {boolean} suppress_errors
+	 * runs onDestroy callbacks deepest component first, each with its child renderers in document order
+	 * only call once the content has been collected
+	 * @param {boolean} suppress_errors so callback errors on a failed render do not mask the render error
 	 */
 	#run_on_destroy(suppress_errors) {
 		let first_error;
 		let has_error = false;
 
-		for (const cleanup of this.#collect_on_destroy()) {
-			try {
-				cleanup();
-			} catch (error) {
-				if (!suppress_errors && !has_error) {
-					first_error = error;
-					has_error = true;
+		/**
+		 * @param {Renderer} renderer
+		 * @param {Array<() => void>} callbacks callbacks of the enclosing component
+		 */
+		const visit = (renderer, callbacks) => {
+			if (renderer.#is_component_body) callbacks = [];
+			if (renderer.#on_destroy) push_array(callbacks, renderer.#on_destroy);
+
+			for (const child of renderer.#out) {
+				if (child instanceof Renderer) visit(child, callbacks);
+			}
+
+			if (!renderer.#is_component_body) return;
+
+			for (const cleanup of callbacks) {
+				try {
+					cleanup();
+				} catch (error) {
+					if (!suppress_errors && !has_error) {
+						first_error = error;
+						has_error = true;
+					}
 				}
 			}
-		}
+		};
+
+		visit(this, []);
 
 		if (has_error) throw first_error;
 	}
@@ -777,7 +741,9 @@ export class Renderer {
 		for (const item of this.#out) {
 			if (typeof item === 'string') {
 				content[this.type] += item;
-			} else if (item instanceof Renderer) {
+			} else if (item.#is_title) {
+				this.global.title = item.#collect_content().head;
+			} else {
 				item.#collect_content(content);
 			}
 		}
@@ -797,12 +763,15 @@ export class Renderer {
 		for (const item of this.#out) {
 			if (typeof item === 'string') {
 				content[this.type] += item;
-			} else if (item instanceof Renderer) {
+			} else if (item.#is_title) {
+				this.global.title = (await item.#collect_content_async()).head;
+			} else {
 				if (item.#boundary) {
 					// This renderer is an error boundary - collect into a separate
 					// accumulator so we can discard partial content on error
 					/** @type {AccumulatedContent} */
 					const boundary_content = { head: '', body: '' };
+					const title = this.global.title;
 
 					try {
 						await item.#collect_content_async(boundary_content);
@@ -810,22 +779,22 @@ export class Renderer {
 						content.head += boundary_content.head;
 						content.body += boundary_content.body;
 					} catch (error) {
+						// a failed boundary does not render its title
+						this.global.title = title;
+
 						const { context, failed, transformError } = item.#boundary;
 
-						set_ssr_context(context);
-
-						let promise = transformError(error);
-						set_ssr_context(null);
-
+						let promise = with_ssr_context(context, () => transformError(error));
 						let transformed = await promise;
-						set_ssr_context(context);
 
 						// Render the failed snippet instead of the partial children content
 						const failed_renderer = new Renderer(item.global, item);
 						failed_renderer.type = item.type;
-						failed_renderer.#out.push(Renderer.#serialize_failed_boundary(transformed));
-						failed(failed_renderer, transformed, noop);
-						failed_renderer.#out.push(BLOCK_CLOSE);
+						with_ssr_context(context, () => {
+							failed_renderer.#out.push(Renderer.#serialize_failed_boundary(transformed));
+							failed(failed_renderer, transformed, noop);
+							failed_renderer.#out.push(BLOCK_CLOSE);
+						});
 						await failed_renderer.#collect_content_async(content);
 					}
 				} else {
@@ -843,7 +812,10 @@ export class Renderer {
 		for (const [_, key] of ctx.unresolved_promises) {
 			// this is a problem -- it means we've finished the render but we're still waiting on a promise to resolve so we can
 			// serialize it, so we're blocking the response on useless content.
-			w.unresolved_hydratable(key, ctx.lookup.get(key)?.stack ?? '<missing stack trace>');
+			w.unresolved_hydratable({
+				key,
+				stack: ctx.lookup.get(key)?.stack ?? '<missing stack trace>'
+			});
 		}
 
 		for (const comparison of ctx.comparisons) {
@@ -884,7 +856,7 @@ export class Renderer {
 	 * @returns {AccumulatedContent & { hashes: { script: Sha256Source[] } }}
 	 */
 	static #close_render(content, renderer) {
-		let head = content.head + renderer.global.get_title();
+		let head = content.head + renderer.global.title;
 		let body = content.body;
 
 		for (const { hash, code } of renderer.global.css) {
@@ -967,6 +939,9 @@ export class SSRState {
 	/** @readonly @type {Set<{ hash: string; code: string }>} */
 	css = new Set();
 
+	/** set while collecting so the last title in document order wins */
+	title = '';
+
 	/** @type {Set<Promise<unknown>>} */
 	#pending = new Set();
 
@@ -981,9 +956,6 @@ export class SSRState {
 	 * @type {(error: unknown) => unknown}
 	 */
 	transformError;
-
-	/** @type {{ path: number[], value: string }} */
-	#title = { path: [], value: '' };
 
 	/**
 	 * @param {'sync' | 'async'} mode
@@ -1035,35 +1007,5 @@ export class SSRState {
 		const controller = (this.#controller ??= new AbortController());
 		if (this.#aborted) controller.abort(STALE_REACTION);
 		return controller.signal;
-	}
-
-	get_title() {
-		return this.#title.value;
-	}
-
-	/**
-	 * Performs a depth-first (lexicographic) comparison using the path. Rejects sets
-	 * from earlier than or equal to the current value.
-	 * @param {string} value
-	 * @param {number[]} path
-	 */
-	set_title(value, path) {
-		const current = this.#title.path;
-
-		let i = 0;
-		let l = Math.min(path.length, current.length);
-
-		// skip identical prefixes - [1, 2, 3, ...] === [1, 2, 3, ...]
-		while (i < l && path[i] === current[i]) i += 1;
-
-		if (path[i] === undefined) return;
-
-		// replace title if
-		// - incoming path is longer - [7, 8, 9] > [7, 8]
-		// - incoming path is later  - [7, 8, 9] > [7, 8, 8]
-		if (current[i] === undefined || path[i] > current[i]) {
-			this.#title.path = path;
-			this.#title.value = value;
-		}
 	}
 }
