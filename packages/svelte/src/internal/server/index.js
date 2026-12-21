@@ -166,12 +166,11 @@ export function attributes(attrs, css_hash, classes, styles, flags = 0) {
 
 		if (is_input) {
 			if (name === 'defaultvalue' || name === 'defaultchecked') {
-				// value/checked takes precedence over defaultValue/defaultChecked
+				// value/checked takes precedence over defaultValue/defaultChecked, unless null or undefined
 				name = name === 'defaultvalue' ? 'value' : 'checked';
-				if (name in attrs) continue;
 				// We're checking prior entries as well because "name in attrs" is not enough as the attributes may have different casing
 				for (let j = 0; j < names.length; j++) {
-					if (names[j].toLowerCase() === name) continue outer;
+					if (names[j].toLowerCase() === name && attrs[names[j]] != null) continue outer;
 				}
 			}
 		}
