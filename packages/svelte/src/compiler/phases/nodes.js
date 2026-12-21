@@ -141,6 +141,11 @@ export class ExpressionMetadata {
 		return this.#blockers;
 	}
 
+	/** @param {Expression} blocker */
+	add_blocker(blocker) {
+		this.#get_blockers().add(blocker);
+	}
+
 	blockers() {
 		return b.array([...this.#get_blockers()]);
 	}

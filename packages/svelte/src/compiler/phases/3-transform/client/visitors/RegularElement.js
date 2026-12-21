@@ -355,7 +355,6 @@ export function RegularElement(node, context) {
 		after_update: [],
 		snippets: [],
 		consts: has_declarations ? [] : state.consts,
-		async_consts: has_declarations ? undefined : state.async_consts,
 		// Separate template effects must not evaluate the parent's expressions again.
 		memoizer: needs_block ? new Memoizer() : state.memoizer
 	};
@@ -475,15 +474,6 @@ export function RegularElement(node, context) {
 	}
 
 	if (needs_block) {
-		if (child_state.async_consts && child_state.async_consts.thunks.length > 0) {
-			child_state.consts.push(
-				b.var(
-					child_state.async_consts.id,
-					b.call('$.run', b.array(child_state.async_consts.thunks))
-				)
-			);
-		}
-
 		// Wrap children in `{...}` to avoid declaration conflicts
 		context.state.init.push(
 			b.block([
