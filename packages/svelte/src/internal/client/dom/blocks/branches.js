@@ -266,6 +266,8 @@ export class BranchManager {
 				}
 			}
 
+			if (async_mode_flag && active_effect !== null) batch.select_block(active_effect);
+
 			this.#oncommit ??= this.#commit.bind(this, active_effect);
 			batch.oncommit(this.#oncommit);
 			batch.ondiscard(this.#discard);
