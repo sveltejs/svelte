@@ -32,39 +32,39 @@ export const a11y_recommended_interactive_handlers = [
 	'keyup'
 ];
 
-export const a11y_interactive_handlers = [
-	...a11y_recommended_interactive_handlers,
-	// Click events
-	'contextmenu',
-	'dblclick',
-	'drag',
-	'dragend',
-	'dragenter',
-	'dragexit',
-	'dragleave',
-	'dragover',
-	'dragstart',
-	'drop',
-	'mouseenter',
-	'mouseleave',
-	'mousemove',
-	'mouseout',
-	'mouseover',
-	// Pointer events
-	'pointerdown',
-	'pointerup',
-	'pointermove',
-	'pointerenter',
-	'pointerleave',
-	'pointerover',
-	'pointerout',
-	'pointercancel',
-	// Touch events
-	'touchstart',
-	'touchend',
-	'touchmove',
-	'touchcancel'
-];
+export const a11y_interactive_handlers =
+	/* @__PURE__ */ a11y_recommended_interactive_handlers.concat([
+		// Click events
+		'contextmenu',
+		'dblclick',
+		'drag',
+		'dragend',
+		'dragenter',
+		'dragexit',
+		'dragleave',
+		'dragover',
+		'dragstart',
+		'drop',
+		'mouseenter',
+		'mouseleave',
+		'mousemove',
+		'mouseout',
+		'mouseover',
+		// Pointer events
+		'pointerdown',
+		'pointerup',
+		'pointermove',
+		'pointerenter',
+		'pointerleave',
+		'pointerover',
+		'pointerout',
+		'pointercancel',
+		// Touch events
+		'touchstart',
+		'touchend',
+		'touchmove',
+		'touchcancel'
+	]);
 
 export const a11y_nested_implicit_semantics = new Map([
 	['header', 'banner'],

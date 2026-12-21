@@ -216,7 +216,6 @@ export function check_element(node, context) {
 						!has_spread &&
 						!has_disabled_attribute(attribute_map) &&
 						!is_hidden_from_screen_reader(node.name, attribute_map) &&
-						!presentation_roles.has(current_role) &&
 						role?.kind === 'interactive' &&
 						is_static &&
 						!attribute_map.get('tabindex')
@@ -230,11 +229,7 @@ export function check_element(node, context) {
 					}
 
 					// no-interactive-element-to-noninteractive-role
-					if (
-						!has_spread &&
-						is_interactive &&
-						(role?.kind === 'non-interactive' || presentation_roles.has(current_role))
-					) {
+					if (!has_spread && is_interactive && role?.kind === 'non-interactive') {
 						w.a11y_no_interactive_element_to_noninteractive_role(node, {
 							element: node.name,
 							role: current_role
@@ -369,7 +364,6 @@ export function check_element(node, context) {
 		!has_spread &&
 		(!role || role_static_value !== null) &&
 		!is_hidden_from_screen_reader(node.name, attribute_map) &&
-		!presentation_roles.has(role_static_value) &&
 		is_static &&
 		role_kind === undefined
 	) {
