@@ -1,6 +1,6 @@
 /** @import { AST } from '#compiler' */
 /** @import { Context } from '../../../types.js' */
-/** @import { ARIARoleDefinitionKey, ARIARoleRelationConcept, ARIAProperty, ARIAPropertyDefinition, ARIARoleDefinition } from 'aria-query' */
+/** @import { ARIARoleDefinitionKey, ARIARoleRelationConcept, ARIAProperty, ARIAPropertyDefinition } from 'aria-query' */
 import {
 	a11y_distracting_elements,
 	a11y_implicit_semantics,
@@ -43,11 +43,16 @@ import {
 	regex_whitespaces,
 	regex_whitespaces_strict
 } from '../../../../patterns.js';
-import { is_event_attribute, is_text_attribute } from '../../../../../utils/ast.js';
+import {
+	get_attribute_expression,
+	is_event_attribute,
+	is_expression_attribute,
+	is_text_attribute
+} from '../../../../../utils/ast.js';
 import { list } from '../../../../../utils/string.js';
 import { walk } from 'zimmerframe';
 import fuzzymatch from '../../../../../utils/fuzzymatch.js';
-import { is_content_editable_binding } from '../../../../../../utils.js';
+import { cannot_be_set_statically, is_content_editable_binding } from '../../../../../../utils.js';
 import * as w from '../../../../../warnings.js';
 
 /**
@@ -106,6 +111,9 @@ export function check_element(node, context) {
 	const is_non_interactive = interactivity === ElementInteractivity.NonInteractive;
 	const is_static = interactivity === ElementInteractivity.Static;
 
+	/** @type {AST.Attribute | undefined} */
+	let role;
+
 	for (const attribute of node.attributes) {
 		if (attribute.type !== 'Attribute') continue;
 
@@ -153,6 +161,7 @@ export function check_element(node, context) {
 		switch (name) {
 			// aria-role
 			case 'role': {
+				role = attribute;
 				if (invisible_elements.includes(node.name)) {
 					// aria-unsupported-elements
 					w.a11y_misplaced_role(attribute, { name: node.name });
@@ -295,7 +304,6 @@ export function check_element(node, context) {
 		}
 	}
 
-	const role = attribute_map.get('role');
 	const role_static_value = /** @type {ARIARoleDefinitionKey} */ (
 		get_effective_role(get_static_text_value(role))
 	);
@@ -319,8 +327,9 @@ export function check_element(node, context) {
 		}
 	}
 
+	// Don't infer an implicit role when a spread could supply one.
 	const role_value = /** @type {ARIARoleDefinitionKey} */ (
-		role ? role_static_value : get_implicit_role(node.name, attribute_map)
+		role || has_spread ? role_static_value : get_implicit_role(node.name, attribute_map)
 	);
 
 	// no-noninteractive-tabindex
@@ -333,13 +342,14 @@ export function check_element(node, context) {
 	}
 
 	// role-supports-aria-props
-	if (typeof role_value === 'string' && roles_map.has(role_value)) {
-		const { props } = /** @type {ARIARoleDefinition} */ (roles_map.get(role_value));
-		const invalid_aria_props = aria.keys().filter((attribute) => !(attribute in props));
-		const is_implicit = role_value && role === undefined;
+	const definition = typeof role_value === 'string' && roles_map.get(role_value);
+	if (definition) {
+		// `@types/aria-query` incorrectly types prohibitedProps as a map rather than an array.
+		const prohibited = /** @type {ARIAProperty[]} */ (definition.prohibitedProps);
 		for (const attr of attributes) {
-			if (invalid_aria_props.includes(/** @type {ARIAProperty} */ (attr.name))) {
-				if (is_implicit) {
+			const name = /** @type {ARIAProperty} */ (attr.name.toLowerCase());
+			if (aria.has(name) && (!(name in definition.props) || prohibited.includes(name))) {
+				if (role === undefined) {
 					w.a11y_role_supports_aria_props_implicit(attr, {
 						attribute: attr.name,
 						role: role_value,
@@ -514,7 +524,20 @@ export function check_element(node, context) {
 			}
 			break;
 		}
+		case 'audio':
 		case 'video': {
+			if (
+				!has_spread &&
+				has_media_attribute(node, 'autoplay', context) &&
+				!has_media_attribute(node, 'muted', context)
+			) {
+				w.a11y_autoplay(node, { name: node.name });
+			}
+
+			if (node.name !== 'video') {
+				break;
+			}
+
 			const aria_hidden_attribute = attribute_map.get('aria-hidden');
 			const aria_hidden_exist = aria_hidden_attribute && get_static_value(aria_hidden_attribute);
 
@@ -528,17 +551,18 @@ export function check_element(node, context) {
 				return;
 			}
 
-			let has_caption = false;
-			const track = /** @type {AST.RegularElement | undefined} */ (
-				node.fragment.nodes.find((i) => i.type === 'RegularElement' && i.name === 'track')
+			const has_caption = node.fragment.nodes.some(
+				(child) =>
+					child.type === 'RegularElement' &&
+					child.name === 'track' &&
+					child.attributes.some(
+						(a) =>
+							a.type === 'SpreadAttribute' ||
+							(a.type === 'Attribute' &&
+								a.name === 'kind' &&
+								String(get_static_value(a)).toLowerCase() === 'captions')
+					)
 			);
-			if (track) {
-				has_caption = track.attributes.some(
-					(a) =>
-						a.type === 'SpreadAttribute' ||
-						(a.type === 'Attribute' && a.name === 'kind' && get_static_value(a) === 'captions')
-				);
-			}
 			if (!has_caption) {
 				w.a11y_media_has_caption(node);
 			}
@@ -838,6 +862,36 @@ function get_static_value(attribute) {
 	if (attribute.value === true) return true;
 	if (is_text_attribute(attribute)) return attribute.value[0].data;
 	return null;
+}
+
+/**
+ * Treat dynamic values as potentially enabled unless we know otherwise.
+ * @param {AST.RegularElement | AST.SvelteElement} node
+ * @param {'autoplay' | 'muted'} name
+ * @param {Context} context
+ */
+function has_media_attribute(node, name, context) {
+	const server = context.state.options.generate === 'server';
+
+	return node.attributes.some((attribute) => {
+		// bind:muted only sets the property on the client.
+		if (attribute.type === 'BindDirective') return !server && attribute.name === name;
+		if (attribute.type !== 'Attribute' || attribute.name.toLowerCase() !== name) return false;
+
+		// An empty string enables a boolean attribute in HTML, but not a DOM property.
+		if (is_expression_attribute(attribute)) {
+			const { is_known, value } = context.state.scope.evaluate(get_attribute_expression(attribute));
+			if (!is_known) return true;
+			return value === '' ? server : !!value;
+		}
+
+		// Even a static muted="" is assigned as a property on the client.
+		if (!server && cannot_be_set_statically(attribute.name)) {
+			return get_static_value(attribute) !== '';
+		}
+
+		return true;
+	});
 }
 
 /**

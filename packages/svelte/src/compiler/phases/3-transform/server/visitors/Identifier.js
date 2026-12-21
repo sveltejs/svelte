@@ -19,6 +19,7 @@ export function Identifier(node, context) {
 			return b.call(node);
 		}
 
-		return build_getter(node, context.state);
+		const getter = build_getter(node, context.state);
+		if (getter !== node) return getter;
 	}
 }

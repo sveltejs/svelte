@@ -1,6 +1,8 @@
 /** @import { UpdateExpression } from 'estree' */
 /** @import { Context } from '../types.js' */
+import { is_derived_rune } from '../../../../../utils.js';
 import * as b from '#compiler/builders';
+import { visit_private_field } from '../../shared/assignments.js';
 
 /**
  * @param {UpdateExpression} node
@@ -8,6 +10,17 @@ import * as b from '#compiler/builders';
  */
 export function UpdateExpression(node, context) {
 	const argument = node.argument;
+
+	if (argument.type === 'MemberExpression' && argument.property.type === 'PrivateIdentifier') {
+		const field = context.state.state_fields?.private.get(argument.property.name);
+		if (is_derived_rune(field?.type)) {
+			return b.call(
+				node.prefix ? '$.update_derived_pre' : '$.update_derived',
+				visit_private_field(argument, context),
+				node.operator === '--' && b.literal(-1)
+			);
+		}
+	}
 
 	if (argument.type === 'Identifier') {
 		const binding = context.state.scope.get(argument.name);

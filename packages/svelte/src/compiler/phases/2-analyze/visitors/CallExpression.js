@@ -1,6 +1,7 @@
 /** @import { ArrowFunctionExpression, CallExpression, Expression, FunctionDeclaration, FunctionExpression, Identifier, VariableDeclarator } from 'estree' */
 /** @import { AST } from '#compiler' */
 /** @import { Context } from '../types' */
+import { is_derived_rune } from '../../../../utils.js';
 import { get_rune } from '../../scope.js';
 import * as e from '../../../errors.js';
 import { get_parent } from '../../../utils/ast.js';
@@ -114,18 +115,21 @@ export function CallExpression(node, context) {
 
 		case '$state':
 		case '$state.raw':
+		case '$state.deep':
+		case '$derived.deep':
 		case '$derived':
 		case '$derived.by': {
 			const valid =
+				rune === '$state.deep' ||
 				is_variable_declaration(parent, context) ||
-				is_class_property_definition(parent) ||
+				(parent.type === 'PropertyDefinition' && !parent.static && parent.value === node) ||
 				is_class_property_assignment_at_constructor_root(parent, context);
 
 			if (!valid) {
 				e.state_invalid_placement(node, { rune });
 			}
 
-			if ((rune === '$derived' || rune === '$derived.by') && node.arguments.length !== 1) {
+			if (is_derived_rune(rune) && node.arguments.length !== 1) {
 				e.rune_invalid_arguments_length(node, { rune, args: 'exactly one argument' });
 			} else if (node.arguments.length > 1) {
 				e.rune_invalid_arguments_length(node, { rune, args: 'zero or one arguments' });
@@ -261,7 +265,7 @@ export function CallExpression(node, context) {
 	}
 
 	// `$inspect(foo)` or `$derived(foo) should not trigger the `static-state-reference` warning
-	if (rune === '$derived') {
+	if (rune === '$derived' || rune === '$derived.deep') {
 		const expression = new ExpressionMetadata();
 
 		context.next({
@@ -328,13 +332,6 @@ function get_function_label(nodes) {
  */
 function is_variable_declaration(parent, context) {
 	return parent.type === 'VariableDeclarator' && get_parent(context.path, -3).type !== 'ConstTag';
-}
-
-/**
- * @param {AST.SvelteNode} parent
- */
-function is_class_property_definition(parent) {
-	return parent.type === 'PropertyDefinition' && !parent.static && !parent.computed;
 }
 
 /**
