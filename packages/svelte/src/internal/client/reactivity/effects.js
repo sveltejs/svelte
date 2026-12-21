@@ -673,8 +673,8 @@ export function pause_effect(effect, callback, destroy = true) {
 	if (remaining > 0) {
 		var context = teardown_context;
 
-		// (the context builds its view on first use, from values that change once the outro has started)
-		if (context !== null) void context.reverted_values;
+		// the outro outlives the flush, whose values the context's view is built from
+		context?.snapshot();
 
 		var check = () => {
 			if (!--remaining) {

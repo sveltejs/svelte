@@ -122,21 +122,29 @@ class TeardownContext {
 	 * @type {Map<Value, BatchValue>}
 	 */
 	get reverted_values() {
-		if (this.#reverted_values === null) {
-			var values = (this.#reverted_values = new Map(this.parent?.reverted_values));
-			var writes = this.#writes;
+		return this.#reverted_values ?? this.snapshot();
+	}
 
-			if (writes !== null) {
-				for (var i = 0; i < writes.length; i++) {
-					var [source, write] = writes.log[i];
-					if (!this.#only_reverted || values.has(source)) values.set(source, write);
-				}
+	/**
+	 * Builds the view now, for a context that is used after the values it is built from have changed
+	 * (see `pause_effect`)
+	 */
+	snapshot() {
+		if (this.#reverted_values !== null) return this.#reverted_values;
 
-				this.#writes = null;
+		var values = (this.#reverted_values = new Map(this.parent?.reverted_values));
+		var writes = this.#writes;
+
+		if (writes !== null) {
+			for (var i = 0; i < writes.length; i++) {
+				var [source, write] = writes.log[i];
+				if (!this.#only_reverted || values.has(source)) values.set(source, write);
 			}
+
+			this.#writes = null;
 		}
 
-		return this.#reverted_values;
+		return values;
 	}
 }
 
@@ -1324,8 +1332,9 @@ export class Batch {
 	flush() {
 		// flushes can be nested, e.g. if an effect calls `flushSync`
 		var context = push_teardown_context();
+		var reverted_values = context.reverted_values;
 
-		for (const [source, value] of this.previous) context.reverted_values.set(source, value);
+		for (const [source, value] of this.previous) reverted_values.set(source, value);
 
 		try {
 			this.#process();
