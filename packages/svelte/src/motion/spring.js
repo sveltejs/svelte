@@ -9,7 +9,7 @@ import { set, state } from '../internal/client/reactivity/sources.js';
 import { render_effect } from '../internal/client/reactivity/effects.js';
 import { tag } from '../internal/client/dev/tracing.js';
 import { get } from '../internal/client/runtime.js';
-import { deferred, noop } from '../internal/shared/utils.js';
+import { deferred, has_own_property, noop } from '../internal/shared/utils.js';
 import { DEV } from 'esm-env';
 
 /**
@@ -21,7 +21,8 @@ import { DEV } from 'esm-env';
  * @returns {T}
  */
 function tick_spring(ctx, last_value, current_value, target_value) {
-	if (current_value == null || last_value == null) return target_value;
+	if (current_value == null) return target_value;
+	last_value ??= current_value;
 
 	if (typeof current_value === 'number' || is_date(current_value)) {
 		// @ts-ignore
@@ -47,9 +48,18 @@ function tick_spring(ctx, last_value, current_value, target_value) {
 		);
 	} else if (typeof current_value === 'object') {
 		const next_value = {};
-		for (const k in target_value) {
+		for (const k of Object.keys(/** @type {object} */ (target_value))) {
 			// @ts-ignore
-			next_value[k] = tick_spring(ctx, last_value[k], current_value[k], target_value[k]);
+			const last = has_own_property.call(last_value, k) ? last_value[k] : undefined;
+			// @ts-ignore
+			const current = has_own_property.call(current_value, k) ? current_value[k] : undefined;
+			Object.defineProperty(next_value, k, {
+				// @ts-ignore
+				value: tick_spring(ctx, last, current, target_value[k]),
+				enumerable: true,
+				writable: true,
+				configurable: true
+			});
 		}
 		// @ts-ignore
 		return next_value;

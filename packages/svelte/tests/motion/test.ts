@@ -24,6 +24,28 @@ describe('motion', () => {
 			assert.deepEqual(get(values), [2, 3]);
 		});
 
+		it('animates a new array entry after it has settled', async () => {
+			raf.reset();
+			const values = spring<number[]>([]);
+
+			const inserted = values.set([1]);
+			raf.tick(16);
+			await inserted;
+
+			const done = values.set([100]);
+			raf.tick(32);
+			assert.isAbove(get(values)[0], 1);
+			assert.isBelow(get(values)[0], 100);
+
+			for (let time = 48; time <= 10000; time += 16) {
+				raf.tick(time);
+				await Promise.resolve();
+			}
+
+			await done;
+			assert.deepEqual(get(values), [100]);
+		});
+
 		it('handles initially undefined values', () => {
 			const size = spring();
 
@@ -82,6 +104,57 @@ describe('motion', () => {
 			await done;
 			assert.deepEqual(spring.current, to);
 		});
+
+		it('animates a new array entry after it has settled', async () => {
+			raf.reset();
+			const spring = new Spring<number[]>([]);
+
+			const inserted = spring.set([1]);
+			raf.tick(16);
+			await inserted;
+
+			const done = spring.set([100]);
+			raf.tick(32);
+			assert.isAbove(spring.current[0], 1);
+			assert.isBelow(spring.current[0], 100);
+
+			for (let time = 48; time <= 10000; time += 16) {
+				raf.tick(time);
+				await Promise.resolve();
+			}
+
+			await done;
+			assert.deepEqual(spring.current, [100]);
+		});
+
+		it.each(['constructor', 'toString', '__proto__'])(
+			'handles a new own %s property',
+			async (key) => {
+				raf.reset();
+				const spring = new Spring<Record<string, number>>({});
+				const unrelated = new Spring(0);
+				const target = { [key]: 1 };
+
+				const done = spring.set(target);
+				const unrelated_done = unrelated.set(100);
+				raf.tick(16);
+
+				assert.isTrue(Object.hasOwn(spring.current, key));
+				assert.equal(spring.current[key], 1);
+				assert.isAbove(unrelated.current, 0);
+				assert.isBelow(unrelated.current, 100);
+
+				for (let time = 32; time <= 10000; time += 16) {
+					raf.tick(time);
+					await Promise.resolve();
+				}
+
+				await Promise.all([done, unrelated_done]);
+				assert.deepEqual(spring.current, target);
+				assert.isTrue(Object.hasOwn(spring.current, key));
+				assert.equal(unrelated.current, 100);
+			}
+		);
 
 		it('preserves momentum when set while moving', () => {
 			raf.reset();
