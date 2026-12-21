@@ -2,7 +2,7 @@
 import '../helpers.js'; // for the matchMedia polyfill
 import { describe, it, assert } from 'vitest';
 import { get } from 'svelte/store';
-import { spring, tweened, Spring, Tween } from 'svelte/motion';
+import { spring, tweened, Spring, Tween, type TweenOptions } from 'svelte/motion';
 import { raf } from '../animation-helpers.js';
 
 describe('motion', () => {
@@ -94,6 +94,23 @@ describe('motion', () => {
 	});
 
 	describe('Tween', () => {
+		it.each([
+			{ from: [40, 80], to: [40, 80, 60], halfway: [40, 80, 60] },
+			{ from: { x: 0 }, to: { x: 10, y: 20 }, halfway: { x: 5, y: 20 } },
+			{ from: [null], to: [10], halfway: [10] }
+		])('snaps missing values when tweening from $from to $to', async ({ from, to, halfway }) => {
+			raf.reset();
+			const tween = new Tween(from, { duration: 100 });
+			const done = tween.set(to);
+
+			raf.tick(50);
+			assert.deepEqual(tween.current, halfway);
+
+			raf.tick(101);
+			await done;
+			assert.deepEqual(tween.current, to);
+		});
+
 		it('sets immediately when duration is 0', () => {
 			const size = new Tween(0);
 
@@ -110,6 +127,49 @@ describe('motion', () => {
 			raf.tick(1);
 			assert.equal(boolean.current, true);
 		});
+
+		it.each([null, undefined])('sets immediately from %s by default', (initial) => {
+			raf.reset();
+			const size = new Tween<number | null | undefined>(initial);
+
+			size.set(10);
+			assert.equal(size.current, 10);
+
+			raf.tick(1);
+			assert.equal(size.current, 10);
+		});
+
+		it('cancels all pending custom tweens when setting immediately from null', () => {
+			raf.reset();
+			const size = new Tween<number | null>(null);
+			const options: TweenOptions<number | null> = {
+				interpolate: (_, b) => () => b
+			};
+
+			size.set(10, options);
+			size.set(20, options);
+			size.set(30);
+			assert.equal(size.current, 30);
+
+			raf.tick(1);
+			assert.equal(size.current, 30);
+		});
+
+		it.each(['constructor', 'set'])(
+			'interpolates from null with a custom interpolator passed to %s',
+			(method) => {
+				raf.reset();
+				const options: TweenOptions<number | null> = {
+					duration: 100,
+					interpolate: (a, b) => (t) => (a ?? 0) * (1 - t) + (b ?? 0) * t
+				};
+				const size = new Tween<number | null>(null, method === 'constructor' ? options : undefined);
+
+				size.set(100, method === 'set' ? options : undefined);
+				raf.tick(50);
+				assert.equal(size.current, 50);
+			}
+		);
 	});
 
 	it('updates correctly when initialized with a `null`-ish value', () => {

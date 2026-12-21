@@ -390,8 +390,9 @@ export class Boundary {
 		var previous_renderer = custom_renderers_flag ? push_renderer(this.#effect.r) : null;
 
 		try {
-			Batch.ensure();
-			return fn();
+			// This can run outside traversal. Initialize async effects in the batch's view,
+			// rather than recording a global run that its first traversal may supersede.
+			return Batch.ensure().with_view(fn);
 		} finally {
 			set_active_effect(previous_effect);
 			set_active_reaction(previous_reaction);
