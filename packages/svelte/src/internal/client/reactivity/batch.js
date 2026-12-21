@@ -75,10 +75,24 @@ export let current_batch = null;
 export let processing_batch = null;
 
 /**
- * The writes of the effects that ran while a batch committed, in order (see `flush_queued_effects`). The log is only
- * appended to, so its first `length` entries stay a snapshot of the writes so far while the flush continues
- * @typedef {{ log: Array<[Value, BatchValue]>, length: number }} EarlierWrites
+ * A source's latest write in a flush, numbered in order, linked to the write it replaced while a snapshot can see that
+ * @typedef {{ write: BatchValue, index: number, previous: EarlierWrite | null }} EarlierWrite
  */
+
+/**
+ * The writes of the effects that ran while a batch committed (see `flush_queued_effects`), by source. `count` numbers
+ * them, and `snapshot` is the `length` of the latest snapshot: a write replaced after it isn't seen by any, so it is
+ * dropped rather than kept
+ * @typedef {{ latest: Map<Value, EarlierWrite>, count: number, snapshot: number }} WriteLog
+ */
+
+/**
+ * The writes in `log` numbered below `length`, which stay the same while the flush continues
+ * @typedef {{ log: WriteLog, length: number }} EarlierWrites
+ */
+
+/** @type {WriteLog} */
+const no_writes = { latest: new Map(), count: 0, snapshot: 0 };
 
 /**
  * @typedef {Object} TeardownContext
@@ -139,9 +153,14 @@ export function get_reverted_values(context) {
 	var writes = context.writes;
 
 	if (writes !== null) {
-		for (var i = 0; i < writes.length; i++) {
-			var [source, write] = writes.log[i];
-			if (!context.only_reverted || values.has(source)) values.set(source, write);
+		for (var [source, entry] of writes.log.latest) {
+			/** @type {EarlierWrite | null} */
+			var write = entry;
+			while (write !== null && write.index >= writes.length) write = write.previous;
+
+			if (write !== null && (!context.only_reverted || values.has(source))) {
+				values.set(source, write.write);
+			}
 		}
 
 		context.writes = null;
@@ -2031,8 +2050,8 @@ function defer_if_pending(effect) {
  * `earlier_writes` includes writes from the pre-effect phase. Eager block teardowns
  * revert the running effect's writes, but not these earlier writes.
  * @param {Array<Effect>} effects
- * @param {Array<[Value, BatchValue]> | null} [earlier_writes]
- * @returns {Array<[Value, BatchValue]> | null}
+ * @param {WriteLog | null} [earlier_writes]
+ * @returns {WriteLog | null}
  */
 function flush_queued_effects(effects, earlier_writes = null) {
 	var length = effects.length;
@@ -2078,14 +2097,17 @@ function flush_queued_effects(effects, earlier_writes = null) {
 				// these run because of the writes of the effect, so their teardowns revert those
 				var previous_teardown_context = teardown_context;
 
-				// (a snapshot, as `earlier_writes` grows while the flush continues)
+				// (a snapshot, as `earlier_writes` changes while the flush continues)
 				/** @type {EarlierWrites} */
-				var writes = { log: earlier_writes ?? [], length: earlier_writes?.length ?? 0 };
+				var writes = { log: earlier_writes ?? no_writes, length: earlier_writes?.count ?? 0 };
 
 				// if state was written by an effect before the one that caused the eager
 				// block rerun, its writes apply in this view. Deriveds must be evaluated
 				// afresh rather than reusing results cached before those writes.
-				if (earlier_writes !== null) push_teardown_context(writes);
+				if (earlier_writes !== null) {
+					earlier_writes.snapshot = earlier_writes.count;
+					push_teardown_context(writes);
+				}
 
 				var previous_eager_block_writes = eager_block_writes;
 				eager_block_writes = writes;
@@ -2128,7 +2150,18 @@ function flush_queued_effects(effects, earlier_writes = null) {
 				for (const value of captured_writes) {
 					var write = current_batch.current.get(value);
 					if (write !== undefined && write.wv > version) {
-						(earlier_writes ??= []).push([value, write]);
+						earlier_writes ??= { latest: new Map(), count: 0, snapshot: 0 };
+						var latest = earlier_writes.latest.get(value) ?? null;
+
+						// no snapshot sees a write that is replaced before the next one is taken
+						if (latest !== null && latest.index >= earlier_writes.snapshot)
+							latest = latest.previous;
+
+						earlier_writes.latest.set(value, {
+							write,
+							index: earlier_writes.count++,
+							previous: latest
+						});
 					}
 				}
 			}
