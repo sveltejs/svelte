@@ -3,7 +3,8 @@ import { DEV } from 'esm-env';
 import { render_effect, teardown } from '../../../reactivity/effects.js';
 import { is_selected, listen_to_event_and_reset_event } from './shared.js';
 import * as e from '../../../errors.js';
-import { is } from '../../../proxy.js';
+import { get_proxied_value, is } from '../../../proxy.js';
+import { is_array } from '../../../../shared/utils.js';
 import { queue_micro_task } from '../../task.js';
 import { hydrating } from '../../hydration.js';
 import { tick, untrack } from '../../../runtime.js';
@@ -119,6 +120,10 @@ export function bind_value(input, get, set = get) {
 /** @type {Set<HTMLInputElement[]>} */
 const pending = new Set();
 
+// Remember which selected values had a checkbox, even after it's removed.
+/** @type {WeakMap<unknown[], Set<unknown>>} */
+const rendered_values = new WeakMap();
+
 /**
  * @param {HTMLInputElement[]} inputs
  * @param {null | [number]} group_index
@@ -151,7 +156,7 @@ export function bind_group(inputs, group_index, input, get, set = get) {
 			var value = input.__value;
 
 			if (is_checkbox) {
-				value = get_binding_group_value(binding_group, value, input.checked);
+				value = get_binding_group_value(binding_group, value, input.checked, untrack(get));
 			}
 
 			set(value);
@@ -171,9 +176,16 @@ export function bind_group(inputs, group_index, input, get, set = get) {
 		}
 
 		if (is_checkbox) {
-			value = value || [];
+			var values = /** @type {any[]} */ (value || []);
 			// @ts-ignore
-			input.checked = is_selected(value, input.__value);
+			var option = input.__value;
+			input.checked = is_selected(values, option);
+
+			if (input.checked && is_array(values)) {
+				var seen = rendered_values.get(values);
+				if (!seen) rendered_values.set(values, (seen = new Set()));
+				seen.add(get_proxied_value(option));
+			}
 		} else {
 			// @ts-ignore
 			input.checked = is(input.__value, value);
@@ -203,7 +215,7 @@ export function bind_group(inputs, group_index, input, get, set = get) {
 			var value;
 
 			if (is_checkbox) {
-				value = get_binding_group_value(binding_group, value, input.checked);
+				value = get_binding_group_value(binding_group, value, input.checked, untrack(get));
 			} else {
 				var hydration_input = binding_group.find((input) => input.checked);
 				// @ts-ignore
@@ -248,11 +260,27 @@ export function bind_checked(input, get, set = get) {
  * @param {Array<HTMLInputElement>} group
  * @param {V} __value
  * @param {boolean} checked
+ * @param {unknown} previous
  * @returns {V[]}
  */
-function get_binding_group_value(group, __value, checked) {
+function get_binding_group_value(group, __value, checked, previous) {
 	/** @type {Set<V>} */
 	var value = new Set();
+
+	// Keep preselected options that haven't loaded yet.
+	if (is_array(previous)) {
+		var seen = rendered_values.get(previous);
+		var current;
+		for (var item of previous) {
+			var key = get_proxied_value(item);
+			if (seen?.has(key)) continue;
+
+			// A second change can fire before the first one is rendered.
+			// @ts-ignore
+			current ??= new Set(group.map((input) => get_proxied_value(input.__value)));
+			if (!current.has(key)) value.add(item);
+		}
+	}
 
 	for (var i = 0; i < group.length; i += 1) {
 		if (group[i].checked) {
