@@ -42,6 +42,10 @@ export function add_form_reset_listener() {
 			document,
 			'reset',
 			(evt) => {
+				if (!(evt.target instanceof HTMLFormElement)) return;
+
+				const form = evt.target;
+
 				// Needs to happen one tick later or else the dom properties of the form
 				// elements have not updated to their reset values yet
 				Promise.resolve().then(function callback() {
@@ -53,7 +57,11 @@ export function add_form_reset_listener() {
 					}
 
 					if (!evt.defaultPrevented) {
-						for (const e of /**@type {HTMLFormElement} */ (evt.target).elements) {
+						// A control named `elements` can shadow the form's collection.
+						var elements = /** @type {HTMLFormControlsCollection} */ (
+							Reflect.get(HTMLFormElement.prototype, 'elements', form)
+						);
+						for (const e of elements) {
 							/** @type {any} */ (e)[FORM_RESET_HANDLER]?.();
 						}
 					}
