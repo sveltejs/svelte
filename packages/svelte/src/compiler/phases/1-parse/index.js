@@ -18,6 +18,8 @@ import { has_lf_line_breaks_only } from './acorn.js';
 const regex_lang_attribute =
 	/<!--[^]*?-->|<script\s+(?:[^>]*|(?:[^=>'"/]+=(?:"[^"]*"|'[^']*'|[^>\s]+)\s+)*)lang=(["'])?([^"' >]+)\1[^>]*>/g;
 
+/** @typedef {{ crossed?: boolean, pending?: Set<number>, ends?: Map<number, number> }} BlockRecovery */
+
 export class Parser {
 	/**
 	 * @readonly
@@ -76,12 +78,6 @@ export class Parser {
 	/** @type {AST.Root | undefined} */
 	strict_root;
 
-	/** @type {Map<string, number> | undefined} */
-	open_tags;
-
-	/** @type {Map<number, number> | undefined} */
-	block_markers;
-
 	/** @type {AST.Fragment[]} */
 	fragments = [];
 
@@ -99,14 +95,16 @@ export class Parser {
 	 * @param {boolean} loose
 	 * @param {CompileError[]} [errors]
 	 * @param {boolean} [ts] Force TypeScript parsing when checking for a missing `lang="ts"`
+	 * @param {BlockRecovery} [blocks]
 	 */
-	constructor(template, loose, errors, ts = false) {
+	constructor(template, loose, errors, ts = false, blocks) {
 		if (typeof template !== 'string') {
 			throw new TypeError('Template must be a string');
 		}
 
 		this.loose = loose;
 		this.errors = errors;
+		this.blocks = blocks;
 		this.template = template.trimEnd();
 		this.lf_only = has_lf_line_breaks_only(this.template);
 
@@ -403,58 +401,38 @@ export class Parser {
 	}
 
 	/**
-	 * Don't discard a block that can still be continued or closed unless the tag
-	 * matches an outer element. Index once rather than scanning on every stray tag.
-	 * @param {string} name
+	 * @param {number} start
 	 */
-	keep_block(name) {
-		if (!this.block_markers) {
-			// A marker in a later, independent block doesn't close this one.
-			// `{:else if}` continues the current block but starts a new IfBlock node.
-			this.block_markers = new Map();
-			const blocks = [];
-			const markers = /<!--|-->|\{\s*(#(?=[a-z]+\s)|:else\s+if\b|:|\/(?=[a-z]+\s*}))/g;
-			let in_comment = false;
-			for (const match of this.template.matchAll(markers)) {
-				const marker = match[1];
-				if (!marker) {
-					in_comment = match[0] === '<!--';
-					continue;
-				}
-				if (in_comment) continue;
-
-				if (marker !== '#') {
-					const start = marker === ':' ? blocks.at(-1) : blocks.pop();
-					if (start !== undefined) this.block_markers.set(start, match.index);
-				}
-				if (marker === '#' || marker.startsWith(':else')) blocks.push(match.index);
-			}
+	keep_block(start) {
+		const blocks = this.blocks;
+		if (!blocks) return false;
+		if (!blocks.ends) {
+			blocks.crossed = true;
+			return false;
 		}
-		if ((this.block_markers.get(this.current().start) ?? -1) < this.index) return false;
-
-		if (!this.open_tags) {
-			this.open_tags = new Map();
-			for (const node of this.stack) {
-				if ('name' in node) this.open_tags.set(node.name, (this.open_tags.get(node.name) ?? 0) + 1);
-			}
+		if (blocks.pending) {
+			blocks.pending.add(start);
+			return true;
 		}
-		return !this.open_tags.get(name);
+		return (blocks.ends.get(start) ?? -1) > this.index;
+	}
+
+	/** @param {AST.TemplateNode} block */
+	confirm_block(block) {
+		if (this.blocks?.pending?.size) {
+			this.blocks.pending.delete(block.start);
+			this.blocks.ends?.set(block.start, this.index);
+		}
 	}
 
 	/** @param {AST.TemplateNode} node */
 	push(node) {
 		this.stack.push(node);
-		if (this.open_tags && 'name' in node) {
-			this.open_tags.set(node.name, (this.open_tags.get(node.name) ?? 0) + 1);
-		}
 		if (this.strict_stack && node.start >= this.strict_index) push_strict(this.strict_stack, node);
 	}
 
 	pop() {
 		const node = this.stack.pop();
-		if (this.open_tags && node && 'name' in node) {
-			this.open_tags.set(node.name, /** @type {number} */ (this.open_tags.get(node.name)) - 1);
-		}
 		if (
 			this.strict_stack &&
 			this.index > this.strict_index &&
@@ -493,8 +471,36 @@ export class Parser {
 export function parse(template, loose = false, errors) {
 	state.set_source(template);
 
-	const parser = new Parser(template, loose, errors);
-	return parser.root;
+	if (!loose) return new Parser(template, false, errors).root;
+
+	/** @type {BlockRecovery} */
+	const blocks = {};
+	let original;
+	while (true) {
+		try {
+			const parser = new Parser(template, true, errors, false, blocks);
+			if (!blocks.pending?.size) return parser.root;
+		} catch (error) {
+			if (!blocks.crossed || !(error instanceof Error) || error.name !== 'CompileError') {
+				throw error;
+			}
+			original ??= error;
+		}
+
+		if (!blocks.ends) {
+			// Closing an outer element across a block failed. Try treating those tags
+			// as stray, recording real continuations and closers (not lookalikes in
+			// strings or comments). Never retry per tag or rescan the ancestor stack.
+			blocks.pending = new Set();
+			blocks.ends = new Map();
+		} else if (blocks.pending?.size && blocks.ends.size) {
+			// One final pass for mixed cases. Keep only confirmed blocks open, so
+			// siblings, scripts and comments are parsed in their original context.
+			blocks.pending = undefined;
+		} else {
+			throw original;
+		}
+	}
 }
 
 /** @typedef {(parser: Parser) => ParserState | void} ParserState */

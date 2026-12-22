@@ -28,7 +28,12 @@ export default function tag(parser) {
 	parser.allow_whitespace();
 
 	if (parser.eat('#')) return open(parser);
-	if (parser.eat(':')) return next(parser);
+	if (parser.eat(':')) {
+		const block = parser.current();
+		next(parser);
+		parser.confirm_block(block);
+		return;
+	}
 	if (parser.eat('@')) return special(parser);
 	if (parser.match('/')) {
 		if (!parser.match('/*') && !parser.match('//')) {
@@ -620,6 +625,7 @@ function close(parser) {
 			parser.allow_whitespace();
 			parser.eat('}', true);
 
+			parser.confirm_block(block);
 			while (block.elseif) {
 				block.end = parser.index;
 				parser.pop();
@@ -664,6 +670,7 @@ function close(parser) {
 
 	parser.allow_whitespace();
 	parser.eat('}', true);
+	parser.confirm_block(block);
 	block.end = parser.index;
 	parser.pop();
 }

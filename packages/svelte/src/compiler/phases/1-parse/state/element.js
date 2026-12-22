@@ -125,7 +125,8 @@ export default function element(parser) {
 				}
 			} else {
 				if (!parser.strict_stack) invalid_closing_tag(parser, start, name);
-				if (parent.type === 'Root' || (!('name' in parent) && parser.keep_block(name))) return;
+				if (parent.type === 'Root') return;
+				if (!('name' in parent) && parser.keep_block(parent.start)) return;
 			}
 
 			parent.end = start;
@@ -162,6 +163,12 @@ export default function element(parser) {
 	}
 
 	if (root_only_meta_tags.has(tag.name)) {
+		// A provisional block cannot continue across a root-only tag. Keep
+		// scanning for later blocks; the final pass checks the actual placement.
+		if (parser.blocks?.pending?.size) {
+			while (parser.current() !== parser.root) parser.pop();
+			parent = parser.root;
+		}
 		if (tag.name in parser.meta_tags) {
 			e.svelte_meta_duplicate(start, { name: tag.name });
 		}
