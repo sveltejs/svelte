@@ -27,6 +27,7 @@ import { DebugTag } from './visitors/DebugTag.js';
 import { EachBlock } from './visitors/EachBlock.js';
 import { ExportNamedDeclaration } from './visitors/ExportNamedDeclaration.js';
 import { ExpressionStatement } from './visitors/ExpressionStatement.js';
+import { ExpressionTag } from './visitors/ExpressionTag.js';
 import { ForOfStatement } from './visitors/ForOfStatement.js';
 import { Fragment } from './visitors/Fragment.js';
 import { FunctionDeclaration } from './visitors/FunctionDeclaration.js';
@@ -45,6 +46,7 @@ import { RenderTag } from './visitors/RenderTag.js';
 import { SlotElement } from './visitors/SlotElement.js';
 import { SnippetBlock } from './visitors/SnippetBlock.js';
 import { SpreadAttribute } from './visitors/SpreadAttribute.js';
+import { StaticBlock } from './visitors/StaticBlock.js';
 import { SvelteBody } from './visitors/SvelteBody.js';
 import { SvelteComponent } from './visitors/SvelteComponent.js';
 import { SvelteDocument } from './visitors/SvelteDocument.js';
@@ -92,6 +94,7 @@ const visitors = {
 	EachBlock,
 	ExportNamedDeclaration,
 	ExpressionStatement,
+	ExpressionTag,
 	ForOfStatement,
 	Fragment,
 	FunctionDeclaration,
@@ -110,6 +113,7 @@ const visitors = {
 	SlotElement,
 	SnippetBlock,
 	SpreadAttribute,
+	StaticBlock,
 	SvelteBody,
 	SvelteComponent,
 	SvelteDocument,
@@ -140,6 +144,7 @@ export function client_component(analysis, options) {
 		scope: analysis.module.scope,
 		scopes: analysis.module.scopes,
 		is_instance: false,
+		shared: {},
 		hoisted: [b.import_all('$', 'svelte/internal/client'), ...analysis.instance_body.hoisted],
 		templates: new Map(),
 		node: /** @type {any} */ (null), // populated by the root node
@@ -151,9 +156,10 @@ export function client_component(analysis, options) {
 		},
 		events: new Set(),
 		preserve_whitespace: options.preserveWhitespace,
-		state_fields: new Map(),
+		state_fields: null,
 		transform: {},
 		in_constructor: false,
+		in_async: false,
 		instance_level_snippets: [],
 		module_level_snippets: [],
 		is_standalone: false,
@@ -197,8 +203,6 @@ export function client_component(analysis, options) {
 			visitors
 		)
 	);
-
-	module.body.unshift(...state.legacy_reactive_imports);
 
 	/** @type {ESTree.Statement[]} */
 	const store_setup = [];
@@ -493,7 +497,7 @@ export function client_component(analysis, options) {
 	/** @type {ESTree.Program['body']} */
 	let body = [];
 
-	for (const entry of [...module.body, ...state.hoisted]) {
+	for (const entry of [...state.legacy_reactive_imports, ...module.body, ...state.hoisted]) {
 		if (entry.type === 'ImportDeclaration') {
 			imports.push(entry);
 		} else {
@@ -512,14 +516,20 @@ export function client_component(analysis, options) {
 	if (options.hmr) {
 		const id = b.id(analysis.name);
 
+		/** @type {ESTree.Statement[]} */
 		const accept_fn_body = [
-			b.stmt(b.call(b.member(b.member(id, b.id('$.HMR'), true), 'update'), b.id('module.default')))
+			// Vite passes undefined if the updated module fails to load
+			b.if(b.unary('!', b.id('module')), b.return())
 		];
 
 		if (analysis.css.hash) {
 			// remove existing `<style>` element, in case CSS changed
-			accept_fn_body.unshift(b.stmt(b.call('$.cleanup_styles', b.literal(analysis.css.hash))));
+			accept_fn_body.push(b.stmt(b.call('$.cleanup_styles', b.literal(analysis.css.hash))));
 		}
+
+		accept_fn_body.push(
+			b.stmt(b.call(b.member(b.member(id, b.id('$.HMR'), true), 'update'), b.id('module.default')))
+		);
 
 		const hmr = b.block([
 			b.stmt(b.assignment('=', id, b.call('$.hmr', id))),
@@ -752,9 +762,12 @@ export function client_module(analysis, options) {
 		options,
 		scope: analysis.module.scope,
 		scopes: analysis.module.scopes,
-		state_fields: new Map(),
+		state_fields: null,
 		transform: {},
 		in_constructor: false,
+		in_async: false,
+		shared: {},
+		hoisted: [b.import_all('$', 'svelte/internal/client')],
 		is_instance: false
 	};
 
@@ -762,7 +775,7 @@ export function client_module(analysis, options) {
 		walk(/** @type {AST.SvelteNode} */ (analysis.module.ast), state, visitors)
 	);
 
-	const body = [b.import_all('$', 'svelte/internal/client')];
+	const body = state.hoisted;
 
 	if (analysis.tracing) {
 		body.push(b.imports([], 'svelte/internal/flags/tracing'));

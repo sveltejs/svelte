@@ -1,4 +1,4 @@
-/** @import { EachItem, EachOutroGroup, EachState, Effect, EffectNodes, MaybeSource, TemplateNode, TransitionManager } from '#client' */
+/** @import { EachItem, EachOutroGroup, EachState, Effect, EffectNodes, MaybeSource, TemplateNode } from '#client' */
 /** @import { Batch } from '../../reactivity/batch.js'; */
 import {
 	EACH_INDEX_REACTIVE,
@@ -20,7 +20,7 @@ import {
 } from '../hydration.js';
 import {
 	clear_text_content,
-	create_text,
+	create_anchor,
 	get_first_child,
 	get_next_sibling,
 	should_defer_append,
@@ -51,7 +51,7 @@ import * as e from '../../errors.js';
 import { tag } from '../../dev/tracing.js';
 
 import { push_renderer, current_renderer, pop_renderer } from '../../custom-renderer/state.js';
-import { custom_renderers_flag } from '../../../flags/index.js';
+import { async_mode_flag, custom_renderers_flag } from '../../../flags/index.js';
 
 // When making substantive changes to this file, validate them with the each block stress test:
 // https://svelte.dev/playground/1972b2cf46564476ad8c8c6405b23b7b
@@ -73,13 +73,12 @@ export function index(_, i) {
  * @param {null | Node} controlled_anchor
  */
 function pause_effects(state, to_destroy, controlled_anchor) {
-	/** @type {TransitionManager[]} */
-	var transitions = [];
+	/** @type {Effect[]} */
+	var done = [];
 	var length = to_destroy.length;
 
 	/** @type {EachOutroGroup} */
 	var group;
-	var remaining = to_destroy.length;
 
 	for (var i = 0; i < length; i++) {
 		let effect = to_destroy[i];
@@ -102,22 +101,21 @@ function pause_effects(state, to_destroy, controlled_anchor) {
 						}
 					}
 				} else {
-					remaining -= 1;
+					done.push(effect);
 				}
 			},
 			false
 		);
 	}
 
-	if (remaining === 0) {
+	if (done.length === length) {
 		// If we're in a controlled each block (i.e. the block is the only child of an
-		// element), and we are removing all items, _and_ there are no out transitions,
+		// element), and we are removing all items, _and_ all outros finished synchronously,
 		// we can use the fast path — emptying the element and replacing the anchor.
 		// Skip the fast path when another batch is still pending on this each block:
 		// that batch's keys still reference EachItems in `state.items`, which
 		// `destroy_effects` needs to preserve offscreen (see #18610).
-		var fast_path =
-			transitions.length === 0 && controlled_anchor !== null && state.pending.size === 0;
+		var fast_path = controlled_anchor !== null && state.pending.size === 0;
 
 		if (fast_path) {
 			var anchor = /** @type {Element} */ (controlled_anchor);
@@ -133,8 +131,13 @@ function pause_effects(state, to_destroy, controlled_anchor) {
 	} else {
 		group = {
 			pending: new Set(to_destroy),
-			done: new Set()
+			done: new Set(done)
 		};
+
+		// Synchronous outros finished before the group existed.
+		for (const effect of done) {
+			group.pending.delete(effect);
+		}
 
 		(state.outrogroups ??= new Set()).add(group);
 	}
@@ -171,6 +174,7 @@ function destroy_effects(state, to_destroy, remove_dom = true) {
 
 			const fragment = create_fragment();
 			move_effect(e, fragment);
+			resume_effect(e);
 
 			// `reconcile` expects offscreen items to come after all onscreen items
 			if (e !== state.effect.last) {
@@ -217,7 +221,7 @@ function get_offscreen_anchor() {
 	var cached = offscreen_anchors.get(current_renderer ?? dom_weak_key);
 	if (cached) return cached;
 
-	var offscreen_anchor = create_text();
+	var offscreen_anchor = create_anchor();
 
 	if (current_renderer) {
 		var fragment = create_fragment();
@@ -256,7 +260,7 @@ export function each(node, flags, get_collection, get_key, render_fn, fallback_f
 
 		anchor = hydrating
 			? set_hydrate_node(get_first_child(parent_node))
-			: /** @type {Text} */ (append_child(parent_node, create_text()));
+			: /** @type {Text} */ (append_child(parent_node, create_anchor()));
 	}
 
 	if (hydrating) {
@@ -284,7 +288,7 @@ export function each(node, flags, get_collection, get_key, render_fn, fallback_f
 	/** @type {Map<Batch, Set<any>>} */
 	var pending = new Map();
 
-	var first_run = true;
+	var runs = 0;
 
 	/**
 	 * @param {Batch} batch
@@ -298,6 +302,9 @@ export function each(node, flags, get_collection, get_key, render_fn, fallback_f
 
 		try {
 			state.pending.delete(batch);
+
+			// Until the block re-runs, its initial items are already in place.
+			if (runs === 1) return;
 
 			// The effect doesn't necessarily re-run in a batch right before that batch commits
 			// (its view of the collection may not have changed), so we read the collection
@@ -346,8 +353,7 @@ export function each(node, flags, get_collection, get_key, render_fn, fallback_f
 	 * Destroys the offscreen items that no pending batch selects anymore. Offscreen items only exist
 	 * for the batches that select them: they were created in their view, or kept for them when a
 	 * commit removed them (see `destroy_effects`). A batch stops selecting an item when it's discarded,
-	 * or when its block runs again without it. `reconcile` doesn't destroy such an item if it was kept,
-	 * as kept items are paused, and it leaves paused items alone (taking them to be outroing)
+	 * or when its block runs again without it. `reconcile` leaves offscreen items alone.
 	 */
 	function destroy_unselected() {
 		/** @type {Set<Effect> | undefined} */
@@ -358,7 +364,7 @@ export function each(node, flags, get_collection, get_key, render_fn, fallback_f
 		while (effect !== null) {
 			var prev = effect.prev;
 
-			// (an offscreen fallback isn't paused, so the next commit shows it or destroys it, see above)
+			// The commit handles the fallback separately.
 			if ((effect.f & BRANCH_EFFECT) !== 0 && effect !== fallback) {
 				if ((effect.f & EFFECT_OFFSCREEN) === 0) break;
 
@@ -375,6 +381,7 @@ export function each(node, flags, get_collection, get_key, render_fn, fallback_f
 	}
 
 	var effect = block(() => {
+		var first_run = ++runs === 1;
 		var array = /** @type {V[]} */ (get(each_array));
 		var length = array.length;
 
@@ -396,7 +403,7 @@ export function each(node, flags, get_collection, get_key, render_fn, fallback_f
 
 		var keys = new Set();
 		var batch = /** @type {Batch} */ (current_batch);
-		var defer = should_defer_append();
+		var defer = should_defer_append() || (async_mode_flag && batch?.started);
 
 		for (var index = 0; index < length; index += 1) {
 			if (
@@ -418,7 +425,7 @@ export function each(node, flags, get_collection, get_key, render_fn, fallback_f
 				// Check that the key function is idempotent (returns the same value when called twice)
 				var key_again = get_key(value, index);
 				if (key !== key_again) {
-					e.each_key_volatile(String(index), String(key), String(key_again));
+					e.each_key_volatile({ index: String(index), a: String(key), b: String(key_again) });
 				}
 			}
 
@@ -447,8 +454,8 @@ export function each(node, flags, get_collection, get_key, render_fn, fallback_f
 				if (!first_run) {
 					// until it is committed, the item only exists for the batches that select it
 					item.e.f |= EFFECT_OFFSCREEN;
-					if (defer) batch.unskip_new_effect(item.e);
 				}
+				if (defer) batch.unskip_new_effect(item.e);
 
 				items.set(key, item);
 			}
@@ -480,7 +487,7 @@ export function each(node, flags, get_collection, get_key, render_fn, fallback_f
 				validate_each_keys(array, get_key);
 			} else {
 				// in prod, the additional information isn't printed, so don't bother computing it
-				e.each_key_duplicate('', '', '');
+				e.each_key_duplicate({ a: '', b: '', value: '' });
 			}
 		}
 
@@ -489,13 +496,16 @@ export function each(node, flags, get_collection, get_key, render_fn, fallback_f
 			set_hydrate_node(skip_nodes());
 		}
 
-		if (!first_run) {
+		if (!first_run || defer) {
 			pending.set(batch, keys);
 
 			if (defer) {
-				for (const [key, item] of items) {
-					if (!keys.has(key)) {
-						batch.skip_effect(item.e);
+				// Every selected key is in `items`, so equal sizes mean there's nothing to skip.
+				if (items.size !== keys.size) {
+					for (const [key, item] of items) {
+						if (!keys.has(key)) {
+							batch.skip_effect(item.e);
+						}
 					}
 				}
 
@@ -503,6 +513,21 @@ export function each(node, flags, get_collection, get_key, render_fn, fallback_f
 				batch.ondiscard(discard);
 			} else {
 				commit(batch);
+
+				// Sync mode only (remove once non-async mode is removed): an earlier eager block run
+				// during `flush_queued_effects` ran with `defer = true` and may have skipped these branches
+				if (!async_mode_flag && batch !== null && batch.has_skipped_branches) {
+					for (const key of keys) {
+						var selected = items.get(key);
+						if (selected !== undefined) {
+							batch.unskip_effect(selected.e);
+						}
+					}
+
+					if (length === 0 && fallback !== null) {
+						batch.unskip_effect(fallback);
+					}
+				}
 			}
 		}
 
@@ -516,14 +541,12 @@ export function each(node, flags, get_collection, get_key, render_fn, fallback_f
 		// won't be assigned. However, it's possible that when reconciling the each block
 		// that a mutation occurred and it's made the collection MAYBE_DIRTY, so reading the
 		// collection again can provide consistency to the reactive graph again as the deriveds
-		// will now be `CLEAN`.
+		// will now be clean.
 		get(each_array);
 	});
 
 	/** @type {EachState} */
 	var state = { effect, flags, items, pending, outrogroups: null, fallback };
-
-	first_run = false;
 
 	if (hydrating) {
 		anchor = hydrate_node;
@@ -624,9 +647,11 @@ function reconcile(state, array, anchor, flags, get_key) {
 
 		if ((effect.f & EFFECT_OFFSCREEN) !== 0) {
 			effect.f ^= EFFECT_OFFSCREEN;
+			if (is_animated) effect.nodes?.a?.unfix();
 
 			if (effect === current) {
 				move(effect, null, anchor);
+				resume_effect(effect);
 			} else {
 				var next = prev ? prev.next : current;
 
@@ -640,6 +665,7 @@ function reconcile(state, array, anchor, flags, get_key) {
 				link(state, effect, next);
 
 				move(effect, next, anchor);
+				resume_effect(effect);
 				prev = effect;
 
 				matched = [];
@@ -744,7 +770,7 @@ function reconcile(state, array, anchor, flags, get_key) {
 
 		while (current !== null) {
 			// If the each block isn't inert, then inert effects are currently outroing and will be removed once the transition is finished
-			if ((current.f & INERT) === 0 && current !== state.fallback) {
+			if ((current.f & (INERT | EFFECT_OFFSCREEN)) === 0 && current !== state.fallback) {
 				to_destroy.push(current);
 			}
 
@@ -757,13 +783,15 @@ function reconcile(state, array, anchor, flags, get_key) {
 			var controlled_anchor = (flags & EACH_IS_CONTROLLED) !== 0 && length === 0 ? anchor : null;
 
 			if (is_animated) {
+				// Doing all the reads _then_ all the writes minimises layout flushes.
+				// `measure` and `capture_size` are both reads, so they share a loop.
 				for (i = 0; i < destroy_length; i += 1) {
-					to_destroy[i].nodes?.a?.measure();
+					var am = to_destroy[i].nodes?.a;
+					am?.measure();
+					am?.capture_size();
 				}
-
-				for (i = 0; i < destroy_length; i += 1) {
-					to_destroy[i].nodes?.a?.fix();
-				}
+				for (i = 0; i < destroy_length; i += 1) to_destroy[i].nodes?.a?.set_position();
+				for (i = 0; i < destroy_length; i += 1) to_destroy[i].nodes?.a?.set_transform();
 			}
 
 			pause_effects(state, to_destroy, controlled_anchor);
@@ -891,7 +919,7 @@ function validate_each_keys(array, key_fn) {
 			let k = String(key);
 			if (k.startsWith('[object ')) k = null;
 
-			e.each_key_duplicate(a, b, k);
+			e.each_key_duplicate(k === null ? { a, b } : { a, b, value: k });
 		}
 
 		keys.set(key, i);

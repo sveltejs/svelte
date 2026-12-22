@@ -4,7 +4,7 @@
 import { DEV } from 'esm-env';
 import {
 	clear_text_content,
-	create_text,
+	create_anchor,
 	get_first_child,
 	get_next_sibling,
 	append_child,
@@ -18,13 +18,20 @@ import { HYDRATION_END, HYDRATION_ERROR, HYDRATION_START } from '../../constants
 import { active_effect } from './runtime.js';
 import { push, pop, component_context, mark_as_component } from './context.js';
 import { component_root } from './reactivity/effects.js';
-import { hydrate_node, hydrating, set_hydrate_node, set_hydrating } from './dom/hydration.js';
+import {
+	hydrate_node,
+	hydrating,
+	hydrating_data,
+	set_hydrate_node,
+	set_hydrating,
+	set_hydrating_data
+} from './dom/hydration.js';
 import { listen_to_delegated_events } from './dom/elements/events.js';
 import * as w from './warnings.js';
 import * as e from './errors.js';
 import { assign_nodes } from './dom/template.js';
 import { COMMENT_NODE, TEXT_CACHE } from './constants.js';
-import { boundary } from './dom/blocks/boundary.js';
+import { Boundary } from './dom/blocks/boundary.js';
 import { push_renderer, pop_renderer } from './custom-renderer/state.js';
 import { async_mode_flag, custom_renderers_flag } from '../flags/index.js';
 import { current_batch } from './reactivity/batch.js';
@@ -72,29 +79,15 @@ export function mount(component, options) {
 }
 
 /**
- * Hydrates a component on the given target and returns the exports and potentially the props (if compiled with `accessors: true`) of the component
+ * Hydrates a component on the given target and returns the exports and potentially the props (if compiled with `accessors: true`) of the component.
+ * Transitions will not play during hydration unless the `intro` option is set to `true`.
  *
  * @template {Record<string, any>} Props
  * @template {Record<string, any>} Exports
  * @template [Renderer=undefined]
  * @param {ComponentType<SvelteComponent<Props>> | Component<Props, Exports, any>} component
- * @param {{} extends Props ? {
- * 		target: Document | Element | ShadowRoot;
- * 		props?: Props;
- * 		events?: Record<string, (e: any) => any>;
- *  	context?: Map<any, any>;
- * 		intro?: boolean;
- * 		recover?: boolean;
- *		transformError?: (error: unknown) => unknown;
- * 	} : {
- * 		target: Document | Element | ShadowRoot;
- * 		props: Props;
- * 		events?: Record<string, (e: any) => any>;
- *  	context?: Map<any, any>;
- * 		intro?: boolean;
- * 		recover?: boolean;
- *		transformError?: (error: unknown) => unknown;
- * 	}} options
+ * @param {Pick<MountOptions, 'target' | 'events' | 'context' | 'transformError'> &
+ *   { intro?: boolean; recover?: boolean } & ({} extends Props ? { props?: Props } : { props: Props })} options
  * @returns {Exports}
  */
 // `Renderer` is unused, but the type parameters need to match `mount`'s,
@@ -170,17 +163,19 @@ export function hydrate(component, options) {
  * @returns {Exports}
  */
 function _mount(Component, options) {
-	if (custom_renderers_flag && options.renderer) {
-		var previous_renderer = push_renderer(options.renderer);
+	var previous_renderer =
+		custom_renderers_flag && options.renderer ? push_renderer(options.renderer) : undefined;
 
-		try {
-			return _mount_inner(Component, options);
-		} finally {
-			pop_renderer(previous_renderer);
-		}
+	// A new root doesn't inherit data hydration from the script that mounted it.
+	var was_hydrating_data = hydrating_data;
+	set_hydrating_data(false);
+
+	try {
+		return _mount_inner(Component, options);
+	} finally {
+		set_hydrating_data(was_hydrating_data);
+		if (custom_renderers_flag && previous_renderer !== undefined) pop_renderer(previous_renderer);
 	}
-
-	return _mount_inner(Component, options);
 }
 
 /**
@@ -199,9 +194,10 @@ function _mount_inner(
 
 	var unmount = component_root(() => {
 		var anchor_node =
-			anchor ?? /** @type {Text} */ (append_child(/** @type {Node} */ (target), create_text()));
+			anchor ?? /** @type {Text} */ (append_child(/** @type {Node} */ (target), create_anchor()));
 
-		boundary(
+		// Deliberately not `boundary()`, which would set `boundaries_used`, see its docs in boundary.js
+		new Boundary(
 			/** @type {TemplateNode} */ (anchor_node),
 			{
 				pending: () => {}

@@ -1,7 +1,7 @@
 /** @import { Snapshot } from './types' */
 import { DEV } from 'esm-env';
 import * as w from './warnings.js';
-import { get_prototype_of, is_array, object_prototype } from './utils.js';
+import { define_property, get_prototype_of, is_array, object_prototype } from './utils.js';
 
 /**
  * @template T
@@ -27,7 +27,7 @@ export function snapshot(value, skip_warning = false, no_tojson = false) {
 			let uncloned = slice.map((path) => `- <value>${path}`).join('\n');
 			if (excess > 0) uncloned += `\n- ...and ${excess} more`;
 
-			w.state_snapshot_uncloneable(uncloned);
+			w.state_snapshot_uncloneable({ properties: uncloned });
 		}
 
 		return copy;
@@ -109,15 +109,21 @@ function clone(value, cloned, path, paths, original = null, no_tojson = false) {
 			var object = register(cloned, value, original, {});
 
 			for (var key of Object.keys(value)) {
-				object[key] = clone(
-					// @ts-expect-error
-					value[key],
-					cloned,
-					DEV ? `${path}.${key}` : path,
-					paths,
-					null,
-					no_tojson
-				);
+				// Define an own data property so `__proto__` cannot invoke an inherited setter.
+				define_property(object, key, {
+					value: clone(
+						// @ts-expect-error
+						value[key],
+						cloned,
+						DEV ? `${path}.${key}` : path,
+						paths,
+						null,
+						no_tojson
+					),
+					writable: true,
+					enumerable: true,
+					configurable: true
+				});
 			}
 
 			return object;

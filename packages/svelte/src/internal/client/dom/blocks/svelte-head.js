@@ -2,16 +2,17 @@
 import { hydrate_node, hydrating, set_hydrate_node, set_hydrating } from '../hydration.js';
 
 import {
-	create_text,
+	create_anchor,
 	get_first_child,
 	get_next_sibling,
+	get_parent_node,
 	remove_node,
 	append_child,
 	node_type,
 	get_node_value
 } from '../operations.js';
-import { block, branch } from '../../reactivity/effects.js';
-import { COMMENT_NODE, HEAD_EFFECT } from '#client/constants';
+import { block, branch, remove_effect_dom, teardown } from '../../reactivity/effects.js';
+import { COMMENT_NODE } from '#client/constants';
 
 /**
  * @param {string} hash
@@ -54,13 +55,23 @@ export function head(hash, render_fn) {
 	}
 
 	if (!hydrating) {
-		anchor = /** @type {Comment | Text} */ (append_child(document.head, create_text()));
+		anchor = /** @type {Comment | Text} */ (append_child(document.head, create_anchor()));
 	}
 
 	try {
 		block(() => {
-			var e = branch(() => render_fn(anchor));
-			e.f |= HEAD_EFFECT;
+			var e = branch(() => {
+				// If an ancestor already removed the body DOM, the branch skips DOM removal.
+				// Register this first so the head is still detached before attachment cleanups.
+				teardown(() => {
+					var nodes = e?.nodes;
+					if (nodes?.end && get_parent_node(nodes.start)) {
+						remove_effect_dom(nodes.start, nodes.end);
+					}
+				});
+
+				render_fn(anchor);
+			});
 
 			if (!hydrating) {
 				if (e.nodes === null) {

@@ -2,7 +2,7 @@
 /** @import { AST } from '#compiler' */
 /** @import { ComponentContext } from '../types.js' */
 import * as b from '#compiler/builders';
-import { create_child_block } from './shared/utils.js';
+import { create_child } from './shared/utils.js';
 
 /**
  * @param {AST.DebugTag} node
@@ -14,7 +14,7 @@ export function DebugTag(node, context) {
 		.filter((blocker) => blocker != null);
 
 	context.state.template.push(
-		...create_child_block(
+		...create_child(
 			[
 				b.stmt(
 					b.call(

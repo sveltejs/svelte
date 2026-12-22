@@ -12,6 +12,12 @@ Because of this, effects can only be created inside other effects (or [effect ro
 
 Some sleight of hand occurs when a derived contains an `await` expression: Since waiting until we read `$derived(await getPromise())` to call `getPromise` would be too late, we use an effect to instead call it proactively, notifying Svelte when the value is available. But since we're using an effect, this can only happen during component initialization or in a [declaration tag](/docs/svelte/declaration-tags).
 
+### bind_device_pixel_content_box_unsupported
+
+```
+`bind:devicePixelContentBoxSize` is not supported by this browser. Use `bind:contentBoxSize` if CSS pixel sizes are sufficient
+```
+
 ### bind_invalid_checkbox_value
 
 ```
@@ -41,7 +47,7 @@ See the [migration guide](/docs/svelte/v5-migration-guide#Components-are-no-long
 ### component_api_invalid_new
 
 ```
-Attempted to instantiate %component% with `new %name%`, which is no longer valid in Svelte 5. If this component is not under your control, set the `compatibility.componentApi` compiler option to `4` to keep it working.
+Attempted to instantiate %component% with `new %name%`, which is no longer valid in Svelte 5. Use `mount` or `hydrate` (imported from `svelte`) instead.
 ```
 
 See the [migration guide](/docs/svelte/v5-migration-guide#Components-are-no-longer-classes) for more information.
@@ -97,6 +103,8 @@ Effect cannot be created inside a `$derived` value that was not itself created i
 ```
 
 Effects can only be created while a parent effect is running. This means that they cannot, for example, be created inside an event handler or after an `await` expression (unless the `await` occurs directly inside a component's `<script>` tag, and not inside an async function).
+
+Code at the top level of a `.svelte.js` module or a `<script module>` block runs once, when the module is first imported, rather than while a component is being initialised, so `$effect`, `$effect.pre` and `$inspect` can't be used there either. Move the code into a function and call that from the top level of a component's `<script>` instead.
 
 In very rare cases, it is appropriate to use [`$effect.root`]($effect#$effect.root) so that you can create effects outside the normal component lifecycle.
 
@@ -169,7 +177,7 @@ Cannot commit a fork that was already discarded
 ### fork_timing
 
 ```
-Cannot create a fork inside an effect or when state changes are pending
+Cannot create or commit a fork inside an effect or when state changes are pending
 ```
 
 ### get_abort_signal_after_await
@@ -211,11 +219,15 @@ This can happen if you render a hydratable on the client that was not rendered o
 Failed to hydrate the application
 ```
 
-### invalid_snippet
+### invalid_bundler_config
 
 ```
-Could not `{@render}` snippet due to the expression being `null` or `undefined`. Consider using optional chaining `{@render snippet?.()}`
+Svelte's DOM operations have not been initialized. This can happen if a bundler incorrectly removes side-effect-only imports. Check the `sideEffects` setting in your package.json
 ```
+
+Svelte relies on side-effect-only imports to initialize its DOM operations and enable runtime features. If a library bundles Svelte into its distribution and marks those files as side-effect-free (for example, with `"sideEffects": false` or `"sideEffects": ["**/*.css"]`), the consuming app's bundler may remove these imports.
+
+If you maintain the library, prefer leaving `svelte` external rather than bundling it. If you are using a library that bundles Svelte, ask its maintainers to correct its packaging configuration.
 
 ### invalid_snippet_in_custom_renderer
 
