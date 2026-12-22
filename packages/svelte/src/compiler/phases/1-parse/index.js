@@ -4,7 +4,6 @@
 // @ts-expect-error acorn type definitions are borked in the release we use
 import { isIdentifierStart, isIdentifierChar } from 'acorn';
 import fragment from './state/fragment.js';
-import { push_strict } from './state/element.js';
 import * as e from '../../errors.js';
 import * as w from '../../warnings.js';
 import { walk } from 'zimmerframe';
@@ -18,7 +17,7 @@ import { has_lf_line_breaks_only } from './acorn.js';
 const regex_lang_attribute =
 	/<!--[^]*?-->|<script\s+(?:[^>]*|(?:[^=>'"/]+=(?:"[^"]*"|'[^']*'|[^>\s]+)\s+)*)lang=(["'])?([^"' >]+)\1[^>]*>/g;
 
-/** @typedef {{ crossed?: boolean, pending?: Set<number>, ends?: Map<number, number> }} BlockRecovery */
+/** @typedef {{ error?: CompileError }} Diagnostic */
 
 export class Parser {
 	/**
@@ -67,17 +66,6 @@ export class Parser {
 	/** @type {AST.TemplateNode[]} */
 	stack = [];
 
-	/** Ancestors that remain open in strict parsing after the first loose backtrack.
-	 * @type {import('./state/element.js').StrictAncestor[] | undefined}
-	 */
-	strict_stack;
-
-	/** Don't process tags a second time when loose parsing rewinds. */
-	strict_index = 0;
-
-	/** @type {AST.Root | undefined} */
-	strict_root;
-
 	/** @type {AST.Fragment[]} */
 	fragments = [];
 
@@ -93,18 +81,16 @@ export class Parser {
 	/**
 	 * @param {string} template
 	 * @param {boolean} loose
-	 * @param {CompileError[]} [errors]
+	 * @param {Diagnostic} [diagnostic]
 	 * @param {boolean} [ts] Force TypeScript parsing when checking for a missing `lang="ts"`
-	 * @param {BlockRecovery} [blocks]
 	 */
-	constructor(template, loose, errors, ts = false, blocks) {
+	constructor(template, loose, diagnostic, ts = false) {
 		if (typeof template !== 'string') {
 			throw new TypeError('Template must be a string');
 		}
 
 		this.loose = loose;
-		this.errors = errors;
-		this.blocks = blocks;
+		this.diagnostic = diagnostic;
 		this.template = template.trimEnd();
 		this.lf_only = has_lf_line_breaks_only(this.template);
 
@@ -133,7 +119,7 @@ export class Parser {
 			}
 		};
 
-		this.push(this.root);
+		this.stack.push(this.root);
 		this.fragments.push(this.root.fragment);
 
 		/** @type {ParserState} */
@@ -149,6 +135,7 @@ export class Parser {
 			if (
 				!this.ts &&
 				!loose &&
+				!diagnostic &&
 				(err?.code === 'js_parse_error' || err?.code === 'expected_token')
 			) {
 				// Only suggest `lang="ts"` if it would make the component parse successfully.
@@ -182,22 +169,16 @@ export class Parser {
 			throw error;
 		}
 
-		const strict = this.strict_stack?.at(-1);
-		const unclosed = strict?.node ?? this.current();
-		if (unclosed.type !== 'Root') {
-			const bounds = { start: unclosed.start, end: unclosed.start + 1 };
-			const name = strict
-				? strict.regular
-				: unclosed.type === 'RegularElement'
-					? unclosed.name
-					: null;
-			if (name !== null) {
-				this.recover(e.element_unclosed, bounds, { name });
+		if (this.stack.length > 1) {
+			const current = this.current();
+			const bounds = { start: current.start, end: current.start + 1 };
+			if (current.type === 'RegularElement') {
+				this.recover(e.element_unclosed, bounds, { name: current.name });
 			} else {
 				this.recover(e.block_unclosed, bounds);
 			}
+			current.end = this.index;
 		}
-		if (this.stack.length > 1) this.current().end = this.index;
 
 		if (next !== fragment) {
 			e.unexpected_eof(this.index);
@@ -229,7 +210,7 @@ export class Parser {
 	report(error) {
 		if (!(error instanceof Error) || error.name !== 'CompileError' || !('code' in error)) return;
 		// Further errors may be a consequence of the first recovery.
-		if (this.errors?.length === 0) this.errors.push(/** @type {CompileError} */ (error));
+		if (this.diagnostic) this.diagnostic.error ??= /** @type {CompileError} */ (error);
 	}
 
 	/**
@@ -239,7 +220,7 @@ export class Parser {
 	 */
 	recover(fail, ...args) {
 		if (!this.loose) fail(...args);
-		if (this.errors?.length === 0) {
+		if (this.diagnostic && !this.diagnostic.error) {
 			try {
 				fail(...args);
 			} catch (error) {
@@ -400,46 +381,21 @@ export class Parser {
 		this.allow_whitespace();
 	}
 
-	/**
-	 * @param {number} start
-	 */
-	keep_block(start) {
-		const blocks = this.blocks;
-		if (!blocks) return false;
-		if (!blocks.ends) {
-			blocks.crossed = true;
-			return false;
-		}
-		if (blocks.pending) {
-			blocks.pending.add(start);
-			return true;
-		}
-		return (blocks.ends.get(start) ?? -1) > this.index;
-	}
+	check_backtrack() {
+		if (!this.diagnostic || this.diagnostic.error) return;
 
-	/** @param {AST.TemplateNode} block */
-	confirm_block(block) {
-		if (this.blocks?.pending?.size) {
-			this.blocks.pending.delete(block.start);
-			this.blocks.ends?.set(block.start, this.index);
+		// Reinterpreting an attribute as a tag can change the entire remaining
+		// tree. Ask the strict parser once rather than tracking two sets of ancestors.
+		try {
+			new Parser(state.source, false, this.diagnostic);
+		} catch (error) {
+			this.report(error);
 		}
-	}
-
-	/** @param {AST.TemplateNode} node */
-	push(node) {
-		this.stack.push(node);
-		if (this.strict_stack && node.start >= this.strict_index) push_strict(this.strict_stack, node);
+		this.diagnostic = undefined;
 	}
 
 	pop() {
 		const node = this.stack.pop();
-		if (
-			this.strict_stack &&
-			this.index > this.strict_index &&
-			this.strict_stack.at(-1)?.node === node
-		) {
-			this.strict_stack.pop();
-		}
 
 		// An else-if shares its fragment stack entry with the enclosing if.
 		if (node?.type === 'IfBlock' && node.elseif) return node;
@@ -465,42 +421,13 @@ export class Parser {
 /**
  * @param {string} template
  * @param {boolean} [loose]
- * @param {CompileError[]} [errors]
+ * @param {Diagnostic} [diagnostic]
  * @returns {AST.Root}
  */
-export function parse(template, loose = false, errors) {
+export function parse(template, loose = false, diagnostic) {
 	state.set_source(template);
 
-	if (!loose) return new Parser(template, false, errors).root;
-
-	/** @type {BlockRecovery} */
-	const blocks = {};
-	let original;
-	while (true) {
-		try {
-			const parser = new Parser(template, true, errors, false, blocks);
-			if (!blocks.pending?.size) return parser.root;
-		} catch (error) {
-			if (!blocks.crossed || !(error instanceof Error) || error.name !== 'CompileError') {
-				throw error;
-			}
-			original ??= error;
-		}
-
-		if (!blocks.ends) {
-			// Closing an outer element across a block failed. Try treating those tags
-			// as stray, recording real continuations and closers (not lookalikes in
-			// strings or comments). Never retry per tag or rescan the ancestor stack.
-			blocks.pending = new Set();
-			blocks.ends = new Map();
-		} else if (blocks.pending?.size && blocks.ends.size) {
-			// One final pass for mixed cases. Keep only confirmed blocks open, so
-			// siblings, scripts and comments are parsed in their original context.
-			blocks.pending = undefined;
-		} else {
-			throw original;
-		}
-	}
+	return new Parser(template, loose, diagnostic).root;
 }
 
 /** @typedef {(parser: Parser) => ParserState | void} ParserState */

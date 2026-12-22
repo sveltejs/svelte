@@ -92,23 +92,13 @@ export default function element(parser) {
 			e.void_element_invalid_content(start);
 		}
 
-		if (parser.strict_stack && start >= parser.strict_index) {
-			close_strict(parser, parser.strict_stack, start, name);
-		}
-
 		// close any elements that don't have their own closing tags, e.g. <div><p></div>
 		while (/** @type {AST.RegularElement} */ (parent).name !== name) {
 			if (parser.loose && is_element_node(parent)) {
 				// Backtrack if an opening tag was read as an attribute.
 				const last = parent.attributes.at(-1);
 				if (last?.type === 'Attribute' && last.name === `<${name}`) {
-					if (!parser.strict_stack && parser.errors?.length === 0) {
-						// The stacks diverge here. Copy once, then consume each strict ancestor
-						// at most once, regardless of how often loose parsing backtracks.
-						parser.strict_stack = [];
-						for (const node of parser.stack) push_strict(parser.strict_stack, node);
-						close_strict(parser, parser.strict_stack, start, name);
-					}
+					parser.check_backtrack();
 					parser.index = last.start;
 					parent.attributes.pop();
 					break;
@@ -124,9 +114,15 @@ export default function element(parser) {
 					);
 				}
 			} else {
-				if (!parser.strict_stack) invalid_closing_tag(parser, start, name);
+				if (parser.last_auto_closed_tag?.tag === name) {
+					parser.recover(e.element_invalid_closing_tag_autoclosed, start, {
+						name,
+						reason: parser.last_auto_closed_tag.reason
+					});
+				} else {
+					parser.recover(e.element_invalid_closing_tag, start, { name });
+				}
 				if (parent.type === 'Root') return;
-				if (!('name' in parent) && parser.keep_block(parent.start)) return;
 			}
 
 			parent.end = start;
@@ -138,10 +134,7 @@ export default function element(parser) {
 		parent.end = parser.index;
 		parser.pop();
 
-		if (
-			parser.last_auto_closed_tag &&
-			(parser.strict_stack ?? parser.stack).length < parser.last_auto_closed_tag.depth
-		) {
+		if (parser.last_auto_closed_tag && parser.stack.length < parser.last_auto_closed_tag.depth) {
 			parser.last_auto_closed_tag = undefined;
 		}
 
@@ -155,20 +148,16 @@ export default function element(parser) {
 		e.svelte_meta_invalid_tag(bounds, { list: list(Array.from(meta_tags.keys())) });
 	}
 
-	if (!is_valid_element_name(tag.name) && !regex_valid_component_name.test(tag.name)) {
+	let is_component = regex_valid_component_name.test(tag.name);
+	if (!is_component && !is_valid_element_name(tag.name)) {
 		// <div. -> in the middle of typing -> allow in loose mode
 		const bounds = { start: start + 1, end: start + 1 + tag.name.length };
 		if (!tag.name.endsWith('.')) e.tag_invalid_name(bounds);
 		parser.recover(e.tag_invalid_name, bounds);
+		is_component = true;
 	}
 
 	if (root_only_meta_tags.has(tag.name)) {
-		// A provisional block cannot continue across a root-only tag. Keep
-		// scanning for later blocks; the final pass checks the actual placement.
-		if (parser.blocks?.pending?.size) {
-			while (parser.current() !== parser.root) parser.pop();
-			parent = parser.root;
-		}
 		if (tag.name in parser.meta_tags) {
 			e.svelte_meta_duplicate(start, { name: tag.name });
 		}
@@ -182,7 +171,7 @@ export default function element(parser) {
 
 	const type = meta_tags.has(tag.name)
 		? meta_tags.get(tag.name)
-		: regex_valid_component_name.test(tag.name) || (parser.loose && tag.name.endsWith('.'))
+		: is_component
 			? 'Component'
 			: tag.name === 'title' && parent_is_head(parser.stack)
 				? 'TitleElement'
@@ -226,17 +215,6 @@ export default function element(parser) {
 
 	parser.allow_whitespace();
 
-	let auto_closed;
-	// After backtracking the strict parent may differ from the loose one, even
-	// if both have the same tag name. Only strict autoclosures affect diagnostics.
-	if (parser.strict_stack && start >= parser.strict_index) {
-		const name = parser.strict_stack.at(-1)?.regular;
-		if (name && closing_tag_omitted(name, tag.name)) {
-			parser.strict_stack.pop();
-			auto_closed = name;
-		}
-	}
-
 	if (parent.type === 'RegularElement' && closing_tag_omitted(parent.name, tag.name)) {
 		const end = parent.fragment.nodes[0]?.start ?? start;
 		w.element_implicitly_closed(
@@ -245,14 +223,10 @@ export default function element(parser) {
 		);
 		parent.end = start;
 		parser.pop();
-		if (!parser.strict_stack) auto_closed = parent.name;
-	}
-
-	if (auto_closed) {
 		parser.last_auto_closed_tag = {
-			tag: auto_closed,
+			tag: parent.name,
 			reason: tag.name,
-			depth: (parser.strict_stack ?? parser.stack).length
+			depth: parser.stack.length
 		};
 	}
 
@@ -260,23 +234,13 @@ export default function element(parser) {
 	const unique_names = [];
 
 	const current = parser.current();
-	const script_or_style = tag.name === 'script' || tag.name === 'style';
-	const is_top_level_script_or_style = script_or_style && current.type === 'Root';
-
-	if (
-		script_or_style &&
-		parser.strict_stack?.at(-1)?.node === parser.root &&
-		start >= parser.strict_index &&
-		parser.errors?.length === 0 &&
-		(current !== parser.root || parser.strict_root)
-	) {
-		check_top_level_tag(parser, start);
-	}
+	const is_top_level_script_or_style =
+		(tag.name === 'script' || tag.name === 'style') && current.type === 'Root';
 
 	const read = is_top_level_script_or_style ? read_static_attribute : read_attribute;
 
 	let attribute;
-	while ((attribute = read(parser))) {
+	while ((attribute = read(parser, element.type))) {
 		// animate and transition can only be specified once per element so no need
 		// to check here, use can be used multiple times, same for the on directive
 		// finally let already has error handling in case of duplicate variable names
@@ -483,104 +447,8 @@ export default function element(parser) {
 		parser.eat(`</${tag.name}>`, true);
 		element.end = parser.index;
 	} else {
-		parser.push(element);
+		parser.stack.push(element);
 		parser.fragments.push(element.fragment);
-	}
-}
-
-/**
- * Backtracking can leave a top-level script or style inside a loose element.
- * Check just this tag in its strict context, keeping its comments and duplicate
- * checks separate from the loose AST (which treats its contents as raw text).
- * @param {Parser} parser
- * @param {number} start
- */
-function check_top_level_tag(parser, start) {
-	const root = (parser.strict_root ??= {
-		...parser.root,
-		fragment: create_fragment(),
-		comments: []
-	});
-	/** @type {Parser} */
-	const strict = Object.create(parser);
-	strict.root = root;
-	strict.stack = [root];
-	strict.strict_stack = undefined;
-	strict.loose = false;
-	strict.index = start;
-	try {
-		element(strict);
-	} catch (error) {
-		parser.report(error);
-	}
-}
-
-/** @typedef {{ node: AST.TemplateNode, regular: string | null, head: boolean, shadowroot: boolean }} StrictAncestor */
-
-/**
- * A loose ancestor can change whether <title> or <slot> is a regular element.
- * Carry their strict context forward rather than scanning ancestors on every push.
- * @param {StrictAncestor[]} stack
- * @param {AST.TemplateNode} node
- */
-export function push_strict(stack, node) {
-	const parent = stack.at(-1);
-	let head = parent?.head ?? false;
-	let shadowroot = parent?.shadowroot ?? false;
-	let regular = null;
-
-	if (node.type === 'SvelteHead') head = true;
-	if (node.type === 'Component') head = false;
-	if (
-		node.type === 'RegularElement' ||
-		node.type === 'TitleElement' ||
-		node.type === 'SlotElement'
-	) {
-		const special = (node.name === 'title' && head) || (node.name === 'slot' && !shadowroot);
-		if (!special) {
-			regular = node.name;
-			head = false;
-			shadowroot ||= has_shadowroot_mode(node);
-		}
-	}
-
-	stack.push({ node, regular, head, shadowroot });
-}
-
-/**
- * @param {Parser} parser
- * @param {StrictAncestor[]} stack
- * @param {number} start
- * @param {string} name
- */
-function close_strict(parser, stack, start, name) {
-	parser.strict_index = parser.index;
-	let current = stack.at(-1);
-	while (current?.regular && current.regular !== name) {
-		stack.pop();
-		current = stack.at(-1);
-	}
-	const ancestor = current?.node;
-	if (ancestor && 'name' in ancestor && ancestor.name === name) {
-		stack.pop();
-	} else {
-		invalid_closing_tag(parser, start, name);
-	}
-}
-
-/**
- * @param {Parser} parser
- * @param {number} start
- * @param {string} name
- */
-function invalid_closing_tag(parser, start, name) {
-	if (parser.last_auto_closed_tag && parser.last_auto_closed_tag.tag === name) {
-		parser.recover(e.element_invalid_closing_tag_autoclosed, start, {
-			name,
-			reason: parser.last_auto_closed_tag.reason
-		});
-	} else {
-		parser.recover(e.element_invalid_closing_tag, start, { name });
 	}
 }
 
@@ -595,18 +463,19 @@ function parent_is_head(stack) {
 	return false;
 }
 
-/** @param {AST.BaseElement} node */
-function has_shadowroot_mode(node) {
-	return node.attributes.some((a) => a.type === 'Attribute' && a.name === 'shadowrootmode');
-}
-
 /** @param {AST.TemplateNode[]} stack */
 function parent_is_shadowroot_template(stack) {
 	// https://developer.chrome.com/docs/css-ui/declarative-shadow-dom#building_a_declarative_shadow_root
 	let i = stack.length;
 	while (i--) {
-		const node = stack[i];
-		if (node.type === 'RegularElement' && has_shadowroot_mode(node)) return true;
+		if (
+			stack[i].type === 'RegularElement' &&
+			/** @type {AST.RegularElement} */ (stack[i]).attributes.some(
+				(a) => a.type === 'Attribute' && a.name === 'shadowrootmode'
+			)
+		) {
+			return true;
+		}
 	}
 	return false;
 }
@@ -658,9 +527,10 @@ function read_static_attribute(parser) {
 
 /**
  * @param {Parser} parser
+ * @param {AST.ElementLike['type']} element_type
  * @returns {AST.Attribute | AST.SpreadAttribute | AST.Directive | AST.AttachTag | null}
  */
-function read_attribute(parser) {
+function read_attribute(parser, element_type) {
 	/** @type {AST.JSComment | null} */
 	// eslint-disable-next-line no-useless-assignment -- it is, in fact, eslint that is useless
 	let comment = null;
@@ -775,7 +645,12 @@ function read_attribute(parser) {
 			];
 			end = parser.index;
 		} else {
-			value = read_attribute_value(parser, !type || type === 'StyleDirective');
+			// Don't turn an unfinished expression into a mixed value that fails validation.
+			const allow_text =
+				(!type || type === 'StyleDirective') &&
+				element_type !== 'SvelteOptions' &&
+				!(element_type === 'SvelteComponent' && tag.name === 'this');
+			value = read_attribute_value(parser, allow_text);
 			end = parser.index;
 		}
 	} else if (parser.match_regex(regex_starts_with_quote_characters)) {
@@ -963,7 +838,7 @@ function read_attribute_value(parser, allow_text) {
 		}
 	}
 
-	if (quote_mark) parser.eat(quote_mark);
+	if (quote_mark && !parser.eat(quote_mark)) parser.index = source.length;
 
 	if (quote_mark || value.length > 1 || value[0].type === 'Text') {
 		return value;
@@ -1048,8 +923,7 @@ function read_sequence(parser, done, location, flush_at_eof = false, parse) {
 	parser.recover(e.unexpected_eof, parser.template.length);
 	if (flush_at_eof) {
 		// Whitespace trimmed from the template is part of the unfinished value.
-		parser.index = source.length;
-		flush(parser.index, source);
+		flush(source.length, source);
 	}
 	return chunks;
 }

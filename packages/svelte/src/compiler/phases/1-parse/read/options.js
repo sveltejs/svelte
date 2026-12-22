@@ -62,7 +62,7 @@ export default function read_options(node) {
 				const { value: v } = attribute;
 				const value = v === true || Array.isArray(v) ? v : [v];
 
-				if (value === true) {
+				if (value === true || value.length === 0) {
 					e.svelte_options_invalid_customelement(attribute);
 				} else if (value[0].type === 'Text') {
 					const tag = get_static_value(attribute);
