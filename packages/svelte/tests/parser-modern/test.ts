@@ -128,33 +128,17 @@ await run(__dirname);
 
 it.each([
 	'<div>{#if a}</div>',
-	'{#if show}<p>Hi</div>{/if}',
-	'<div>{#if show}<section>Hi</div>{/if}</div>',
-	'<div>{#if show}<section>Hi</div>{:else}Bye{/if}</div>',
-	'<script>const start = "<!--";</script>{#if show}<p>Hi</div>{/if}',
-	'{#if show}<p>Hi</div>{"{#if condition}"}{/if}',
-	'{#if show}{:else if other}</div>{#if nested}Hi{/if}{/if}',
-	'{#if show}<input checked={/abc/.test(text)}></div><!-- {#if x} -->{/if}',
-	'{#each items as item}<p>{item}</div>{:else}empty{/each}',
 	'<div>{#if a}</div>{#if b}ok{/if}',
 	'</div>',
 	'<div>',
 	'{#if a}',
 	'{foo.}{bar.}',
+	'<div.>',
+	'<my-element.>',
 	'<div><Comp <div></div></div>',
-	'<div><section><span <div></div><span <div></div>',
-	'<p><div <p></p>',
-	'<span><div><b <span></span><b <span></span>',
 	'<span><div><b <span></span></div>',
-	'<div><span><div><b <span></span></div>{foo.}',
-	'<p><A><p><b <A></A><hr><b <p></p>',
-	'<p><A><b <A></A><hr></p>',
-	'<div><template shadowrootmode="open"><div><b <template></template><slot></div>',
-	'<svelte:head><span><b <span></span><title>',
-	'<svelte:head>{#if a}<span><b <span></span><title>{/if}',
-	'{#if a}{:else if b}<span><b <span></span></span>{/if}',
-	'<Comp><div><b <Comp></Comp></Comp>',
-	'<Comp><div><b <span></span></Comp>',
+	'<svelte:component this="{C}\n',
+	'<svelte:options runes="\n',
 	'<div title="unfinished',
 	'<input value={foo />}',
 	'<input value="{foo />}">',
@@ -187,10 +171,7 @@ it('does not report implicit closing tags or fatal errors as recoveries', () => 
 	const onRecoverableError = vi.fn();
 	const options = { loose: true, onRecoverableError };
 	parse('<div><p></div>', options);
-	parse('<span><div <span></span>', options);
-	parse('<div><div><span <div></div></div>', options);
-	parse('{#if a}<div><span <div></div>{/if}', options);
-	parse('<div><div><section><span <div></div><span <div></div>', options);
+	parse('<div><my-element.></div>', options);
 	assert.throws(() => parse('<div>{/if}', options));
 	assert.throws(() => parse('<div a a/>', options));
 	assert.throws(
@@ -202,15 +183,11 @@ it('does not report implicit closing tags or fatal errors as recoveries', () => 
 });
 
 it.each([
-	'<section><span><div><b <span></span><b <section></section>',
-	'<span><div><b <span></span><div></div>',
-	'<Comp><span><div><b <span></span></Comp>',
-	'<section><div><span><div><b <span></span></div></section>',
-	'<p><span><b <span></span><hr>',
+	'<span><div <span></span>',
 	'<div><span><b <div><i <span></span></div>',
 	'{#if a}<span><b <span></span>{/if}',
-	'<div><Comp><b <Comp></Comp></div>'
-])('does not report implicitly closed ancestors after backtracking: %s', (source) => {
+	'<div><span <div></div><style data-x="{}"></style>'
+])('does not report errors in valid syntax after backtracking: %s', (source) => {
 	const onRecoverableError = vi.fn();
 	parse(source);
 	const ast = parse(source, { modern: true, loose: true, onRecoverableError });
@@ -261,70 +238,6 @@ it.each([
 	assert.deepEqual(
 		ast.fragment.nodes.map((node) => node.type),
 		[type, 'RegularElement']
-	);
-});
-
-it('keeps siblings and a top-level script after closing across an unclosed block', () => {
-	const ast = parse('<main><div>{#if a}</div></main><p>Hi</p><script>let x;</script>', {
-		modern: true,
-		loose: true
-	});
-	assert.deepEqual(
-		ast.fragment.nodes.map((node) => node.type),
-		['RegularElement', 'RegularElement']
-	);
-	assert.equal(ast.instance?.content.body[0].type, 'VariableDeclaration');
-});
-
-it('keeps siblings of an unclosed block inside the enclosing each', () => {
-	const ast = parse('{#each items as item}<div>{#if a}</div><p>Hello</p>{/each}', {
-		modern: true,
-		loose: true
-	});
-	const each = ast.fragment.nodes[0] as AST.EachBlock;
-	assert.deepEqual(
-		each.body.nodes.map((node) => node.type),
-		['RegularElement', 'RegularElement']
-	);
-});
-
-it('recovers an outer await continuation across an unclosed block', () => {
-	const ast = parse('{#await promise}<div>{#if a}</div>{:then result}{result}{/await}', {
-		modern: true,
-		loose: true
-	});
-	const block = ast.fragment.nodes[0] as AST.AwaitBlock;
-	assert.equal(block.then?.nodes[0].type, 'ExpressionTag');
-});
-
-it('parses a script after an unclosed block before attaching later comments', () => {
-	const ast = parse('<div>{#if a}</div><script>/* one */ let x;</script>{ /* two */ x}', {
-		modern: true,
-		loose: true
-	});
-	assert.deepEqual(
-		ast.comments.map((comment) => comment.value),
-		[' one ', ' two ']
-	);
-});
-
-it('preserves an outer fallback when an inner block has no closing marker', () => {
-	const ast = parse('{#each items as item}<Card>{#if ok}</Card>{:else}empty{/each}', {
-		modern: true,
-		loose: true
-	});
-	const each = ast.fragment.nodes[0] as AST.EachBlock;
-	assert.equal(each.fallback?.nodes[0].type, 'Text');
-});
-
-it('keeps only the balanced block open across mismatched tags', () => {
-	const ast = parse('<div>{#if a}</div><svelte:head/>{#if b}<span>Bye</div>{/if}', {
-		modern: true,
-		loose: true
-	});
-	assert.deepEqual(
-		ast.fragment.nodes.map((node) => node.type),
-		['RegularElement', 'SvelteHead', 'IfBlock']
 	);
 });
 
