@@ -56,6 +56,26 @@ test('proxied state', () => {
 	assert.equal(copy.a.b.c, 1);
 });
 
+test('null-prototype object containing proxied state', () => {
+	const items = proxy([{ category: 'a', n: 1 }]);
+	const grouped: Record<string, Array<{ category: string; n: number }>> = Object.assign(
+		Object.create(null),
+		{ a: items }
+	);
+
+	assert.equal(Object.getPrototypeOf(grouped), null);
+
+	const warnings = capture_warnings();
+	const copy = snapshot(grouped);
+
+	assert.deepEqual(warnings(), []);
+	assert.notEqual(copy, grouped);
+	assert.equal(Object.getPrototypeOf(copy), Object.prototype);
+
+	items[0].n = 2;
+	assert.deepEqual(structuredClone(copy), { a: [{ category: 'a', n: 1 }] });
+});
+
 test('cycles', () => {
 	const object: { self?: any } = {};
 	object.self = object;

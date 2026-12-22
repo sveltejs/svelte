@@ -80,7 +80,11 @@ function clone(value, cloned, path, paths, original = null, no_tojson = false) {
 			return copy;
 		}
 
-		if (get_prototype_of(value) === object_prototype) {
+		var prototype = get_prototype_of(value);
+
+		// `null`-prototype objects (such as the result of `Object.groupBy`) can contain proxies,
+		// which `structuredClone` cannot clone, so copy them like plain objects
+		if (prototype === object_prototype || prototype === null) {
 			/** @type {Snapshot<any>} */
 			copy = {};
 			cloned.set(value, copy);
