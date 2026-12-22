@@ -36,6 +36,26 @@ export default function read_options(node) {
 				e.svelte_options_deprecated_tag(attribute);
 				break; // eslint doesn't know this is unnecessary
 			}
+			case 'customRenderer': {
+				const { value } = attribute;
+				const chunk = Array.isArray(value) ? value[0] : value;
+
+				if (chunk === true || !chunk || (Array.isArray(value) && value.length !== 1)) {
+					e.svelte_options_invalid_attribute_value(attribute, { list: 'a string or null' });
+				}
+
+				if (chunk.type === 'Text') {
+					component_options.customRenderer = chunk.data;
+				} else if (
+					chunk.expression?.type === 'Literal' &&
+					(typeof chunk.expression.value === 'string' || chunk.expression.value === null)
+				) {
+					component_options.customRenderer = chunk.expression.value;
+				} else {
+					e.svelte_options_invalid_attribute_value(attribute, { list: 'a string or null' });
+				}
+				break;
+			}
 			case 'customElement': {
 				/** @type {AST.SvelteOptions['customElement']} */
 				const ce = {};
@@ -160,7 +180,9 @@ export default function read_options(node) {
 				} else if (value === 'html' || value === 'mathml' || value === 'svg') {
 					component_options.namespace = value;
 				} else {
-					e.svelte_options_invalid_attribute_value(attribute, `"html", "mathml" or "svg"`);
+					e.svelte_options_invalid_attribute_value(attribute, {
+						list: `"html", "mathml" or "svg"`
+					});
 				}
 
 				break;
@@ -171,7 +193,7 @@ export default function read_options(node) {
 				if (value === 'injected') {
 					component_options.css = value;
 				} else {
-					e.svelte_options_invalid_attribute_value(attribute, `"injected"`);
+					e.svelte_options_invalid_attribute_value(attribute, { list: `"injected"` });
 				}
 
 				break;
@@ -189,7 +211,7 @@ export default function read_options(node) {
 				break;
 			}
 			default:
-				e.svelte_options_unknown_attribute(attribute, name);
+				e.svelte_options_unknown_attribute(attribute, { name });
 		}
 	}
 
@@ -224,7 +246,7 @@ function get_static_value(attribute) {
 function get_boolean_value(attribute) {
 	const value = get_static_value(attribute);
 	if (typeof value !== 'boolean') {
-		e.svelte_options_invalid_attribute_value(attribute, 'true or false');
+		e.svelte_options_invalid_attribute_value(attribute, { list: 'true or false' });
 	}
 	return value;
 }

@@ -1,5 +1,533 @@
 # svelte
 
+## 5.63.0
+
+### Minor Changes
+
+- feat: warn about autoplaying `<audio>` and `<video>` elements that are not muted ([#19871](https://github.com/sveltejs/svelte/pull/19871))
+
+- feat: add `$state.deep` and `$derived.deep` for explicitly deep reactive state and derived values ([#19750](https://github.com/sveltejs/svelte/pull/19750))
+
+### Patch Changes
+
+- fix: analyze block binding defaults and wait for their async dependencies ([#19858](https://github.com/sveltejs/svelte/pull/19858))
+
+- fix: reject await expressions in synchronous block and derived destructuring patterns ([#19852](https://github.com/sveltejs/svelte/pull/19852))
+
+- fix: reject uncalled runes passed as function arguments ([#19856](https://github.com/sveltejs/svelte/pull/19856))
+
+- fix: warn about every string that contains bidirectional control characters ([#19887](https://github.com/sveltejs/svelte/pull/19887))
+
+- perf: visit each derived once when marking reactions after a write ([#19862](https://github.com/sveltejs/svelte/pull/19862))
+
+- fix: preserve nullish and async derived overrides during server rendering ([#19854](https://github.com/sveltejs/svelte/pull/19854))
+
+- fix: check every `<track>` of a `<video>` for captions in `a11y_media_has_caption` ([#19876](https://github.com/sveltejs/svelte/pull/19876))
+
+- fix: keep form bindings in sync when a control is named `elements` ([#19844](https://github.com/sveltejs/svelte/pull/19844))
+
+- fix: keep assignments to inherited keys like `toString` on state proxies ([#19735](https://github.com/sveltejs/svelte/pull/19735))
+
+- fix: defer class derived expressions that reference later declarations ([#19857](https://github.com/sveltejs/svelte/pull/19857))
+
+- fix: evaluate nested destructuring defaults once and in binding order ([#19851](https://github.com/sveltejs/svelte/pull/19851))
+
+- perf: keep acorn's parser options in fast mode ([#19885](https://github.com/sveltejs/svelte/pull/19885))
+
+- perf: strip TypeScript-only properties in one pass per node ([#19882](https://github.com/sveltejs/svelte/pull/19882))
+
+- fix: evaluate private reactive field assignment and update receivers once ([#19853](https://github.com/sveltejs/svelte/pull/19853))
+
+- fix: preserve optional chaining through private reactive fields ([#19855](https://github.com/sveltejs/svelte/pull/19855))
+
+- perf: avoid repeated dependency checks when reading shared disconnected deriveds and avoid allocating a Set for effect self-invalidation ([#19870](https://github.com/sveltejs/svelte/pull/19870))
+
+- fix: detect focus inside shadow roots for `bind:focused` ([#19772](https://github.com/sveltejs/svelte/pull/19772))
+
+- fix: respect constructor parameters shadowing runes in class field assignments ([#19850](https://github.com/sveltejs/svelte/pull/19850))
+
+- fix: preserve store subscriptions started during cleanup ([#19861](https://github.com/sveltejs/svelte/pull/19861))
+
+- fix: track `bind:focused` on `<svelte:window>`, `<svelte:document>` and `<svelte:body>` ([#19842](https://github.com/sveltejs/svelte/pull/19842))
+
+- perf: stop copying the AST around identifiers that don't change ([#19884](https://github.com/sveltejs/svelte/pull/19884))
+
+- fix: avoid single-keyframe `animate()` call in zero-duration outros ([#19845](https://github.com/sveltejs/svelte/pull/19845))
+
+## 5.62.0
+
+### Minor Changes
+
+- feat: mark `EventDispatcher`, `hydrate`'s `events` option and `on:` properties in `svelte/elements` as deprecated ([#19717](https://github.com/sveltejs/svelte/pull/19717))
+
+- feat: allow `$state` and `$derived` in computed class fields ([#19817](https://github.com/sveltejs/svelte/pull/19817))
+
+- feat: deprecate actions (`use:`) in favour of attachments (`{@attach ...}`) ([#19743](https://github.com/sveltejs/svelte/pull/19743))
+
+- feat: deprecate `compatibility.componentApi` and `SvelteComponent`, and warn about legacy component construction in expressions ([#19716](https://github.com/sveltejs/svelte/pull/19716))
+
+- feat: warn about deprecated Svelte syntax in both legacy and runes mode ([#19713](https://github.com/sveltejs/svelte/pull/19713))
+
+- feat: deprecate the unused `filename` option of `parse` and explicit requests for the legacy AST in `parse` and `compile` ([#19718](https://github.com/sveltejs/svelte/pull/19718))
+
+- feat: deprecate `class:` directives in favour of the `class` attribute ([#19714](https://github.com/sveltejs/svelte/pull/19714))
+
+- feat: deprecate `{#await ...}` blocks when `experimental.async` is enabled ([#19710](https://github.com/sveltejs/svelte/pull/19710))
+
+- feat: deprecate legacy mode ([#19712](https://github.com/sveltejs/svelte/pull/19712))
+
+- feat: add `onAnimationFrame` lifecycle function ([#14594](https://github.com/sveltejs/svelte/pull/14594))
+
+### Patch Changes
+
+- fix: prevent deferred block updates from replaying intros or replacing content during a parent outro ([#19588](https://github.com/sveltejs/svelte/pull/19588))
+
+- fix: avoid effect loops through unchanged deriveds and stale derived reads after writes during async batch evaluation ([#19692](https://github.com/sveltejs/svelte/pull/19692))
+
+- fix: make deriveds wait for async bindings they read, including through functions ([#19697](https://github.com/sveltejs/svelte/pull/19697))
+
+- fix: support `let:` directives on `<svelte:element>` ([#19715](https://github.com/sveltejs/svelte/pull/19715))
+
+- fix: allow comments alongside explicit default slots ([#19713](https://github.com/sveltejs/svelte/pull/19713))
+
+- fix: allow non-configurable spread props to be overridden during server rendering ([#18820](https://github.com/sveltejs/svelte/pull/18820))
+
+- fix: don't throw when server-rendering a `<svelte:element>` without a tag inside another element in dev ([#19296](https://github.com/sveltejs/svelte/pull/19296))
+
+- fix: ignore `reset` events dispatched on non-form elements ([#19830](https://github.com/sveltejs/svelte/pull/19830))
+
+- fix: support top-level `for await...of` in component instance scripts ([#19688](https://github.com/sveltejs/svelte/pull/19688))
+
+- fix: hydrate `<svelte:element this="textarea">` with a `defaultValue` ([#19792](https://github.com/sveltejs/svelte/pull/19792))
+
+- perf: reduce the memory allocated by each state update ([#19754](https://github.com/sveltejs/svelte/pull/19754))
+
+- fix: keep declared options selected when `multiple` is set dynamically ([#19738](https://github.com/sveltejs/svelte/pull/19738))
+
+- chore: fix bitmask collision ([#19720](https://github.com/sveltejs/svelte/pull/19720))
+
+- fix: preprocess `<script>` and `<style>` closed with whitespace before the bracket ([#18823](https://github.com/sveltejs/svelte/pull/18823))
+
+- fix: remove earlier classes when an object entry in a `class` array is `false` ([#19759](https://github.com/sveltejs/svelte/pull/19759))
+
+- fix: respect cancelled native form resets in bindings ([#19056](https://github.com/sveltejs/svelte/pull/19056))
+
+- fix: read `hydratable` values in a hydrating component after an `await` in its script or template ([#19698](https://github.com/sveltejs/svelte/pull/19698))
+
+- fix: print comments in snippet type parameters once in `print` ([#19813](https://github.com/sveltejs/svelte/pull/19813))
+
+- fix: preserve comment-like text in quoted CSS strings when merging style directives ([#19791](https://github.com/sveltejs/svelte/pull/19791))
+
+- fix: keep `$state` arrays reactive after checkbox group and multiple select changes ([#19751](https://github.com/sveltejs/svelte/pull/19751))
+
+- fix: validate ownership of renamed props ([#19626](https://github.com/sveltejs/svelte/pull/19626))
+
+- fix: preserve snapshot properties as own data without invoking prototype setters ([#19739](https://github.com/sveltejs/svelte/pull/19739))
+
+- fix: keep keyboard navigation in sync when a bound select changes in Firefox ([#19794](https://github.com/sveltejs/svelte/pull/19794))
+
+- fix: preserve the types of promises, functions, symbols and event targets in `$state.snapshot` ([#19752](https://github.com/sveltejs/svelte/pull/19752))
+
+- fix: strip abstract fields, index signatures and method overload signatures from TypeScript classes ([#19802](https://github.com/sveltejs/svelte/pull/19802))
+
+- fix: prevent memory leaks from state writes in effect teardowns and `{#await}` blocks ([#19324](https://github.com/sveltejs/svelte/pull/19324))
+
+- fix: warn about deprecated `{@const ...}` tags in runes mode ([#19580](https://github.com/sveltejs/svelte/pull/19580))
+
+- fix: retry failed `$state.eager` reads with the current render’s values while updates are pending ([#19695](https://github.com/sveltejs/svelte/pull/19695))
+
+- fix: allow async batch value views to be removed from non-async bundles ([#19685](https://github.com/sveltejs/svelte/pull/19685))
+
+- fix: close each named slot snippet before opening the next when migrating adjacent slotted elements ([#19812](https://github.com/sveltejs/svelte/pull/19812))
+
+- chore: document that `toStore` does not update for nested changes unless `get` reads them ([#18819](https://github.com/sveltejs/svelte/pull/18819))
+
+- fix: snap new array entries and object properties to their targets when tweening ([#19782](https://github.com/sveltejs/svelte/pull/19782))
+
+- fix: set `Tween` immediately from `null` or `undefined` unless using a custom interpolator ([#19801](https://github.com/sveltejs/svelte/pull/19801))
+
+- fix: reject non-function callbacks in `SvelteMap.getOrInsertComputed` even when the key exists ([#18920](https://github.com/sveltejs/svelte/pull/18920))
+
+## 5.61.1
+
+### Patch Changes
+
+- fix: render newly inserted each items with awaited component props or snippet arguments ([#19667](https://github.com/sveltejs/svelte/pull/19667))
+
+- fix: stop checking derived dependencies after an error boundary destroys their owner ([#19518](https://github.com/sveltejs/svelte/pull/19518))
+
+- fix: wait for an awaited value used as a `style:` directive shorthand ([#19100](https://github.com/sveltejs/svelte/pull/19100))
+
+- perf: tree-shake fork and batch-view bookkeeping out of apps that don't use `experimental.async` ([#19446](https://github.com/sveltejs/svelte/pull/19446))
+
+- fix: parse comments, strings and regular expressions containing brackets in `{#each}`, `{#await}`, `{@const}` and `{#snippet}` patterns, and keep optional markers in their types ([#19686](https://github.com/sveltejs/svelte/pull/19686))
+
+- fix: keep `$effect.pending` when used as a variable initializer ([#18996](https://github.com/sveltejs/svelte/pull/18996))
+
+- fix: restore component context after awaits inside instance script expressions ([#19674](https://github.com/sveltejs/svelte/pull/19674))
+
+- fix: avoid retaining deriveds that read `$state.eager()` or `$effect.pending()` ([#18971](https://github.com/sveltejs/svelte/pull/18971))
+
+- fix: make `flushSync` a no-op in `$effect` in async mode ([#19649](https://github.com/sveltejs/svelte/pull/19649))
+
+- fix: more accurate context preservation in derived/template await expressions ([#19570](https://github.com/sveltejs/svelte/pull/19570))
+
+- fix: run action updates after pending markup changes in synchronous mode ([#19612](https://github.com/sveltejs/svelte/pull/19612))
+
+- fix: initialize boundary branches in their batch view so async deriveds update correctly ([#19683](https://github.com/sveltejs/svelte/pull/19683))
+
+- fix: keep offscreen branches selected by a pending batch alive and up to date ([#19672](https://github.com/sveltejs/svelte/pull/19672))
+
+- fix: read the value of a `$derived` used as a `class:` or `style:` directive shorthand during SSR ([#19100](https://github.com/sveltejs/svelte/pull/19100))
+
+- fix: recover from hydration mismatches in content that hydrates after an `await` ([#19214](https://github.com/sveltejs/svelte/pull/19214))
+
+- fix: don't re-run effects in an outgoing `{#if}` branch when a later update to the same state lands while the new branch is pending ([#19574](https://github.com/sveltejs/svelte/pull/19574))
+
+- fix: preserve `$state.snapshot()` when used as a variable initializer during server rendering ([#18996](https://github.com/sveltejs/svelte/pull/18996))
+
+- fix: preserve reaction dependencies across untracked nested reads ([#19507](https://github.com/sveltejs/svelte/pull/19507))
+
+## 5.61.0
+
+### Minor Changes
+
+- feat: read latest values in teardown functions with `$state.eager(...)` ([#19500](https://github.com/sveltejs/svelte/pull/19500))
+
+### Patch Changes
+
+- fix: defer scheduling effects in pending batches until they are processed ([#19572](https://github.com/sveltejs/svelte/pull/19572))
+
+- fix: detach nested `$effect.root` instead of destroying it when a block effect re-runs ([#19657](https://github.com/sveltejs/svelte/pull/19657))
+
+- fix: preserve direct effect self-invalidation when sibling deriveds are connected ([#19645](https://github.com/sveltejs/svelte/pull/19645))
+
+- fix: relax `Bindings` generic in `Component` to prevent giant unions ([#19638](https://github.com/sveltejs/svelte/pull/19638))
+
+- fix: prevent an effect teardown from running twice when it destroys its own root ([#19577](https://github.com/sveltejs/svelte/pull/19577))
+
+- chore: warn that `flushSync` will become a no-op in invalid positions in Svelte 6 ([#19647](https://github.com/sveltejs/svelte/pull/19647))
+
+- fix: reject `fork().commit()` with `fork_timing` when called inside an effect or blocked flush context ([#19659](https://github.com/sveltejs/svelte/pull/19659))
+
+- fix: preserve unused selector comment endings when removing functional global selectors ([#19655](https://github.com/sveltejs/svelte/pull/19655))
+
+- fix: guard against null batch in `schedule_effect` ([#18863](https://github.com/sveltejs/svelte/pull/18863))
+
+- fix: remove unnecessary spaces from element/component tags when migrating ([#19568](https://github.com/sveltejs/svelte/pull/19568))
+
+- fix: avoid false reactivity loss warnings for eager and pending reads ([#19653](https://github.com/sveltejs/svelte/pull/19653))
+
+- fix: scope keyframe names followed by `!important` with no space in between ([#19582](https://github.com/sveltejs/svelte/pull/19582))
+
+- fix: prevent branch traversal markers from leaking across flushes and keep detached `$effect.root`s updating ([#19646](https://github.com/sveltejs/svelte/pull/19646))
+
+- chore: ignore `flushSync` in async mode at invalid positions ([#19532](https://github.com/sveltejs/svelte/pull/19532))
+
+- perf: allocate batch callback maps only when needed ([#19603](https://github.com/sveltejs/svelte/pull/19603))
+
+- fix: unskip re-selected branches after eager block runs in sync mode ([#19656](https://github.com/sveltejs/svelte/pull/19656))
+
+## 5.60.2
+
+### Patch Changes
+
+- fix: preserve enclosing DOM boundaries when hydrating async components ([#18960](https://github.com/sveltejs/svelte/pull/18960))
+
+- fix: release pending async initialization when its branch is destroyed ([#19353](https://github.com/sveltejs/svelte/pull/19353))
+
+- fix: add a migration task instead of declaring `children` twice when a component has both a `children` prop and a default slot ([#19563](https://github.com/sveltejs/svelte/pull/19563))
+
+- fix: validate snippets at runtime in development ([#19540](https://github.com/sveltejs/svelte/pull/19540))
+
+- fix: keep numeric progress and meter values in sync when their bounds change ([#19164](https://github.com/sveltejs/svelte/pull/19164))
+
+- fix: respect active batch and fork values in state proxy membership and length checks ([#19546](https://github.com/sveltejs/svelte/pull/19546))
+
+- fix: ensure `$inspect` array deferral is exception-safe and nesting-safe ([#19553](https://github.com/sveltejs/svelte/pull/19553))
+
+- fix: don't notify `SvelteMap` key trackers when an existing key's value is set ([#19543](https://github.com/sveltejs/svelte/pull/19543))
+
+- fix: don't produce broken output when migrating `let:` on a component without default slot content ([#19566](https://github.com/sveltejs/svelte/pull/19566))
+
+- chore: use importNode everywhere ([#19561](https://github.com/sveltejs/svelte/pull/19561))
+
+- fix: exclude inherited properties from object rest destructuring ([#19207](https://github.com/sveltejs/svelte/pull/19207))
+
+- fix: preserve rendering context when await blocks receive synchronous thenables ([#19556](https://github.com/sveltejs/svelte/pull/19556))
+
+- fix: preserve negative zero during static expression evaluation ([#19202](https://github.com/sveltejs/svelte/pull/19202))
+
+- fix: remove the closing quote of a quoted `this` when migrating `<svelte:component>` ([#19562](https://github.com/sveltejs/svelte/pull/19562))
+
+- fix: avoid exponential self-invalidation walks through shared derived dependencies ([#19033](https://github.com/sveltejs/svelte/pull/19033))
+
+- fix: hydrate async components with CSS custom properties correctly ([#19356](https://github.com/sveltejs/svelte/pull/19356))
+
+- fix: preserve all code points in named character references ([#19200](https://github.com/sveltejs/svelte/pull/19200))
+
+- fix: preserve reactive context when nested async helpers suspend in development ([#19181](https://github.com/sveltejs/svelte/pull/19181))
+
+- fix: use valid HTML comments for server-rendered customizable select anchors ([#18987](https://github.com/sveltejs/svelte/pull/18987))
+
+- fix: avoid creating each fallback effects without DOM nodes ([#19321](https://github.com/sveltejs/svelte/pull/19321))
+
+- fix: avoid connecting deriveds when their reads are not tracked ([#19228](https://github.com/sveltejs/svelte/pull/19228))
+
+## 5.60.1
+
+### Patch Changes
+
+- fix: prevent responsive image retention in Chromium ([#18835](https://github.com/sveltejs/svelte/pull/18835))
+
+- fix: compile a function call in the children of a bound `contenteditable` ([#19297](https://github.com/sveltejs/svelte/pull/19297))
+
+- fix: recognize case-insensitive CSS url functions ([#19195](https://github.com/sveltejs/svelte/pull/19195))
+
+- fix: allow array destructuring of primitive strings ([#19209](https://github.com/sveltejs/svelte/pull/19209))
+
+- fix: read a declaration tag in a `<svelte:head>` that comes before it ([#19420](https://github.com/sveltejs/svelte/pull/19420))
+
+- fix: create a `<svelte:element>` inside `<math>` in the MathML namespace, not the SVG one ([#19295](https://github.com/sveltejs/svelte/pull/19295))
+
+- fix: remove the value of `accessors` too when migrating `<svelte:options>` ([#19036](https://github.com/sveltejs/svelte/pull/19036))
+
+- fix: keep comments in `<script module>` from applying to the instance script ([#18940](https://github.com/sveltejs/svelte/pull/18940))
+
+- fix: decode all valid Unicode numeric character references up to U+10FFFF ([#18903](https://github.com/sveltejs/svelte/pull/18903))
+
+- fix: don't crash server rendering when a checkbox `bind:group` value is `null` or `undefined` ([#19258](https://github.com/sveltejs/svelte/pull/19258))
+
+- fix: preserve the current component and styles when an HMR module fails to load ([#19002](https://github.com/sveltejs/svelte/pull/19002))
+
+- fix: warn about redundant `<img>` alt text when `aria-hidden="false"` ([#19161](https://github.com/sveltejs/svelte/pull/19161))
+
+- fix: elide template inspections in production and deprecate `{@debug ...}` ([#19524](https://github.com/sveltejs/svelte/pull/19524))
+
+- fix: retain the latest target when a legacy spring is set immediately after a hard set ([#19194](https://github.com/sveltejs/svelte/pull/19194))
+
+- fix: accept a negative `a` in `:nth-child(an+b)` and an uppercase `n` ([#18772](https://github.com/sveltejs/svelte/pull/18772))
+
+- fix: reveal pending boundaries directly on commit without scheduling extra batches ([#19490](https://github.com/sveltejs/svelte/pull/19490))
+
+- fix: avoid walking client-only special elements or emitting block markers for dev-only tags during SSR ([#19538](https://github.com/sveltejs/svelte/pull/19538))
+
+- fix: respect `preserveMomentum` when a `Spring` is already moving ([#18955](https://github.com/sveltejs/svelte/pull/18955))
+
+- fix: proxy `$state` initialized from props with primitive fallbacks ([#19208](https://github.com/sveltejs/svelte/pull/19208))
+
+- fix: decode illegal numeric character references (NUL, surrogates, above U+10FFFF) as U+FFFD ([#19550](https://github.com/sveltejs/svelte/pull/19550))
+
+- fix: put a blank line after `<svelte:options>` when printing ([#19549](https://github.com/sveltejs/svelte/pull/19549))
+
+- fix: report invalid `transition:`, `in:` and `out:` modifiers at compile time ([#19551](https://github.com/sveltejs/svelte/pull/19551))
+
+- fix: ignore `<style>` and `<script>` tags inside the other kind of block when preprocessing ([#18912](https://github.com/sveltejs/svelte/pull/18912))
+
+- fix: prevent infinite type instantiation in `$state.snapshot` for recursive array types ([#18110](https://github.com/sveltejs/svelte/pull/18110))
+
+## 5.60.0
+
+### Minor Changes
+
+- feat: allow `bind:this` in custom renderers ([#19467](https://github.com/sveltejs/svelte/pull/19467))
+
+### Patch Changes
+
+- fix: remove more browser globals access in custom renderers accessible code ([#19458](https://github.com/sveltejs/svelte/pull/19458))
+
+- fix: preserve function-valued spread attributes with custom renderers ([#19433](https://github.com/sveltejs/svelte/pull/19433))
+
+- fix: make `svelte/internal/init-operations` a noop on the server ([#19449](https://github.com/sveltejs/svelte/pull/19449))
+
+- fix: pass `checked`, `selected`, `value`, `defaultChecked` and `defaultValue` to custom renderers as-is ([#19437](https://github.com/sveltejs/svelte/pull/19437))
+
+- chore: tree-shake unused async features ([#19453](https://github.com/sveltejs/svelte/pull/19453))
+
+- fix: capture FLIP sizes before any sibling leaves flex flow ([#18267](https://github.com/sveltejs/svelte/pull/18267))
+
+- fix: report a useful error when bundlers remove DOM initialization side effects ([#19492](https://github.com/sveltejs/svelte/pull/19492))
+
+- perf: handle diamond-shaped graphs when checking deriveds for dirtyness ([#19311](https://github.com/sveltejs/svelte/pull/19311))
+
+- fix: don't require a `renderer` in `mount` options when `strictNullChecks` is disabled ([#19473](https://github.com/sveltejs/svelte/pull/19473))
+
+- fix: synchronize `$effect.pending()` with resolved content commits ([#19497](https://github.com/sveltejs/svelte/pull/19497))
+
+- fix: keep hydrating after a boundary catches an error from a mismatched block ([#19021](https://github.com/sveltejs/svelte/pull/19021))
+
+- fix: don't re-run deriveds read outside an effect exponentially while another batch is pending ([#19368](https://github.com/sveltejs/svelte/pull/19368))
+
+- perf: tree-shake async-only code out of apps that don't use `experimental.async` ([#19422](https://github.com/sveltejs/svelte/pull/19422))
+
+- fix: correctly print CSS attribute selector values that contain double quotes ([#19505](https://github.com/sveltejs/svelte/pull/19505))
+
+- fix: release the delegated event's current target after propagation ([#19504](https://github.com/sveltejs/svelte/pull/19504))
+
+- fix: warn on `state_referenced_locally` inside template declaration tags ([#19477](https://github.com/sveltejs/svelte/pull/19477))
+
+- fix: throw when `cssHash` returns an invalid CSS class name ([#19470](https://github.com/sveltejs/svelte/pull/19470))
+
+- fix: track a thenable's `then` getter on every `await` in an expression, not only the first ([#19513](https://github.com/sveltejs/svelte/pull/19513))
+
+- fix: prune obsolete global derived dependencies while other batches hold records ([#19461](https://github.com/sveltejs/svelte/pull/19461))
+
+- fix: skip NaN animation durations from zero-size FLIP measurements ([#19512](https://github.com/sveltejs/svelte/pull/19512))
+
+- fix: keep hot-updating a child component after its parent is hot-updated ([#19479](https://github.com/sveltejs/svelte/pull/19479))
+
+- fix: warn when dynamic SVG elements are created without the SVG namespace ([#19510](https://github.com/sveltejs/svelte/pull/19510))
+
+## 5.59.2
+
+### Patch Changes
+
+- fix: catch errors in deferred await block branches with error boundaries ([#19028](https://github.com/sveltejs/svelte/pull/19028))
+
+- chore: bump devalue to 6.0.4 ([#18857](https://github.com/sveltejs/svelte/pull/18857))
+
+- fix: don't keep a stale value for a derived that disconnects while another batch is pending ([#19426](https://github.com/sveltejs/svelte/pull/19426))
+
+- fix: treat `<!--` and `-->` in `<style>` as CSS tokens, not as a comment ([#19370](https://github.com/sveltejs/svelte/pull/19370))
+
+- fix: exclude comments after the initializer from the `{@const}` declarator range ([#19394](https://github.com/sveltejs/svelte/pull/19394))
+
+- fix: object props on a custom element are set as properties even after spreading onto an unregistered element with the same tag ([#19441](https://github.com/sveltejs/svelte/pull/19441))
+
+- fix: avoid naming a component after a reserved `$`-prefixed binding when its filename starts with `$` ([#19414](https://github.com/sveltejs/svelte/pull/19414))
+
+- perf: process successive batches iteratively instead of recursively, avoiding slow stack capture in dev ([#19391](https://github.com/sveltejs/svelte/pull/19391))
+
+- fix: correctly apply styles to elements with `duration: 0` transitions ([#19444](https://github.com/sveltejs/svelte/pull/19444))
+
+- fix: hint at missing `lang="ts"` when TypeScript syntax fails to parse ([#19428](https://github.com/sveltejs/svelte/pull/19428))
+
+- fix: use comments instead of text for custom renderers ([#19376](https://github.com/sveltejs/svelte/pull/19376))
+
+- fix: handle `?.` in directive names like `use:a?.b` ([#19404](https://github.com/sveltejs/svelte/pull/19404))
+
+- fix: keep the comments around a parenthesized template expression in its `leadingComments` and `trailingComments` ([#19389](https://github.com/sveltejs/svelte/pull/19389))
+
+- fix: avoid quadratic work when flushing effects that write state ([#19395](https://github.com/sveltejs/svelte/pull/19395))
+
+- fix: escape comment terminators in all commented-out CSS ([#19380](https://github.com/sveltejs/svelte/pull/19380))
+
+- fix: handle attribute name casing consistently between server and client ([`9672188`](https://github.com/sveltejs/svelte/commit/967218863c0565f7677cb86c55efad1a20a732da))
+
+- fix: respect length bound when destructuring array-like values ([`dba8d14`](https://github.com/sveltejs/svelte/commit/dba8d14bfa2b26e0fdbb03b31f967e37ac185f59))
+
+- fix: leave reactive classes and `$state` proxies unchanged when a write is refused with `state_unsafe_mutation` ([#19405](https://github.com/sveltejs/svelte/pull/19405))
+
+- fix: remove `{#each}` items when outros of zero and non-zero duration run together ([#19042](https://github.com/sveltejs/svelte/pull/19042))
+
+- fix: prevent `hydratable` promise placeholders from colliding with serialized strings ([#19406](https://github.com/sveltejs/svelte/pull/19406))
+
+- fix: give class static blocks their own scope ([#19335](https://github.com/sveltejs/svelte/pull/19335))
+
+- fix: make dev element metadata non-enumerable to avoid traversing component graphs during structural comparisons ([#19316](https://github.com/sveltejs/svelte/pull/19316))
+
+- fix: escape double quotes in attribute values when printing ([#19365](https://github.com/sveltejs/svelte/pull/19365))
+
+- fix: ignore commas in comments when removing unused CSS selectors ([#19382](https://github.com/sveltejs/svelte/pull/19382))
+
+## 5.59.1
+
+### Patch Changes
+
+- fix: keep `hydrate` and `mount` type parameters in sync so a union of them is callable ([#19357](https://github.com/sveltejs/svelte/pull/19357))
+
+## 5.59.0
+
+### Minor Changes
+
+- feat: custom renderer api ([#18042](https://github.com/sveltejs/svelte/pull/18042))
+
+## 5.58.1
+
+### Patch Changes
+
+- fix: don't throw when committing a fork whose changes were all superseded by other updates ([#19030](https://github.com/sveltejs/svelte/pull/19030))
+
+- fix: apply the branch changes of blocks that re-run while effects are flushed when the batch with the effects' writes commits ([#19030](https://github.com/sveltejs/svelte/pull/19030))
+
+- fix: keep values computed in a batch's view of the world local to that batch, and don't needlessly re-run deriveds while several batches are pending ([#19030](https://github.com/sveltejs/svelte/pull/19030))
+
+- fix: don't skip sibling listeners added with `on()` when an earlier one calls `stopPropagation()` ([#19317](https://github.com/sveltejs/svelte/pull/19317))
+
+- fix: update `bind:files` when the form is reset ([#19298](https://github.com/sveltejs/svelte/pull/19298))
+
+- fix: restore teardown context when destroying effects after outros ([#19030](https://github.com/sveltejs/svelte/pull/19030))
+
+- fix: print raw input text unchanged, respect whitespace rules ([#19292](https://github.com/sveltejs/svelte/pull/19292))
+
+- breaking: in experimental async mode, `getAbortSignal()` must be called before an `await` ([#19030](https://github.com/sveltejs/svelte/pull/19030))
+
+- fix: remove related comments when effects are removed from server rune modules. ([#19289](https://github.com/sveltejs/svelte/pull/19289))
+
+- fix: commit the state that hydration ran with, so that updates while hydration is pending don't undo it ([#19347](https://github.com/sveltejs/svelte/pull/19347))
+
+- fix: don't run `$inspect` and `$state.eager` with the values of a fork before it is committed ([#19030](https://github.com/sveltejs/svelte/pull/19030))
+
+- fix: read a never-reassigned `$state.raw` declaration tag directly when it shadows reassigned state ([#19294](https://github.com/sveltejs/svelte/pull/19294))
+
+- fix: revert state changes in effect teardowns based on the currently committing batch ([#19030](https://github.com/sveltejs/svelte/pull/19030))
+
+## 5.58.0
+
+### Minor Changes
+
+- feat: include `snippetName` in `render` entries of the dev `__svelte_meta` stack ([#19283](https://github.com/sveltejs/svelte/pull/19283))
+
+- feat: include the `component` instance an element was rendered in for Svelte devtools to track ([#19286](https://github.com/sveltejs/svelte/pull/19286))
+
+### Patch Changes
+
+- perf: let the garbage collector free each component's AST after it is compiled ([#19241](https://github.com/sveltejs/svelte/pull/19241))
+
+- fix: render the same `<title>` on the server as on the client and ignore titles inside failed boundaries ([#19176](https://github.com/sveltejs/svelte/pull/19176))
+
+- fix: allow `autocorrect` on all elements ([#19105](https://github.com/sveltejs/svelte/pull/19105))
+
+- fix: parse snippet type parameters containing arrow function types ([#19141](https://github.com/sveltejs/svelte/pull/19141))
+
+- fix: keep directive values that match the directive name in `print` ([#19229](https://github.com/sveltejs/svelte/pull/19229))
+
+- fix: correctly assign dev element locations after components during hydration ([#19287](https://github.com/sveltejs/svelte/pull/19287))
+
+- perf: don't compare the whole template on every expression when a source is parsed again ([#19215](https://github.com/sveltejs/svelte/pull/19215))
+
+- docs: avoid binding to read-only current values in Spring and Tween examples ([#19226](https://github.com/sveltejs/svelte/pull/19226))
+
+- fix: keep positions right after optional properties in template type annotations ([#19217](https://github.com/sveltejs/svelte/pull/19217))
+
+- perf: speed up server rendering of pages with many or deeply nested components ([#19177](https://github.com/sveltejs/svelte/pull/19177))
+
+- fix: remove all of the server-rendered content when hydrating a different branch that contains a failed boundary ([#19166](https://github.com/sveltejs/svelte/pull/19166))
+
+- fix: preserve effect tree order across batch traversal passes ([#19132](https://github.com/sveltejs/svelte/pull/19132))
+
+- fix: reset dev update counters for sources written during batch traversal ([#19092](https://github.com/sveltejs/svelte/pull/19092))
+
+- chore: bump esrap ([#19290](https://github.com/sveltejs/svelte/pull/19290))
+
+- fix: don't leak reactive context past nested awaits in production ([#19134](https://github.com/sveltejs/svelte/pull/19134))
+
+## 5.57.3
+
+### Patch Changes
+
+- fix: use the first valid fallback role in `role` for a11y checks ([#19045](https://github.com/sveltejs/svelte/pull/19045))
+
+- chore: remove obsolete code ([#19051](https://github.com/sveltejs/svelte/pull/19051))
+
+- fix: keep creating state sources for property checks during component init ([#18949](https://github.com/sveltejs/svelte/pull/18949))
+
+- fix: skip redundant attribute writes during hydration ([#18869](https://github.com/sveltejs/svelte/pull/18869))
+
+- fix: track missing state property checks in unowned deriveds ([#18944](https://github.com/sveltejs/svelte/pull/18944))
+
+- fix: `devalue` link in `hydratable_serialization_failed` error ([#18999](https://github.com/sveltejs/svelte/pull/18999))
+
 ## 5.57.2
 
 ### Patch Changes
@@ -3437,7 +3965,7 @@ Not published due to CI issue
 
 - fix: ensure onMount correctly fires when new expressions are used ([#14049](https://github.com/sveltejs/svelte/pull/14049))
 
-- fix: wrap `:id`, `:where``:not` and `:has` with `:global` during migration ([#13850](https://github.com/sveltejs/svelte/pull/13850))
+- fix: wrap `:id`, ` :where``:not ` and `:has` with `:global` during migration ([#13850](https://github.com/sveltejs/svelte/pull/13850))
 
 - fix: ensure custom element attribute/prop changes are in their own context ([#14016](https://github.com/sveltejs/svelte/pull/14016))
 

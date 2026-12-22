@@ -1,4 +1,4 @@
-/** @import { BlockStatement, Expression, Statement } from 'estree' */
+/** @import { BlockStatement, Expression, Pattern, Statement } from 'estree' */
 /** @import { AST } from '#compiler' */
 /** @import { ComponentContext } from '../types.js' */
 import * as b from '#compiler/builders';
@@ -31,7 +31,8 @@ export function EachBlock(node, context) {
 	const each = [];
 
 	if (node.context) {
-		each.push(b.let(node.context, b.member(array_id, index, true)));
+		const pattern = /** @type {Pattern} */ (context.visit(node.context));
+		each.push(b.let(pattern, b.member(array_id, index, true)));
 	}
 
 	if (index.name !== node.index && node.index != null) {

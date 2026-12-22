@@ -72,6 +72,31 @@ An effect can return a _teardown function_ which will run immediately before the
 ```
 <!-- codeblock:end -->
 
+When the teardown function runs, the state change that _caused_ the effect to re-run is momentarily reverted, so that the value is consistent between the effect and the teardown. To see the latest value regardless, use `$state.eager`:
+
+<!-- codeblock:start {"title":"Reverted state changes in teardown functions"} -->
+```svelte
+<!--- file: App.svelte --->
+<script>
+	let count = $state(1);
+
+	$effect(() => {
+		console.log('value in effect:', count);
+
+		return () => {
+			// changing `count` from 1 to 2 causes the effect
+			// to re-run, but inside here `count` is still `1`
+			console.log('value in teardown:', count);
+			// to see the latest value, wrap it in $state.eager
+			console.log('latest value:', $state.eager(count));
+		};
+	});
+</script>
+
+<button onclick={() => count += 1}>{count}</button>
+```
+<!-- codeblock:end -->
+
 Teardown functions also run when the effect is destroyed, which happens when its parent is destroyed (for example, a component is unmounted) or the parent effect re-runs.
 
 ### Understanding dependencies
