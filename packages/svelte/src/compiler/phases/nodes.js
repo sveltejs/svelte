@@ -1,6 +1,8 @@
-/** @import { Expression, PrivateIdentifier, SourceLocation } from 'estree' */
+/** @import { Expression, MemberExpression, PrivateIdentifier, PropertyDefinition, SourceLocation } from 'estree' */
+/** @import { StateFields } from './types.js' */
 /** @import { AST, Binding } from '#compiler' */
 import * as b from '#compiler/builders';
+import * as e from '../errors.js';
 
 /**
  * All nodes that can appear elsewhere than the top level, have attributes and can contain children
@@ -43,6 +45,35 @@ export function is_custom_element_node(node) {
 		(node.name.includes('-') ||
 			node.attributes.some((attr) => attr.type === 'Attribute' && attr.name === 'is'))
 	);
+}
+
+/**
+ * @param {boolean} transparent
+ * @returns {AST.Fragment}
+ */
+export function create_fragment(transparent = false) {
+	return {
+		type: 'Fragment',
+		nodes: [],
+		metadata: {
+			transparent,
+			dynamic: false
+		}
+	};
+}
+
+/**
+ * @param {AST.SvelteBody | AST.SvelteDocument | AST.SvelteOptionsRaw | AST.SvelteWindow} node
+ */
+export function disallow_children(node) {
+	const { nodes } = node.fragment;
+
+	if (nodes.length > 0) {
+		const first = nodes[0];
+		const last = nodes[nodes.length - 1];
+
+		e.svelte_meta_invalid_content({ start: first.start, end: last.end }, { name: node.name });
+	}
 }
 
 /**
@@ -160,6 +191,23 @@ export function get_name(node) {
 	if (node.type === 'Identifier') return node.name;
 
 	return null;
+}
+
+/**
+ * @param {StateFields | null} fields
+ * @param {PropertyDefinition | MemberExpression} node
+ */
+export function get_state_field(fields, node) {
+	if (!fields || (node.type === 'PropertyDefinition' && node.static)) return;
+	const key = node.type === 'PropertyDefinition' ? node.key : node.property;
+	if (key.type === 'PrivateIdentifier') return fields.private.get(key.name);
+	if (node.type === 'PropertyDefinition' && node.computed) {
+		const field = fields.public.get(node);
+		if (field || key.type !== 'Literal') return field;
+	}
+	if (node.computed && key.type !== 'Literal') return;
+	const name = get_name(key);
+	return name === null ? undefined : fields.public.get(name);
 }
 
 /**

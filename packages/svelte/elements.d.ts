@@ -88,82 +88,104 @@ export interface DOMAttributes<T extends EventTarget> {
 	children?: import('svelte').Snippet;
 
 	// Clipboard Events
+	/** @deprecated Use `oncopy` instead. */
 	'on:copy'?: ClipboardEventHandler<T> | undefined | null;
 	oncopy?: ClipboardEventHandler<T> | undefined | null;
 	oncopycapture?: ClipboardEventHandler<T> | undefined | null;
+	/** @deprecated Use `oncut` instead. */
 	'on:cut'?: ClipboardEventHandler<T> | undefined | null;
 	oncut?: ClipboardEventHandler<T> | undefined | null;
 	oncutcapture?: ClipboardEventHandler<T> | undefined | null;
+	/** @deprecated Use `onpaste` instead. */
 	'on:paste'?: ClipboardEventHandler<T> | undefined | null;
 	onpaste?: ClipboardEventHandler<T> | undefined | null;
 	onpastecapture?: ClipboardEventHandler<T> | undefined | null;
 
 	// Composition Events
+	/** @deprecated Use `oncompositionend` instead. */
 	'on:compositionend'?: CompositionEventHandler<T> | undefined | null;
 	oncompositionend?: CompositionEventHandler<T> | undefined | null;
 	oncompositionendcapture?: CompositionEventHandler<T> | undefined | null;
+	/** @deprecated Use `oncompositionstart` instead. */
 	'on:compositionstart'?: CompositionEventHandler<T> | undefined | null;
 	oncompositionstart?: CompositionEventHandler<T> | undefined | null;
 	oncompositionstartcapture?: CompositionEventHandler<T> | undefined | null;
+	/** @deprecated Use `oncompositionupdate` instead. */
 	'on:compositionupdate'?: CompositionEventHandler<T> | undefined | null;
 	oncompositionupdate?: CompositionEventHandler<T> | undefined | null;
 	oncompositionupdatecapture?: CompositionEventHandler<T> | undefined | null;
 
 	// Focus Events
+	/** @deprecated Use `onfocus` instead. */
 	'on:focus'?: FocusEventHandler<T> | undefined | null;
 	onfocus?: FocusEventHandler<T> | undefined | null;
 	onfocuscapture?: FocusEventHandler<T> | undefined | null;
+	/** @deprecated Use `onfocusin` instead. */
 	'on:focusin'?: FocusEventHandler<T> | undefined | null;
 	onfocusin?: FocusEventHandler<T> | undefined | null;
 	onfocusincapture?: FocusEventHandler<T> | undefined | null;
+	/** @deprecated Use `onfocusout` instead. */
 	'on:focusout'?: FocusEventHandler<T> | undefined | null;
 	onfocusout?: FocusEventHandler<T> | undefined | null;
 	onfocusoutcapture?: FocusEventHandler<T> | undefined | null;
+	/** @deprecated Use `onblur` instead. */
 	'on:blur'?: FocusEventHandler<T> | undefined | null;
 	onblur?: FocusEventHandler<T> | undefined | null;
 	onblurcapture?: FocusEventHandler<T> | undefined | null;
 
 	// Form Events
+	/** @deprecated Use `onchange` instead. */
 	'on:change'?: FormEventHandler<T> | undefined | null;
 	onchange?: FormEventHandler<T> | undefined | null;
 	onchangecapture?: FormEventHandler<T> | undefined | null;
+	/** @deprecated Use `onbeforeinput` instead. */
 	'on:beforeinput'?: EventHandler<InputEvent, T> | undefined | null;
 	onbeforeinput?: EventHandler<InputEvent, T> | undefined | null;
 	onbeforeinputcapture?: EventHandler<InputEvent, T> | undefined | null;
 	// oninput can be either an InputEvent or an Event, depending on the target element (input, textarea etc).
+	/** @deprecated Use `oninput` instead. */
 	'on:input'?: FormEventHandler<T> | undefined | null;
 	oninput?: FormEventHandler<T> | undefined | null;
 	oninputcapture?: FormEventHandler<T> | undefined | null;
+	/** @deprecated Use `onreset` instead. */
 	'on:reset'?: FormEventHandler<T> | undefined | null;
 	onreset?: FormEventHandler<T> | undefined | null;
 	onresetcapture?: FormEventHandler<T> | undefined | null;
+	/** @deprecated Use `onsubmit` instead. */
 	'on:submit'?: EventHandler<SubmitEvent, T> | undefined | null;
 	onsubmit?: EventHandler<SubmitEvent, T> | undefined | null;
 	onsubmitcapture?: EventHandler<SubmitEvent, T> | undefined | null;
+	/** @deprecated Use `oninvalid` instead. */
 	'on:invalid'?: EventHandler<Event, T> | undefined | null;
 	oninvalid?: EventHandler<Event, T> | undefined | null;
 	oninvalidcapture?: EventHandler<Event, T> | undefined | null;
+	/** @deprecated Use `onformdata` instead. */
 	'on:formdata'?: EventHandler<FormDataEvent, T> | undefined | null;
 	onformdata?: EventHandler<FormDataEvent, T> | undefined | null;
 	onformdatacapture?: EventHandler<FormDataEvent, T> | undefined | null;
 
 	// Image Events
+	/** @deprecated Use `onload` instead. */
 	'on:load'?: EventHandler | undefined | null;
 	onload?: EventHandler | undefined | null;
 	onloadcapture?: EventHandler | undefined | null;
+	/** @deprecated Use `onerror` instead. */
 	'on:error'?: EventHandler | undefined | null; // also a Media Event
 	onerror?: EventHandler | undefined | null; // also a Media Event
 	onerrorcapture?: EventHandler | undefined | null; // also a Media Event
 
 	// Popover Events
+	/** @deprecated Use `onbeforetoggle` instead. */
 	'on:beforetoggle'?: ToggleEventHandler<T> | undefined | null;
 	onbeforetoggle?: ToggleEventHandler<T> | undefined | null;
 	onbeforetogglecapture?: ToggleEventHandler<T> | undefined | null;
+	/** @deprecated Use `ontoggle` instead. */
 	'on:toggle'?: ToggleEventHandler<T> | undefined | null;
 	ontoggle?: ToggleEventHandler<T> | undefined | null;
 	ontogglecapture?: ToggleEventHandler<T> | undefined | null;
 
 	// Content visibility Events
+	/** @deprecated Use `oncontentvisibilityautostatechange` instead. */
 	'on:contentvisibilityautostatechange'?:
 		| ContentVisibilityAutoStateChangeEventHandler<T>
 		| undefined
@@ -178,288 +200,375 @@ export interface DOMAttributes<T extends EventTarget> {
 		| null;
 
 	// Keyboard Events
+	/** @deprecated Use `onkeydown` instead. */
 	'on:keydown'?: KeyboardEventHandler<T> | undefined | null;
 	onkeydown?: KeyboardEventHandler<T> | undefined | null;
 	onkeydowncapture?: KeyboardEventHandler<T> | undefined | null;
+	/** @deprecated Use `onkeypress` instead. */
 	'on:keypress'?: KeyboardEventHandler<T> | undefined | null;
 	onkeypress?: KeyboardEventHandler<T> | undefined | null;
 	onkeypresscapture?: KeyboardEventHandler<T> | undefined | null;
+	/** @deprecated Use `onkeyup` instead. */
 	'on:keyup'?: KeyboardEventHandler<T> | undefined | null;
 	onkeyup?: KeyboardEventHandler<T> | undefined | null;
 	onkeyupcapture?: KeyboardEventHandler<T> | undefined | null;
 
 	// Media Events
+	/** @deprecated Use `onabort` instead. */
 	'on:abort'?: EventHandler<Event, T> | undefined | null;
 	onabort?: EventHandler<Event, T> | undefined | null;
 	onabortcapture?: EventHandler<Event, T> | undefined | null;
+	/** @deprecated Use `oncanplay` instead. */
 	'on:canplay'?: EventHandler<Event, T> | undefined | null;
 	oncanplay?: EventHandler<Event, T> | undefined | null;
 	oncanplaycapture?: EventHandler<Event, T> | undefined | null;
+	/** @deprecated Use `oncanplaythrough` instead. */
 	'on:canplaythrough'?: EventHandler<Event, T> | undefined | null;
 	oncanplaythrough?: EventHandler<Event, T> | undefined | null;
 	oncanplaythroughcapture?: EventHandler<Event, T> | undefined | null;
+	/** @deprecated Use `oncuechange` instead. */
 	'on:cuechange'?: EventHandler<Event, T> | undefined | null;
 	oncuechange?: EventHandler<Event, T> | undefined | null;
 	oncuechangecapture?: EventHandler<Event, T> | undefined | null;
+	/** @deprecated Use `ondurationchange` instead. */
 	'on:durationchange'?: EventHandler<Event, T> | undefined | null;
 	ondurationchange?: EventHandler<Event, T> | undefined | null;
 	ondurationchangecapture?: EventHandler<Event, T> | undefined | null;
+	/** @deprecated Use `onemptied` instead. */
 	'on:emptied'?: EventHandler<Event, T> | undefined | null;
 	onemptied?: EventHandler<Event, T> | undefined | null;
 	onemptiedcapture?: EventHandler<Event, T> | undefined | null;
+	/** @deprecated Use `onencrypted` instead. */
 	'on:encrypted'?: EventHandler<Event, T> | undefined | null;
 	onencrypted?: EventHandler<Event, T> | undefined | null;
 	onencryptedcapture?: EventHandler<Event, T> | undefined | null;
+	/** @deprecated Use `onended` instead. */
 	'on:ended'?: EventHandler<Event, T> | undefined | null;
 	onended?: EventHandler<Event, T> | undefined | null;
 	onendedcapture?: EventHandler<Event, T> | undefined | null;
+	/** @deprecated Use `onloadeddata` instead. */
 	'on:loadeddata'?: EventHandler<Event, T> | undefined | null;
 	onloadeddata?: EventHandler<Event, T> | undefined | null;
 	onloadeddatacapture?: EventHandler<Event, T> | undefined | null;
+	/** @deprecated Use `onloadedmetadata` instead. */
 	'on:loadedmetadata'?: EventHandler<Event, T> | undefined | null;
 	onloadedmetadata?: EventHandler<Event, T> | undefined | null;
 	onloadedmetadatacapture?: EventHandler<Event, T> | undefined | null;
+	/** @deprecated Use `onloadstart` instead. */
 	'on:loadstart'?: EventHandler<Event, T> | undefined | null;
 	onloadstart?: EventHandler<Event, T> | undefined | null;
 	onloadstartcapture?: EventHandler<Event, T> | undefined | null;
+	/** @deprecated Use `onpause` instead. */
 	'on:pause'?: EventHandler<Event, T> | undefined | null;
 	onpause?: EventHandler<Event, T> | undefined | null;
 	onpausecapture?: EventHandler<Event, T> | undefined | null;
+	/** @deprecated Use `onplay` instead. */
 	'on:play'?: EventHandler<Event, T> | undefined | null;
 	onplay?: EventHandler<Event, T> | undefined | null;
 	onplaycapture?: EventHandler<Event, T> | undefined | null;
+	/** @deprecated Use `onplaying` instead. */
 	'on:playing'?: EventHandler<Event, T> | undefined | null;
 	onplaying?: EventHandler<Event, T> | undefined | null;
 	onplayingcapture?: EventHandler<Event, T> | undefined | null;
+	/** @deprecated Use `onprogress` instead. */
 	'on:progress'?: EventHandler<Event, T> | undefined | null;
 	onprogress?: EventHandler<Event, T> | undefined | null;
 	onprogresscapture?: EventHandler<Event, T> | undefined | null;
+	/** @deprecated Use `onratechange` instead. */
 	'on:ratechange'?: EventHandler<Event, T> | undefined | null;
 	onratechange?: EventHandler<Event, T> | undefined | null;
 	onratechangecapture?: EventHandler<Event, T> | undefined | null;
+	/** @deprecated Use `onseeked` instead. */
 	'on:seeked'?: EventHandler<Event, T> | undefined | null;
 	onseeked?: EventHandler<Event, T> | undefined | null;
 	onseekedcapture?: EventHandler<Event, T> | undefined | null;
+	/** @deprecated Use `onseeking` instead. */
 	'on:seeking'?: EventHandler<Event, T> | undefined | null;
 	onseeking?: EventHandler<Event, T> | undefined | null;
 	onseekingcapture?: EventHandler<Event, T> | undefined | null;
+	/** @deprecated Use `onstalled` instead. */
 	'on:stalled'?: EventHandler<Event, T> | undefined | null;
 	onstalled?: EventHandler<Event, T> | undefined | null;
 	onstalledcapture?: EventHandler<Event, T> | undefined | null;
+	/** @deprecated Use `onsuspend` instead. */
 	'on:suspend'?: EventHandler<Event, T> | undefined | null;
 	onsuspend?: EventHandler<Event, T> | undefined | null;
 	onsuspendcapture?: EventHandler<Event, T> | undefined | null;
+	/** @deprecated Use `ontimeupdate` instead. */
 	'on:timeupdate'?: EventHandler<Event, T> | undefined | null;
 	ontimeupdate?: EventHandler<Event, T> | undefined | null;
 	ontimeupdatecapture?: EventHandler<Event, T> | undefined | null;
+	/** @deprecated Use `onvolumechange` instead. */
 	'on:volumechange'?: EventHandler<Event, T> | undefined | null;
 	onvolumechange?: EventHandler<Event, T> | undefined | null;
 	onvolumechangecapture?: EventHandler<Event, T> | undefined | null;
+	/** @deprecated Use `onwaiting` instead. */
 	'on:waiting'?: EventHandler<Event, T> | undefined | null;
 	onwaiting?: EventHandler<Event, T> | undefined | null;
 	onwaitingcapture?: EventHandler<Event, T> | undefined | null;
 
 	// MouseEvents
+	/** @deprecated Use `onauxclick` instead. */
 	'on:auxclick'?: MouseEventHandler<T> | undefined | null;
 	onauxclick?: MouseEventHandler<T> | undefined | null;
 	onauxclickcapture?: MouseEventHandler<T> | undefined | null;
+	/** @deprecated Use `onclick` instead. */
 	'on:click'?: MouseEventHandler<T> | undefined | null;
 	onclick?: MouseEventHandler<T> | undefined | null;
 	onclickcapture?: MouseEventHandler<T> | undefined | null;
+	/** @deprecated Use `oncontextmenu` instead. */
 	'on:contextmenu'?: MouseEventHandler<T> | undefined | null;
 	oncontextmenu?: MouseEventHandler<T> | undefined | null;
 	oncontextmenucapture?: MouseEventHandler<T> | undefined | null;
+	/** @deprecated Use `ondblclick` instead. */
 	'on:dblclick'?: MouseEventHandler<T> | undefined | null;
 	ondblclick?: MouseEventHandler<T> | undefined | null;
 	ondblclickcapture?: MouseEventHandler<T> | undefined | null;
+	/** @deprecated Use `ondrag` instead. */
 	'on:drag'?: DragEventHandler<T> | undefined | null;
 	ondrag?: DragEventHandler<T> | undefined | null;
 	ondragcapture?: DragEventHandler<T> | undefined | null;
+	/** @deprecated Use `ondragend` instead. */
 	'on:dragend'?: DragEventHandler<T> | undefined | null;
 	ondragend?: DragEventHandler<T> | undefined | null;
 	ondragendcapture?: DragEventHandler<T> | undefined | null;
+	/** @deprecated Use `ondragenter` instead. */
 	'on:dragenter'?: DragEventHandler<T> | undefined | null;
 	ondragenter?: DragEventHandler<T> | undefined | null;
 	ondragentercapture?: DragEventHandler<T> | undefined | null;
+	/** @deprecated Use `ondragexit` instead. */
 	'on:dragexit'?: DragEventHandler<T> | undefined | null;
 	ondragexit?: DragEventHandler<T> | undefined | null;
 	ondragexitcapture?: DragEventHandler<T> | undefined | null;
+	/** @deprecated Use `ondragleave` instead. */
 	'on:dragleave'?: DragEventHandler<T> | undefined | null;
 	ondragleave?: DragEventHandler<T> | undefined | null;
 	ondragleavecapture?: DragEventHandler<T> | undefined | null;
+	/** @deprecated Use `ondragover` instead. */
 	'on:dragover'?: DragEventHandler<T> | undefined | null;
 	ondragover?: DragEventHandler<T> | undefined | null;
 	ondragovercapture?: DragEventHandler<T> | undefined | null;
+	/** @deprecated Use `ondragstart` instead. */
 	'on:dragstart'?: DragEventHandler<T> | undefined | null;
 	ondragstart?: DragEventHandler<T> | undefined | null;
 	ondragstartcapture?: DragEventHandler<T> | undefined | null;
+	/** @deprecated Use `ondrop` instead. */
 	'on:drop'?: DragEventHandler<T> | undefined | null;
 	ondrop?: DragEventHandler<T> | undefined | null;
 	ondropcapture?: DragEventHandler<T> | undefined | null;
+	/** @deprecated Use `onmousedown` instead. */
 	'on:mousedown'?: MouseEventHandler<T> | undefined | null;
 	onmousedown?: MouseEventHandler<T> | undefined | null;
 	onmousedowncapture?: MouseEventHandler<T> | undefined | null;
+	/** @deprecated Use `onmouseenter` instead. */
 	'on:mouseenter'?: MouseEventHandler<T> | undefined | null;
 	onmouseenter?: MouseEventHandler<T> | undefined | null;
+	/** @deprecated Use `onmouseleave` instead. */
 	'on:mouseleave'?: MouseEventHandler<T> | undefined | null;
 	onmouseleave?: MouseEventHandler<T> | undefined | null;
+	/** @deprecated Use `onmousemove` instead. */
 	'on:mousemove'?: MouseEventHandler<T> | undefined | null;
 	onmousemove?: MouseEventHandler<T> | undefined | null;
 	onmousemovecapture?: MouseEventHandler<T> | undefined | null;
+	/** @deprecated Use `onmouseout` instead. */
 	'on:mouseout'?: MouseEventHandler<T> | undefined | null;
 	onmouseout?: MouseEventHandler<T> | undefined | null;
 	onmouseoutcapture?: MouseEventHandler<T> | undefined | null;
+	/** @deprecated Use `onmouseover` instead. */
 	'on:mouseover'?: MouseEventHandler<T> | undefined | null;
 	onmouseover?: MouseEventHandler<T> | undefined | null;
 	onmouseovercapture?: MouseEventHandler<T> | undefined | null;
+	/** @deprecated Use `onmouseup` instead. */
 	'on:mouseup'?: MouseEventHandler<T> | undefined | null;
 	onmouseup?: MouseEventHandler<T> | undefined | null;
 	onmouseupcapture?: MouseEventHandler<T> | undefined | null;
 
 	// Selection Events
+	/** @deprecated Use `onselect` instead. */
 	'on:select'?: EventHandler<Event, T> | undefined | null;
 	onselect?: EventHandler<Event, T> | undefined | null;
 	onselectcapture?: EventHandler<Event, T> | undefined | null;
+	/** @deprecated Use `onselectionchange` instead. */
 	'on:selectionchange'?: EventHandler<Event, T> | undefined | null;
 	onselectionchange?: EventHandler<Event, T> | undefined | null;
 	onselectionchangecapture?: EventHandler<Event, T> | undefined | null;
+	/** @deprecated Use `onselectstart` instead. */
 	'on:selectstart'?: EventHandler<Event, T> | undefined | null;
 	onselectstart?: EventHandler<Event, T> | undefined | null;
 	onselectstartcapture?: EventHandler<Event, T> | undefined | null;
 
 	// Touch Events
+	/** @deprecated Use `ontouchcancel` instead. */
 	'on:touchcancel'?: TouchEventHandler<T> | undefined | null;
 	ontouchcancel?: TouchEventHandler<T> | undefined | null;
 	ontouchcancelcapture?: TouchEventHandler<T> | undefined | null;
+	/** @deprecated Use `ontouchend` instead. */
 	'on:touchend'?: TouchEventHandler<T> | undefined | null;
 	ontouchend?: TouchEventHandler<T> | undefined | null;
 	ontouchendcapture?: TouchEventHandler<T> | undefined | null;
+	/** @deprecated Use `ontouchmove` instead. */
 	'on:touchmove'?: TouchEventHandler<T> | undefined | null;
 	ontouchmove?: TouchEventHandler<T> | undefined | null;
 	ontouchmovecapture?: TouchEventHandler<T> | undefined | null;
+	/** @deprecated Use `ontouchstart` instead. */
 	'on:touchstart'?: TouchEventHandler<T> | undefined | null;
 	ontouchstart?: TouchEventHandler<T> | undefined | null;
 	ontouchstartcapture?: TouchEventHandler<T> | undefined | null;
 
 	// Pointer Events
+	/** @deprecated Use `ongotpointercapture` instead. */
 	'on:gotpointercapture'?: PointerEventHandler<T> | undefined | null;
 	ongotpointercapture?: PointerEventHandler<T> | undefined | null;
 	ongotpointercapturecapture?: PointerEventHandler<T> | undefined | null;
+	/** @deprecated Use `onpointercancel` instead. */
 	'on:pointercancel'?: PointerEventHandler<T> | undefined | null;
 	onpointercancel?: PointerEventHandler<T> | undefined | null;
 	onpointercancelcapture?: PointerEventHandler<T> | undefined | null;
+	/** @deprecated Use `onpointerdown` instead. */
 	'on:pointerdown'?: PointerEventHandler<T> | undefined | null;
 	onpointerdown?: PointerEventHandler<T> | undefined | null;
 	onpointerdowncapture?: PointerEventHandler<T> | undefined | null;
+	/** @deprecated Use `onpointerenter` instead. */
 	'on:pointerenter'?: PointerEventHandler<T> | undefined | null;
 	onpointerenter?: PointerEventHandler<T> | undefined | null;
 	onpointerentercapture?: PointerEventHandler<T> | undefined | null;
+	/** @deprecated Use `onpointerleave` instead. */
 	'on:pointerleave'?: PointerEventHandler<T> | undefined | null;
 	onpointerleave?: PointerEventHandler<T> | undefined | null;
 	onpointerleavecapture?: PointerEventHandler<T> | undefined | null;
+	/** @deprecated Use `onpointermove` instead. */
 	'on:pointermove'?: PointerEventHandler<T> | undefined | null;
 	onpointermove?: PointerEventHandler<T> | undefined | null;
 	onpointermovecapture?: PointerEventHandler<T> | undefined | null;
+	/** @deprecated Use `onpointerout` instead. */
 	'on:pointerout'?: PointerEventHandler<T> | undefined | null;
 	onpointerout?: PointerEventHandler<T> | undefined | null;
 	onpointeroutcapture?: PointerEventHandler<T> | undefined | null;
+	/** @deprecated Use `onpointerover` instead. */
 	'on:pointerover'?: PointerEventHandler<T> | undefined | null;
 	onpointerover?: PointerEventHandler<T> | undefined | null;
 	onpointerovercapture?: PointerEventHandler<T> | undefined | null;
+	/** @deprecated Use `onpointerup` instead. */
 	'on:pointerup'?: PointerEventHandler<T> | undefined | null;
 	onpointerup?: PointerEventHandler<T> | undefined | null;
 	onpointerupcapture?: PointerEventHandler<T> | undefined | null;
+	/** @deprecated Use `onlostpointercapture` instead. */
 	'on:lostpointercapture'?: PointerEventHandler<T> | undefined | null;
 	onlostpointercapture?: PointerEventHandler<T> | undefined | null;
 	onlostpointercapturecapture?: PointerEventHandler<T> | undefined | null;
 
 	// Gamepad Events
+	/** @deprecated Use `ongamepadconnected` instead. */
 	'on:gamepadconnected'?: GamepadEventHandler<T> | undefined | null;
 	ongamepadconnected?: GamepadEventHandler<T> | undefined | null;
+	/** @deprecated Use `ongamepaddisconnected` instead. */
 	'on:gamepaddisconnected'?: GamepadEventHandler<T> | undefined | null;
 	ongamepaddisconnected?: GamepadEventHandler<T> | undefined | null;
 
 	// UI Events
+	/** @deprecated Use `onscroll` instead. */
 	'on:scroll'?: UIEventHandler<T> | undefined | null;
 	onscroll?: UIEventHandler<T> | undefined | null;
 	onscrollcapture?: UIEventHandler<T> | undefined | null;
+	/** @deprecated Use `onscrollend` instead. */
 	'on:scrollend'?: UIEventHandler<T> | undefined | null;
 	onscrollend?: UIEventHandler<T> | undefined | null;
 	onscrollendcapture?: UIEventHandler<T> | undefined | null;
+	/** @deprecated Use `onresize` instead. */
 	'on:resize'?: UIEventHandler<T> | undefined | null;
 	onresize?: UIEventHandler<T> | undefined | null;
 	onresizecapture?: UIEventHandler<T> | undefined | null;
 
 	// Wheel Events
+	/** @deprecated Use `onwheel` instead. */
 	'on:wheel'?: WheelEventHandler<T> | undefined | null;
 	onwheel?: WheelEventHandler<T> | undefined | null;
 	onwheelcapture?: WheelEventHandler<T> | undefined | null;
 
 	// Animation Events
+	/** @deprecated Use `onanimationstart` instead. */
 	'on:animationstart'?: AnimationEventHandler<T> | undefined | null;
 	onanimationstart?: AnimationEventHandler<T> | undefined | null;
 	onanimationstartcapture?: AnimationEventHandler<T> | undefined | null;
+	/** @deprecated Use `onanimationend` instead. */
 	'on:animationend'?: AnimationEventHandler<T> | undefined | null;
 	onanimationend?: AnimationEventHandler<T> | undefined | null;
 	onanimationendcapture?: AnimationEventHandler<T> | undefined | null;
+	/** @deprecated Use `onanimationiteration` instead. */
 	'on:animationiteration'?: AnimationEventHandler<T> | undefined | null;
 	onanimationiteration?: AnimationEventHandler<T> | undefined | null;
 	onanimationiterationcapture?: AnimationEventHandler<T> | undefined | null;
 
 	// Transition Events
+	/** @deprecated Use `ontransitionstart` instead. */
 	'on:transitionstart'?: TransitionEventHandler<T> | undefined | null;
 	ontransitionstart?: TransitionEventHandler<T> | undefined | null;
 	ontransitionstartcapture?: TransitionEventHandler<T> | undefined | null;
+	/** @deprecated Use `ontransitionrun` instead. */
 	'on:transitionrun'?: TransitionEventHandler<T> | undefined | null;
 	ontransitionrun?: TransitionEventHandler<T> | undefined | null;
 	ontransitionruncapture?: TransitionEventHandler<T> | undefined | null;
+	/** @deprecated Use `ontransitionend` instead. */
 	'on:transitionend'?: TransitionEventHandler<T> | undefined | null;
 	ontransitionend?: TransitionEventHandler<T> | undefined | null;
 	ontransitionendcapture?: TransitionEventHandler<T> | undefined | null;
+	/** @deprecated Use `ontransitioncancel` instead. */
 	'on:transitioncancel'?: TransitionEventHandler<T> | undefined | null;
 	ontransitioncancel?: TransitionEventHandler<T> | undefined | null;
 	ontransitioncancelcapture?: TransitionEventHandler<T> | undefined | null;
 
 	// Svelte Transition Events
+	/** @deprecated Use `onoutrostart` instead. */
 	'on:outrostart'?: EventHandler<CustomEvent<null>, T> | undefined | null;
 	onoutrostart?: EventHandler<CustomEvent<null>, T> | undefined | null;
 	onoutrostartcapture?: EventHandler<CustomEvent<null>, T> | undefined | null;
+	/** @deprecated Use `onoutroend` instead. */
 	'on:outroend'?: EventHandler<CustomEvent<null>, T> | undefined | null;
 	onoutroend?: EventHandler<CustomEvent<null>, T> | undefined | null;
 	onoutroendcapture?: EventHandler<CustomEvent<null>, T> | undefined | null;
+	/** @deprecated Use `onintrostart` instead. */
 	'on:introstart'?: EventHandler<CustomEvent<null>, T> | undefined | null;
 	onintrostart?: EventHandler<CustomEvent<null>, T> | undefined | null;
 	onintrostartcapture?: EventHandler<CustomEvent<null>, T> | undefined | null;
+	/** @deprecated Use `onintroend` instead. */
 	'on:introend'?: EventHandler<CustomEvent<null>, T> | undefined | null;
 	onintroend?: EventHandler<CustomEvent<null>, T> | undefined | null;
 	onintroendcapture?: EventHandler<CustomEvent<null>, T> | undefined | null;
 
 	// Message Events
+	/** @deprecated Use `onmessage` instead. */
 	'on:message'?: MessageEventHandler<T> | undefined | null;
 	onmessage?: MessageEventHandler<T> | undefined | null;
 	onmessagecapture?: MessageEventHandler<T> | undefined | null;
+	/** @deprecated Use `onmessageerror` instead. */
 	'on:messageerror'?: MessageEventHandler<T> | undefined | null;
 	onmessageerror?: MessageEventHandler<T> | undefined | null;
 	onmessageerrorcapture?: MessageEventHandler<T> | undefined | null;
 
 	// Document Events
+	/** @deprecated Use `onvisibilitychange` instead. */
 	'on:visibilitychange'?: EventHandler<Event, T> | undefined | null;
 	onvisibilitychange?: EventHandler<Event, T> | undefined | null;
 	onvisibilitychangecapture?: EventHandler<Event, T> | undefined | null;
 
 	// Global Events
+	/** @deprecated Use `onbeforematch` instead. */
 	'on:beforematch'?: EventHandler<Event, T> | undefined | null;
 	onbeforematch?: EventHandler<Event, T> | undefined | null;
 	onbeforematchcapture?: EventHandler<Event, T> | undefined | null;
+	/** @deprecated Use `oncancel` instead. */
 	'on:cancel'?: EventHandler<Event, T> | undefined | null;
 	oncancel?: EventHandler<Event, T> | undefined | null;
 	oncancelcapture?: EventHandler<Event, T> | undefined | null;
+	/** @deprecated Use `onclose` instead. */
 	'on:close'?: EventHandler<Event, T> | undefined | null;
 	onclose?: EventHandler<Event, T> | undefined | null;
 	onclosecapture?: EventHandler<Event, T> | undefined | null;
+	/** @deprecated Use `onfullscreenchange` instead. */
 	'on:fullscreenchange'?: EventHandler<Event, T> | undefined | null;
 	onfullscreenchange?: EventHandler<Event, T> | undefined | null;
 	onfullscreenchangecapture?: EventHandler<Event, T> | undefined | null;
+	/** @deprecated Use `onfullscreenerror` instead. */
 	'on:fullscreenerror'?: EventHandler<Event, T> | undefined | null;
 	onfullscreenerror?: EventHandler<Event, T> | undefined | null;
 	onfullscreenerrorcapture?: EventHandler<Event, T> | undefined | null;
@@ -752,6 +861,7 @@ export interface HTMLAttributes<T extends EventTarget> extends AriaAttributes, D
 	// Standard HTML Attributes
 	accesskey?: string | undefined | null;
 	autocapitalize?: 'characters' | 'off' | 'on' | 'none' | 'sentences' | 'words' | undefined | null;
+	autocorrect?: 'on' | 'off' | '' | undefined | null;
 	autofocus?: boolean | undefined | null;
 	class?: ClassValue | undefined | null;
 	contenteditable?: Booleanish | 'inherit' | 'plaintext-only' | undefined | null;
@@ -952,6 +1062,7 @@ export interface HTMLDetailsAttributes extends HTMLAttributes<HTMLDetailsElement
 
 	'bind:open'?: boolean | undefined | null;
 
+	/** @deprecated Use `ontoggle` instead. */
 	'on:toggle'?: ToggleEventHandler<HTMLDetailsElement> | undefined | null;
 	ontoggle?: ToggleEventHandler<HTMLDetailsElement> | undefined | null;
 	ontogglecapture?: ToggleEventHandler<HTMLDetailsElement> | undefined | null;
@@ -1077,8 +1188,6 @@ export interface HTMLInputAttributes extends HTMLAttributes<HTMLInputElement> {
 	accept?: string | undefined | null;
 	alt?: string | undefined | null;
 	autocomplete?: FullAutoFill | undefined | null;
-	// Safari only https://developer.mozilla.org/en-US/docs/Web/HTML/Element/input#autocorrect
-	autocorrect?: 'on' | 'off' | '' | undefined | null;
 	capture?: boolean | 'user' | 'environment' | undefined | null; // https://www.w3.org/TR/html-media-capture/#the-capture-attribute
 	checked?: boolean | undefined | null;
 	dirname?: string | undefined | null;
@@ -1122,6 +1231,7 @@ export interface HTMLInputAttributes extends HTMLAttributes<HTMLInputElement> {
 	width?: number | string | undefined | null;
 	webkitdirectory?: boolean | undefined | null;
 
+	/** @deprecated Use `onchange` instead. */
 	'on:change'?: ChangeEventHandler<HTMLInputElement> | undefined | null;
 	onchange?: ChangeEventHandler<HTMLInputElement> | undefined | null;
 
@@ -1352,7 +1462,11 @@ export interface HTMLSelectAttributes extends HTMLAttributes<HTMLSelectElement> 
 	required?: boolean | undefined | null;
 	size?: number | undefined | null;
 	value?: any;
+	// needs both casing variants because language tools does lowercase names of non-shorthand attributes
+	defaultValue?: any;
+	defaultvalue?: any;
 
+	/** @deprecated Use `onchange` instead. */
 	'on:change'?: ChangeEventHandler<HTMLSelectElement> | undefined | null;
 	onchange?: ChangeEventHandler<HTMLSelectElement> | undefined | null;
 
@@ -1407,6 +1521,7 @@ export interface HTMLTextareaAttributes extends HTMLAttributes<HTMLTextAreaEleme
 	defaultvalue?: string | string[] | number | undefined | null;
 	wrap?: 'hard' | 'soft' | 'off' | undefined | null;
 
+	/** @deprecated Use `onchange` instead. */
 	'on:change'?: ChangeEventHandler<HTMLTextAreaElement> | undefined | null;
 	onchange?: ChangeEventHandler<HTMLTextAreaElement> | undefined | null;
 
@@ -1480,54 +1595,79 @@ export interface SvelteWindowAttributes extends HTMLAttributes<Window> {
 	'bind:scrollY'?: Window['scrollY'] | undefined | null;
 	readonly 'bind:online'?: Window['navigator']['onLine'] | undefined | null;
 
+	/** @deprecated Use `ondevicelight` instead. */
 	'on:devicelight'?: EventHandler<Event, Window> | undefined | null;
 	ondevicelight?: EventHandler<Event, Window> | undefined | null;
+	/** @deprecated Use `onbeforeinstallprompt` instead. */
 	'on:beforeinstallprompt'?: EventHandler<Event, Window> | undefined | null;
 	onbeforeinstallprompt?: EventHandler<Event, Window> | undefined | null;
+	/** @deprecated Use `ondeviceproximity` instead. */
 	'on:deviceproximity'?: EventHandler<Event, Window> | undefined | null;
 	ondeviceproximity?: EventHandler<Event, Window> | undefined | null;
+	/** @deprecated Use `onpaint` instead. */
 	'on:paint'?: EventHandler<Event, Window> | undefined | null;
 	onpaint?: EventHandler<Event, Window> | undefined | null;
+	/** @deprecated Use `onuserproximity` instead. */
 	'on:userproximity'?: EventHandler<Event, Window> | undefined | null;
 	onuserproximity?: EventHandler<Event, Window> | undefined | null;
+	/** @deprecated Use `onbeforeprint` instead. */
 	'on:beforeprint'?: EventHandler<Event, Window> | undefined | null;
 	onbeforeprint?: EventHandler<Event, Window> | undefined | null;
+	/** @deprecated Use `onafterprint` instead. */
 	'on:afterprint'?: EventHandler<Event, Window> | undefined | null;
 	onafterprint?: EventHandler<Event, Window> | undefined | null;
+	/** @deprecated Use `onlanguagechange` instead. */
 	'on:languagechange'?: EventHandler<Event, Window> | undefined | null;
 	onlanguagechange?: EventHandler<Event, Window> | undefined | null;
+	/** @deprecated Use `onorientationchange` instead. */
 	'on:orientationchange'?: EventHandler<Event, Window> | undefined | null;
 	onorientationchange?: EventHandler<Event, Window> | undefined | null;
+	/** @deprecated Use `onmessage` instead. */
 	'on:message'?: EventHandler<MessageEvent, Window> | undefined | null;
 	onmessage?: EventHandler<MessageEvent, Window> | undefined | null;
+	/** @deprecated Use `onmessageerror` instead. */
 	'on:messageerror'?: EventHandler<MessageEvent, Window> | undefined | null;
 	onmessageerror?: EventHandler<MessageEvent, Window> | undefined | null;
+	/** @deprecated Use `onoffline` instead. */
 	'on:offline'?: EventHandler<Event, Window> | undefined | null;
 	onoffline?: EventHandler<Event, Window> | undefined | null;
+	/** @deprecated Use `ononline` instead. */
 	'on:online'?: EventHandler<Event, Window> | undefined | null;
 	ononline?: EventHandler<Event, Window> | undefined | null;
+	/** @deprecated Use `onbeforeunload` instead. */
 	'on:beforeunload'?: EventHandler<BeforeUnloadEvent, Window> | undefined | null;
 	onbeforeunload?: EventHandler<BeforeUnloadEvent, Window> | undefined | null;
+	/** @deprecated Use `onunload` instead. */
 	'on:unload'?: EventHandler<Event, Window> | undefined | null;
 	onunload?: EventHandler<Event, Window> | undefined | null;
+	/** @deprecated Use `onstorage` instead. */
 	'on:storage'?: EventHandler<StorageEvent, Window> | undefined | null;
 	onstorage?: EventHandler<StorageEvent, Window> | undefined | null;
+	/** @deprecated Use `onhashchange` instead. */
 	'on:hashchange'?: EventHandler<HashChangeEvent, Window> | undefined | null;
 	onhashchange?: EventHandler<HashChangeEvent, Window> | undefined | null;
+	/** @deprecated Use `onpagehide` instead. */
 	'on:pagehide'?: EventHandler<PageTransitionEvent, Window> | undefined | null;
 	onpagehide?: EventHandler<PageTransitionEvent, Window> | undefined | null;
+	/** @deprecated Use `onpageshow` instead. */
 	'on:pageshow'?: EventHandler<PageTransitionEvent, Window> | undefined | null;
 	onpageshow?: EventHandler<PageTransitionEvent, Window> | undefined | null;
+	/** @deprecated Use `onpopstate` instead. */
 	'on:popstate'?: EventHandler<PopStateEvent, Window> | undefined | null;
 	onpopstate?: EventHandler<PopStateEvent, Window> | undefined | null;
+	/** @deprecated Use `ondevicemotion` instead. */
 	'on:devicemotion'?: EventHandler<DeviceMotionEvent> | undefined | null;
 	ondevicemotion?: EventHandler<DeviceMotionEvent> | undefined | null;
+	/** @deprecated Use `ondeviceorientation` instead. */
 	'on:deviceorientation'?: EventHandler<DeviceOrientationEvent, Window> | undefined | null;
 	ondeviceorientation?: EventHandler<DeviceOrientationEvent, Window> | undefined | null;
+	/** @deprecated Use `ondeviceorientationabsolute` instead. */
 	'on:deviceorientationabsolute'?: EventHandler<DeviceOrientationEvent, Window> | undefined | null;
 	ondeviceorientationabsolute?: EventHandler<DeviceOrientationEvent, Window> | undefined | null;
+	/** @deprecated Use `onunhandledrejection` instead. */
 	'on:unhandledrejection'?: EventHandler<PromiseRejectionEvent, Window> | undefined | null;
 	onunhandledrejection?: EventHandler<PromiseRejectionEvent, Window> | undefined | null;
+	/** @deprecated Use `onrejectionhandled` instead. */
 	'on:rejectionhandled'?: EventHandler<PromiseRejectionEvent, Window> | undefined | null;
 	onrejectionhandled?: EventHandler<PromiseRejectionEvent, Window> | undefined | null;
 }
@@ -2075,4 +2215,11 @@ export interface SvelteHTMLElements {
 	[name: string]: { [name: string]: any };
 }
 
-export type ClassValue = string | import('clsx').ClassArray | import('clsx').ClassDictionary;
+/**
+ * A value for the `class` attribute. In objects, truthy values add classes,
+ * `false` removes earlier classes and `undefined` leaves them unchanged.
+ */
+export type ClassValue =
+	| string
+	| Record<string, any>
+	| (ClassValue | number | bigint | boolean | null | undefined)[];

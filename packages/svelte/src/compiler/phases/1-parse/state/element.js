@@ -9,19 +9,20 @@ import read_style from '../read/style.js';
 import { decode_character_references } from '../utils/html.js';
 import * as e from '../../../errors.js';
 import * as w from '../../../warnings.js';
-import { create_fragment } from '../utils/create.js';
-import { create_attribute, ExpressionMetadata, is_element_node } from '../../nodes.js';
+import {
+	create_attribute,
+	create_fragment,
+	ExpressionMetadata,
+	is_element_node
+} from '../../nodes.js';
 import { get_attribute_expression, is_expression_attribute } from '../../../utils/ast.js';
 import { closing_tag_omitted } from '../../../../html-tree-validation.js';
 import { list } from '../../../utils/string.js';
 import { locator } from '../../../state.js';
-import * as b from '#compiler/builders';
+import { is_whitespace } from '../utils/whitespace.js';
 
 const regex_invalid_unquoted_attribute_value = /(\/>|[\s"'=<>`])/y;
 const regex_closing_textarea_tag = /<\/textarea(\s[^>]*)?>/iy;
-const regex_closing_comment = /-->/;
-const regex_whitespace_or_slash_or_closing_tag = /(\s|\/|>)/;
-const regex_token_ending_character = /[\s=/>"']/;
 const regex_starts_with_quote_characters = /["']/y;
 const regex_attribute_value = /(?:"([^"]*)"|'([^'])*'|([^>\s]+))/y;
 const regex_doctype_name = /^![a-zA-Z]+$/;
@@ -67,7 +68,7 @@ export default function element(parser) {
 	let parent = parser.current();
 
 	if (parser.eat('!--')) {
-		const data = parser.read_until(regex_closing_comment);
+		const data = parser.read_until('-->');
 		parser.eat('-->', true);
 
 		parser.append({
@@ -81,7 +82,7 @@ export default function element(parser) {
 	}
 
 	if (parser.eat('/')) {
-		const name = parser.read_until(regex_whitespace_or_slash_or_closing_tag);
+		const name = read_tag_name(parser);
 
 		parser.allow_whitespace();
 		parser.eat('>', true);
@@ -109,15 +110,17 @@ export default function element(parser) {
 					const end = parent.fragment.nodes[0]?.start ?? start;
 					w.element_implicitly_closed(
 						{ start: parent.start, end },
-						`</${name}>`,
-						`</${parent.name}>`
+						{ tag: `</${name}>`, closing: `</${parent.name}>` }
 					);
 				}
 			} else if (!parser.loose) {
 				if (parser.last_auto_closed_tag && parser.last_auto_closed_tag.tag === name) {
-					e.element_invalid_closing_tag_autoclosed(start, name, parser.last_auto_closed_tag.reason);
+					e.element_invalid_closing_tag_autoclosed(start, {
+						name,
+						reason: parser.last_auto_closed_tag.reason
+					});
 				} else {
-					e.element_invalid_closing_tag(start, name);
+					e.element_invalid_closing_tag(start, { name });
 				}
 			}
 
@@ -137,11 +140,11 @@ export default function element(parser) {
 		return;
 	}
 
-	const tag = read_tag(parser, regex_whitespace_or_slash_or_closing_tag);
+	const tag = read_tag(parser);
 
 	if (tag.name.startsWith('svelte:') && !meta_tags.has(tag.name)) {
 		const bounds = { start: start + 1, end: start + 1 + tag.name.length };
-		e.svelte_meta_invalid_tag(bounds, list(Array.from(meta_tags.keys())));
+		e.svelte_meta_invalid_tag(bounds, { list: list(Array.from(meta_tags.keys())) });
 	}
 
 	if (!is_valid_element_name(tag.name) && !regex_valid_component_name.test(tag.name)) {
@@ -154,11 +157,11 @@ export default function element(parser) {
 
 	if (root_only_meta_tags.has(tag.name)) {
 		if (tag.name in parser.meta_tags) {
-			e.svelte_meta_duplicate(start, tag.name);
+			e.svelte_meta_duplicate(start, { name: tag.name });
 		}
 
 		if (parent.type !== 'Root') {
-			e.svelte_meta_invalid_placement(start, tag.name);
+			e.svelte_meta_invalid_placement(start, { name: tag.name });
 		}
 
 		parser.meta_tags[tag.name] = true;
@@ -212,7 +215,10 @@ export default function element(parser) {
 
 	if (parent.type === 'RegularElement' && closing_tag_omitted(parent.name, tag.name)) {
 		const end = parent.fragment.nodes[0]?.start ?? start;
-		w.element_implicitly_closed({ start: parent.start, end }, `<${tag.name}>`, `</${parent.name}>`);
+		w.element_implicitly_closed(
+			{ start: parent.start, end },
+			{ tag: `<${tag.name}>`, closing: `</${parent.name}>` }
+		);
 		parent.end = start;
 		parser.pop();
 		parser.last_auto_closed_tag = {
@@ -323,18 +329,19 @@ export default function element(parser) {
 	if (is_top_level_script_or_style) {
 		parser.eat('>', true);
 
-		/** @type {AST.Comment | null} */
-		let prev_comment = null;
+		/** @type {AST.Comment[]} */
+		const comments = [];
+		let next_start = start;
 		for (let i = current.fragment.nodes.length - 1; i >= 0; i--) {
 			const node = current.fragment.nodes[i];
 
-			if (i === current.fragment.nodes.length - 1 && node.end !== start) {
-				break;
-			}
+			// Don't cross another <script> or <style> even when there's whitespace between them.
+			if (node.end !== next_start) break;
+			next_start = node.start;
 
 			if (node.type === 'Comment') {
-				prev_comment = node;
-				break;
+				comments.push(node);
+				if (tag.name === 'style') break;
 			} else if (node.type !== 'Text' || node.data.trim()) {
 				break;
 			}
@@ -342,11 +349,14 @@ export default function element(parser) {
 
 		if (tag.name === 'script') {
 			const content = read_script(parser, start, element.attributes);
-			if (prev_comment) {
-				// We take advantage of the fact that the root will never have leadingComments set,
-				// and set the previous comment to it so that the warning mechanism can later
-				// inspect the root and see if there was a html comment before it silencing specific warnings.
-				content.content.leadingComments = [{ type: 'Line', value: prev_comment.data }];
+			if (comments.length > 0) {
+				// Attach leading HTML comments to the program so ignores apply to the entire script.
+				content.content.leadingComments = comments.reverse().map(({ data, start, end }) => ({
+					type: 'Line',
+					value: data,
+					start,
+					end
+				}));
 			}
 
 			if (content.context === 'module') {
@@ -358,7 +368,7 @@ export default function element(parser) {
 			}
 		} else {
 			const content = read_style(parser, start, element.attributes);
-			content.content.comment = prev_comment;
+			content.content.comment = comments[0] ?? null;
 
 			if (current.css) e.style_duplicate(start);
 			current.css = content;
@@ -475,7 +485,7 @@ function parent_is_shadowroot_template(stack) {
 function read_static_attribute(parser) {
 	const start = parser.index;
 
-	const tag = read_tag(parser, regex_token_ending_character);
+	const tag = read_tag(parser, true);
 	if (!tag.name) return null;
 
 	/** @type {true | Array<AST.Text | AST.ExpressionTag>} */
@@ -507,7 +517,7 @@ function read_static_attribute(parser) {
 	}
 
 	if (parser.match_regex(regex_starts_with_quote_characters)) {
-		e.expected_token(parser.index, '=');
+		e.expected_token(parser.index, { token: '=' });
 	}
 
 	return create_attribute(tag.name, tag.loc, start, parser.index, value);
@@ -607,7 +617,7 @@ function read_attribute(parser) {
 		}
 	}
 
-	const tag = read_tag(parser, regex_token_ending_character);
+	const tag = read_tag(parser, true);
 
 	if (!tag.name) return null;
 
@@ -641,14 +651,14 @@ function read_attribute(parser) {
 			end = parser.index;
 		}
 	} else if (parser.match_regex(regex_starts_with_quote_characters)) {
-		e.expected_token(parser.index, '=');
+		e.expected_token(parser.index, { token: '=' });
 	}
 
 	if (type) {
 		const [directive_name, ...modifiers] = tag.name.slice(colon_index + 1).split('|');
 
 		if (directive_name === '') {
-			e.directive_missing_name({ start, end: start + colon_index + 1 }, tag.name);
+			e.directive_missing_name({ start, end: start + colon_index + 1 }, { type: tag.name });
 		}
 
 		if (type === 'StyleDirective') {
@@ -731,7 +741,7 @@ function read_comment(parser) {
 	const start = parser.index;
 
 	if (parser.eat('//')) {
-		const value = parser.read_until(/\n/);
+		const value = parser.read_until('\n');
 		const end = parser.index;
 
 		return {
@@ -747,7 +757,7 @@ function read_comment(parser) {
 	}
 
 	if (parser.eat('/*')) {
-		const value = parser.read_until(/\*\//);
+		const value = parser.read_until('*/');
 
 		parser.eat('*/');
 		const end = parser.index;
@@ -821,7 +831,7 @@ function read_attribute_value(parser) {
 			const pos = error.position?.[0];
 			if (pos !== undefined && parser.template.slice(pos - 1, pos + 1) === '/>') {
 				parser.index = pos;
-				e.expected_token(pos, quote_mark || '}');
+				e.expected_token(pos, { token: quote_mark || '}' });
 			}
 		}
 		throw error;
@@ -847,25 +857,21 @@ function read_attribute_value(parser) {
  * @returns {any[]}
  */
 function read_sequence(parser, done, location) {
-	/** @type {AST.Text} */
-	let current_chunk = {
-		start: parser.index,
-		end: -1,
-		type: 'Text',
-		raw: '',
-		data: ''
-	};
-
 	/** @type {Array<AST.Text | AST.ExpressionTag>} */
 	const chunks = [];
+	let chunk_start = parser.index;
 
 	/** @param {number} end */
 	function flush(end) {
-		if (end > current_chunk.start) {
-			current_chunk.raw = parser.template.slice(current_chunk.start, end);
-			current_chunk.data = decode_character_references(current_chunk.raw, true);
-			current_chunk.end = end;
-			chunks.push(current_chunk);
+		if (end > chunk_start) {
+			const raw = parser.template.slice(chunk_start, end);
+			chunks.push({
+				start: chunk_start,
+				end,
+				type: 'Text',
+				raw,
+				data: decode_character_references(raw, true)
+			});
 		}
 	}
 
@@ -879,13 +885,15 @@ function read_sequence(parser, done, location) {
 			if (parser.match('#')) {
 				const index = parser.index - 1;
 				parser.eat('#');
-				const name = parser.read_until(/[^a-z]/);
-				e.block_invalid_placement(index, name, location);
+				// const name = parser.read_until_regex(/[^a-z]/);
+				const name = read_lowercase_name(parser);
+				e.block_invalid_placement(index, { name, location });
 			} else if (parser.match('@')) {
 				const index = parser.index - 1;
 				parser.eat('@');
-				const name = parser.read_until(/[^a-z]/);
-				e.tag_invalid_placement(index, name, location);
+				// const name = parser.read_until_regex(/[^a-z]/);
+				const name = read_lowercase_name(parser);
+				e.tag_invalid_placement(index, { name, location });
 			}
 
 			flush(parser.index - 1);
@@ -907,14 +915,7 @@ function read_sequence(parser, done, location) {
 			};
 
 			chunks.push(chunk);
-
-			current_chunk = {
-				start: parser.index,
-				end: -1,
-				type: 'Text',
-				raw: '',
-				data: ''
-			};
+			chunk_start = parser.index;
 		} else {
 			parser.index++;
 		}
@@ -929,12 +930,36 @@ function read_sequence(parser, done, location) {
 
 /**
  * @param {Parser} parser
- * @param {RegExp} regex
+ * @param {boolean} [attribute]
+ */
+function read_tag_name(parser, attribute = false) {
+	const start = parser.index;
+	if (start >= parser.template.length && !parser.loose) e.unexpected_eof(parser.template.length);
+
+	while (parser.index < parser.template.length) {
+		const cc = parser.template.charCodeAt(parser.index);
+		if (
+			is_whitespace(cc) ||
+			cc === 47 || // /
+			cc === 62 || // >
+			(attribute && (cc === 34 || cc === 39 || cc === 61)) // " ' =
+		) {
+			break;
+		}
+		parser.index += 1;
+	}
+
+	return parser.template.slice(start, parser.index);
+}
+
+/**
+ * @param {Parser} parser
+ * @param {boolean} [attribute]
  * @returns {Identifier & { start: number, end: number, loc: SourceLocation }}
  */
-function read_tag(parser, regex) {
+function read_tag(parser, attribute = false) {
 	const start = parser.index;
-	const name = parser.read_until(regex);
+	const name = read_tag_name(parser, attribute);
 	const end = parser.index;
 
 	return {
@@ -947,4 +972,16 @@ function read_tag(parser, regex) {
 			end: locator(end)
 		}
 	};
+}
+
+/** @param {Parser} parser */
+function read_lowercase_name(parser) {
+	const start = parser.index;
+	while (parser.index < parser.template.length) {
+		const cc = parser.template.charCodeAt(parser.index);
+		// a-z
+		if (cc < 97 || cc > 122) break;
+		parser.index += 1;
+	}
+	return parser.template.slice(start, parser.index);
 }

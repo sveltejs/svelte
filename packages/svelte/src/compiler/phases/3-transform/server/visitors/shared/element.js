@@ -1,9 +1,10 @@
 /** @import { ArrayExpression, Expression, Literal, ObjectExpression } from 'estree' */
 /** @import { AST } from '#compiler' */
 /** @import { ComponentContext, ComponentServerTransformState } from '../../types.js' */
+/** @import { ExpressionMetadata } from '../../../../nodes.js' */
 import { is_event_attribute, is_text_attribute } from '../../../../../utils/ast.js';
 import { binding_properties } from '../../../../bindings.js';
-import { ExpressionMetadata, is_custom_element_node } from '../../../../nodes.js';
+import { is_custom_element_node } from '../../../../nodes.js';
 import { regex_starts_with_newline } from '../../../../patterns.js';
 import * as b from '#compiler/builders';
 import {
@@ -11,7 +12,7 @@ import {
 	ELEMENT_IS_NAMESPACED,
 	ELEMENT_PRESERVE_ATTRIBUTE_CASE
 } from '../../../../../../constants.js';
-import { build_attribute_value } from './utils.js';
+import { build_attribute_value, build_getter } from './utils.js';
 import {
 	is_boolean_attribute,
 	is_content_editable_binding,
@@ -80,6 +81,14 @@ export function build_element_attributes(node, context, transform) {
 				) {
 					events_to_capture.add(attribute.name);
 				}
+			} else if (
+				node.type === 'RegularElement' &&
+				node.name === 'input' &&
+				(attribute.name === 'defaultValue' || attribute.name === 'defaultChecked')
+			) {
+				attributes.push(attribute);
+				// deopt to spread at runtime, where we can handle interaction of value/defaultValue etc
+				has_spread = true;
 				// the defaultValue/defaultChecked properties don't exist as attributes
 			} else if (attribute.name !== 'defaultValue' && attribute.name !== 'defaultChecked') {
 				if (attribute.name === 'class') {
@@ -155,7 +164,7 @@ export function build_element_attributes(node, context, transform) {
 					name: 'checked',
 					expression: is_checkbox
 						? b.call(
-								b.member(expression, 'includes'),
+								b.member(b.logical('??', expression, b.array()), 'includes'),
 								build_attribute_value(value_attribute.value, context, transform)
 							)
 						: b.binary(
@@ -306,12 +315,14 @@ function get_attribute_name(element, attribute) {
  * @param {(expression: Expression, metadata: ExpressionMetadata) => Expression} transform
  */
 export function build_spread_object(element, attributes, context, transform) {
+	const is_select = element.type === 'RegularElement' && element.name === 'select';
 	const object = b.object(
 		attributes.map((attribute) => {
 			if (attribute.type === 'transformed') {
 				return b.prop('init', b.key(attribute.name), attribute.expression);
 			} else if (attribute.type === 'Attribute') {
-				const name = get_attribute_name(element, attribute);
+				let name = get_attribute_name(element, attribute);
+				if (is_select && name === 'defaultvalue') name = 'defaultValue';
 				const value = build_attribute_value(
 					attribute.value,
 					context,
@@ -322,10 +333,9 @@ export function build_spread_object(element, attributes, context, transform) {
 				return b.prop('init', b.key(name), value);
 			} else if (attribute.type === 'BindDirective') {
 				const name = get_attribute_name(element, attribute);
+				const expression = /** @type {Expression} */ (context.visit(attribute.expression));
 				const value =
-					attribute.expression.type === 'SequenceExpression'
-						? b.call(attribute.expression.expressions[0])
-						: /** @type {Expression} */ (context.visit(attribute.expression));
+					expression.type === 'SequenceExpression' ? b.call(expression.expressions[0]) : expression;
 
 				return b.prop('init', b.key(name), value);
 			}
@@ -440,12 +450,10 @@ export function prepare_element_spread(
 		const properties = class_directives.map((directive) =>
 			b.init(
 				directive.name,
-				directive.expression.type === 'Identifier' && directive.expression.name === directive.name
-					? b.id(directive.name)
-					: transform(
-							/** @type {Expression} */ (context.visit(directive.expression)),
-							directive.metadata.expression
-						)
+				transform(
+					/** @type {Expression} */ (context.visit(directive.expression)),
+					directive.metadata.expression
+				)
 			)
 		);
 
@@ -454,12 +462,7 @@ export function prepare_element_spread(
 
 	if (style_directives.length > 0) {
 		const properties = style_directives.map((directive) =>
-			b.init(
-				directive.name,
-				directive.value === true
-					? b.id(directive.name)
-					: build_attribute_value(directive.value, context, transform, true)
-			)
+			b.init(directive.name, build_style_directive_value(directive, context, transform))
 		);
 		styles = b.object(properties);
 	}
@@ -522,10 +525,20 @@ function build_attr_class(class_directives, expression, context, hash, transform
 }
 
 /**
- *
+ * @param {AST.StyleDirective} directive
+ * @param {ComponentContext} context
+ * @param {(expression: Expression, metadata: ExpressionMetadata) => Expression} transform
+ */
+function build_style_directive_value(directive, context, transform) {
+	return directive.value === true
+		? transform(build_getter(b.id(directive.name), context.state), directive.metadata.expression)
+		: build_attribute_value(directive.value, context, transform, true);
+}
+
+/**
  * @param {AST.StyleDirective[]} style_directives
  * @param {Expression} expression
- * @param {ComponentContext} context,
+ * @param {ComponentContext} context
  * @param {(expression: Expression, metadata: ExpressionMetadata) => Expression} transform
  */
 function build_attr_style(style_directives, expression, context, transform) {
@@ -537,10 +550,7 @@ function build_attr_style(style_directives, expression, context, transform) {
 		let important_properties = [];
 
 		for (const directive of style_directives) {
-			const expression =
-				directive.value === true
-					? b.id(directive.name)
-					: build_attribute_value(directive.value, context, transform, true);
+			const expression = build_style_directive_value(directive, context, transform);
 
 			let name = directive.name;
 			if (name[0] !== '-' || name[1] !== '-') {

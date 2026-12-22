@@ -24,7 +24,7 @@ declare function $state<T>(initial: T): T;
 declare function $state<T>(): T | undefined;
 
 declare namespace $state {
-	type Primitive = string | number | bigint | boolean | null | undefined;
+	type Primitive = string | number | bigint | boolean | symbol | null | undefined;
 
 	type TypedArray =
 		| Int8Array
@@ -79,21 +79,37 @@ declare namespace $state {
 				? Set<K>
 				: T;
 
-	type Snapshot<T> = T extends Primitive
+	type Snapshot<T> = T extends Primitive | Function
 		? T
 		: T extends Cloneable
 			? NonReactive<T>
 			: T extends { toJSON(): infer R }
 				? R
 				: T extends readonly unknown[]
-					? { [K in keyof T]: Snapshot<T[K]> }
-					: T extends Array<infer U>
-						? Array<Snapshot<U>>
-						: T extends object
-							? T extends { [key: string]: any }
-								? { [K in keyof T]: Snapshot<T[K]> }
-								: never
+					? number extends T['length']
+						? T extends readonly [unknown, ...unknown[]] | readonly [...unknown[], unknown]
+							? { [K in keyof T]: Snapshot<T[K]> }
+							: T extends Array<infer U>
+								? Array<Snapshot<U>>
+								: T extends ReadonlyArray<infer U>
+									? ReadonlyArray<Snapshot<U>>
+									: never
+						: { [K in keyof T]: Snapshot<T[K]> }
+					: T extends Promise<any> | EventTarget
+						? T
+						: T extends { [key: string]: any }
+							? { [K in keyof T]: Snapshot<T[K]> }
 							: never;
+
+	/**
+	 * Like `$state`, but can also be used in any expression to create a deeply reactive
+	 * proxy of an array or simple object.
+	 *
+	 * @see {@link https://svelte.dev/docs/svelte/$state#$state.deep Documentation}
+	 * @since 5.63
+	 */
+	export function deep<T>(initial: T): T;
+	export function deep<T>(): T | undefined;
 
 	/**
 	 * Returns the latest `value`, even if the rest of the UI is suspending
@@ -215,6 +231,15 @@ declare namespace $derived {
 	 */
 	export function by<T>(fn: () => T): T;
 
+	/**
+	 * Like `$derived`, but turns arrays and simple objects into deeply reactive proxies
+	 * on evaluation and reassignment. Only valid in declarations.
+	 *
+	 * @see {@link https://svelte.dev/docs/svelte/$derived#$derived.deep Documentation}
+	 * @since 5.63
+	 */
+	export function deep<T>(expression: T): T;
+
 	// prevent intellisense from being unhelpful
 	/** @deprecated */
 	export const apply: never;
@@ -261,7 +286,7 @@ declare function $effect(fn: () => void | (() => void)): void;
 declare namespace $effect {
 	/**
 	 * Runs code right before a component is mounted to the DOM, and then whenever its dependencies change, i.e. `$state` or `$derived` values.
-	 * The timing of the execution is right before the DOM is updated.
+	 * The timing of the execution is right before the DOM that comes after it is updated; parent DOM may already have been updated by the time it runs.
 	 *
 	 * Example:
 	 * ```ts

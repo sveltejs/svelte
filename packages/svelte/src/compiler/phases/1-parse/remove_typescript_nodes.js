@@ -21,24 +21,34 @@ const visitors = {
 		const n = context.next() ?? node;
 
 		// TODO there may come a time when we decide to preserve type annotations.
-		// until that day comes, we just delete them so they don't confuse esrap
-		delete n.typeAnnotation;
-		delete n.typeParameters;
-		delete n.typeArguments;
-		delete n.returnType;
-		delete n.accessibility;
-		delete n.readonly;
-		delete n.definite;
-		delete n.override;
-
-		// `optional` is reused by JS optional chaining (`a?.b`, `a?.()`), so only
-		// strip the TypeScript optional marker (`x?: T`, `m?(): T`, `x?: T` fields)
-		if (n.type !== 'MemberExpression' && n.type !== 'CallExpression') {
-			delete n.optional;
+		// until that day comes, we just delete them so they don't confuse esrap.
+		// Most nodes have none of these keys: going over the node's own keys once is much
+		// cheaper than a `delete` per key, which is a slow lookup on every node.
+		for (const key in n) {
+			switch (key) {
+				case 'typeAnnotation':
+				case 'typeParameters':
+				case 'typeArguments':
+				case 'returnType':
+				case 'accessibility':
+				case 'readonly':
+				case 'definite':
+				case 'override':
+					delete n[key];
+					break;
+				case 'optional':
+					// `optional` is reused by JS optional chaining (`a?.b`, `a?.()`), so only
+					// strip the TypeScript optional marker (`x?: T`, `m?(): T`, `x?: T` fields)
+					if (n.type !== 'MemberExpression' && n.type !== 'CallExpression') {
+						delete n.optional;
+					}
+			}
 		}
 	},
 	Decorator(node) {
-		e.typescript_invalid_feature(node, 'decorators (related TSC proposal is not stage 4 yet)');
+		e.typescript_invalid_feature(node, {
+			feature: 'decorators (related TSC proposal is not stage 4 yet)'
+		});
 	},
 	ImportDeclaration(node) {
 		if (node.importKind === 'type') return b.empty;
@@ -82,10 +92,9 @@ const visitors = {
 	},
 	PropertyDefinition(node, { next }) {
 		if (node.accessor) {
-			e.typescript_invalid_feature(
-				node,
-				'accessor fields (related TSC proposal is not stage 4 yet)'
-			);
+			e.typescript_invalid_feature(node, {
+				feature: 'accessor fields (related TSC proposal is not stage 4 yet)'
+			});
 		}
 		return next();
 	},
@@ -108,11 +117,13 @@ const visitors = {
 		return context.visit(node.expression);
 	},
 	TSEnumDeclaration(node) {
-		e.typescript_invalid_feature(node, 'enums');
+		e.typescript_invalid_feature(node, { feature: 'enums' });
 	},
 	TSParameterProperty(node, context) {
 		if ((node.readonly || node.accessibility) && context.path.at(-2)?.kind === 'constructor') {
-			e.typescript_invalid_feature(node, 'accessibility modifiers on constructor parameters');
+			e.typescript_invalid_feature(node, {
+				feature: 'accessibility modifiers on constructor parameters'
+			});
 		}
 		return context.visit(node.parameter);
 	},
@@ -127,10 +138,13 @@ const visitors = {
 	ClassBody(node, context) {
 		const body = [];
 		for (const _child of node.body) {
+			// Visit before stripping type-only members so we still report unsupported decorators
 			const child = context.visit(_child);
-			if (child.type !== 'PropertyDefinition' || !child.declare) {
-				body.push(child);
-			}
+			if (child.type === 'TSIndexSignature') continue;
+			if (child.type === 'PropertyDefinition' && (child.declare || child.abstract)) continue;
+			if (child.type === 'MethodDefinition' && child.value.type === 'TSDeclareMethod') continue;
+
+			body.push(child);
 		}
 		return {
 			...node,
@@ -153,12 +167,6 @@ const visitors = {
 		delete node.superTypeParameters;
 		return context.next();
 	},
-	MethodDefinition(node, context) {
-		if (node.abstract) {
-			return b.empty;
-		}
-		return context.next();
-	},
 	VariableDeclaration(node, context) {
 		if (node.declare) {
 			return b.empty;
@@ -171,7 +179,7 @@ const visitors = {
 		// namespaces can contain non-type nodes
 		const cleaned = /** @type {any[]} */ (node.body.body).map((entry) => context.visit(entry));
 		if (cleaned.some((entry) => entry !== b.empty)) {
-			e.typescript_invalid_feature(node, 'namespaces with non-type nodes');
+			e.typescript_invalid_feature(node, { feature: 'namespaces with non-type nodes' });
 		}
 
 		return b.empty;

@@ -12,8 +12,6 @@ import { active_effect, get } from '../runtime.js';
  * @param {Component} fn
  */
 export function hmr(fn) {
-	const current = source(fn);
-
 	/**
 	 * @param {TemplateNode} initial_anchor
 	 * @param {any} props
@@ -29,7 +27,10 @@ export function hmr(fn) {
 		let anchor = initial_anchor;
 
 		block(() => {
-			if (component === (component = get(current))) {
+			// After a hot update, every version of this component shares the first
+			// version's source. So, `wrapper[HMR]` must be used directly to avoid
+			// referencing the source that no longer receives updates
+			if (component === (component = get(wrapper[HMR].current))) {
 				return;
 			}
 
@@ -57,10 +58,21 @@ export function hmr(fn) {
 				if (ran) set_should_intro(true);
 			});
 
-			// Forward the nodes from the inner effect to the outer active effect which would
-			// get them if the HMR wrapper wasn't there. Do this inside the block not outside
-			// so that HMR updates to the component will also update the nodes on the active effect.
-			/** @type {Effect} */ (active_effect).nodes = effect.nodes;
+			// Forward the start/end DOM nodes from the inner effect to the outer active effect
+			// which would get them if the HMR wrapper wasn't there. Do this inside the block not
+			// outside so that HMR updates to the component will also update the nodes on the
+			// active effect. We copy only start/end, not the full nodes object, so that
+			// pause_children does not collect transitions from both effects and fire outroend twice.
+			var inner_nodes = effect.nodes;
+			if (inner_nodes) {
+				var ae = /** @type {Effect} */ (active_effect);
+				if (ae.nodes) {
+					ae.nodes.start = inner_nodes.start;
+					ae.nodes.end = inner_nodes.end;
+				} else {
+					ae.nodes = { start: inner_nodes.start, end: inner_nodes.end, a: null, t: null };
+				}
+			}
 		}, EFFECT_TRANSPARENT);
 
 		ran = true;
@@ -78,7 +90,7 @@ export function hmr(fn) {
 	// @ts-ignore
 	wrapper[HMR] = {
 		fn,
-		current,
+		current: source(fn),
 		update: (/** @type {any} */ incoming) => {
 			// This logic ensures that the first version of the component is the one
 			// whose update function and therefore block effect is preserved across updates.

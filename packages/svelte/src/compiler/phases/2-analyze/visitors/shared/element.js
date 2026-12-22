@@ -4,11 +4,13 @@ import { get_attribute_expression, is_expression_attribute } from '../../../../u
 import { regex_illegal_attribute_character } from '../../../patterns.js';
 import * as e from '../../../../errors.js';
 import * as w from '../../../../warnings.js';
+import { custom_renderer } from '../../../../state.js';
 import {
 	validate_attribute,
 	validate_attribute_name,
 	validate_slot_attribute
 } from './attribute.js';
+import { check_global_event_reference } from './utils.js';
 
 const EVENT_MODIFIERS = [
 	'preventDefault',
@@ -28,6 +30,7 @@ const EVENT_MODIFIERS = [
  */
 export function validate_element(node, context) {
 	let has_animate_directive = false;
+	let has_class_directive = false;
 
 	/** @type {AST.TransitionDirective | null} */
 	let in_transition = null;
@@ -56,7 +59,7 @@ export function validate_element(node, context) {
 			}
 
 			if (regex_illegal_attribute_character.test(attribute.name)) {
-				e.attribute_invalid_name(attribute, attribute.name);
+				e.attribute_invalid_name(attribute, { name: attribute.name });
 			}
 
 			if (attribute.name.startsWith('on') && attribute.name.length > 2) {
@@ -64,28 +67,23 @@ export function validate_element(node, context) {
 					e.attribute_invalid_event_handler(attribute);
 				}
 
-				const value = get_attribute_expression(attribute);
-				if (
-					value.type === 'Identifier' &&
-					value.name === attribute.name &&
-					!context.state.scope.get(value.name)
-				) {
-					w.attribute_global_event_reference(attribute, attribute.name);
-				}
+				check_global_event_reference(attribute, context);
 			}
 
 			if (attribute.name === 'slot') {
-				/** @type {AST.RegularElement | AST.SvelteElement | AST.Component | AST.SvelteComponent | AST.SvelteSelf | undefined} */
-				validate_slot_attribute(context, attribute);
+				validate_slot_attribute(context, attribute, node);
 			}
 
-			if (attribute.name === 'is') {
+			if (attribute.name === 'is' && !custom_renderer) {
 				w.attribute_avoid_is(attribute);
 			}
 
 			const correct_name = react_attributes.get(attribute.name);
-			if (correct_name) {
-				w.attribute_invalid_property_name(attribute, attribute.name, correct_name);
+			if (correct_name && !custom_renderer) {
+				w.attribute_invalid_property_name(attribute, {
+					wrong: attribute.name,
+					right: correct_name
+				});
 			}
 
 			validate_attribute_name(attribute);
@@ -122,21 +120,25 @@ export function validate_element(node, context) {
 				const b = attribute.intro ? (attribute.outro ? 'transition' : 'in') : 'out';
 
 				if (a === b) {
-					e.transition_duplicate(attribute, a);
+					e.transition_duplicate(attribute, { type: a });
 				} else {
-					e.transition_conflict(attribute, a, b);
+					e.transition_conflict(attribute, { type: a, existing: b });
 				}
 			}
 
 			if (attribute.intro) in_transition = attribute;
 			if (attribute.outro) out_transition = attribute;
+		} else if (attribute.type === 'ClassDirective' && !has_class_directive) {
+			// Multiple class directives are replaced by a single class attribute.
+			w.class_directive_deprecated(attribute);
+			has_class_directive = true;
 		} else if (attribute.type === 'OnDirective') {
 			let has_passive_modifier = false;
 			let conflicting_passive_modifier = '';
 			for (const modifier of attribute.modifiers) {
 				if (!EVENT_MODIFIERS.includes(modifier)) {
 					const list = `${EVENT_MODIFIERS.slice(0, -1).join(', ')} or ${EVENT_MODIFIERS.at(-1)}`;
-					e.event_handler_invalid_modifier(attribute, list);
+					e.event_handler_invalid_modifier(attribute, { list });
 				}
 				if (modifier === 'passive') {
 					has_passive_modifier = true;
@@ -144,11 +146,10 @@ export function validate_element(node, context) {
 					conflicting_passive_modifier = modifier;
 				}
 				if (has_passive_modifier && conflicting_passive_modifier) {
-					e.event_handler_invalid_modifier_combination(
-						attribute,
-						'passive',
-						conflicting_passive_modifier
-					);
+					e.event_handler_invalid_modifier_combination(attribute, {
+						modifier1: 'passive',
+						modifier2: conflicting_passive_modifier
+					});
 				}
 			}
 		}

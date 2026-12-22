@@ -4,18 +4,16 @@ import {
 	BLOCK_EFFECT,
 	BOUNDARY_EFFECT,
 	BRANCH_EFFECT,
-	CLEAN,
 	CONNECTED,
 	DERIVED,
 	DIRTY,
+	EAGER_EFFECT,
 	EFFECT,
 	ASYNC,
 	DESTROYED,
 	INERT,
 	MAYBE_DIRTY,
-	RENDER_EFFECT,
 	ROOT_EFFECT,
-	WAS_MARKED,
 	MANAGED_EFFECT
 } from '#client/constants';
 import { snapshot } from '../../shared/clone.js';
@@ -42,7 +40,7 @@ export function root(effect) {
 function effect_label(effect, append_effect = false) {
 	const flags = effect.f;
 
-	let label = `(unknown ${append_effect ? 'effect' : ''})`;
+	let label = 'render effect';
 
 	if ((flags & ROOT_EFFECT) !== 0) {
 		label = 'root';
@@ -56,8 +54,8 @@ function effect_label(effect, append_effect = false) {
 		label = 'async';
 	} else if ((flags & BRANCH_EFFECT) !== 0) {
 		label = 'branch';
-	} else if ((flags & RENDER_EFFECT) !== 0) {
-		label = 'render effect';
+	} else if ((flags & EAGER_EFFECT) !== 0) {
+		label = 'eager';
 	} else if ((flags & EFFECT) !== 0) {
 		label = 'effect';
 	}
@@ -73,19 +71,14 @@ function effect_label(effect, append_effect = false) {
  * @param {Effect} effect
  * @param {Effect[]} highlighted
  */
-export function log_effect_tree(effect, highlighted = [], depth = 0, is_reachable = true) {
+export function log_effect_tree(effect, highlighted = [], depth = 0) {
 	const flags = effect.f;
 	let label = effect_label(effect);
 
 	let status =
-		(flags & CLEAN) !== 0 ? 'clean' : (flags & MAYBE_DIRTY) !== 0 ? 'maybe dirty' : 'dirty';
+		(flags & DIRTY) !== 0 ? 'dirty' : (flags & MAYBE_DIRTY) !== 0 ? 'maybe dirty' : 'clean';
 
 	let styles = [`font-weight: ${status === 'clean' ? 'normal' : 'bold'}`];
-
-	if (status !== 'clean' && !is_reachable) {
-		label = `⚠️ ${label}`;
-		styles.push(`color: red`);
-	}
 
 	if ((flags & INERT) !== 0) {
 		styles.push('font-style: italic');
@@ -114,11 +107,11 @@ export function log_effect_tree(effect, highlighted = [], depth = 0, is_reachabl
 		console.groupEnd();
 	}
 
-	if (effect.deps !== null) {
+	if (effect.edges !== null) {
 		// eslint-disable-next-line no-console
 		console.groupCollapsed('%cdeps', 'font-weight: normal');
 
-		for (const dep of effect.deps) {
+		for (const dep of effect.edges) {
 			log_dep(dep);
 		}
 
@@ -136,11 +129,9 @@ export function log_effect_tree(effect, highlighted = [], depth = 0, is_reachabl
 		}
 	}
 
-	var child_is_reachable = is_reachable && ((flags & BRANCH_EFFECT) === 0 || (flags & CLEAN) === 0);
-
 	let child = effect.first;
 	while (child !== null) {
-		log_effect_tree(child, highlighted, depth + 1, child_is_reachable);
+		log_effect_tree(child, highlighted, depth + 1);
 		child = child.next;
 	}
 
@@ -164,8 +155,8 @@ function log_dep(dep) {
 			untrack(() => snapshot(derived.v))
 		);
 
-		if (derived.deps) {
-			for (const d of derived.deps) {
+		if (derived.edges) {
+			for (const d of derived.edges) {
 				log_dep(d);
 			}
 		}
@@ -200,11 +191,10 @@ export function log_reactions(signal) {
 		/** @type {string[]} */
 		const names = [];
 
-		if ((flags & CLEAN) !== 0) names.push('CLEAN');
 		if ((flags & DIRTY) !== 0) names.push('DIRTY');
-		if ((flags & MAYBE_DIRTY) !== 0) names.push('MAYBE_DIRTY');
+		else if ((flags & MAYBE_DIRTY) !== 0) names.push('MAYBE_DIRTY');
+		else if ((flags & DERIVED) !== 0) names.push('CLEAN');
 		if ((flags & CONNECTED) !== 0) names.push('CONNECTED');
-		if ((flags & WAS_MARKED) !== 0) names.push('WAS_MARKED');
 		if ((flags & INERT) !== 0) names.push('INERT');
 		if ((flags & DESTROYED) !== 0) names.push('DESTROYED');
 
@@ -261,23 +251,8 @@ export function log_reactions(signal) {
 					const label = effect_label(/** @type {Effect} */ (reaction), true);
 					const status = (flags & MAYBE_DIRTY) !== 0 ? 'maybe dirty' : 'dirty';
 
-					// Collect parent statuses
-					/** @type {string[]} */
-					const parent_statuses = [];
-					let show = false;
-					let current = /** @type {Effect} */ (reaction).parent;
-					while (current !== null) {
-						const parent_flags = current.f;
-						if ((parent_flags & (ROOT_EFFECT | BRANCH_EFFECT)) !== 0) {
-							const parent_status = (parent_flags & CLEAN) !== 0 ? 'clean' : 'not clean';
-							if (parent_status === 'clean' && parent_statuses.includes('not clean')) show = true;
-							parent_statuses.push(parent_status);
-						}
-						if (!current.parent) break;
-						current = current.parent;
-					}
-
 					// Check if reaction is reachable from root
+					const root_effect = root(/** @type {Effect} */ (reaction));
 					const seen_effects = new Set();
 					let reachable = false;
 					/**
@@ -301,7 +276,7 @@ export function log_reactions(signal) {
 						}
 					}
 					try {
-						if (current) check_reachable(current);
+						check_reachable(root_effect);
 					} catch (e) {
 						// eslint-disable-next-line no-console
 						console.log(
@@ -319,14 +294,8 @@ export function log_reactions(signal) {
 						);
 					}
 
-					const parent_status_str = show ? ` (${parent_statuses.join(', ')})` : '';
-
 					// eslint-disable-next-line no-console
-					console.log(
-						`%c${label} (${status})${parent_status_str}`,
-						`font-weight: bold; color: ${parent_status_str ? 'red' : 'green'}`,
-						reaction
-					);
+					console.log(`%c${label} (${status})`, 'font-weight: bold; color: green', reaction);
 				}
 			}
 
@@ -352,167 +321,15 @@ export function log_reactions(signal) {
 }
 
 /**
- * Traverses an effect tree and logs branches where a non-clean branch exists below a clean branch
- * @param {Effect} effect
+ * Stringify a derived function, removing `$.track_reactivity_loss` and `$.get` etc
+ * @param {Function} fn
  */
-export function log_inconsistent_branches(effect) {
-	const root_effect = root(effect);
-
-	/**
-	 * @typedef {{
-	 *   effect: Effect,
-	 *   status: 'clean' | 'maybe dirty' | 'dirty',
-	 *   parent_clean: boolean,
-	 *   children: BranchInfo[]
-	 * }} BranchInfo
-	 */
-
-	/**
-	 * Collects branch effects from the tree
-	 * @param {Effect} eff
-	 * @param {boolean} parent_clean - whether any ancestor branch is clean
-	 * @returns {BranchInfo[]}
-	 */
-	function collect_branches(eff, parent_clean) {
-		/** @type {BranchInfo[]} */
-		const branches = [];
-		const flags = eff.f;
-		const is_branch = (flags & BRANCH_EFFECT) !== 0;
-
-		if (is_branch) {
-			const status =
-				(flags & CLEAN) !== 0 ? 'clean' : (flags & MAYBE_DIRTY) !== 0 ? 'maybe dirty' : 'dirty';
-
-			/** @type {BranchInfo[]} */
-			const child_branches = [];
-
-			let child = eff.first;
-			while (child !== null) {
-				child_branches.push(...collect_branches(child, status === 'clean'));
-				child = child.next;
-			}
-
-			branches.push({
-				effect: eff,
-				status,
-				parent_clean,
-				children: child_branches
-			});
-		} else {
-			// Not a branch, continue traversing
-			let child = eff.first;
-			while (child !== null) {
-				branches.push(...collect_branches(child, parent_clean));
-				child = child.next;
-			}
-		}
-
-		return branches;
-	}
-
-	/**
-	 * Checks if a branch tree contains any inconsistencies (non-clean below clean)
-	 * @param {BranchInfo} branch
-	 * @param {boolean} ancestor_clean
-	 * @returns {boolean}
-	 */
-	function has_inconsistency(branch, ancestor_clean) {
-		const is_inconsistent = ancestor_clean && branch.status !== 'clean';
-		if (is_inconsistent) return true;
-
-		const new_ancestor_clean = ancestor_clean || branch.status === 'clean';
-		for (const child of branch.children) {
-			if (has_inconsistency(child, new_ancestor_clean)) return true;
-		}
-		return false;
-	}
-
-	/**
-	 * Logs a branch and its children, but only if there are inconsistencies
-	 * @param {BranchInfo} branch
-	 * @param {boolean} ancestor_clean
-	 * @param {number} depth
-	 */
-	function log_branch(branch, ancestor_clean, depth) {
-		const is_inconsistent = ancestor_clean && branch.status !== 'clean';
-		const new_ancestor_clean = ancestor_clean || branch.status === 'clean';
-
-		// Only log if this branch or any descendant has an inconsistency
-		if (!has_inconsistency(branch, ancestor_clean) && !is_inconsistent) {
-			return;
-		}
-
-		const style = is_inconsistent
-			? 'font-weight: bold; color: red'
-			: branch.status === 'clean'
-				? 'font-weight: normal; color: green'
-				: 'font-weight: bold; color: orange';
-
-		const warning = is_inconsistent ? ' ⚠️ INCONSISTENT' : '';
-
-		// eslint-disable-next-line no-console
-		console.group(`%cbranch (${branch.status})${warning}`, style);
-
-		// eslint-disable-next-line no-console
-		console.log('%ceffect:', 'font-weight: bold', branch.effect);
-
-		if (branch.effect.fn) {
-			// eslint-disable-next-line no-console
-			console.log('%cfn:', 'font-weight: bold', branch.effect.fn);
-		}
-
-		if (branch.effect.deps !== null) {
-			// eslint-disable-next-line no-console
-			console.groupCollapsed('%cdeps', 'font-weight: normal');
-			for (const dep of branch.effect.deps) {
-				log_dep(dep);
-			}
-			// eslint-disable-next-line no-console
-			console.groupEnd();
-		}
-
-		if (is_inconsistent) {
-			log_effect_tree(branch.effect);
-		} else if (branch.children.length > 0) {
-			// eslint-disable-next-line no-console
-			console.group('%cchild branches', 'font-weight: bold');
-			for (const child of branch.children) {
-				log_branch(child, new_ancestor_clean, depth + 1);
-			}
-			// eslint-disable-next-line no-console
-			console.groupEnd();
-		}
-
-		// eslint-disable-next-line no-console
-		console.groupEnd();
-	}
-
-	const branches = collect_branches(root_effect, false);
-
-	// Check if there are any inconsistencies at all
-	let has_any_inconsistency = false;
-	for (const branch of branches) {
-		if (has_inconsistency(branch, false)) {
-			has_any_inconsistency = true;
-			break;
-		}
-	}
-
-	if (!has_any_inconsistency) {
-		// eslint-disable-next-line no-console
-		console.log('%cNo inconsistent branches found', 'font-weight: bold; color: green');
-		return;
-	}
-
-	// eslint-disable-next-line no-console
-	console.group(`%cInconsistent Branches (non-clean below clean)`, 'font-weight: bold; color: red');
-
-	for (const branch of branches) {
-		log_branch(branch, false, 0);
-	}
-
-	// eslint-disable-next-line no-console
-	console.groupEnd();
-
-	return true;
+export function stringify_derived(fn) {
+	return `{${fn
+		.toString()
+		.replace(/^async \(\) => /, '')
+		.replace(/^\(/, '')
+		.replace(/\$\.get\((.+?)\)/g, (_, name) => name)
+		.replace(/\$\.track_reactivity_loss\((.+?)\)\(\)/g, (_, name) => name)
+		.replace(/\)$/, '')}}`;
 }

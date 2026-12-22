@@ -4,7 +4,9 @@
 /** @import { Analysis } from '../../types.js' */
 /** @import { Scope } from '../../scope.js' */
 import * as b from '#compiler/builders';
-import { is_simple_expression, save } from '../../../utils/ast.js';
+import { dev, runes } from '../../../state.js';
+import { is_simple_expression } from '../../../utils/ast.js';
+import { async_arrow } from '../shared/transform-async.js';
 import {
 	PROPS_IS_LAZY_INITIAL,
 	PROPS_IS_IMMUTABLE,
@@ -127,57 +129,24 @@ export function is_prop_source(binding, state) {
 }
 
 /**
- * @param {Expression} node
- * @param {Scope | null} scope
+ * Svelte legacy mode should use safe equals in most places, runes mode shouldn't
+ * @param {Expression | BlockStatement} expression
+ * @param {string} [label]
  */
-export function should_proxy(node, scope) {
-	if (
-		!node ||
-		node.type === 'Literal' ||
-		node.type === 'TemplateLiteral' ||
-		node.type === 'ArrowFunctionExpression' ||
-		node.type === 'FunctionExpression' ||
-		node.type === 'UnaryExpression' ||
-		node.type === 'BinaryExpression' ||
-		(node.type === 'Identifier' && node.name === 'undefined')
-	) {
-		return false;
-	}
-
-	if (node.type === 'Identifier' && scope !== null) {
-		const binding = scope.get(node.name);
-		// Let's see if the reference is something that can be proxied
-		if (
-			binding !== null &&
-			!binding.reassigned &&
-			binding.initial !== null &&
-			binding.initial.type !== 'FunctionDeclaration' &&
-			binding.initial.type !== 'ClassDeclaration' &&
-			binding.initial.type !== 'ImportDeclaration' &&
-			binding.initial.type !== 'EachBlock' &&
-			binding.initial.type !== 'SnippetBlock'
-		) {
-			return should_proxy(binding.initial, null);
-		}
-	}
-
-	return true;
+export function create_derived(expression, label) {
+	let call = b.call(runes ? '$.derived' : '$.derived_safe_equal', b.thunk(expression));
+	return dev && label ? b.call('$.tag', call, b.literal(label)) : call;
 }
 
 /**
- * Svelte legacy mode should use safe equals in most places, runes mode shouldn't
- * @param {ComponentClientTransformState} state
+ * `$derived(await ...) => `$.async_derived(...)`
  * @param {Expression | BlockStatement} expression
- * @param {boolean} [async]
+ * @param {string} [label]
  */
-export function create_derived(state, expression, async = false) {
-	const thunk = b.thunk(expression, async);
-
-	if (async) {
-		return save(b.call('$.async_derived', thunk));
-	} else {
-		return b.call(state.analysis.runes ? '$.derived' : '$.derived_safe_equal', thunk);
-	}
+export function create_async_derived(expression, label) {
+	return b.await(
+		b.call('$.async_derived', async_arrow(expression), dev && label ? b.literal(label) : undefined)
+	);
 }
 
 /**
@@ -190,9 +159,10 @@ export function get_transform(scope, state) {
 	for (const [name, binding] of scope.declarations) {
 		if (
 			binding.kind === 'normal' ||
-			// Reads of `$state(...)` declarations are not
+			// Reads of `$state(...)` and `$state.raw(...)` declarations are not
 			// transformed if they are never reassigned
-			(binding.kind === 'state' && !is_state_source(binding, state.analysis))
+			((binding.kind === 'state' || binding.kind === 'raw_state') &&
+				!is_state_source(binding, state.analysis))
 		) {
 			delete transform[name];
 		}

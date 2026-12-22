@@ -1,7 +1,6 @@
 // General flags
 export const DERIVED = 1 << 1;
 export const EFFECT = 1 << 2;
-export const RENDER_EFFECT = 1 << 3;
 /**
  * An effect that does not destroy its child effects when it reruns.
  * Runs as part of render effects, i.e. not eagerly as part of tree traversal or effect flushing.
@@ -16,15 +15,21 @@ export const BRANCH_EFFECT = 1 << 5;
 export const ROOT_EFFECT = 1 << 6;
 export const BOUNDARY_EFFECT = 1 << 7;
 /**
+ * Marks the root of a paused subtree so that only its own controller can resume it.
+ * A branch kept offscreen after its outro stays `PAUSED` but is no longer `INERT`:
+ * it can update for pending batches without playing intros until it returns onscreen.
+ */
+export const PAUSED = 1 << 8;
+/**
  * Indicates that a reaction is connected to an effect root — either it is an effect,
  * or it is a derived that is depended on by at least one effect. If a derived has
  * no dependents, we can disconnect it from the graph, allowing it to either be
  * GC'd or reconnected later if an effect comes to depend on it again
  */
 export const CONNECTED = 1 << 9;
-export const CLEAN = 1 << 10;
 export const DIRTY = 1 << 11;
 export const MAYBE_DIRTY = 1 << 12;
+/** Prevents updates during an outro. Set on the paused root and its affected descendants. */
 export const INERT = 1 << 13;
 export const DESTROYED = 1 << 14;
 /** Set once a reaction has run for the first time */
@@ -39,19 +44,18 @@ export const DESTROYING = 1 << 25;
  */
 export const EFFECT_TRANSPARENT = 1 << 16;
 export const EAGER_EFFECT = 1 << 17;
-export const HEAD_EFFECT = 1 << 18;
 export const EFFECT_PRESERVED = 1 << 19;
-export const USER_EFFECT = 1 << 20;
-export const EFFECT_OFFSCREEN = 1 << 25;
-
-// Flags exclusive to deriveds
 /**
- * Tells that we marked this derived and its reactions as visited during the "mark as (maybe) dirty"-phase.
- * Will be lifted during execution of the derived and during checking its dirty state (both are necessary
- * because a derived might be checked but not executed). This is a pure performance optimization flag and
- * should not be used for any other purpose!
+ * A branch created offscreen or kept there after an outro. Only batches that
+ * select it can update it. Unlike a newly created branch, a retained branch
+ * can also be `PAUSED` while it waits to play its intros.
  */
-export const WAS_MARKED = 1 << 16;
+export const EFFECT_OFFSCREEN = 1 << 28;
+/**
+ * A render effect that must run after block commit callbacks, including in synchronous mode.
+ * @deprecated Remove in Svelte 6 when async mode is unconditional.
+ */
+export const EFFECT_POST_COMMIT = 1 << 20;
 
 // Flags used for async
 export const REACTION_IS_UPDATING = 1 << 21;
@@ -59,9 +63,17 @@ export const ASYNC = 1 << 22;
 
 export const ERROR_VALUE = 1 << 23;
 
+/** A run of the reaction asked for an abort signal (see `getAbortSignal`) */
+export const HAS_ABORT_CONTROLLER = 1 << 27;
+
+// Flags exclusive to deriveds
+/** The global state of the derived is a value that was assigned to it, rather than a run of it */
+export const ASSIGNED = 1 << 26;
+
 export const STATE_SYMBOL = Symbol('$state');
+/** Marks component export objects, so that `proxy(...)` leaves them untouched */
+export const COMPONENT_SYMBOL = Symbol('component');
 export const LEGACY_PROPS = Symbol('legacy props');
-export const LOADING_ATTR_SYMBOL = Symbol('');
 export const PROXY_PATH_SYMBOL = Symbol('proxy path');
 export const ATTRIBUTES_CACHE = Symbol('attributes');
 export const CLASS_CACHE = Symbol('class');
@@ -85,3 +97,10 @@ export const ELEMENT_NODE = 1;
 export const TEXT_NODE = 3;
 export const COMMENT_NODE = 8;
 export const DOCUMENT_FRAGMENT_NODE = 11;
+
+export const CUSTOM_RENDERER_NODE_TYPE_MAP = /** @type {const} */ ({
+	fragment: DOCUMENT_FRAGMENT_NODE,
+	element: ELEMENT_NODE,
+	text: TEXT_NODE,
+	comment: COMMENT_NODE
+});

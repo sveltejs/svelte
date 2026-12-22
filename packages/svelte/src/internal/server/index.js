@@ -1,5 +1,5 @@
 /** @import { ComponentType, SvelteComponent, Component } from 'svelte' */
-/** @import { Csp, RenderOutput } from '#server' */
+/** @import { Csp, RenderOutput } from '../../server/public.js' */
 /** @import { Store } from '#shared' */
 export { FILENAME, HMR } from '../../constants.js';
 import { attr, clsx, to_class, to_style } from '../shared/attributes.js';
@@ -23,7 +23,7 @@ import {
 } from '../../utils.js';
 import { Renderer } from './renderer.js';
 import * as e from './errors.js';
-import { ssr_context } from './context.js';
+import { ssr_context, with_ssr_context } from './context.js';
 
 // https://html.spec.whatwg.org/multipage/syntax.html#attributes-2
 // https://infra.spec.whatwg.org/#noncharacter
@@ -42,7 +42,7 @@ export function element(renderer, tag, attributes_fn = noop, children_fn = noop)
 
 	if (tag) {
 		if (!REGEX_VALID_TAG_NAME.test(tag)) {
-			e.dynamic_element_invalid_tag(tag);
+			e.dynamic_element_invalid_tag({ tag });
 		}
 		renderer.push(`<${tag}`);
 		attributes_fn();
@@ -136,7 +136,8 @@ export function attributes(attrs, css_hash, classes, styles, flags = 0) {
 		attrs.class = clsx(attrs.class);
 	}
 
-	if (css_hash || classes) {
+	// As with set_class, omit the attribute if merging removed the last class.
+	if (css_hash || classes || attrs.class === '') {
 		attrs.class = to_class(attrs.class, css_hash, classes);
 	}
 
@@ -146,8 +147,10 @@ export function attributes(attrs, css_hash, classes, styles, flags = 0) {
 	const is_html = (flags & ELEMENT_IS_NAMESPACED) === 0;
 	const lowercase = (flags & ELEMENT_PRESERVE_ATTRIBUTE_CASE) === 0;
 	const is_input = (flags & ELEMENT_IS_INPUT) !== 0;
+	const names = Object.keys(attrs);
 
-	for (name of Object.keys(attrs)) {
+	outer: for (let i = 0; i < names.length; i++) {
+		name = names[i];
 		// omit functions, internal svelte properties and invalid attribute names
 		if (typeof attrs[name] === 'function') continue;
 		if (name[0] === '$' && name[1] === '$') continue; // faster than name.startsWith('$$')
@@ -163,8 +166,12 @@ export function attributes(attrs, css_hash, classes, styles, flags = 0) {
 
 		if (is_input) {
 			if (name === 'defaultvalue' || name === 'defaultchecked') {
+				// value/checked takes precedence over defaultValue/defaultChecked, unless null or undefined
 				name = name === 'defaultvalue' ? 'value' : 'checked';
-				if (attrs[name]) continue;
+				// We're checking prior entries as well because "name in attrs" is not enough as the attributes may have different casing
+				for (let j = 0; j < names.length; j++) {
+					if (names[j].toLowerCase() === name && attrs[names[j]] != null) continue outer;
+				}
 			}
 		}
 
@@ -189,6 +196,8 @@ export function spread_props(props) {
 		for (key of Object.keys(obj)) {
 			const desc = Object.getOwnPropertyDescriptor(obj, key);
 			if (desc) {
+				// Later props must be able to override this property.
+				desc.configurable = true;
 				Object.defineProperty(merged_props, key, desc);
 			} else {
 				merged_props[key] = obj[key];
@@ -463,19 +472,21 @@ export { attr, clsx };
 
 export { html } from './blocks/html.js';
 
-export { save } from './context.js';
+export { for_await } from '../shared/context.js';
+export { save, save_context, unsave } from './context.js';
 
 export { push_element, pop_element, validate_snippet_args } from './dev.js';
 
 export { snapshot } from '../shared/clone.js';
 
-export { fallback, to_array, exclude_from_object } from '../shared/utils.js';
+export { fallback, to_array, exclude_from_object, to_property_key } from '../shared/utils.js';
 
 export {
 	invalid_default_snippet,
 	validate_dynamic_element_tag,
 	validate_void_dynamic_element,
-	prevent_snippet_stringification
+	prevent_snippet_stringification,
+	validate_snippet
 } from '../shared/validate.js';
 
 export { escape_html as escape };
@@ -488,18 +499,23 @@ export { escape_html as escape };
 export function derived(fn) {
 	// deriveds created during render are memoized,
 	// deriveds created outside (e.g. SvelteKit `page` stuff) are not
-	const get_value = ssr_context === null ? fn : once(fn);
+	return writable_derived(ssr_context === null ? fn : once(fn));
+}
 
-	/** @type {T | undefined} */
-	let updated_value;
+/**
+ * @template T
+ * @param {() => T} get_value
+ * @returns {(new_value?: T) => (T | undefined)}
+ */
+function writable_derived(get_value) {
+	let updated_value = /** @type {T | undefined} */ (UNINITIALIZED);
 
 	return function (new_value) {
-		if (arguments.length === 0) {
-			return updated_value ?? get_value();
+		if (arguments.length > 0) {
+			updated_value = new_value;
 		}
 
-		updated_value = new_value;
-		return updated_value;
+		return updated_value === UNINITIALIZED ? get_value() : updated_value;
 	};
 }
 
@@ -537,7 +553,7 @@ export function update_derived_pre(derived, d = 1) {
  * @param {()=>T} fn
  */
 export function async_derived(fn) {
-	return Promise.resolve(fn()).then((value) => {
-		return () => value;
+	return Promise.resolve(with_ssr_context(ssr_context, fn)).then((value) => {
+		return writable_derived(() => value);
 	});
 }

@@ -1,3 +1,4 @@
+import 'svelte/internal/init-operations';
 import 'svelte/internal/disclose-version';
 import 'svelte/internal/flags/async';
 import * as $ from 'svelte/internal/client';
@@ -11,7 +12,14 @@ export default function Async_in_derived($$anchor, $$props) {
 
 	var $$promises = $.run([
 		async () => yes1 = await $.async_derived(() => 1),
-		async () => yes2 = await $.async_derived(async () => foo(await 1)),
+		async () => yes2 = await $.async_derived(async () => {
+			try {
+				return foo((await $.save(1))());
+			} finally {
+				$.unsave();
+			}
+		}),
+
 		() => {
 			no1 = $.derived(async () => {
 				return await 1;
@@ -34,8 +42,15 @@ export default function Async_in_derived($$anchor, $$props) {
 			let no2;
 
 			var promises = $.run([
-				async () => yes1 = (await $.save($.async_derived(async () => (await $.save(1))())))(),
-				async () => yes2 = (await $.save($.async_derived(async () => foo((await $.save(1))()))))(),
+				async () => yes1 = await $.async_derived(() => 1),
+				async () => yes2 = await $.async_derived(async () => {
+					try {
+						return foo((await $.save(1))());
+					} finally {
+						$.unsave();
+					}
+				}),
+
 				() => no1 = $.derived(() => (async () => {
 					return await 1;
 				})()),
