@@ -1,0 +1,26 @@
+[
+	{
+		"code": "a11y_role_supports_aria_props_implicit",
+		"end": {
+			"column": 24,
+			"line": 7
+		},
+		"message": "The attribute 'aria-braillelabel' is not supported by the role 'paragraph'. This role is implicit on the element `<p>`",
+		"start": {
+			"column": 3,
+			"line": 7
+		}
+	},
+	{
+		"code": "a11y_role_supports_aria_props",
+		"end": {
+			"column": 46,
+			"line": 8
+		},
+		"message": "The attribute 'aria-braillelabel' is not supported by the role 'presentation'",
+		"start": {
+			"column": 25,
+			"line": 8
+		}
+	}
+]
