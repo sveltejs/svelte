@@ -62,9 +62,9 @@ function tick_spring(ctx, last_value, current_value, target_value) {
 		}
 	} else if (Array.isArray(current_value)) {
 		// @ts-ignore
-		return target_value.map((_, i) =>
+		return target_value.map((target, i) =>
 			// @ts-ignore
-			tick_spring(ctx, last_value[i], current_value[i], target_value[i])
+			tick_spring(ctx, last_value[i], current_value[i], target)
 		);
 	} else if (typeof current_value === 'object') {
 		const next_value = { .../** @type {Record<string, any>} */ (target_value) };
