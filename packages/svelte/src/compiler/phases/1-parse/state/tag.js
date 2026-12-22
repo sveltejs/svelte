@@ -644,8 +644,10 @@ function close(parser) {
 			break;
 
 		case 'RegularElement':
-			// TODO handle implicitly closed elements
-			parser.recover(e.block_unexpected_close, start);
+			// Backtracking may have left an implicitly closed element in the loose AST.
+			if (!parser.strict_stack || parser.strict_stack.at(-1)?.node === block) {
+				parser.recover(e.block_unexpected_close, start);
+			}
 			matched = false;
 			break;
 
