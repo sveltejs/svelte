@@ -42,7 +42,7 @@ export function element(renderer, tag, attributes_fn = noop, children_fn) {
 
 	if (tag) {
 		if (!REGEX_VALID_TAG_NAME.test(tag)) {
-			e.dynamic_element_invalid_tag(tag);
+			e.dynamic_element_invalid_tag({ tag });
 		}
 		renderer.push(`<${tag}`);
 		const attrs = attributes_fn(tag);
@@ -296,6 +296,8 @@ export function spread_props(props) {
 		for (key of Object.keys(obj)) {
 			const desc = Object.getOwnPropertyDescriptor(obj, key);
 			if (desc) {
+				// Later props must be able to override this property.
+				desc.configurable = true;
 				Object.defineProperty(merged_props, key, desc);
 			} else {
 				merged_props[key] = obj[key];
@@ -577,7 +579,7 @@ export { push_element, pop_element, validate_snippet_args } from './dev.js';
 
 export { snapshot } from '../shared/clone.js';
 
-export { fallback, to_array, exclude_from_object } from '../shared/utils.js';
+export { fallback, to_array, exclude_from_object, to_property_key } from '../shared/utils.js';
 
 export {
 	invalid_default_snippet,
@@ -597,18 +599,23 @@ export { escape_html as escape };
 export function derived(fn) {
 	// deriveds created during render are memoized,
 	// deriveds created outside (e.g. SvelteKit `page` stuff) are not
-	const get_value = ssr_context === null ? fn : once(fn);
+	return writable_derived(ssr_context === null ? fn : once(fn));
+}
 
-	/** @type {T | undefined} */
-	let updated_value;
+/**
+ * @template T
+ * @param {() => T} get_value
+ * @returns {(new_value?: T) => (T | undefined)}
+ */
+function writable_derived(get_value) {
+	let updated_value = /** @type {T | undefined} */ (UNINITIALIZED);
 
 	return function (new_value) {
-		if (arguments.length === 0) {
-			return updated_value ?? get_value();
+		if (arguments.length > 0) {
+			updated_value = new_value;
 		}
 
-		updated_value = new_value;
-		return updated_value;
+		return updated_value === UNINITIALIZED ? get_value() : updated_value;
 	};
 }
 
@@ -647,6 +654,6 @@ export function update_derived_pre(derived, d = 1) {
  */
 export function async_derived(fn) {
 	return Promise.resolve(with_ssr_context(ssr_context, fn)).then((value) => {
-		return () => value;
+		return writable_derived(() => value);
 	});
 }

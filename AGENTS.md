@@ -19,7 +19,7 @@ Run these from the repo root:
 - **Typecheck**: `pnpm --filter svelte check`. Don't use `pnpm check` at the root, which does a full build first.
 - **Lint**: `pnpm lint` runs eslint and a formatting check. Fix formatting with `pnpm exec rsvelte format <files>`, or `pnpm format` for everything. The repo does not use prettier.
 - **Types**: public types are generated and checked in. Run `pnpm --filter svelte generate:types` after changing them.
-- **Changesets**: a change that affects users needs one. The `changeset` CLI is interactive, so write `.changeset/<some-name>.md` by hand, with a `fix:`, `feat:`, `perf:` or `chore:` summary:
+- **Changesets**: a change that affects users needs one, unless this is a PR fixing another PR's issue isn't currently on `main` (for example, from a security review or sveltebot fixing its own findings). The `changeset` CLI is interactive, so write `.changeset/<some-name>.md` by hand, with a `fix:`, `feat:`, `perf:` or `chore:` summary:
 
   ```md
   ---

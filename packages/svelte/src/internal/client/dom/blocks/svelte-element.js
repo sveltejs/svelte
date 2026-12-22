@@ -115,7 +115,7 @@ export function element(
 					is_svg_tag(next_tag) &&
 					create_element(next_tag) instanceof HTMLUnknownElement
 				) {
-					w.svelte_element_invalid_namespace(next_tag);
+					w.svelte_element_invalid_namespace({ tag: next_tag });
 				}
 
 				assign_nodes(element, element);

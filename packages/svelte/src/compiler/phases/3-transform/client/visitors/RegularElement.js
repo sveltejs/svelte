@@ -712,7 +712,7 @@ function build_element_attribute_update(element, node_id, name, value, attribute
 	}
 
 	return b.call(
-		name.startsWith('xlink') && !custom_renderer ? '$.set_xlink_attribute' : '$.set_attribute',
+		'$.set_attribute',
 		node_id,
 		b.literal(name),
 		value,
