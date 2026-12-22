@@ -234,18 +234,10 @@ export function set_attribute(element, attribute, value, skip_warning) {
 }
 
 /**
- * @param {Element} dom
- * @param {string} attribute
- * @param {string | null | undefined} value
+ * No longer emitted by the compiler, but kept so that previously compiled components keep working
+ * @deprecated use `set_attribute` instead
  */
-export function set_xlink_attribute(dom, attribute, value) {
-	// custom renderer safe since we never emit this
-	if (value == null) {
-		dom.removeAttributeNS('http://www.w3.org/1999/xlink', attribute.slice(6));
-	} else {
-		dom.setAttributeNS('http://www.w3.org/1999/xlink', attribute, value);
-	}
-}
+export const set_xlink_attribute = set_attribute;
 
 /**
  * @param {HTMLElement} node

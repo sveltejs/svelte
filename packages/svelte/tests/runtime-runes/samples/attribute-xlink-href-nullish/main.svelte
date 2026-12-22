@@ -7,5 +7,5 @@
 <button onclick={() => (href = '#other')}>set</button>
 
 <svg>
-	<use xlink:href={href} />
+	<use href="#sibling" xlink:href={href} xlink:title={href} />
 </svg>
