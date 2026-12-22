@@ -75,7 +75,7 @@ export function decode_character_references(html, is_attribute_value) {
 // code points with alternatives in some cases - since we're bypassing that mechanism, we need
 // to replace them ourselves
 //
-// Source: http://en.wikipedia.org/wiki/Character_encodings_in_HTML#Illegal_characters
+// Source: https://en.wikipedia.org/wiki/Character_encodings_in_HTML#Illegal_characters
 // Also see: https://en.wikipedia.org/wiki/Plane_(Unicode)
 // Also see: https://html.spec.whatwg.org/multipage/parsing.html#preprocessing-the-input-stream
 
