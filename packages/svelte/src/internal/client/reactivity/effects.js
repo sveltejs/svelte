@@ -681,6 +681,9 @@ export function pause_effect(effect, callback, destroy = true) {
 			if (!--remaining) {
 				var previous_context = teardown_context;
 
+				// teardowns can write to the view that this one is built from, without being able to reach this one
+				if (previous_context !== null) get_reverted_values(previous_context);
+
 				try {
 					if (context) {
 						// Other outros can share this context, and state may have changed
