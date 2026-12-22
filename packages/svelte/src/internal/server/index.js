@@ -166,12 +166,11 @@ export function attributes(attrs, css_hash, classes, styles, flags = 0) {
 
 		if (is_input) {
 			if (name === 'defaultvalue' || name === 'defaultchecked') {
-				// value/checked takes precedence over defaultValue/defaultChecked
+				// value/checked takes precedence over defaultValue/defaultChecked, unless null or undefined
 				name = name === 'defaultvalue' ? 'value' : 'checked';
-				if (name in attrs) continue;
 				// We're checking prior entries as well because "name in attrs" is not enough as the attributes may have different casing
 				for (let j = 0; j < names.length; j++) {
-					if (names[j].toLowerCase() === name) continue outer;
+					if (names[j].toLowerCase() === name && attrs[names[j]] != null) continue outer;
 				}
 			}
 		}
@@ -480,7 +479,7 @@ export { push_element, pop_element, validate_snippet_args } from './dev.js';
 
 export { snapshot } from '../shared/clone.js';
 
-export { fallback, to_array, exclude_from_object } from '../shared/utils.js';
+export { fallback, to_array, exclude_from_object, to_property_key } from '../shared/utils.js';
 
 export {
 	invalid_default_snippet,
@@ -500,18 +499,23 @@ export { escape_html as escape };
 export function derived(fn) {
 	// deriveds created during render are memoized,
 	// deriveds created outside (e.g. SvelteKit `page` stuff) are not
-	const get_value = ssr_context === null ? fn : once(fn);
+	return writable_derived(ssr_context === null ? fn : once(fn));
+}
 
-	/** @type {T | undefined} */
-	let updated_value;
+/**
+ * @template T
+ * @param {() => T} get_value
+ * @returns {(new_value?: T) => (T | undefined)}
+ */
+function writable_derived(get_value) {
+	let updated_value = /** @type {T | undefined} */ (UNINITIALIZED);
 
 	return function (new_value) {
-		if (arguments.length === 0) {
-			return updated_value ?? get_value();
+		if (arguments.length > 0) {
+			updated_value = new_value;
 		}
 
-		updated_value = new_value;
-		return updated_value;
+		return updated_value === UNINITIALIZED ? get_value() : updated_value;
 	};
 }
 
@@ -550,6 +554,6 @@ export function update_derived_pre(derived, d = 1) {
  */
 export function async_derived(fn) {
 	return Promise.resolve(with_ssr_context(ssr_context, fn)).then((value) => {
-		return () => value;
+		return writable_derived(() => value);
 	});
 }

@@ -54,6 +54,7 @@ import {
 	first_batch,
 	flushSync,
 	is_eager,
+	next_mark_version,
 	speculating,
 	push_teardown_context,
 	teardown_context,
@@ -205,19 +206,21 @@ export function set_update_version(value) {
 let checked_deps = 0;
 
 /**
- * Successfully checked disconnected deriveds, valid only within that read: `null` for a check in the real world,
- * else what `get_view` resolved in the active view (which doesn't change during a read) — which the view's cache
- * can't hold, since nothing would remove it when it becomes stale. With the version it had, since it can be the
- * derived itself (its global state applies), whose run a real-world evaluation can replace
- * @type {Map<Derived, { entry: Derived | DerivedRecord | BatchValue, wv: number } | null> | null}
+ * Disconnected deriveds checked in a batch view during this read. Unlike the real world,
+ * where a stamp suffices, we need the entry `get_view` resolved and its version, since a
+ * real-world evaluation can replace the run of the derived itself.
+ * @type {Map<Derived, { entry: Derived | DerivedRecord | BatchValue, wv: number }> | null}
  */
 export let derived_checks = null;
 
 /**
- * `is_dirty` and `get_view` snapshot this before checking dependencies. If a write or abort
- * invalidates the check before it finishes, don't put its result in `derived_checks` (which
- * may not have been allocated yet) or, for a connected derived, the batch's `view_cache`.
- * Computing a new derived value doesn't invalidate checks of the same inputs.
+ * `is_dirty` uses a fresh stamp for each outermost disconnected read. Such a read can
+ * start inside `get_view`, so it must not invalidate the enclosing batch view check.
+ */
+let read_stamp = 0;
+
+/**
+ * `get_view` snapshots this to avoid caching a result after a write or abort.
  */
 export let derived_checks_version = 0;
 
@@ -225,6 +228,7 @@ export function invalidate_derived_checks() {
 	if (checked_deps !== 0 || batch_values !== null) {
 		derived_checks?.clear();
 		derived_checks_version++;
+		read_stamp = next_mark_version();
 	}
 }
 
@@ -279,7 +283,7 @@ export function version_of(signal) {
  */
 export function is_current(deps, dv, owner = null) {
 	if (deps !== null) {
-		// Within an outermost derived read in a batch's view, as in `is_dirty` for the real world: only pay
+		// Within an outermost derived read in a batch's view, only pay
 		// for a memo once repeated paths through the graph might be expensive (see `get_view_check`)
 		if (checked_deps !== 0 && batch_values !== null) {
 			checked_deps += dv.length;
@@ -431,39 +435,19 @@ export function is_dirty(reaction) {
 
 		if (dv === null) return true;
 
-		if (batch_values === null) {
-			var checking = checked_deps !== 0;
-			var checks_version = derived_checks_version;
-
-			if (checking) {
-				checked_deps += dv.length;
-				// As in Batch#mark, only pay for a memo once repeated paths through the graph
-				// might be expensive. Small derived reads don't allocate a memo.
-				if (checked_deps > 100000) {
-					derived_checks ??= new Map();
-					if (
-						(flags & CONNECTED) === 0 &&
-						derived_checks.get(/** @type {Derived} */ (reaction)) === null
-					) {
-						return false;
-					}
-				}
-			}
-
+		if (
+			checked_deps !== 0 &&
+			(flags & (CONNECTED | DERIVED)) === DERIVED &&
+			batch_values === null
+		) {
+			// Disconnected deriveds stay MAYBE_DIRTY. Check them once per read, not once per path.
+			var derived = /** @type {Derived} */ (reaction);
+			var version = read_stamp;
+			if (derived.mv === version) return false;
 			if (!is_current(deps, dv, owner)) return true;
 
-			// A write may have invalidated dependencies we already visited. Clearing the
-			// memo alone wouldn't stop this in-flight check from adding a stale result.
-			if (
-				checking &&
-				(flags & (CONNECTED | DERIVED)) === DERIVED &&
-				checks_version === derived_checks_version &&
-				!is_destroyed(owner)
-			) {
-				// The memo may have been allocated while checking a dependency. Disconnected
-				// deriveds must stay MAYBE_DIRTY, but need not be checked once per path.
-				derived_checks?.set(/** @type {Derived} */ (reaction), null);
-			}
+			// A write or abort may have invalidated dependencies we already checked.
+			if (version === read_stamp && !is_destroyed(owner)) derived.mv = version;
 		} else if (!is_current(deps, dv, owner)) {
 			return true;
 		}
@@ -481,9 +465,10 @@ export function is_dirty(reaction) {
 /**
  * @param {Value} value
  * @param {Effect} effect
- * @param {Set<Reaction>} [seen]
+ * @param {number} version
+ * @param {number} [status]
  */
-function schedule_possible_effect_self_invalidation(value, effect, seen) {
+function schedule_possible_effect_self_invalidation(value, effect, version, status = DIRTY) {
 	var reactions = value.reactions;
 	if (reactions === null) return;
 
@@ -491,21 +476,15 @@ function schedule_possible_effect_self_invalidation(value, effect, seen) {
 		return;
 	}
 
-	// Visiting a sibling derived can allocate `seen`, but doesn't make a direct dependency indirect.
-	var status = seen === undefined ? DIRTY : MAYBE_DIRTY;
-
 	for (var i = 0; i < reactions.length; i++) {
 		var reaction = reactions[i];
 
 		if ((reaction.f & DERIVED) !== 0) {
 			var derived = /** @type {Derived} */ (reaction);
 
-			// Shared deriveds can be reached through many paths, but only need to be walked once.
-			seen ??= new Set();
-			if (seen.has(derived)) continue;
-			seen.add(derived);
-
-			schedule_possible_effect_self_invalidation(derived, effect, seen);
+			if (derived.mv === version) continue;
+			derived.mv = version;
+			schedule_possible_effect_self_invalidation(derived, effect, version, MAYBE_DIRTY);
 		} else if (effect === reaction) {
 			// TODO 6.0 replace `Batch.ensure()` with `current_batch` — it
 			// only exists because in Svelte 5 a `flushSync` could null
@@ -744,10 +723,13 @@ export function update_reaction(reaction) {
 			read_end > read_start &&
 			(reaction.f & (DERIVED | MAYBE_DIRTY | DIRTY)) === 0
 		) {
+			// All writes can share a walk, but each root must still check its direct reactions.
+			var version = next_mark_version();
 			for (var i = 0; i < /** @type {Source[]} */ (untracked_writes).length; i++) {
 				schedule_possible_effect_self_invalidation(
 					untracked_writes[i],
-					/** @type {Effect} */ (reaction)
+					/** @type {Effect} */ (reaction),
+					version
 				);
 			}
 		}
@@ -1592,7 +1574,10 @@ export function get(signal) {
 			// Nested reads share the counter and memo, so only the outermost read
 			// manages their lifetime. Each read still needs its own `finally` to reconnect.
 			var outermost = checked_deps === 0;
-			if (outermost) checked_deps = 1;
+			if (outermost) {
+				checked_deps = 1;
+				read_stamp = next_mark_version();
+			}
 
 			try {
 				if (batch_values === null) {

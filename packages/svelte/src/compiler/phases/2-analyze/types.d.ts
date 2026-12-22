@@ -1,6 +1,6 @@
 import type { Scope } from '../scope.js';
-import type { ComponentAnalysis, ReactiveStatement } from '../types.js';
-import type { AST, StateField, ValidatedCompileOptions } from '#compiler';
+import type { ComponentAnalysis, ReactiveStatement, StateFields } from '../types.js';
+import type { AST, ValidatedCompileOptions } from '#compiler';
 import type { ExpressionMetadata } from '../nodes.js';
 import type { Identifier } from 'estree';
 
@@ -9,7 +9,8 @@ export interface AnalysisState {
 	scopes: Map<AST.SvelteNode, Scope>;
 	analysis: ComponentAnalysis;
 	options: ValidatedCompileOptions;
-	ast_type: 'instance' | 'template' | 'module';
+	/** The part of the component being analyzed, or `null` for a standalone module. */
+	ast_type: 'instance' | 'template' | 'module' | null;
 	fragment: AST.Fragment | null;
 	/**
 	 * Tag name of the parent element. `null` if the parent is `svelte:element`, `#snippet`, a component or the root.
@@ -32,7 +33,9 @@ export interface AnalysisState {
 	expression: ExpressionMetadata | null;
 
 	/** Used to analyze class state */
-	state_fields: Map<string, StateField>;
+	state_fields: StateFields | null;
+	/** Private names visible in the current class and its enclosing classes. */
+	private_names?: Set<string>;
 
 	function_depth: number;
 

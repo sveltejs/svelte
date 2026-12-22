@@ -50,6 +50,7 @@ function run(label, args, options = {}) {
 // Phase 1: generate files imported by the compiler and runtime
 await run('generate-version', ['scripts/generate-version.js']);
 await run('process-messages', ['scripts/process-messages']);
+await run('generate-a11y-data', ['scripts/generate-a11y-data.js']);
 
 // Phase 2: independent build/generation/verification tasks in parallel
 const results = await Promise.allSettled([

@@ -93,6 +93,7 @@ export function derived(fn) {
 		f: flags,
 		fn,
 		reactions: null,
+		mv: 0,
 		rv: 0,
 		v: /** @type {V} */ (UNINITIALIZED),
 		wv: 0,

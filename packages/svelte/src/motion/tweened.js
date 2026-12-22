@@ -18,6 +18,7 @@ import { DEV } from 'esm-env';
  */
 function get_interpolator(a, b) {
 	if (a === b || a !== a) return () => a;
+	if (a == null) return () => b;
 
 	const type = typeof a;
 	if (type !== typeof b || Array.isArray(a) !== Array.isArray(b)) {
@@ -34,7 +35,7 @@ function get_interpolator(a, b) {
 	}
 
 	if (type === 'object') {
-		if (!a || !b) {
+		if (b == null) {
 			throw new Error('Object cannot be null');
 		}
 

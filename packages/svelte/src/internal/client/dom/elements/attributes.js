@@ -75,11 +75,16 @@ export function remove_input_defaults(input) {
 		if (already_removed) return;
 		already_removed = true;
 
-		// Remove the attributes but preserve the values
 		if (has_attribute(input, 'value')) {
 			var value = input.value;
+			var preserve_selection = /^(email|number|password|search|tel|text|url)$/.test(input.type);
+
+			// Mark text fields dirty first so removing the attribute doesn't clear the selection.
+			// Other inputs need the value restored afterwards, e.g. checkboxes reflect the
+			// attribute directly and range inputs may need to snap to a new step base.
+			if (preserve_selection) input.value = value;
 			set_attribute(input, 'value', null);
-			input.value = value;
+			if (!preserve_selection) input.value = value;
 		}
 
 		if (has_attribute(input, 'checked')) {
@@ -231,16 +236,6 @@ export function set_attribute(element, attribute, value, skip_warning) {
 	) {
 		set_attribute_op(element, attribute, value);
 	}
-}
-
-/**
- * @param {Element} dom
- * @param {string} attribute
- * @param {string} value
- */
-export function set_xlink_attribute(dom, attribute, value) {
-	// custom renderer safe since we never emit this
-	dom.setAttributeNS('http://www.w3.org/1999/xlink', attribute, value);
 }
 
 /**

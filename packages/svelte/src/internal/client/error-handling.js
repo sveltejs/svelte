@@ -95,7 +95,9 @@ function get_adjustments(error, effect) {
 	var context = effect.ctx;
 
 	while (context !== null) {
-		component_stack += `\n${indent}in ${context.function?.[FILENAME].split('/').pop()}`;
+		// `mount` and components compiled without `dev` have no filename
+		var filename = context.function?.[FILENAME];
+		if (filename) component_stack += `\n${indent}in ${filename.split('/').pop()}`;
 		context = context.p;
 	}
 
