@@ -1,6 +1,7 @@
 /** @import { AST } from '#compiler' */
 /** @import { Context } from '../types' */
 import * as e from '../../../errors.js';
+import * as w from '../../../warnings.js';
 import { validate_opening_tag } from './shared/utils.js';
 import { mark_async_declaration } from './DeclarationTag.js';
 
@@ -11,6 +12,7 @@ import { mark_async_declaration } from './DeclarationTag.js';
 export function ConstTag(node, context) {
 	if (context.state.analysis.runes) {
 		validate_opening_tag(node, context.state, '@');
+		w.const_tag_deprecated(node);
 	}
 
 	const parent = context.path.at(-1);

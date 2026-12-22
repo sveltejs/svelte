@@ -6,6 +6,7 @@
 </script>
 
 <section>
+	<!-- svelte-ignore svelte_component_deprecated -->
 	<svelte:component
 		this={slider}
 		id="component1"
@@ -13,6 +14,7 @@
 		--track-color="rgb(255, 0, 0)"
 	/>
 
+	<!-- svelte-ignore svelte_component_deprecated -->
 	<svelte:component
 		this={slider}
 		id="component2"

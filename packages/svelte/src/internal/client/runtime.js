@@ -10,7 +10,6 @@ import {
 import {
 	DIRTY,
 	MAYBE_DIRTY,
-	CLEAN,
 	DERIVED,
 	DESTROYED,
 	BRANCH_EFFECT,
@@ -55,6 +54,8 @@ import {
 	first_batch,
 	flushSync,
 	is_eager,
+	next_mark_version,
+	speculating,
 	push_teardown_context,
 	teardown_context,
 	view_batch,
@@ -138,19 +139,15 @@ export function push_reaction_value(value) {
 /**
  * The dependencies of the reaction that is currently being executed. In many cases,
  * the dependencies are unchanged between runs, and so this will be `null` unless
- * and until a new dependency is accessed — we track this via `skipped_deps`
+ * and until a new dependency is accessed (see `get_skipped_deps`)
  * @type {null | Value[]}
  */
 export let new_deps = null;
 
-export let skipped_deps = 0;
-
 /**
- * The versions of the disconnected deriveds that the current reaction's run read while a view of the world was
- * active, as `get_view` returned them. The view's cache doesn't hold disconnected deriveds, so it can't tell
- * afterwards which version the run saw (see `seen_version`), but the run itself knows. `-1` if it read different
- * versions of the same derived
- * @type {Map<Derived, number> | null}
+ * In a batch view, record derived versions at read time — a write may evict or replace the
+ * cached value before the run ends. `update_record` fills in the sources and keeps this as `dv`.
+ * @type {number[] | null}
  */
 let view_read_versions = null;
 
@@ -159,11 +156,15 @@ let view_read_versions = null;
  * so that the dependency can be added to the effect later on if it then reads it
  * @type {null | Value[]}
  */
-export let untracked_writes = null;
+let untracked_writes = null;
 
-/** @param {null | Value[]} value */
-export function set_untracked_writes(value) {
-	untracked_writes = value;
+/** @param {Value} source */
+export function record_write(source) {
+	// In a teardown or a restored async context, the effect can be active without
+	// an update_reaction call on the stack to consume these writes.
+	if (updating_reaction !== null) {
+		(untracked_writes ??= []).push(source);
+	}
 }
 
 /**
@@ -174,35 +175,60 @@ export function set_untracked_writes(value) {
  **/
 export let write_version = 1;
 
-/** @type {number} Used to version each read of a source of derived to avoid duplicating dependencies inside a reaction */
-let read_version = 0;
+/**
+ * Each run owns the slots [read_start, read_end). A signal's `rv` is its slot, or 0 if unread.
+ * This tells us both whether we've read it in this run and its index in the dependencies.
+ * Only runs with outer reads need to save previous slots. Push those contiguously,
+ * regardless of how many dependencies the outermost run has read.
+ * @type {number[]}
+ */
+const read_stack = [];
+let read_start = 1;
+let read_end = 1;
 
-export let update_version = read_version;
+/** The run's reads consist of a reused prefix of `reaction.deps` followed by `new_deps`. */
+export function get_skipped_deps() {
+	return read_end - read_start - (new_deps === null ? 0 : new_deps.length);
+}
+
+let update_id = 0;
+export let update_version = 0;
 
 /** @param {number} value */
 export function set_update_version(value) {
 	update_version = value;
 }
 
-/** Number of dependency checks in an outermost derived read, or 0 outside one. */
+/**
+ * We reserve 0 for when no check is in progress, so the outermost read starts at 1
+ * before checking any dependencies. We only use the count to decide when to start memoizing.
+ */
 let checked_deps = 0;
 
 /**
- * Successfully checked disconnected deriveds, valid only within that read: `null` for a check in the real world,
- * else what `get_view` resolved in the active view (which doesn't change during a read) — which the view's cache
- * can't hold, since nothing would remove it when it becomes stale. With the version it had, since it can be the
- * derived itself (its global state applies), whose run a real-world evaluation can replace
- * @type {Map<Derived, { entry: Derived | DerivedRecord | BatchValue, wv: number } | null> | null}
+ * Disconnected deriveds checked in a batch view during this read. Unlike the real world,
+ * where a stamp suffices, we need the entry `get_view` resolved and its version, since a
+ * real-world evaluation can replace the run of the derived itself.
+ * @type {Map<Derived, { entry: Derived | DerivedRecord | BatchValue, wv: number }> | null}
  */
 export let derived_checks = null;
 
-/** Explicit writes can invalidate checks even before the memo is allocated. */
+/**
+ * `is_dirty` uses a fresh stamp for each outermost disconnected read. Such a read can
+ * start inside `get_view`, so it must not invalidate the enclosing batch view check.
+ */
+let read_stamp = 0;
+
+/**
+ * `get_view` snapshots this to avoid caching a result after a write or abort.
+ */
 export let derived_checks_version = 0;
 
 export function invalidate_derived_checks() {
-	if (checked_deps !== 0) {
+	if (checked_deps !== 0 || batch_values !== null) {
 		derived_checks?.clear();
 		derived_checks_version++;
+		read_stamp = next_mark_version();
 	}
 }
 
@@ -222,19 +248,6 @@ export function get_view_check(derived) {
 
 	var check = derived_checks.get(derived);
 	if (check && check.entry.wv === check.wv) return check.entry;
-}
-
-/**
- * Remember what `get_view` resolved for a disconnected derived, unless an explicit write happened since it
- * started (`version` is the `derived_checks_version` from then), which may have invalidated what it read
- * @param {Derived} derived
- * @param {Derived | DerivedRecord | BatchValue} entry
- * @param {number} version
- */
-export function set_view_check(derived, entry, version) {
-	if (derived_checks !== null && version === derived_checks_version) {
-		derived_checks.set(derived, { entry, wv: entry.wv });
-	}
 }
 
 /** @param {boolean} [is_derived] A computed result, rather than an explicit write (including a derived assignment). */
@@ -270,7 +283,7 @@ export function version_of(signal) {
  */
 export function is_current(deps, dv, owner = null) {
 	if (deps !== null) {
-		// Within an outermost derived read in a batch's view, as in `is_dirty` for the real world: only pay
+		// Within an outermost derived read in a batch's view, only pay
 		// for a memo once repeated paths through the graph might be expensive (see `get_view_check`)
 		if (checked_deps !== 0 && batch_values !== null) {
 			checked_deps += dv.length;
@@ -394,7 +407,7 @@ export function is_destroyed(effect) {
 
 /**
  * Determines whether a derived or effect is dirty.
- * If it is MAYBE_DIRTY (or an assigned derived) and isn't, will set the status to CLEAN.
+ * If it is MAYBE_DIRTY (or an assigned derived) and isn't, will set the status to 0.
  * Deriveds are only checked like this in the real world — within the view of a batch,
  * see {@link get_view}. Effects are checked against the run that applies (see `run_of`).
  * @param {Reaction} reaction
@@ -422,39 +435,19 @@ export function is_dirty(reaction) {
 
 		if (dv === null) return true;
 
-		if (batch_values === null) {
-			var checking = checked_deps !== 0;
-			var checks_version = derived_checks_version;
-
-			if (checking) {
-				checked_deps += dv.length;
-				// As in Batch#mark, only pay for a memo once repeated paths through the graph
-				// might be expensive. Small derived reads don't allocate a memo.
-				if (checked_deps > 100000) {
-					derived_checks ??= new Map();
-					if (
-						(flags & CONNECTED) === 0 &&
-						derived_checks.get(/** @type {Derived} */ (reaction)) === null
-					) {
-						return false;
-					}
-				}
-			}
-
+		if (
+			checked_deps !== 0 &&
+			(flags & (CONNECTED | DERIVED)) === DERIVED &&
+			batch_values === null
+		) {
+			// Disconnected deriveds stay MAYBE_DIRTY. Check them once per read, not once per path.
+			var derived = /** @type {Derived} */ (reaction);
+			var version = read_stamp;
+			if (derived.mv === version) return false;
 			if (!is_current(deps, dv, owner)) return true;
 
-			// A write may have invalidated dependencies we already visited. Clearing the
-			// memo alone wouldn't stop this in-flight check from adding a stale result.
-			if (
-				checking &&
-				(flags & (CONNECTED | DERIVED)) === DERIVED &&
-				checks_version === derived_checks_version &&
-				!is_destroyed(owner)
-			) {
-				// The memo may have been allocated while checking a dependency. Disconnected
-				// deriveds must stay MAYBE_DIRTY, but need not be checked once per path.
-				derived_checks?.set(/** @type {Derived} */ (reaction), null);
-			}
+			// A write or abort may have invalidated dependencies we already checked.
+			if (version === read_stamp && !is_destroyed(owner)) derived.mv = version;
 		} else if (!is_current(deps, dv, owner)) {
 			return true;
 		}
@@ -463,7 +456,7 @@ export function is_dirty(reaction) {
 	if (is_destroyed(owner)) return false;
 
 	if ((flags & CONNECTED) !== 0) {
-		set_signal_status(reaction, CLEAN);
+		set_signal_status(reaction, 0);
 	}
 
 	return false;
@@ -472,9 +465,10 @@ export function is_dirty(reaction) {
 /**
  * @param {Value} value
  * @param {Effect} effect
- * @param {Set<Reaction>} [seen]
+ * @param {number} version
+ * @param {number} [status]
  */
-function schedule_possible_effect_self_invalidation(value, effect, seen) {
+function schedule_possible_effect_self_invalidation(value, effect, version, status = DIRTY) {
 	var reactions = value.reactions;
 	if (reactions === null) return;
 
@@ -482,21 +476,15 @@ function schedule_possible_effect_self_invalidation(value, effect, seen) {
 		return;
 	}
 
-	// Visiting a sibling derived can allocate `seen`, but doesn't make a direct dependency indirect.
-	var status = seen === undefined ? DIRTY : MAYBE_DIRTY;
-
 	for (var i = 0; i < reactions.length; i++) {
 		var reaction = reactions[i];
 
 		if ((reaction.f & DERIVED) !== 0) {
 			var derived = /** @type {Derived} */ (reaction);
 
-			// Shared deriveds can be reached through many paths, but only need to be walked once.
-			seen ??= new Set();
-			if (seen.has(derived)) continue;
-			seen.add(derived);
-
-			schedule_possible_effect_self_invalidation(derived, effect, seen);
+			if (derived.mv === version) continue;
+			derived.mv = version;
+			schedule_possible_effect_self_invalidation(derived, effect, version, MAYBE_DIRTY);
 		} else if (effect === reaction) {
 			// TODO 6.0 replace `Batch.ensure()` with `current_batch` — it
 			// only exists because in Svelte 5 a `flushSync` could null
@@ -685,7 +673,7 @@ function is_recorded_effect(flags) {
 export function update_reaction(reaction) {
 	const batch = current_batch;
 	var previous_deps = new_deps;
-	var previous_skipped_deps = skipped_deps;
+	var previous_read_start = read_start;
 	var previous_view_read_versions = view_read_versions;
 	var previous_untracked_writes = untracked_writes;
 	var previous_reaction = active_reaction;
@@ -696,9 +684,10 @@ export function update_reaction(reaction) {
 	var previous_update_version = update_version;
 
 	var flags = reaction.f;
+	var deps = reaction.deps;
 
+	read_start = read_end;
 	new_deps = /** @type {null | Value[]} */ (null);
-	skipped_deps = 0;
 	view_read_versions = null;
 	untracked_writes = null;
 	active_reaction = (flags & (BRANCH_EFFECT | ROOT_EFFECT)) === 0 ? reaction : null;
@@ -707,7 +696,7 @@ export function update_reaction(reaction) {
 	updating_reaction = reaction;
 	set_component_context(reaction.ctx);
 	untracking = false;
-	update_version = ++read_version;
+	update_version = ++update_id;
 
 	var previous_abort_controller = abort_controller;
 	abort_controller = null;
@@ -727,22 +716,30 @@ export function update_reaction(reaction) {
 		// ensure that if any of those untracked writes result in re-invalidation
 		// of the current effect, then that happens accordingly
 		if (
-			is_runes() &&
 			untracked_writes !== null &&
+			is_runes() &&
 			!untracking &&
 			// bail out if the effect didn't read anything
-			(new_deps !== null || skipped_deps > 0) &&
+			read_end > read_start &&
 			(reaction.f & (DERIVED | MAYBE_DIRTY | DIRTY)) === 0
 		) {
+			// All writes can share a walk, but each root must still check its direct reactions.
+			var version = next_mark_version();
 			for (var i = 0; i < /** @type {Source[]} */ (untracked_writes).length; i++) {
 				schedule_possible_effect_self_invalidation(
 					untracked_writes[i],
-					/** @type {Effect} */ (reaction)
+					/** @type {Effect} */ (reaction),
+					version
 				);
 			}
 		}
 
-		if (previous_reaction !== null && previous_reaction !== reaction && untracked_writes !== null) {
+		if (
+			untracked_writes !== null &&
+			previous_reaction !== null &&
+			previous_reaction === previous_updating_reaction &&
+			previous_reaction !== reaction
+		) {
 			if (previous_untracked_writes === null) {
 				previous_untracked_writes = untracked_writes;
 			} else {
@@ -755,6 +752,7 @@ export function update_reaction(reaction) {
 		var value = error;
 
 		try {
+			if (speculating && (flags & DERIVED) !== 0) throw error;
 			value = handle_error(error);
 		} finally {
 			// Still commit the deps read before the throw, otherwise deriveds connected by this run keep no reader
@@ -775,34 +773,20 @@ export function update_reaction(reaction) {
 					const target = merge_target(batch);
 
 					if (target !== current_batch && target.linked && !target.is_fork) {
-						current_batch.merge_requests.add(target);
+						(current_batch.merge_requests ??= new Set()).add(target);
 					}
 				}
 			});
 		}
 
-		// A nested run advances the read version even if tracking was temporarily
-		// disabled. Refresh the suspended run's reads so that they aren't added again,
-		// and so that values read only by the nested run can still become dependencies.
-		if (previous_updating_reaction !== null && previous_updating_reaction !== reaction) {
-			read_version++;
-
-			if (previous_updating_reaction.deps !== null) {
-				for (let i = 0; i < previous_skipped_deps; i += 1) {
-					previous_updating_reaction.deps[i].rv = read_version;
-				}
-			}
-
-			if (previous_deps !== null) {
-				for (const dep of previous_deps) {
-					dep.rv = read_version;
-				}
-			}
-		}
+		// Restore the new suffix before the reused prefix, in reverse read order.
+		if (new_deps !== null) restore_reads(new_deps, new_deps.length);
+		if (deps !== null) restore_reads(deps, get_skipped_deps());
 
 		reaction.f ^= REACTION_IS_UPDATING;
+		read_end = read_start;
+		read_start = previous_read_start;
 		new_deps = previous_deps;
-		skipped_deps = previous_skipped_deps;
 		view_read_versions = previous_view_read_versions;
 		untracked_writes = previous_untracked_writes;
 		active_reaction = previous_reaction;
@@ -812,6 +796,18 @@ export function update_reaction(reaction) {
 		untracking = previous_untracking;
 		update_version = previous_update_version;
 		abort_controller = previous_abort_controller;
+	}
+}
+
+/**
+ * @param {Value[]} deps
+ * @param {number} length
+ */
+function restore_reads(deps, length) {
+	if (read_start === 1) {
+		for (let i = 0; i < length; i++) deps[i].rv = 0;
+	} else {
+		for (let i = length - 1; i >= 0; i--) deps[i].rv = /** @type {number} */ (read_stack.pop());
 	}
 }
 
@@ -835,7 +831,7 @@ export function update_reaction(reaction) {
  */
 function update_dependencies(reaction, flags, value, error) {
 	var deps = reaction.deps;
-	var length = skipped_deps + (new_deps === null ? 0 : new_deps.length);
+	var length = read_end - read_start;
 	var dv = reaction.dv;
 
 	// an effect can be destroyed while it runs, e.g. by an error boundary
@@ -856,27 +852,7 @@ function update_dependencies(reaction, flags, value, error) {
 	}
 
 	if ((flags & DERIVED) !== 0 && is_destroying_effect && !is_eager) {
-		// The run belongs to the teardown's view of the world (see `teardown_view`).
-		// Its value can't be more recent than what it read
-		var wv = 0;
-
-		for (var j = 0; j < length; j++) {
-			var dep =
-				j < skipped_deps
-					? /** @type {Value[]} */ (deps)[j]
-					: /** @type {Value[]} */ (new_deps)[j - skipped_deps];
-
-			wv = Math.max(wv, teardown_version_of(dep));
-		}
-
-		// TODO: the run's signal (if any) is never aborted — should we abort when the teardown's view of the
-		// world is done with the run?
-		teardown_run = {
-			v: value,
-			wv,
-			e: error,
-			assigned: (flags & ASSIGNED) !== 0
-		};
+		store_teardown_run(deps, length, flags, value, error);
 		return;
 	}
 
@@ -921,6 +897,14 @@ function update_dependencies(reaction, flags, value, error) {
  * @param {boolean} error
  */
 function set_derived_value(derived, value, error) {
+	if (speculating && error) {
+		// Keep the edges from the failed attempt, but don't publish the error
+		// or let another view reuse this run. A normal read must try again.
+		derived.dv = null;
+		set_signal_status(derived, DIRTY);
+		return;
+	}
+
 	// a run replaces a value that was assigned to the derived
 	var flags = derived.f & ~ASSIGNED;
 
@@ -954,18 +938,9 @@ function update_record(reaction, flags, length, value, error) {
 	// branch. (Whether a derived's run belongs to a batch depends on what it read, see below)
 	var should_record = is_recorded_effect(flags);
 
-	// A derived that has another version in the view than in the real world — because the view undoes an
-	// assignment to it, or it was assigned in a fork — never runs for the real world (see `get_view`)
-	if (batch_values !== null && (flags & DERIVED) !== 0) {
-		var written = batch_values.get(/** @type {Derived} */ (reaction));
-
-		if (written !== undefined && written.wv !== /** @type {Derived} */ (reaction).wv) {
-			should_record = true;
-		}
-	}
-
 	var deps = reaction.deps;
 	var read = deps;
+	var skipped_deps = get_skipped_deps();
 	if (new_deps !== null || skipped_deps !== deps?.length) {
 		read =
 			skipped_deps === 0
@@ -973,31 +948,40 @@ function update_record(reaction, flags, length, value, error) {
 				: /** @type {Value[]} */ (deps).slice(0, skipped_deps).concat(new_deps ?? []);
 	}
 
-	// A global run in the real world updates the versions in place. Anything else needs a new array:
-	// a record must not share it with the global state, and a derived's run can turn out to belong
-	// to the batch halfway through the loop
-	var dv = !should_record && batch_values === null && reaction.dv !== null ? reaction.dv : [];
+	// Only a global run in the real world can update its versions in place.
+	var dv = (!should_record && batch_values === null ? reaction.dv : view_read_versions) ?? [];
 
-	for (var i = 0; i < length; i++) {
-		var dep = /** @type {Value[]} */ (read)[i];
-		dv[i] = seen_version(dep);
-
-		// Within a batch's view, a derived's run belongs to the batch unless everything it read is the latest
-		// value: the version it saw is the real-world one, and — for a derived — that one is up to date
-		if (
-			batch_values !== null &&
-			(flags & DERIVED) !== 0 &&
-			(dv[i] !== dep.wv || (dep.f & (DERIVED | CLEAN)) === DERIVED)
-		) {
-			should_record = true;
+	if (batch_values === null) {
+		for (var i = 0; i < length; i++) dv[i] = /** @type {Value[]} */ (read)[i].wv;
+	} else {
+		// As in the real world, use the source versions at the end of the run.
+		// `get` already recorded the derived versions before any cache invalidation.
+		for (i = 0; i < length; i++) {
+			var dep = /** @type {Value[]} */ (read)[i];
+			if ((dep.f & DERIVED) === 0) {
+				dv[i] = (batch_values.get(dep) ?? dep).wv;
+			} else {
+				dv[i] ??= -1;
+			}
 		}
 	}
 
-	if (dv.length !== length) dv.length = length;
+	if (batch_values !== null && (flags & DERIVED) !== 0) {
+		// A derived's run belongs to the batch if the view overrides an assignment to it
+		// or if any dependency it read isn't the current real-world version.
+		var derived = /** @type {Derived} */ (reaction);
+		var written = batch_values.get(derived);
+		should_record = written !== undefined && written.wv !== derived.wv;
 
-	if (!should_record && batch_values !== null && (flags & DERIVED) !== 0) {
-		keep_global_run(/** @type {Derived} */ (reaction), flags);
+		for (i = 0; !should_record && i < length; i++) {
+			dep = /** @type {Value[]} */ (read)[i];
+			should_record = dv[i] !== dep.wv || (dep.f & (DIRTY | MAYBE_DIRTY)) !== 0;
+		}
+
+		if (!should_record) keep_global_run(derived, flags);
 	}
+
+	if (dv.length !== length) dv.length = length;
 
 	// The edges — `reaction.edges`, and `reaction` in the `reactions` of each of them — must cover what every
 	// live run of the reaction read (its global run, and the records batches hold of it), so that a change to
@@ -1149,30 +1133,6 @@ function keep_global_run(derived, flags) {
 		record.ac = ac;
 		derived.ac = null;
 	}
-}
-
-/**
- * The version of `signal` that the current run saw. Recording it never evaluates anything. A derived that
- * isn't in the view's cache anymore was invalidated by a write during the run — the run then doesn't count
- * as having seen its current version, just like in the real world, where a derived that changes during the
- * run gets a new version only once it is evaluated again. A derived that was disconnected when the run read
- * it can't be cached: the run remembers the version it read instead (see `view_read_versions`)
- * @param {Value} signal
- */
-function seen_version(signal) {
-	if (batch_values === null) return signal.wv;
-
-	if ((signal.f & DERIVED) !== 0) {
-		var cache = /** @type {Map<Derived, Derived | DerivedRecord | BatchValue>} */ (view_cache);
-		var cached = cache.get(/** @type {Derived} */ (signal));
-		if (cached !== undefined) return cached.wv;
-
-		// the version the run read, if the derived was disconnected then: if a write invalidated it
-		// since, it gets a new version when it's evaluated again, and the run is stale
-		return view_read_versions?.get(/** @type {Derived} */ (signal)) ?? -1;
-	}
-
-	return (batch_values.get(signal) ?? signal).wv;
 }
 
 /**
@@ -1362,7 +1322,7 @@ export function update_effect(effect) {
 		return;
 	}
 
-	set_signal_status(effect, CLEAN);
+	set_signal_status(effect, 0);
 
 	var previous_effect = active_effect;
 
@@ -1472,6 +1432,7 @@ export function get(signal) {
 
 	/** The reaction that reads `signal` after an `await`, if any */
 	var late_reader = null;
+	var tracked = false;
 
 	// Register the dependency on the current reaction signal.
 	if (active_reaction !== null && !untracking) {
@@ -1489,20 +1450,19 @@ export function get(signal) {
 
 			if ((active_reaction.f & REACTION_IS_UPDATING) !== 0) {
 				// we're in the effect init/update cycle
-				if (signal.rv < read_version) {
-					signal.rv = read_version;
+				if (signal.rv < read_start) {
+					if (read_start !== 1) read_stack.push(signal.rv);
+					signal.rv = read_end++;
 
-					// If the signal is accessing the same dependencies in the same
-					// order as it did last time, increment `skipped_deps`
-					// rather than updating `new_deps`, which creates GC cost
-					if (new_deps === null && deps !== null && deps[skipped_deps] === signal) {
-						skipped_deps++;
-					} else if (new_deps === null) {
-						new_deps = [signal];
-					} else {
+					// Reuse the prefix we read in the same order as the last run.
+					if (new_deps !== null) {
 						new_deps.push(signal);
+					} else if (deps === null || deps[signal.rv - read_start] !== signal) {
+						new_deps = [signal];
 					}
 				}
+
+				tracked = true;
 			} else {
 				late_reader = active_reaction;
 
@@ -1534,7 +1494,7 @@ export function get(signal) {
 		) {
 			reactivity_loss_tracker.warned = true;
 
-			w.await_reactivity_loss(/** @type {string} */ (signal.label));
+			w.await_reactivity_loss({ name: /** @type {string} */ (signal.label) });
 
 			var trace = get_error('traced at');
 			// eslint-disable-next-line no-console
@@ -1596,7 +1556,8 @@ export function get(signal) {
 	if (is_derived) {
 		var derived = /** @type {Derived} */ (signal);
 
-		var is_new = (derived.f & REACTION_RAN) === 0;
+		// A first run that threw can already have edges that need reconnecting.
+		var is_new = (flags & REACTION_RAN) === 0 && derived.edges === null;
 
 		if (should_connect) {
 			// set the flag before the derived is (re)evaluated, so that
@@ -1604,12 +1565,19 @@ export function get(signal) {
 			derived.f |= CONNECTED;
 		}
 
-		if ((flags & CONNECTED) === 0 && !is_new && checked_deps === 0) {
+		if ((flags & CONNECTED) === 0 && !is_new) {
 			// Untracked reads and reads that reconnect the graph check disconnected deriveds, which aren't marked
 			// clean once checked: deduplicate them, so that they aren't checked once per path (see `derived_checks`).
 			// A derived that was connected before the read only reads connected deriveds, so reads of connected
-			// deriveds — the hot path — don't pay for this
-			checked_deps = 1;
+			// deriveds — the hot path — don't pay for this.
+
+			// Nested reads share the counter and memo, so only the outermost read
+			// manages their lifetime. Each read still needs its own `finally` to reconnect.
+			var outermost = checked_deps === 0;
+			if (outermost) {
+				checked_deps = 1;
+				read_stamp = next_mark_version();
+			}
 
 			try {
 				if (batch_values === null) {
@@ -1618,7 +1586,14 @@ export function get(signal) {
 					view = get_view(derived);
 				}
 			} finally {
-				end_derived_checks();
+				if (outermost) end_derived_checks();
+
+				// Even a failed speculative read records the dependency. Don't leave
+				// it marked CONNECTED without actually restoring its subscriptions.
+				if (should_connect) {
+					unfreeze_derived_effects(derived);
+					reconnect(derived);
+				}
 			}
 		} else if (batch_values === null) {
 			update_derived(derived);
@@ -1626,22 +1601,16 @@ export function get(signal) {
 			view = get_view(derived);
 		}
 
-		// the view doesn't cache a disconnected derived, so the run that reads it
-		// remembers which version it saw (see `seen_version`)
-		if (
-			view !== undefined &&
-			(derived.f & CONNECTED) === 0 &&
-			active_reaction !== null &&
-			!untracking &&
-			(active_reaction.f & REACTION_IS_UPDATING) !== 0
-		) {
-			var seen = (view_read_versions ??= new Map()).get(derived);
-			view_read_versions.set(derived, seen === undefined || seen === view.wv ? view.wv : -1);
-		}
+		if (view !== undefined && tracked) {
+			var index = signal.rv - read_start;
+			// Leave room for preceding sources without a sparse write to an empty array.
+			// oxlint-disable-next-line unicorn/no-new-array
+			var versions = (view_read_versions ??= new Array(index + 1));
+			var seen = versions[index];
 
-		if (should_connect && !is_new) {
-			unfreeze_derived_effects(derived);
-			reconnect(derived);
+			// A run that saw two different versions can't be current in any view.
+			if (seen === undefined) versions[index] = view.wv;
+			else if (seen !== view.wv) versions[index] = -1;
 		}
 	} else if (batch_values !== null) {
 		view = batch_values.get(signal);
@@ -1701,6 +1670,37 @@ function reconnect(derived) {
 }
 
 /**
+ * Only the teardown sees this run. Its value can't be more recent than what it read.
+ * @param {Value[] | null} deps
+ * @param {number} length
+ * @param {number} flags
+ * @param {any} value
+ * @param {boolean} error
+ */
+function store_teardown_run(deps, length, flags, value, error) {
+	var wv = 0;
+	var skipped_deps = get_skipped_deps();
+
+	for (var i = 0; i < length; i++) {
+		var dep =
+			i < skipped_deps
+				? /** @type {Value[]} */ (deps)[i]
+				: /** @type {Value[]} */ (new_deps)[i - skipped_deps];
+
+		wv = Math.max(wv, teardown_version_of(dep));
+	}
+
+	// TODO: the run's signal (if any) is never aborted — should we abort when the teardown's view of the
+	// world is done with the run?
+	teardown_run = {
+		v: value,
+		wv,
+		e: error,
+		assigned: (flags & ASSIGNED) !== 0
+	};
+}
+
+/**
  * The value of `signal` in the view of the world of the running teardown, if it differs from the active one:
  * teardowns revert the writes that caused them, apart from their own (see `TeardownContext`). Deriveds always
  * get one, since their runs in a teardown only belong to it, and it is cached until the view changes:
@@ -1717,7 +1717,7 @@ function teardown_view(signal) {
 	if ((signal.f & DERIVED) === 0) return written;
 
 	var derived = /** @type {Derived} */ (signal);
-	var cache = (teardown_context ?? push_teardown_context()).derived_cache;
+	var cache = ((teardown_context ?? push_teardown_context()).derived_cache ??= new Map());
 	var record = cache.get(derived);
 
 	if (record !== undefined) return record;

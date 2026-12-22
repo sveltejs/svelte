@@ -23,7 +23,7 @@ import {
 	is_destroying_effect,
 	update_effect,
 	remove_reactions,
-	skipped_deps,
+	get_skipped_deps,
 	new_deps,
 	is_current,
 	promote_record,
@@ -34,7 +34,6 @@ import {
 	get,
 	derived_checks_version,
 	get_view_check,
-	set_view_check,
 	derived_checks,
 	get_live_effect,
 	is_destroyed
@@ -94,6 +93,7 @@ export function derived(fn) {
 		f: flags,
 		fn,
 		reactions: null,
+		mv: 0,
 		rv: 0,
 		v: /** @type {V} */ (UNINITIALIZED),
 		wv: 0,
@@ -205,6 +205,7 @@ export function async_expression(fn, label, location, onready) {
 				// We deliberately only track direct dependencies of the async expression to encourage
 				// dependencies being directly visible at the point of the expression
 				if (effect.deps !== null) {
+					const skipped_deps = get_skipped_deps();
 					for (let i = 0; i < skipped_deps; i += 1) {
 						reactivity_loss_tracker.effect_deps.add(effect.deps[i]);
 					}
@@ -224,9 +225,9 @@ export function async_expression(fn, label, location, onready) {
 		var batch = /** @type {Batch} */ (current_batch);
 		var decrement_pending = increment_pending();
 
-		batch.async_deriveds.get(effect)?.reject(OBSOLETE);
+		batch.async_deriveds?.get(effect)?.reject(OBSOLETE);
 		deferreds.add(d);
-		batch.async_deriveds.set(effect, d);
+		(batch.async_deriveds ??= new Map()).set(effect, d);
 
 		/**
 		 * @param {any} value
@@ -248,7 +249,9 @@ export function async_expression(fn, label, location, onready) {
 					waiting.push(() => {
 						var obsolete =
 							(effect.f & DESTROYED) !== 0 ||
-							(batch.linked ? batch.async_deriveds.get(effect) !== d : !merge_target(batch).linked);
+							(batch.linked
+								? batch.async_deriveds?.get(effect) !== d
+								: !merge_target(batch).linked);
 
 						handler(value, obsolete ? OBSOLETE : error);
 					});
@@ -269,7 +272,7 @@ export function async_expression(fn, label, location, onready) {
 					resolver !== null &&
 					(deferreds.size > 0 || error === OBSOLETE) &&
 					merge_target(resolver) === merge_target(batch) &&
-					merge_target(batch).async_deriveds.get(effect) === d
+					merge_target(batch).async_deriveds?.get(effect) === d
 				) {
 					resolver = null;
 					flush_waiting();
@@ -299,7 +302,10 @@ export function async_expression(fn, label, location, onready) {
 
 				setTimeout(() => {
 					if (recent_async_deriveds.has(signal) && (effect.f & DESTROYED) === 0) {
-						w.await_waterfall(/** @type {string} */ (signal.label), location);
+						w.await_waterfall({
+							name: /** @type {string} */ (signal.label),
+							location
+						});
 						recent_async_deriveds.delete(signal);
 					}
 				});
@@ -358,8 +364,8 @@ export function async_derived(fn, label, location) {
 							get(s);
 
 							var pending = /** @type {Batch} */ (current_batch).async_deriveds;
-							pending.get(effect)?.reject(OBSOLETE);
-							pending.delete(effect);
+							pending?.get(effect)?.reject(OBSOLETE);
+							pending?.delete(effect);
 							return UNINITIALIZED;
 						}
 					}
@@ -570,12 +576,14 @@ export function get_view(derived) {
 		entry = /** @type {DerivedRecord | undefined} */ (batch.records?.get(derived)) ?? derived;
 	}
 
-	if (is_destroyed(owner)) return entry;
+	// A write during evaluation may have invalidated a dependency before the result
+	// was cached. Let the next read check the run's versions instead of reusing it blindly.
+	if (is_destroyed(owner) || checks_version !== derived_checks_version) return entry;
 
 	if ((derived.f & CONNECTED) !== 0) {
 		cache.set(derived, entry);
 	} else if (derived_checks !== null) {
-		set_view_check(derived, entry, checks_version);
+		derived_checks.set(derived, { entry, wv: entry.wv });
 	}
 
 	return entry;

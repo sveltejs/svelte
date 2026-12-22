@@ -1,4 +1,4 @@
-import type { ClassValue } from 'clsx';
+import type { ClassValue } from 'svelte/elements';
 
 // Regression tests for #17117: recursive array types should not trigger TS2589
 const cls = $state.raw<ClassValue[]>([]);
@@ -62,3 +62,15 @@ const readonly_variadic_ok: SnapshotReadonlyVariadic = ['a', 1];
 readonly_variadic_ok.push(2);
 // @ts-expect-error readonly variadic tuple element type should be preserved
 const readonly_variadic_wrong: SnapshotReadonlyVariadic = [1, 2];
+
+interface Uncloneable {
+	promise: Promise<string>;
+	fn: (x: number) => string;
+	ctor: new () => object;
+	symbol: symbol;
+	element: HTMLInputElement;
+}
+const uncloneable_snap: Uncloneable = $state.snapshot({} as Uncloneable);
+
+const promise_with_to_json = Object.assign(Promise.resolve(42), { toJSON: () => 'pending' });
+const to_json_snap: string = $state.snapshot(promise_with_to_json);
