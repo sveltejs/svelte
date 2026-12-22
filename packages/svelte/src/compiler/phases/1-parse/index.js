@@ -4,6 +4,7 @@
 // @ts-expect-error acorn type definitions are borked in the release we use
 import { isIdentifierStart, isIdentifierChar } from 'acorn';
 import fragment from './state/fragment.js';
+import { push_strict } from './state/element.js';
 import * as e from '../../errors.js';
 import * as w from '../../warnings.js';
 import { walk } from 'zimmerframe';
@@ -16,6 +17,8 @@ import { has_lf_line_breaks_only } from './acorn.js';
 
 const regex_lang_attribute =
 	/<!--[^]*?-->|<script\s+(?:[^>]*|(?:[^=>'"/]+=(?:"[^"]*"|'[^']*'|[^>\s]+)\s+)*)lang=(["'])?([^"' >]+)\1[^>]*>/g;
+
+/** @typedef {{ crossed?: boolean, pending?: Set<number>, ends?: Map<number, number> }} BlockRecovery */
 
 export class Parser {
 	/**
@@ -64,6 +67,17 @@ export class Parser {
 	/** @type {AST.TemplateNode[]} */
 	stack = [];
 
+	/** Ancestors that remain open in strict parsing after the first loose backtrack.
+	 * @type {import('./state/element.js').StrictAncestor[] | undefined}
+	 */
+	strict_stack;
+
+	/** Don't process tags a second time when loose parsing rewinds. */
+	strict_index = 0;
+
+	/** @type {AST.Root | undefined} */
+	strict_root;
+
 	/** @type {AST.Fragment[]} */
 	fragments = [];
 
@@ -79,14 +93,18 @@ export class Parser {
 	/**
 	 * @param {string} template
 	 * @param {boolean} loose
+	 * @param {CompileError[]} [errors]
 	 * @param {boolean} [ts] Force TypeScript parsing when checking for a missing `lang="ts"`
+	 * @param {BlockRecovery} [blocks]
 	 */
-	constructor(template, loose, ts = false) {
+	constructor(template, loose, errors, ts = false, blocks) {
 		if (typeof template !== 'string') {
 			throw new TypeError('Template must be a string');
 		}
 
 		this.loose = loose;
+		this.errors = errors;
+		this.blocks = blocks;
 		this.template = template.trimEnd();
 		this.lf_only = has_lf_line_breaks_only(this.template);
 
@@ -115,7 +133,7 @@ export class Parser {
 			}
 		};
 
-		this.stack.push(this.root);
+		this.push(this.root);
 		this.fragments.push(this.root.fragment);
 
 		/** @type {ParserState} */
@@ -138,7 +156,7 @@ export class Parser {
 				state.ignore_stack.push(new Set(w.codes));
 				let ts = false;
 				try {
-					walk(/** @type {any} */ (new Parser(template, false, true).root), null, {
+					walk(/** @type {any} */ (new Parser(template, false, undefined, true).root), null, {
 						_(node, { next }) {
 							// Acorn also accepts Flow-style casts, which aren't valid TypeScript.
 							if (node.type === 'TSTypeCastExpression') throw error;
@@ -164,19 +182,22 @@ export class Parser {
 			throw error;
 		}
 
-		if (this.stack.length > 1) {
-			const current = this.current();
-
-			if (this.loose) {
-				current.end = this.template.length;
-			} else if (current.type === 'RegularElement') {
-				current.end = current.start + 1;
-				e.element_unclosed(current, { name: current.name });
+		const strict = this.strict_stack?.at(-1);
+		const unclosed = strict?.node ?? this.current();
+		if (unclosed.type !== 'Root') {
+			const bounds = { start: unclosed.start, end: unclosed.start + 1 };
+			const name = strict
+				? strict.regular
+				: unclosed.type === 'RegularElement'
+					? unclosed.name
+					: null;
+			if (name !== null) {
+				this.recover(e.element_unclosed, bounds, { name });
 			} else {
-				current.end = current.start + 1;
-				e.block_unclosed(current);
+				this.recover(e.block_unclosed, bounds);
 			}
 		}
+		if (this.stack.length > 1) this.current().end = this.index;
 
 		if (next !== fragment) {
 			e.unexpected_eof(this.index);
@@ -204,6 +225,29 @@ export class Parser {
 		}
 	}
 
+	/** @param {unknown} error */
+	report(error) {
+		if (!(error instanceof Error) || error.name !== 'CompileError' || !('code' in error)) return;
+		// Further errors may be a consequence of the first recovery.
+		if (this.errors?.length === 0) this.errors.push(/** @type {CompileError} */ (error));
+	}
+
+	/**
+	 * @template {any[]} T
+	 * @param {(...args: T) => never} fail
+	 * @param {T} args
+	 */
+	recover(fail, ...args) {
+		if (!this.loose) fail(...args);
+		if (this.errors?.length === 0) {
+			try {
+				fail(...args);
+			} catch (error) {
+				this.report(error);
+			}
+		}
+	}
+
 	current() {
 		return this.stack[this.stack.length - 1];
 	}
@@ -219,8 +263,9 @@ export class Parser {
 			return true;
 		}
 
-		if (required && (!this.loose || required_in_loose)) {
-			e.expected_token(this.index, { token: str });
+		if (required) {
+			if (required_in_loose) e.expected_token(this.index, { token: str });
+			this.recover(e.expected_token, this.index, { token: str });
 		}
 
 		return false;
@@ -311,8 +356,8 @@ export class Parser {
 	/** @param {string} delimiter */
 	read_until(delimiter) {
 		if (this.index >= this.template.length) {
-			if (this.loose) return '';
-			e.unexpected_eof(this.template.length);
+			this.recover(e.unexpected_eof, this.template.length);
+			return '';
 		}
 
 		const start = this.index;
@@ -330,8 +375,8 @@ export class Parser {
 	/** @param {RegExp} pattern */
 	read_until_regex(pattern) {
 		if (this.index >= this.template.length) {
-			if (this.loose) return '';
-			e.unexpected_eof(this.template.length);
+			this.recover(e.unexpected_eof, this.template.length);
+			return '';
 		}
 
 		const start = this.index;
@@ -355,12 +400,55 @@ export class Parser {
 		this.allow_whitespace();
 	}
 
+	/**
+	 * @param {number} start
+	 */
+	keep_block(start) {
+		const blocks = this.blocks;
+		if (!blocks) return false;
+		if (!blocks.ends) {
+			blocks.crossed = true;
+			return false;
+		}
+		if (blocks.pending) {
+			blocks.pending.add(start);
+			return true;
+		}
+		return (blocks.ends.get(start) ?? -1) > this.index;
+	}
+
+	/** @param {AST.TemplateNode} block */
+	confirm_block(block) {
+		if (this.blocks?.pending?.size) {
+			this.blocks.pending.delete(block.start);
+			this.blocks.ends?.set(block.start, this.index);
+		}
+	}
+
+	/** @param {AST.TemplateNode} node */
+	push(node) {
+		this.stack.push(node);
+		if (this.strict_stack && node.start >= this.strict_index) push_strict(this.strict_stack, node);
+	}
+
 	pop() {
+		const node = this.stack.pop();
+		if (
+			this.strict_stack &&
+			this.index > this.strict_index &&
+			this.strict_stack.at(-1)?.node === node
+		) {
+			this.strict_stack.pop();
+		}
+
+		// An else-if shares its fragment stack entry with the enclosing if.
+		if (node?.type === 'IfBlock' && node.elseif) return node;
+
 		const fragment = this.fragments.pop();
 		if (fragment?.metadata.transparent && fragment.nodes.some((n) => n.type === 'DeclarationTag')) {
 			fragment.metadata.transparent = false;
 		}
-		return this.stack.pop();
+		return node;
 	}
 
 	/**
@@ -377,13 +465,42 @@ export class Parser {
 /**
  * @param {string} template
  * @param {boolean} [loose]
+ * @param {CompileError[]} [errors]
  * @returns {AST.Root}
  */
-export function parse(template, loose = false) {
+export function parse(template, loose = false, errors) {
 	state.set_source(template);
 
-	const parser = new Parser(template, loose);
-	return parser.root;
+	if (!loose) return new Parser(template, false, errors).root;
+
+	/** @type {BlockRecovery} */
+	const blocks = {};
+	let original;
+	while (true) {
+		try {
+			const parser = new Parser(template, true, errors, false, blocks);
+			if (!blocks.pending?.size) return parser.root;
+		} catch (error) {
+			if (!blocks.crossed || !(error instanceof Error) || error.name !== 'CompileError') {
+				throw error;
+			}
+			original ??= error;
+		}
+
+		if (!blocks.ends) {
+			// Closing an outer element across a block failed. Try treating those tags
+			// as stray, recording real continuations and closers (not lookalikes in
+			// strings or comments). Never retry per tag or rescan the ancestor stack.
+			blocks.pending = new Set();
+			blocks.ends = new Map();
+		} else if (blocks.pending?.size && blocks.ends.size) {
+			// One final pass for mixed cases. Keep only confirmed blocks open, so
+			// siblings, scripts and comments are parsed in their original context.
+			blocks.pending = undefined;
+		} else {
+			throw original;
+		}
+	}
 }
 
 /** @typedef {(parser: Parser) => ParserState | void} ParserState */

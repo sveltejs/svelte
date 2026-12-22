@@ -28,7 +28,12 @@ export default function tag(parser) {
 	parser.allow_whitespace();
 
 	if (parser.eat('#')) return open(parser);
-	if (parser.eat(':')) return next(parser);
+	if (parser.eat(':')) {
+		const block = parser.current();
+		next(parser);
+		parser.confirm_block(block);
+		return;
+	}
 	if (parser.eat('@')) return special(parser);
 	if (parser.match('/')) {
 		if (!parser.match('/*') && !parser.match('//')) {
@@ -97,6 +102,7 @@ function read_declaration(parser) {
 
 		const end = find_matching_bracket(parser.template, start, '{');
 		if (end === undefined) throw error;
+		parser.report(error);
 
 		parser.index = end;
 		const kind = parser.template.startsWith('const', start) ? 'const' : 'let';
@@ -182,7 +188,7 @@ function open(parser) {
 		parser.allow_whitespace();
 		parser.eat('}', true);
 
-		parser.stack.push(block);
+		parser.push(block);
 		parser.fragments.push(block.consequent);
 
 		return;
@@ -301,7 +307,7 @@ function open(parser) {
 			metadata: /** @type {any} */ (null) // filled in later
 		});
 
-		parser.stack.push(block);
+		parser.push(block);
 		parser.fragments.push(block.body);
 
 		return;
@@ -388,7 +394,7 @@ function open(parser) {
 			}
 		}
 
-		parser.stack.push(block);
+		parser.push(block);
 
 		return;
 	}
@@ -413,7 +419,7 @@ function open(parser) {
 			}
 		});
 
-		parser.stack.push(block);
+		parser.push(block);
 		parser.fragments.push(block.fragment);
 
 		return;
@@ -424,8 +430,8 @@ function open(parser) {
 
 		const id = parser.read_identifier();
 
-		if (id.name === '' && !parser.loose) {
-			e.expected_identifier(parser.index);
+		if (id.name === '') {
+			parser.recover(e.expected_identifier, parser.index);
 		}
 
 		parser.allow_whitespace();
@@ -472,7 +478,7 @@ function open(parser) {
 				sites: new Set()
 			}
 		});
-		parser.stack.push(block);
+		parser.push(block);
 		parser.fragments.push(block.body);
 
 		return;
@@ -525,7 +531,7 @@ function next(parser) {
 				}
 			});
 
-			parser.stack.push(child);
+			parser.push(child);
 			parser.fragments.pop();
 			parser.fragments.push(child.consequent);
 		} else {
@@ -619,9 +625,10 @@ function close(parser) {
 			parser.allow_whitespace();
 			parser.eat('}', true);
 
+			parser.confirm_block(block);
 			while (block.elseif) {
 				block.end = parser.index;
-				parser.stack.pop();
+				parser.pop();
 				block = /** @type {AST.IfBlock} */ (parser.current());
 			}
 
@@ -643,12 +650,11 @@ function close(parser) {
 			break;
 
 		case 'RegularElement':
-			if (parser.loose) {
-				matched = false;
-			} else {
-				// TODO handle implicitly closed elements
-				e.block_unexpected_close(start);
+			// Backtracking may have left an implicitly closed element in the loose AST.
+			if (!parser.strict_stack || parser.strict_stack.at(-1)?.node === block) {
+				parser.recover(e.block_unexpected_close, start);
 			}
+			matched = false;
 			break;
 
 		default:
@@ -664,6 +670,7 @@ function close(parser) {
 
 	parser.allow_whitespace();
 	parser.eat('}', true);
+	parser.confirm_block(block);
 	block.end = parser.index;
 	parser.pop();
 }
