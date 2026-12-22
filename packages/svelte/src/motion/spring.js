@@ -241,7 +241,6 @@ export class Spring {
 	#update(value) {
 		set(this.#target, value);
 
-		this.#current.v ??= value;
 		this.#last_value ??= this.#current.v;
 
 		if (!this.#task) {
