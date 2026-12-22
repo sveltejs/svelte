@@ -1,4 +1,4 @@
-/** @import { ModuleCompileOptions, ValidatedModuleCompileOptions, CompileOptions, ValidatedCompileOptions } from '#compiler' */
+/** @import { ModuleCompileOptions, ValidatedModuleCompileOptions, CompileOptions, ValidatedCompileOptions, CssHashGetter } from '#compiler' */
 import * as e from './errors.js';
 import * as w from './warnings.js';
 
@@ -120,9 +120,34 @@ const component_options = {
 		}
 	),
 
-	cssHash: fun(({ css, filename, hash }) => {
-		return `svelte-${hash(filename === '(unknown)' ? css : (filename ?? css))}`;
-	}),
+	cssHash: validator(
+		/** @type {CssHashGetter} */ (
+			({ css, filename, hash }) => {
+				return `svelte-${hash(filename === '(unknown)' ? css : (filename ?? css))}`;
+			}
+		),
+		(input, keypath) => {
+			if (typeof input !== 'function') {
+				throw_error(`${keypath} should be a function, if specified`);
+			}
+
+			return (/** @type {Parameters<CssHashGetter>[0]} */ options) => {
+				const result = input(options);
+
+				// the result is used as-is in selectors and keyframe names, so it must not need escaping
+				if (
+					typeof result !== 'string' ||
+					!/^(?:--|-?[a-zA-Z_\u0080-\uffff])[\w\u0080-\uffff-]*$/.test(result)
+				) {
+					throw_error(
+						`${keypath} must return a valid CSS class name that does not need escaping (received ${JSON.stringify(result)})`
+					);
+				}
+
+				return result;
+			};
+		}
+	),
 
 	// TODO this is a sourcemap option, would be good to put under a sourcemap namespace
 	cssOutputFilename: string(undefined),
@@ -144,11 +169,11 @@ const component_options = {
 	immutable: deprecate(w.options_deprecated_immutable, boolean(false)),
 
 	legacy: removed(
-		'The legacy option has been removed. If you are using this because of legacy.componentApi, use compatibility.componentApi instead'
+		'The legacy option has been removed. legacy.componentApi was renamed to compatibility.componentApi, which is now deprecated'
 	),
 
 	compatibility: object({
-		componentApi: list([4, 5], 5)
+		componentApi: deprecate(w.options_deprecated_component_api, list([4, 5], 5))
 	}),
 
 	loopGuardTimeout: warn_removed(w.options_removed_loop_guard_timeout),
@@ -233,7 +258,7 @@ export const validate_component_options =
 function removed(msg) {
 	return (input) => {
 		if (input !== undefined) {
-			e.options_removed(null, msg);
+			e.options_removed(null, { details: msg });
 		}
 		return /** @type {any} */ (undefined);
 	};
@@ -291,7 +316,7 @@ function object(children, allow_unknown = false) {
 				if (allow_unknown) {
 					output[key] = input[key];
 				} else {
-					e.options_unrecognised(null, `${keypath ? `${keypath}.${key}` : key}`);
+					e.options_unrecognised(null, { keypath: `${keypath ? `${keypath}.${key}` : key}` });
 				}
 			}
 		}
@@ -403,5 +428,5 @@ function parametric(fallback, normalize = (value) => /** @type {ReturnType<F>} *
 
 /** @param {string} msg */
 function throw_error(msg) {
-	e.options_invalid_value(null, msg);
+	e.options_invalid_value(null, { details: msg });
 }

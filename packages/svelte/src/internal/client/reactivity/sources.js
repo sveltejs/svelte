@@ -3,9 +3,8 @@ import { DEV } from 'esm-env';
 import {
 	active_reaction,
 	active_effect,
-	untracked_writes,
 	get,
-	set_untracked_writes,
+	record_write,
 	untrack,
 	update_effect,
 	current_sources,
@@ -16,7 +15,6 @@ import {
 } from '../runtime.js';
 import { equals, safe_equals } from './equality.js';
 import {
-	CLEAN,
 	DERIVED,
 	DIRTY,
 	BRANCH_EFFECT,
@@ -36,6 +34,7 @@ import { component_context, is_runes } from '../context.js';
 import {
 	Batch,
 	batch_values,
+	eager_fallback,
 	legacy_updates,
 	in_real_world,
 	teardown_write,
@@ -55,10 +54,16 @@ export function set_eager_effects(v) {
 	eager_effects = v;
 }
 
-export let eager_effects_deferred = false;
+export let eager_effects_deferred = 0;
 
-export function set_eager_effects_deferred() {
-	eager_effects_deferred = true;
+export function defer_eager_effects() {
+	eager_effects_deferred++;
+}
+
+export function flush_deferred_eager_effects() {
+	if (--eager_effects_deferred === 0 && eager_effects.size > 0) {
+		flush_eager_effects();
+	}
 }
 
 /**
@@ -146,13 +151,16 @@ export function mutate(source, value) {
  * @param {Value} source
  */
 export function check_mutation(source) {
+	if (active_reaction === null) return;
+
+	// A fallback tracks dependencies on the reader, but has the same mutation
+	// restrictions as the original eager effect, even inside untrack.
+	var flags =
+		eager_fallback && active_reaction === eager_fallback ? EAGER_EFFECT : active_reaction.f;
 	if (
-		active_reaction !== null &&
-		// since we are untracking the function inside `$inspect.with` we need to add this check
-		// to ensure we error if state is set inside an inspect effect
-		(!untracking || (active_reaction.f & EAGER_EFFECT) !== 0) &&
+		((flags & EAGER_EFFECT) !== 0 ||
+			(!untracking && (flags & (DERIVED | BLOCK_EFFECT | ASYNC)) !== 0)) &&
 		is_runes() &&
-		(active_reaction.f & (DERIVED | BLOCK_EFFECT | ASYNC | EAGER_EFFECT)) !== 0 &&
 		(current_sources === null || !current_sources.has(source))
 	) {
 		e.state_unsafe_mutation();
@@ -190,6 +198,21 @@ export function unchecked_set(source, value, should_proxy = false) {
 	}
 
 	return internal_set(source, new_value, legacy_updates);
+}
+
+/**
+ * Equivalent to `set(source, value)` for a number/bigint (used by `update`, `update_pre` and `increment`).
+ * It exists so those functions don't reference `set` → `unchecked_set` → `proxy`, which would
+ * otherwise keep all of `proxy.js` in bundles that only increment/decrement state.
+ * Skipping `tag_proxy` is fine: it is a no-op for primitives
+ * @template {number | bigint} V
+ * @param {Value<V>} source
+ * @param {V} value
+ * @returns {V}
+ */
+function set_number(source, value) {
+	check_mutation(source);
+	return internal_set(source, value, legacy_updates);
 }
 
 /**
@@ -247,21 +270,14 @@ export function internal_set(source, value, updated_during_traversal = null) {
 			}
 		}
 
-		// It's possible that the current reaction might not have up-to-date dependencies
-		// whilst it's actively running. So in the case of ensuring it registers the reaction
-		// properly for itself, we need to ensure the current effect actually gets
-		// scheduled. i.e: `$effect(() => x++)`
+		// Record this write so that once we know all the effect's dependencies,
+		// we can check whether the write should cause the effect to run again.
 		if (
 			is_runes() &&
 			active_effect !== null &&
-			(active_effect.f & CLEAN) !== 0 &&
-			(active_effect.f & (BRANCH_EFFECT | ROOT_EFFECT)) === 0
+			(active_effect.f & (DIRTY | MAYBE_DIRTY | BRANCH_EFFECT | ROOT_EFFECT)) === 0
 		) {
-			if (untracked_writes === null) {
-				set_untracked_writes([source]);
-			} else {
-				untracked_writes.push(source);
-			}
+			record_write(source);
 		}
 	} else if (is_destroying_effect) {
 		// not a change, but the teardown no longer sees a reverted value
@@ -272,8 +288,6 @@ export function internal_set(source, value, updated_during_traversal = null) {
 }
 
 export function flush_eager_effects() {
-	eager_effects_deferred = false;
-
 	// eager effects run in the real world, not in the view of a batch
 	in_real_world(run_eager_effects);
 }
@@ -282,7 +296,7 @@ function run_eager_effects() {
 	for (const effect of eager_effects) {
 		// Mark clean inspect-effects as maybe dirty and then check their dirtiness
 		// instead of just updating the effects - this way we avoid overfiring.
-		if ((effect.f & CLEAN) !== 0) {
+		if ((effect.f & (DIRTY | MAYBE_DIRTY)) === 0) {
 			set_signal_status(effect, MAYBE_DIRTY);
 		}
 
@@ -315,7 +329,7 @@ export function update(source, d = 1) {
 	var value = get(source);
 	var result = d === 1 ? value++ : value--;
 
-	set(source, value);
+	set_number(source, value);
 
 	// @ts-expect-error
 	return result;
@@ -332,7 +346,7 @@ export function update_pre(source, d = 1) {
 
 	// @ts-expect-error
 	// eslint-disable-next-line no-useless-assignment -- `++`/`--` used for return value, not side effect on `value`
-	return set(source, d === 1 ? ++value : --value);
+	return set_number(source, d === 1 ? ++value : --value);
 }
 
 /**
@@ -340,7 +354,7 @@ export function update_pre(source, d = 1) {
  * @param {Source<number>} source
  */
 export function increment(source) {
-	set(source, source.v + 1);
+	set_number(source, source.v + 1);
 }
 
 /**

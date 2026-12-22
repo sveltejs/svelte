@@ -11,7 +11,7 @@ import { custom_renderer } from '../../../state.js';
  */
 export function HtmlTag(node, context) {
 	if (custom_renderer) {
-		e.incompatible_with_custom_renderer(node, '`@html`');
+		e.incompatible_with_custom_renderer(node, { message: '`@html`' });
 	}
 	if (context.state.analysis.runes) {
 		validate_opening_tag(node, context.state, '@');

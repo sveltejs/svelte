@@ -1,0 +1,35 @@
+<div></div>
+
+<style>
+	[data-double="ab"] {
+		color: red;
+	}
+
+	[data-single="ab"] {
+		color: red;
+	}
+
+	[data-double-quote='a"b'] {
+		color: red;
+	}
+
+	[data-escaped="a\"b"] {
+		color: red;
+	}
+
+	[data-escaped-single="a\'b"] {
+		color: green;
+	}
+
+	[data-unquoted="ab"] {
+		color: red;
+	}
+
+	[data-flag='a"b' i] {
+		color: blue;
+	}
+
+	[data-both="a'b\"c"] {
+		color: red;
+	}
+</style>

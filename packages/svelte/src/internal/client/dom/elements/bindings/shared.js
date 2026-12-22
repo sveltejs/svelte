@@ -1,3 +1,5 @@
+import { get_descriptor, is_array } from '../../../../shared/utils.js';
+import { get_proxied_value, proxy } from '../../../proxy.js';
 import { teardown } from '../../../reactivity/effects.js';
 import {
 	active_effect,
@@ -71,4 +73,57 @@ export function listen_to_event_and_reset_event(element, event, handler, on_rese
 	}
 
 	add_form_reset_listener();
+}
+
+/**
+ * A deeply reactive selection may contain proxies of the original option values.
+ * @param {any[]} values
+ * @param {any} value
+ */
+export function is_selected(values, value) {
+	return value !== null && typeof value === 'object'
+		? values.some((item) => item === value || get_proxied_value(item) === value)
+		: values.includes(value);
+}
+
+/**
+ * Whether `element` has focus. Inside a shadow root, `document.activeElement`
+ * is the shadow host, so ask the element's own root instead. Only a connected element's
+ * root is a document or shadow root: a detached one's may be a `<form>`, whose named
+ * getter can return a control called `activeElement`. Named controls can shadow the form's
+ * own `isConnected` and `getRootNode` too, so read both from the prototype.
+ * @param {Node | Window} element
+ */
+export function is_focused(element) {
+	var is_connected = /** @type {PropertyDescriptor} */ (
+		get_descriptor(Node.prototype, 'isConnected')
+	).get;
+
+	return (
+		/** @type {() => boolean} */ (is_connected).call(element) &&
+		/** @type {Document | ShadowRoot} */ (Node.prototype.getRootNode.call(element))
+			.activeElement === element
+	);
+}
+
+/**
+ * The DOM gives us the original option values on every change. Keep the proxies
+ * of options that are still selected, since they may contain edits.
+ * @param {unknown} previous
+ * @param {any[]} values
+ */
+export function proxy_selection(previous, values) {
+	if (is_array(previous) && values.some((value) => value !== null && typeof value === 'object')) {
+		var proxies = new Map();
+		for (var item of previous) {
+			var original = get_proxied_value(item);
+			if (original !== item) proxies.set(original, item);
+		}
+
+		for (var i = 0; i < values.length; i++) {
+			values[i] = proxies.get(values[i]) ?? values[i];
+		}
+	}
+
+	return proxy(values);
 }

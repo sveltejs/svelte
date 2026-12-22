@@ -1,5 +1,4 @@
 import type {
-	ModuleDeclaration,
 	Statement,
 	LabeledStatement,
 	Identifier,
@@ -21,6 +20,11 @@ export interface ClientTransformState extends TransformState {
 	 */
 	readonly in_constructor: boolean;
 
+	/**
+	 * `true` if we're directly inside an async function, and not in a `$derived`
+	 */
+	readonly in_async: boolean;
+
 	readonly transform: Record<
 		string,
 		{
@@ -39,7 +43,6 @@ export interface ClientTransformState extends TransformState {
 export interface ComponentClientTransformState extends ClientTransformState {
 	readonly analysis: ComponentAnalysis;
 	readonly options: ValidatedCompileOptions;
-	readonly hoisted: Array<Statement | ModuleDeclaration>;
 	/** Deduplicates hoisted templates by content, mapping a template key to its hoisted identifier */
 	readonly templates: Map<string, Identifier>;
 	readonly events: Set<string>;

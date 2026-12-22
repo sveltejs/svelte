@@ -1,5 +1,5 @@
 /** @import { Effect, EffectNodes, TemplateNode } from '#client' */
-import { FILENAME, NAMESPACE_SVG } from '../../../../constants.js';
+import { FILENAME, NAMESPACE_HTML, NAMESPACE_SVG } from '../../../../constants.js';
 import {
 	hydrate_next,
 	hydrate_node,
@@ -15,7 +15,7 @@ import {
 	create_comment,
 	insert_before,
 	node_type,
-	remove_child
+	remove_node
 } from '../operations.js';
 import { block, teardown } from '../../reactivity/effects.js';
 import { set_should_intro } from '../../render.js';
@@ -28,6 +28,9 @@ import { is_raw_text_element } from '../../../../utils.js';
 import { BranchManager } from './branches.js';
 import { set_animation_effect_override } from '../elements/transitions.js';
 import { set_dev_metadata } from '../../dev/elements.js';
+import { current_renderer } from '../../custom-renderer/state.js';
+import { get_prototype_of } from '../../../shared/utils.js';
+import * as w from '../../warnings.js';
 
 /**
  * @param {Comment | Element} node
@@ -92,6 +95,19 @@ export function element(node, get_tag, is_svg, render_fn, get_namespace, locatio
 					});
 				}
 
+				// Check what we would create on the client, even when hydrating an SVG element
+				// parsed by the browser. Names that are also valid HTML (like `a`) are ambiguous.
+				// Probe SVG first to avoid instantiating HTML custom elements a second time.
+				if (
+					DEV &&
+					!current_renderer &&
+					(ns == null || ns === NAMESPACE_HTML) &&
+					is_svg_tag(next_tag) &&
+					create_element(next_tag) instanceof HTMLUnknownElement
+				) {
+					w.svelte_element_invalid_namespace({ tag: next_tag });
+				}
+
 				assign_nodes(element, element);
 
 				if (render_fn) {
@@ -124,7 +140,7 @@ export function element(node, get_tag, is_svg, render_fn, get_namespace, locatio
 					// and the DOM will be silently discarded
 					render_fn(element, child_anchor);
 					if (tmp_comment) {
-						remove_child(element, tmp_comment);
+						remove_node(tmp_comment);
 					}
 					set_animation_effect_override(null);
 				}
@@ -160,5 +176,15 @@ export function element(node, get_tag, is_svg, render_fn, get_namespace, locatio
 	if (was_hydrating) {
 		set_hydrating(true);
 		set_hydrate_node(anchor);
+	}
+}
+
+/** @param {string} tag */
+function is_svg_tag(tag) {
+	try {
+		return get_prototype_of(create_element(tag, NAMESPACE_SVG)) !== SVGElement.prototype;
+	} catch {
+		// Names like `xmlns` are valid HTML names but invalid SVG qualified names.
+		return false;
 	}
 }
