@@ -3382,6 +3382,23 @@ describe('signals', () => {
 		};
 	});
 
+	it('only array indices extend the length of a proxied array', () => {
+		const items = proxy<string[]>([]);
+
+		for (const key of ['', ' ', '05', '1e2', '-0', '1.5', '4294967295', '4294967296']) {
+			Reflect.set(items, key, 'metadata');
+			assert.equal(Reflect.get(items, key), 'metadata');
+			assert.equal(items.length, 0);
+		}
+
+		items['0'] = 'first';
+		assert.equal(items.length, 1);
+		items['5'] = 'sixth';
+		assert.equal(items.length, 6);
+		items['4294967294'] = 'last';
+		assert.equal(items.length, 4294967295);
+	});
+
 	it('state proxy membership uses fork-local values', () => {
 		enable_async_mode_flag();
 		push({}, true);
