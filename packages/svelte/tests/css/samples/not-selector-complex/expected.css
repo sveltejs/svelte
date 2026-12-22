@@ -1,0 +1,16 @@
+
+	p.svelte-xyz:not(h2:where(.svelte-xyz) + p:where(.svelte-xyz)) {
+		color: green;
+	}
+	b.svelte-xyz:not(.divider:where(.svelte-xyz) ~ b:where(.svelte-xyz)) {
+		color: red;
+	}
+	i.svelte-xyz:not(section:where(.svelte-xyz) > i:where(.svelte-xyz)) {
+		color: red;
+	}
+	small.svelte-xyz:not(h3:not([class]) + small:where(.svelte-xyz), h4:where(.svelte-xyz) + h3:where(.svelte-xyz) + small:where(.svelte-xyz)) {
+		color: red;
+	}
+	em.svelte-xyz:not(hr:where(.svelte-xyz) + span:not([class]) + .active) {
+		color: red;
+	}
