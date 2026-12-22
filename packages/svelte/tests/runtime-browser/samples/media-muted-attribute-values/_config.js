@@ -13,7 +13,10 @@ export default test({
 					['muted', true],
 					['', true],
 					['', true],
-					[null, false]
+					[null, false],
+					['', true],
+					['', true],
+					['', true]
 				]
 			);
 		}
