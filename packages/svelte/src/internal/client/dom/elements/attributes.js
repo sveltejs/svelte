@@ -347,9 +347,32 @@ function set_attributes(
 			: undefined;
 
 	try {
-		if (muted !== undefined && prev === undefined) {
-			set_attribute(element, 'muted', muted);
-			/** @type {HTMLMediaElement} */ (element).muted = true;
+		if (muted !== undefined) {
+			// The literal is part of `next`, so a trailing spread that supplies
+			// `muted` wins the merged value, and one that omits it does not.
+			var muted_value;
+
+			for (var muted_key in next) {
+				if (muted_key.toLowerCase() === 'muted') muted_value = next[muted_key];
+			}
+
+			if (muted_value === true || typeof muted_value === 'string') {
+				if (prev === undefined || !has_attribute(element, 'muted')) {
+					set_attribute(
+						element,
+						'muted',
+						typeof muted_value === 'string' ? muted_value : muted
+					);
+					/** @type {HTMLMediaElement} */ (element).muted = true;
+				}
+			} else {
+				muted = undefined;
+
+				if (prev === undefined || has_attribute(element, 'muted')) {
+					remove_attribute(element, 'muted');
+					/** @type {HTMLMediaElement} */ (element).muted = false;
+				}
+			}
 		}
 
 		for (var key in prev) {
