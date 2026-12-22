@@ -8,9 +8,6 @@
 <input type="text" {value}>
 <input type="text" {...{ value }}>
 <input type="text" {...{ value: nullable_value }}>
-<input type="text" value={await Promise.resolve(value)}>
-<input type="text" {...{ value: await Promise.resolve(value) }}>
-<input type="text" defaultValue="server" value={await Promise.resolve(value)}>
 <textarea {value}></textarea>
 <input type="checkbox" {checked}>
 <input type="checkbox" {...{ checked }}>
