@@ -2,4 +2,4 @@
 'svelte': patch
 ---
 
-perf: tree-shake batch merging out of non-async apps
+perf: tree-shake merge request handling out of apps that don't use `getAbortSignal`
