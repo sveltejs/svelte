@@ -14,6 +14,26 @@ import { DEV } from 'esm-env';
 
 /**
  * @template T
+ * @param {T} value
+ * @returns {T}
+ */
+function snap(value) {
+	if (Array.isArray(value)) {
+		return /** @type {T} */ (value.map(snap));
+	} else if (value !== null && typeof value === 'object' && !is_date(value)) {
+		const copy = { ...value };
+		for (const key of Object.keys(copy)) {
+			// @ts-ignore
+			copy[key] = snap(copy[key]);
+		}
+		return /** @type {T} */ (copy);
+	}
+
+	return value;
+}
+
+/**
+ * @template T
  * @param {TickContext} ctx
  * @param {T} last_value
  * @param {T} current_value
@@ -21,7 +41,7 @@ import { DEV } from 'esm-env';
  * @returns {T}
  */
 function tick_spring(ctx, last_value, current_value, target_value) {
-	if (current_value == null) return target_value;
+	if (current_value == null) return snap(target_value);
 	last_value ??= current_value;
 
 	if (typeof current_value === 'number' || is_date(current_value)) {
@@ -47,19 +67,13 @@ function tick_spring(ctx, last_value, current_value, target_value) {
 			tick_spring(ctx, last_value[i], current_value[i], target_value[i])
 		);
 	} else if (typeof current_value === 'object') {
-		const next_value = {};
-		for (const k of Object.keys(/** @type {object} */ (target_value))) {
+		const next_value = { .../** @type {Record<string, any>} */ (target_value) };
+		for (const k of Object.keys(next_value)) {
 			// @ts-ignore
 			const last = has_own_property.call(last_value, k) ? last_value[k] : undefined;
 			// @ts-ignore
 			const current = has_own_property.call(current_value, k) ? current_value[k] : undefined;
-			Object.defineProperty(next_value, k, {
-				// @ts-ignore
-				value: tick_spring(ctx, last, current, target_value[k]),
-				enumerable: true,
-				writable: true,
-				configurable: true
-			});
+			next_value[k] = tick_spring(ctx, last, current, next_value[k]);
 		}
 		// @ts-ignore
 		return next_value;

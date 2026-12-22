@@ -46,6 +46,34 @@ describe('motion', () => {
 			assert.deepEqual(get(values), [100]);
 		});
 
+		it('animates nested array entries after inserting them', async () => {
+			raf.reset();
+			const values = spring([{ y: 1 }]);
+			const target = [{ y: 1 }, { y: 1 }];
+
+			const inserted = values.set(target);
+			raf.tick(16);
+			await inserted;
+
+			const done = values.update((target) => {
+				for (const point of target) point.y = 100;
+				return [...target];
+			});
+			raf.tick(32);
+
+			const [first, second] = get(values);
+			assert.equal(first.y, second.y);
+			assert.isAbove(first.y, 1);
+			assert.isBelow(first.y, 100);
+
+			for (let time = 48; time <= 10000; time += 16) {
+				raf.tick(time);
+				await Promise.resolve();
+			}
+
+			await done;
+		});
+
 		it('handles initially undefined values', () => {
 			const size = spring();
 
@@ -125,6 +153,32 @@ describe('motion', () => {
 
 			await done;
 			assert.deepEqual(spring.current, [100]);
+		});
+
+		it('animates nested array entries after inserting them', async () => {
+			raf.reset();
+			const spring = new Spring([{ y: 1 }]);
+			const target = [{ y: 1 }, { y: 1 }];
+
+			const inserted = spring.set(target);
+			raf.tick(16);
+			await inserted;
+
+			for (const point of target) point.y = 100;
+			const done = spring.set([...target]);
+			raf.tick(32);
+
+			const [first, second] = spring.current;
+			assert.equal(first.y, second.y);
+			assert.isAbove(first.y, 1);
+			assert.isBelow(first.y, 100);
+
+			for (let time = 48; time <= 10000; time += 16) {
+				raf.tick(time);
+				await Promise.resolve();
+			}
+
+			await done;
 		});
 
 		it.each(['constructor', 'toString', '__proto__'])(
