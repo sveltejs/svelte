@@ -12,8 +12,8 @@
 </script>
 
 <div>
-	<button on:click={() => (expanded = !expanded)}>Toggle</button>
-	<div class:hidden={!expanded}>Hidden Text</div>
+	<button onclick={() => (expanded = !expanded)}>Toggle</button>
+	<div class={{ hidden: !expanded }}>Hidden Text</div>
 </div>
 
 <style>

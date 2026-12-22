@@ -1,5 +1,5 @@
 import * as fs from 'node:fs';
-import { assert, it } from 'vitest';
+import { assert, it, vi } from 'vitest';
 import { parse, print } from 'svelte/compiler';
 import { try_load_json } from '../helpers.js';
 import { suite, type BaseTest } from '../suite.js';
@@ -126,6 +126,26 @@ export { test };
 
 await run(__dirname);
 
+it('preserves snippet type parameter comments before and after printing', () => {
+	const source = `<script lang="ts"></script>
+{#snippet row<T /* item type */>(x: T)}{x}{/snippet}`;
+	const ast = parse(source, { modern: true });
+	const expected = [
+		{
+			type: 'Block',
+			value: ' item type ',
+			start: 44,
+			end: 59,
+			loc: { start: { line: 2, column: 16 }, end: { line: 2, column: 31 } }
+		}
+	];
+
+	assert.deepEqual(structuredClone(ast.comments), expected);
+	assert.deepEqual(structuredClone(parse(source)._comments), expected);
+	print(ast);
+	assert.deepEqual(structuredClone(ast.comments), expected);
+});
+
 it('Strips BOM from the input', () => {
 	const input = '\uFEFF<div></div>';
 	const actual = parse(input, { modern: true });
@@ -157,4 +177,158 @@ it('Strips BOM from the input', () => {
 			}
 		]
 	});
+});
+
+// All two-code-point names from https://html.spec.whatwg.org/entities.json
+it.each<[string, string]>([
+	['NotEqualTilde;', '\u2242\u0338'],
+	['NotGreaterFullEqual;', '\u2267\u0338'],
+	['NotGreaterGreater;', '\u226b\u0338'],
+	['NotGreaterSlantEqual;', '\u2a7e\u0338'],
+	['NotHumpDownHump;', '\u224e\u0338'],
+	['NotHumpEqual;', '\u224f\u0338'],
+	['NotLeftTriangleBar;', '\u29cf\u0338'],
+	['NotLessLess;', '\u226a\u0338'],
+	['NotLessSlantEqual;', '\u2a7d\u0338'],
+	['NotNestedGreaterGreater;', '\u2aa2\u0338'],
+	['NotNestedLessLess;', '\u2aa1\u0338'],
+	['NotPrecedesEqual;', '\u2aaf\u0338'],
+	['NotRightTriangleBar;', '\u29d0\u0338'],
+	['NotSquareSubset;', '\u228f\u0338'],
+	['NotSquareSuperset;', '\u2290\u0338'],
+	['NotSubset;', '\u2282\u20d2'],
+	['NotSucceedsEqual;', '\u2ab0\u0338'],
+	['NotSucceedsTilde;', '\u227f\u0338'],
+	['NotSuperset;', '\u2283\u20d2'],
+	['ThickSpace;', '\u205f\u200a'],
+	['acE;', '\u223e\u0333'],
+	['bne;', '\u003d\u20e5'],
+	['bnequiv;', '\u2261\u20e5'],
+	['caps;', '\u2229\ufe00'],
+	['cups;', '\u222a\ufe00'],
+	['fjlig;', '\u0066\u006a'],
+	['gesl;', '\u22db\ufe00'],
+	['gvertneqq;', '\u2269\ufe00'],
+	['gvnE;', '\u2269\ufe00'],
+	['lates;', '\u2aad\ufe00'],
+	['lesg;', '\u22da\ufe00'],
+	['lvertneqq;', '\u2268\ufe00'],
+	['lvnE;', '\u2268\ufe00'],
+	['nGg;', '\u22d9\u0338'],
+	['nGt;', '\u226b\u20d2'],
+	['nGtv;', '\u226b\u0338'],
+	['nLl;', '\u22d8\u0338'],
+	['nLt;', '\u226a\u20d2'],
+	['nLtv;', '\u226a\u0338'],
+	['nang;', '\u2220\u20d2'],
+	['napE;', '\u2a70\u0338'],
+	['napid;', '\u224b\u0338'],
+	['nbump;', '\u224e\u0338'],
+	['nbumpe;', '\u224f\u0338'],
+	['ncongdot;', '\u2a6d\u0338'],
+	['nedot;', '\u2250\u0338'],
+	['nesim;', '\u2242\u0338'],
+	['ngE;', '\u2267\u0338'],
+	['ngeqq;', '\u2267\u0338'],
+	['ngeqslant;', '\u2a7e\u0338'],
+	['nges;', '\u2a7e\u0338'],
+	['nlE;', '\u2266\u0338'],
+	['nleqq;', '\u2266\u0338'],
+	['nleqslant;', '\u2a7d\u0338'],
+	['nles;', '\u2a7d\u0338'],
+	['notinE;', '\u22f9\u0338'],
+	['notindot;', '\u22f5\u0338'],
+	['nparsl;', '\u2afd\u20e5'],
+	['npart;', '\u2202\u0338'],
+	['npre;', '\u2aaf\u0338'],
+	['npreceq;', '\u2aaf\u0338'],
+	['nrarrc;', '\u2933\u0338'],
+	['nrarrw;', '\u219d\u0338'],
+	['nsce;', '\u2ab0\u0338'],
+	['nsubE;', '\u2ac5\u0338'],
+	['nsubset;', '\u2282\u20d2'],
+	['nsubseteqq;', '\u2ac5\u0338'],
+	['nsucceq;', '\u2ab0\u0338'],
+	['nsupE;', '\u2ac6\u0338'],
+	['nsupset;', '\u2283\u20d2'],
+	['nsupseteqq;', '\u2ac6\u0338'],
+	['nvap;', '\u224d\u20d2'],
+	['nvge;', '\u2265\u20d2'],
+	['nvgt;', '\u003e\u20d2'],
+	['nvle;', '\u2264\u20d2'],
+	['nvlt;', '\u003c\u20d2'],
+	['nvltrie;', '\u22b4\u20d2'],
+	['nvrtrie;', '\u22b5\u20d2'],
+	['nvsim;', '\u223c\u20d2'],
+	['race;', '\u223d\u0331'],
+	['smtes;', '\u2aac\ufe00'],
+	['sqcaps;', '\u2293\ufe00'],
+	['sqcups;', '\u2294\ufe00'],
+	['varsubsetneq;', '\u228a\ufe00'],
+	['varsubsetneqq;', '\u2acb\ufe00'],
+	['varsupsetneq;', '\u228b\ufe00'],
+	['varsupsetneqq;', '\u2acc\ufe00'],
+	['vnsub;', '\u2282\u20d2'],
+	['vnsup;', '\u2283\u20d2'],
+	['vsubnE;', '\u2acb\ufe00'],
+	['vsubne;', '\u228a\ufe00'],
+	['vsupnE;', '\u2acc\ufe00'],
+	['vsupne;', '\u228b\ufe00']
+])('Decodes both code points of &%s', (name, expected) => {
+	const raw = `&${name}`;
+	const ast = parse(`<p title="${raw}" data-unquoted=${raw}>${raw}</p>`, { modern: true });
+	const p = ast.fragment.nodes[0] as AST.RegularElement;
+
+	assert.equal((p.fragment.nodes[0] as AST.Text).data, expected);
+	for (const attribute of p.attributes as AST.Attribute[]) {
+		assert.ok(Array.isArray(attribute.value));
+		assert.equal((attribute.value[0] as AST.Text).data, expected);
+	}
+});
+
+it.each([' ', '\t'])('does not repeatedly scan trailing %j gaps in nested expressions', (space) => {
+	for (const newline of ['\n', '\r', '\u2028', '\u2029', '']) {
+		const depth = 64;
+		const prefix = '{' + '('.repeat(depth) + '0' + ')'.repeat(depth);
+		const source = prefix + space.repeat(4096) + newline + '/* trailing */}';
+		const gap_index = prefix.length + 2048;
+		const char_code_at = String.prototype.charCodeAt;
+		const slice = String.prototype.slice;
+		let reads = 0;
+		const char_spy = vi.spyOn(String.prototype, 'charCodeAt').mockImplementation(function (
+			this: string,
+			index
+		) {
+			if (this === source && index === gap_index) reads += 1;
+			return char_code_at.call(this, index);
+		});
+		// Also count gaps sliced out for a regexp check, rather than scanned in place.
+		const slice_spy = vi.spyOn(String.prototype, 'slice').mockImplementation(function (
+			this: string,
+			start = 0,
+			end
+		) {
+			if (this === source && start <= gap_index && end !== undefined && end > gap_index) {
+				reads += 1;
+			}
+			return slice.call(this, start, end);
+		});
+
+		let ast: AST.Root;
+		try {
+			ast = parse(source, { modern: true });
+		} finally {
+			char_spy.mockRestore();
+			slice_spy.mockRestore();
+		}
+
+		const tag = ast.fragment.nodes[0] as AST.ExpressionTag;
+		assert.equal(tag.expression.type, 'Literal');
+		assert.deepEqual(
+			tag.expression.trailingComments?.map((comment) => comment.value),
+			[' trailing ']
+		);
+		// Parsing and comment attachment may each read the gap, but not once per parenthesis.
+		assert.isBelow(reads, 8);
+	}
 });
