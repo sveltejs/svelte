@@ -9,17 +9,18 @@ import { sanitize_template_string } from '../../../../../utils/sanitize_template
 import { regex_directive_name_separator, regex_is_valid_identifier } from '../../../../patterns.js';
 import is_reference from 'is-reference';
 import { dev, is_ignored, locator, component_name } from '../../../../../state.js';
-import { async_thunk, build_getter, is_state_source } from '../../utils.js';
+import { build_getter, is_state_source } from '../../utils.js';
+import { async_arrow } from '../../../shared/transform-async.js';
 
 /**
  * A utility for extracting complex expressions (such as call expressions)
  * from templates and replacing them with `$0`, `$1` etc
  */
 export class Memoizer {
-	/** @type {Array<{ id: Identifier, expression: Expression, metadata: ExpressionMetadata }>} */
+	/** @type {Array<{ id: Identifier, expression: Expression }>} */
 	#sync = [];
 
-	/** @type {Array<{ id: Identifier, expression: Expression, metadata: ExpressionMetadata }>} */
+	/** @type {Array<{ id: Identifier, expression: Expression }>} */
 	#async = [];
 
 	/** @type {Set<Expression>} */
@@ -43,7 +44,7 @@ export class Memoizer {
 
 		const id = b.id('#'); // filled in later
 
-		(metadata.has_await ? this.#async : this.#sync).push({ id, expression, metadata });
+		(metadata.has_await ? this.#async : this.#sync).push({ id, expression });
 
 		return id;
 	}
@@ -84,7 +85,7 @@ export class Memoizer {
 		if (this.#async.length === 0) return;
 		// use `b.arrow` rather than `b.thunk` so that deferred async/template effects
 		// always read live bindings rather than a possibly stale snapshot.
-		return b.array(this.#async.map((memo) => async_thunk(memo.expression, memo.metadata)));
+		return b.array(this.#async.map((memo) => async_arrow(memo.expression)));
 	}
 
 	sync_values() {
@@ -314,13 +315,13 @@ export function build_bind_this(expression, value, { state, visit }) {
 
 	// If we're mutating a property, then it might already be non-existent.
 	// If we make all the object nodes optional, then it avoids any runtime exceptions.
-	/** @type {Expression | Super} */
-	let node = get;
+	/** @type {(node: Expression | Super) => any} */
+	const optional = (node) =>
+		node.type === 'MemberExpression'
+			? { ...node, optional: true, object: optional(node.object) }
+			: node;
 
-	while (node.type === 'MemberExpression') {
-		node.optional = true;
-		node = node.object;
-	}
+	get = optional(get);
 
 	get =
 		get.type === 'ArrowFunctionExpression'
@@ -430,13 +431,13 @@ export function validate_mutation(node, context, expression) {
 		left = left.object;
 	}
 
-	path.unshift(b.literal(name.name));
+	// the prop is looked up on `$$props`, so use its public name rather than a local alias
+	path.unshift(b.literal(binding.prop_alias ?? name.name));
 
 	const loc = locator(/** @type {number} */ (left.start));
 
 	return b.call(
 		'$$ownership_validator.mutation',
-		b.literal(binding.prop_alias),
 		b.array(path),
 		expression,
 		loc && b.literal(loc.line),

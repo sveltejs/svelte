@@ -2,7 +2,7 @@
 	let { foo } = $props();
 </script>
 
-<!-- ok -->
+<!-- Component events don't count as mixing event handler syntaxes -->
 <button onclick={foo}>click me</button>
 <Button on:click={foo}>click me</Button>
 <Button on:click={foo}>click me</Button>

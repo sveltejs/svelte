@@ -1,7 +1,6 @@
 /** @import { Pattern } from 'estree' */
 /** @import { Parser } from '../index.js' */
-import { match_bracket } from '../utils/bracket.js';
-import { parse_expression_at, remove_parens } from '../acorn.js';
+import { parse_pattern_at, parse_type_annotation_at } from '../acorn.js';
 import * as e from '../../../errors.js';
 
 /**
@@ -9,9 +8,6 @@ import * as e from '../../../errors.js';
  * @returns {Pattern}
  */
 export default function read_pattern(parser) {
-	const start = parser.index;
-	let i = parser.index;
-
 	const id = parser.read_identifier();
 
 	if (id.name !== '') {
@@ -23,29 +19,20 @@ export default function read_pattern(parser) {
 		};
 	}
 
-	const char = parser.template[i];
-
-	if (char !== '{' && char !== '[') {
-		e.expected_pattern(i);
+	if (!parser.match('{') && !parser.match('[')) {
+		e.expected_pattern(parser.index);
 	}
 
-	i = match_bracket(parser, start);
-	parser.index = i;
-
-	// acorn never reads before `start`, so the template itself can serve as the prefix
 	/** @type {any} */
-	let expression = remove_parens(
-		parse_expression_at(parser, parser.template.slice(0, i) + ' = 1', start)
-	);
+	const pattern = parse_pattern_at(parser, parser.index);
+	parser.index = pattern.end;
 
-	expression = expression.left;
-
-	expression.typeAnnotation = read_type_annotation(parser);
-	if (expression.typeAnnotation) {
-		expression.end = expression.typeAnnotation.end;
+	pattern.typeAnnotation = read_type_annotation(parser);
+	if (pattern.typeAnnotation) {
+		pattern.end = pattern.typeAnnotation.end;
 	}
 
-	return expression;
+	return pattern;
 }
 
 /**
@@ -56,41 +43,13 @@ function read_type_annotation(parser) {
 	const start = parser.index;
 	parser.allow_whitespace();
 
-	if (!parser.ts || !parser.eat(':')) {
+	if (!parser.ts || !parser.match(':')) {
 		parser.index = start;
 		return undefined;
 	}
 
-	// we need to trick Acorn into parsing the type annotation
-	const insert = '_ as ';
-	let a = parser.index - insert.length;
-	const template =
-		parser.template.slice(0, a) +
-		insert +
-		// If this is a type annotation for a function parameter, Acorn-TS will treat subsequent
-		// parameters as part of a sequence expression instead, and will then error on optional
-		// parameters (`?:`). Therefore replace that sequence with something that will not error,
-		// keeping the length so that positions still line up with the template.
-		parser.template.slice(parser.index).replace(/\?(?=\s*:)/g, ' ');
-	let expression = remove_parens(parse_expression_at(parser, template, a));
+	const { end, typeAnnotation } = parse_type_annotation_at(parser, parser.index);
+	parser.index = end;
 
-	// `foo: bar = baz` gets mangled — fix it
-	if (expression.type === 'AssignmentExpression') {
-		let b = expression.right.start;
-		while (template[b] !== '=') b -= 1;
-		expression = remove_parens(parse_expression_at(parser, template.slice(0, b), a));
-	}
-
-	// `array as item: string, index` becomes `string, index`, which is mistaken as a sequence expression - fix that
-	if (expression.type === 'SequenceExpression') {
-		expression = expression.expressions[0];
-	}
-
-	parser.index = /** @type {number} */ (expression.end);
-	return {
-		type: 'TSTypeAnnotation',
-		start,
-		end: parser.index,
-		typeAnnotation: /** @type {any} */ (expression).typeAnnotation
-	};
+	return { type: 'TSTypeAnnotation', start, end, typeAnnotation };
 }

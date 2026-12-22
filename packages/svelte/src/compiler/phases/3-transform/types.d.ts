@@ -1,8 +1,11 @@
 import type { Scope } from '../scope.js';
-import type { AST, StateField, ValidatedModuleCompileOptions } from '#compiler';
-import type { Analysis } from '../types.js';
+import type { AST, ValidatedModuleCompileOptions } from '#compiler';
+import type { Analysis, StateFields } from '../types.js';
+import type { Identifier, Program } from 'estree';
 
 export interface TransformState {
+	readonly shared: { class_key?: Identifier };
+	readonly hoisted: Program['body'];
 	readonly analysis: Analysis;
 	readonly options: ValidatedModuleCompileOptions;
 	readonly scope: Scope;
@@ -11,5 +14,5 @@ export interface TransformState {
 	/** `true` if we're transforming the contents of `<script>` */
 	readonly is_instance: boolean;
 
-	readonly state_fields: Map<string, StateField>;
+	readonly state_fields: StateFields | null;
 }

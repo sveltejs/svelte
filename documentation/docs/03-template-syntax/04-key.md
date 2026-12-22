@@ -25,7 +25,6 @@ It's also useful if you want a transition to play whenever a value changes:
 {/key}
 ```
 
-
 To recreate the contents when any of several values changes, separate the expressions with commas:
 
 ```svelte

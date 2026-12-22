@@ -31,21 +31,21 @@ export function get_loose_identifier(parser, opening_token) {
 /**
  * @param {Parser} parser
  * @param {string} [opening_token]
- * @param {boolean} [disallow_loose]
+ * @param {typeof parse_expression_at} [parse]
  * @param {boolean} [preserve_parens]
  * @returns {Expression}
  */
 export default function read_expression(
 	parser,
 	opening_token,
-	disallow_loose,
+	parse = parse_expression_at,
 	preserve_parens = false
 ) {
 	const simple = read_simple_expression(parser);
 	if (simple) return simple;
 
 	try {
-		const node = parse_expression_at(parser, parser.template, parser.index);
+		const node = parse(parser, parser.index);
 
 		let index = /** @type {number} */ (node.end);
 
@@ -54,11 +54,11 @@ export default function read_expression(
 
 		parser.index = index;
 
-		return /** @type {Expression} */ (preserve_parens ? node : remove_parens(node));
+		return /** @type {Expression} */ (
+			preserve_parens ? node : remove_parens(node, parser.template)
+		);
 	} catch (err) {
-		// If we are in an each loop we need the error to be thrown in cases like
-		// `as { y = z }` so we still throw and handle the error there
-		if (parser.loose && !disallow_loose) {
+		if (parser.loose) {
 			const expression = get_loose_identifier(parser, opening_token);
 			if (expression) {
 				return expression;
@@ -177,11 +177,11 @@ function position(index) {
  */
 export function read_expression_list(parser) {
 	const expression = /** @type {import('acorn').Expression} */ (
-		read_expression(parser, undefined, false, true)
+		read_expression(parser, undefined, parse_expression_at, true)
 	);
 
 	if (expression.type !== 'SequenceExpression') {
-		return [/** @type {Expression} */ (remove_parens(expression))];
+		return [/** @type {Expression} */ (remove_parens(expression, parser.template))];
 	}
 
 	// Comments outside the list belong to its first/last expression.
@@ -196,6 +196,6 @@ export function read_expression_list(parser) {
 	}
 
 	return expression.expressions.map(
-		(expression) => /** @type {Expression} */ (remove_parens(expression))
+		(expression) => /** @type {Expression} */ (remove_parens(expression, parser.template))
 	);
 }
