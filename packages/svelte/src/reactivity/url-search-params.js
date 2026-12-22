@@ -2,8 +2,11 @@ import { DEV } from 'esm-env';
 import {
 	state,
 	check_mutation,
-	unchecked_increment
+	unchecked_increment,
+	defer_eager_effects,
+	flush_deferred_eager_effects
 } from '../internal/client/reactivity/sources.js';
+import { eager_effects_used } from '../internal/client/reactivity/effects.js';
 import { tag } from '../internal/client/dev/tracing.js';
 import { get } from '../internal/client/runtime.js';
 import { get_current_url } from './url.js';
@@ -42,14 +45,23 @@ export class SvelteURLSearchParams extends URLSearchParams {
 
 	#updating = false;
 
-	#update_url() {
-		if (!this.#url || this.#updating) return;
+	#update() {
+		if (!this.#url || this.#updating) {
+			unchecked_increment(this.#version);
+			return;
+		}
+
+		if (eager_effects_used) defer_eager_effects();
 		this.#updating = true;
 
-		const search = super.toString();
-		this.#url.search = search && `?${search}`;
-
-		this.#updating = false;
+		try {
+			const search = super.toString();
+			this.#url.search = search && `?${search}`;
+			unchecked_increment(this.#version);
+		} finally {
+			this.#updating = false;
+			if (eager_effects_used) flush_deferred_eager_effects();
+		}
 	}
 
 	/**
@@ -87,8 +99,7 @@ export class SvelteURLSearchParams extends URLSearchParams {
 	append(name, value) {
 		check_mutation(this.#version);
 		super.append(name, value);
-		this.#update_url();
-		unchecked_increment(this.#version);
+		this.#update();
 	}
 
 	/**
@@ -102,8 +113,7 @@ export class SvelteURLSearchParams extends URLSearchParams {
 		var has_value = super.has(name, value);
 		super.delete(name, value);
 		if (has_value) {
-			this.#update_url();
-			unchecked_increment(this.#version);
+			this.#update();
 		}
 	}
 
@@ -164,16 +174,14 @@ export class SvelteURLSearchParams extends URLSearchParams {
 		// if you set `foo` to 1, then foo=3 gets deleted whilst `has("foo", "1")` returns true
 		var current = super.getAll(name);
 		if (previous.length !== current.length || previous.some((value, i) => value !== current[i])) {
-			this.#update_url();
-			unchecked_increment(this.#version);
+			this.#update();
 		}
 	}
 
 	sort() {
 		check_mutation(this.#version);
 		super.sort();
-		this.#update_url();
-		unchecked_increment(this.#version);
+		this.#update();
 	}
 
 	toString() {
