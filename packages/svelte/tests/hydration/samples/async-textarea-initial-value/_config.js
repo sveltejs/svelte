@@ -1,7 +1,8 @@
 import { assert } from 'vitest';
+import { create_deferred } from '../../../helpers.js';
 import { test } from '../../test';
 
-const text = Promise.withResolvers();
+const text = create_deferred();
 
 export default test({
 	compileOptions: { experimental: { async: true } },
