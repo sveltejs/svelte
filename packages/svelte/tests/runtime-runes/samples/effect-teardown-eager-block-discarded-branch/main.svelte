@@ -2,29 +2,32 @@
 	import Child from './Child.svelte';
 
 	let count = $state(0);
-	let show = $state(true);
+	let outer = $state(true);
+	let inner = $state(false);
 	let other = $state(0);
-	let later = $state(0);
 
 	$effect(() => {
 		if (count > 0) other = 1;
 	});
 
 	$effect(() => {
-		if (count > 0) show = false;
+		if (count > 0) inner = true;
 	});
 
 	$effect(() => {
-		if (other > 0) later = 1;
+		if (count > 0) other = 2;
 	});
 
-	function fade() {
-		return { duration: 100, tick: () => {} };
-	}
+	$effect(() => {
+		if (count > 0) outer = false;
+	});
 </script>
 
 <button onclick={() => count++}>increment</button>
 
-{#if show}
-	<div transition:fade><Child getOther={() => other} getLater={() => later} /></div>
+{#if outer}
+	<p>outer</p>
+	{#if inner}
+		<Child getOther={() => other} />
+	{/if}
 {/if}

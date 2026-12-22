@@ -75,30 +75,15 @@ export let current_batch = null;
 export let processing_batch = null;
 
 /**
- * The latest writes of the effects that ran while a batch committed (see `flush_queued_effects`), by source,
- * and the latest snapshot of them, if any
- * @typedef {{ latest: Map<Value, BatchValue>, snapshot: EarlierWrites | null }} WriteLog
- */
-
-/**
- * A snapshot of the writes in `log`, which stays the same while the flush continues. Rather than a copy, it is
- * what changed since: `replaced` holds what the writes between this snapshot and the `next` one replaced
- * (`undefined` if a source had no write yet). Snapshots only link forwards, so an unused one is garbage collected
- * together with the values that only it can see
- * @typedef {{ log: WriteLog, replaced: Map<Value, BatchValue | undefined>, next: EarlierWrites | null }} EarlierWrites
- */
-
-/** @type {EarlierWrites} */
-const no_writes = { log: { latest: new Map(), snapshot: null }, replaced: new Map(), next: null };
-
-/**
  * @typedef {Object} TeardownContext
- * @property {Map<Value, BatchValue> | null} reverted_values What teardowns see instead of the values sources hold
- * (see `get_reverted_values`), or `null` until something reads it
- * @property {EarlierWrites | null} writes Writes that apply in this view, until `reverted_values` is built
- * @property {Map<Value, BatchValue> | null} reverted Values from before writes that this view reverts in addition to
- * those that the parent view does, until `reverted_values` is built
- * @property {boolean} only_reverted Whether `writes` only apply to sources whose values the parent view reverts
+ * @property {Map<Value, BatchValue> | null} reverted_values What teardowns see instead of the values sources hold: the values
+ * from before the writes that caused the teardowns (the `previous` of the batch being processed, see `flush`). For
+ * block effects that re-run right away because of a user effect's writes, also the writes of the effects that ran
+ * before it in the same commit, which apply (see `flush_queued_effects`). `null` until something reads it
+ * (see `get_reverted_values`)
+ * @property {Map<Value, BatchValue> | null} writes The writes that apply on top of the parent's view, until
+ * `reverted_values` is built
+ * @property {boolean} only_reverted Whether `writes` only apply to sources whose values the parent's view reverts
  * @property {Map<Derived, BatchValue> | null} derived_cache The values of deriveds in this view (see `runtime.js#teardown_view`),
  * until it changes
  * @property {TeardownContext | null} parent The context to restore after a nested flush or eager block
@@ -118,14 +103,13 @@ export function set_teardown_context(context) {
 }
 
 /**
- * @param {EarlierWrites | null} [writes] Writes that apply in the new view
- * @param {boolean} [only_reverted] Whether `writes` only apply to sources whose values the view reverts
+ * @param {Map<Value, BatchValue> | null} [writes]
+ * @param {boolean} [only_reverted]
  */
 export function push_teardown_context(writes = null, only_reverted = false) {
 	return (teardown_context = {
 		reverted_values: null,
 		writes,
-		reverted: null,
 		only_reverted,
 		derived_cache: null,
 		parent: teardown_context
@@ -133,59 +117,23 @@ export function push_teardown_context(writes = null, only_reverted = false) {
 }
 
 /**
- * What teardowns see instead of the values sources hold: the values from before the writes that caused the
- * teardowns (the `previous` of the batch being processed, see `flush`). For block effects that re-run right
- * away because of a user effect's writes, also the writes of the effects that ran before it in the same commit,
- * which apply (see `flush_queued_effects`).
- * It's built on first use: most eager block runs and commit callbacks run no teardown, and copying the
- * parent's values and the earlier writes for each of them makes mounting many such blocks quadratic.
- * A context that is used after the values it is built from have changed builds it right away (see `pause_effect`)
+ * Most eager block runs and commit callbacks don't cause teardowns, so a view is only built when something reads it.
+ * A context that is used after its parent's view or `writes` can have changed has to build it before that (see
+ * `flush` and `pause_effect`)
  * @param {TeardownContext} context
  * @returns {Map<Value, BatchValue>}
  */
 export function get_reverted_values(context) {
 	if (context.reverted_values !== null) return context.reverted_values;
 
-	var parent = context.parent;
-	var values = (context.reverted_values = new Map(
-		parent === null ? undefined : get_reverted_values(parent)
-	));
-	var writes = context.writes;
+	var values = new Map(context.parent && get_reverted_values(context.parent));
 
-	if (writes !== null) {
-		var latest = writes.log.latest;
-
-		/** @type {Map<Value, BatchValue | undefined>} */
-		var replaced = new Map();
-
-		// the first write after the snapshot replaced the value that the snapshot sees
-		for (
-			var snapshot = /** @type {EarlierWrites | null} */ (writes);
-			snapshot !== null;
-			snapshot = snapshot.next
-		) {
-			for (const [source, write] of snapshot.replaced) {
-				if (!replaced.has(source)) replaced.set(source, write);
-			}
-		}
-
-		for (const [source, current] of latest) {
-			var write = replaced.has(source) ? replaced.get(source) : current;
-
-			if (write !== undefined && (!context.only_reverted || values.has(source))) {
-				values.set(source, write);
-			}
-		}
-
-		context.writes = null;
+	for (const [source, value] of context.writes ?? []) {
+		if (!context.only_reverted || values.has(source)) values.set(source, value);
 	}
 
-	if (context.reverted !== null) {
-		for (const [source, value] of context.reverted) values.set(source, value);
-		context.reverted = null;
-	}
-
-	return values;
+	context.writes = null;
+	return (context.reverted_values = values);
 }
 
 /**
@@ -399,14 +347,14 @@ export class Batch {
 	 * and append new ones by calling the functions added inside (if/each/key/etc) blocks.
 	 * Each callback maps to the writes that apply in the teardowns it causes, if it was added
 	 * while block effects re-ran eagerly (see `eager_block_writes`)
-	 * @type {Map<(batch: Batch) => void, EarlierWrites | null> | null}
+	 * @type {Map<(batch: Batch) => void, Map<Value, BatchValue> | null> | null}
 	 */
 	#commit_callbacks = null;
 
 	/**
 	 * If a fork is discarded, we need to destroy any effects that are no longer needed
 	 * (see `#commit_callbacks`)
-	 * @type {Map<(batch: Batch) => void, EarlierWrites | null> | null}
+	 * @type {Map<(batch: Batch) => void, Map<Value, BatchValue> | null> | null}
 	 */
 	#discard_callbacks = null;
 
@@ -1289,15 +1237,9 @@ export class Batch {
 
 		if (is_destroying_effect) {
 			teardown_write(source);
-		} else if (previous !== undefined) {
-			if (teardown_context !== null) {
-				// (doesn't build the view, as eager block runs can write state, e.g. the items of an each block)
-				(teardown_context.reverted_values ?? (teardown_context.reverted ??= new Map())).set(
-					source,
-					previous
-				);
-				teardown_context.derived_cache?.clear();
-			}
+		} else if (previous !== undefined && teardown_context !== null) {
+			get_reverted_values(teardown_context).set(source, previous);
+			teardown_context.derived_cache?.clear();
 		}
 
 		/** @type {BatchValue} */
@@ -1358,10 +1300,8 @@ export class Batch {
 
 	flush() {
 		// flushes can be nested, e.g. if an effect calls `flushSync`
-		var context = push_teardown_context();
-		var reverted_values = get_reverted_values(context);
-
-		for (const [source, value] of this.previous) reverted_values.set(source, value);
+		var context = push_teardown_context(this.previous);
+		get_reverted_values(context);
 
 		try {
 			this.#process();
@@ -1519,20 +1459,20 @@ export class Batch {
 		});
 	}
 
-	/** @param {(batch: Batch) => void} fn */
-	oncommit(fn) {
-		(this.#commit_callbacks ??= new Map()).set(
-			fn,
-			eager_block_writes === no_writes ? null : eager_block_writes
-		);
+	/**
+	 * @param {(batch: Batch) => void} fn
+	 * @param {boolean} [removes] whether `fn` is expected to remove branches, i.e. cause teardowns
+	 */
+	oncommit(fn, removes = true) {
+		(this.#commit_callbacks ??= new Map()).set(fn, get_eager_block_writes(removes));
 	}
 
-	/** @param {(batch: Batch) => void} fn */
-	ondiscard(fn) {
-		(this.#discard_callbacks ??= new Map()).set(
-			fn,
-			eager_block_writes === no_writes ? null : eager_block_writes
-		);
+	/**
+	 * @param {(batch: Batch) => void} fn
+	 * @param {boolean} [removes] whether `fn` is expected to remove branches, i.e. cause teardowns
+	 */
+	ondiscard(fn, removes = true) {
+		(this.#discard_callbacks ??= new Map()).set(fn, get_eager_block_writes(removes));
 	}
 
 	/**
@@ -1542,7 +1482,7 @@ export class Batch {
 	 * run's view, like they would have during the run: of the values that the current teardown context
 	 * reverts, the writes of the effects that ran before the one whose writes caused the run are restored.
 	 * Callbacks run untracked, because a batch can commit while an effect runs (e.g. one that calls `flushSync`)
-	 * @param {Map<(batch: Batch) => void, EarlierWrites | null> | null} callbacks
+	 * @param {Map<(batch: Batch) => void, Map<Value, BatchValue> | null> | null} callbacks
 	 */
 	#run_callbacks(callbacks) {
 		if (callbacks === null || callbacks.size === 0) return;
@@ -2042,9 +1982,24 @@ export let eager_block_effects = null;
  * whose writes caused the re-runs, which apply in their view (possibly none). `null` otherwise. The branches that
  * these runs select/unskip are only appended (and those they skip detached) when the batch with the writes commits
  * (see `should_defer_append`), and the teardowns that this causes see these writes, too (see `#run_callbacks`)
- * @type {EarlierWrites | null}
+ * @type {Map<Value, BatchValue> | null}
  */
 export let eager_block_writes = null;
+
+/** Whether a callback needs `eager_block_writes` to stay the same, so that the flush has to continue with a copy */
+var eager_block_writes_kept = false;
+
+/**
+ * The `eager_block_writes` for a callback, if any. Copying them for each callback makes mounting many blocks that
+ * re-run eagerly quadratic, so callbacks that aren't expected to remove branches get a map that may still change
+ * @param {boolean} removes
+ */
+function get_eager_block_writes(removes) {
+	if (eager_block_writes === null || eager_block_writes.size === 0) return null;
+	if (removes) eager_block_writes_kept = true;
+
+	return eager_block_writes;
+}
 
 /**
  * An effect (as opposed to a render effect, which keeps the offscreen content up to date) inside a boundary
@@ -2073,8 +2028,8 @@ function defer_if_pending(effect) {
  * `earlier_writes` includes writes from the pre-effect phase. Eager block teardowns
  * revert the running effect's writes, but not these earlier writes.
  * @param {Array<Effect>} effects
- * @param {WriteLog | null} [earlier_writes]
- * @returns {WriteLog | null}
+ * @param {Map<Value, BatchValue> | null} [earlier_writes]
+ * @returns {Map<Value, BatchValue> | null}
  */
 function flush_queued_effects(effects, earlier_writes = null) {
 	var length = effects.length;
@@ -2120,21 +2075,15 @@ function flush_queued_effects(effects, earlier_writes = null) {
 				// these run because of the writes of the effect, so their teardowns revert those
 				var previous_teardown_context = teardown_context;
 
-				// (a snapshot, as `earlier_writes` changes while the flush continues)
-				var writes = no_writes;
-
 				// if state was written by an effect before the one that caused the eager
 				// block rerun, its writes apply in this view. Deriveds must be evaluated
 				// afresh rather than reusing results cached before those writes.
-				if (earlier_writes !== null) {
-					writes = { log: earlier_writes, replaced: new Map(), next: null };
-					if (earlier_writes.snapshot !== null) earlier_writes.snapshot.next = writes;
-					earlier_writes.snapshot = writes;
-					push_teardown_context(writes);
-				}
+				if (earlier_writes !== null) push_teardown_context(earlier_writes);
 
 				var previous_eager_block_writes = eager_block_writes;
-				eager_block_writes = writes;
+				var previous_kept = eager_block_writes_kept;
+				eager_block_writes = earlier_writes ?? new Map();
+				eager_block_writes_kept = false;
 
 				try {
 					for (const e of eager_block_effects) {
@@ -2162,7 +2111,10 @@ function flush_queued_effects(effects, earlier_writes = null) {
 						}
 					}
 				} finally {
+					if (eager_block_writes_kept) earlier_writes = new Map(earlier_writes);
+
 					eager_block_writes = previous_eager_block_writes;
+					eager_block_writes_kept = previous_kept;
 					eager_block_effects?.clear();
 					teardown_context = previous_teardown_context;
 				}
@@ -2174,14 +2126,7 @@ function flush_queued_effects(effects, earlier_writes = null) {
 				for (const value of captured_writes) {
 					var write = current_batch.current.get(value);
 					if (write !== undefined && write.wv > version) {
-						earlier_writes ??= { latest: new Map(), snapshot: null };
-
-						var replaced = earlier_writes.snapshot?.replaced;
-						if (replaced !== undefined && !replaced.has(value)) {
-							replaced.set(value, earlier_writes.latest.get(value));
-						}
-
-						earlier_writes.latest.set(value, write);
+						(earlier_writes ??= new Map()).set(value, write);
 					}
 				}
 			}

@@ -250,10 +250,16 @@ export class BranchManager {
 		// A block created during traversal can be inside an offscreen branch. Even on
 		// its first run, keep its selection until the batch commits or is discarded.
 		if (defer || (async_mode_flag && batch?.started)) {
+			// Unless another batch commits first, re-selecting the only branch removes nothing if it's already
+			// onscreen. (An offscreen one can be discarded, even if it's selected — e.g. because an ancestor
+			// is deselected)
+			var removes = this.#offscreen.size > 0;
+
 			for (const [k, effect] of this.#onscreen) {
 				if (k === key) {
 					batch.unskip_effect(effect);
 				} else {
+					removes = true;
 					batch.skip_effect(effect);
 				}
 			}
@@ -267,8 +273,8 @@ export class BranchManager {
 			}
 
 			this.#oncommit ??= this.#commit.bind(this, active_effect);
-			batch.oncommit(this.#oncommit);
-			batch.ondiscard(this.#discard);
+			batch.oncommit(this.#oncommit, removes);
+			batch.ondiscard(this.#discard, removes);
 		} else {
 			this.#commit(null, batch);
 
