@@ -74,3 +74,11 @@ const uncloneable_snap: Uncloneable = $state.snapshot({} as Uncloneable);
 
 const promise_with_to_json = Object.assign(Promise.resolve(42), { toJSON: () => 'pending' });
 const to_json_snap: string = $state.snapshot(promise_with_to_json);
+
+const deep_derived_by = $derived.deep.by(() => {
+	return { count: 1, nested: ['value'] };
+});
+deep_derived_by.count = 2;
+deep_derived_by.nested.push('another value');
+// @ts-expect-error return type should be preserved
+deep_derived_by.count = 'not a number';

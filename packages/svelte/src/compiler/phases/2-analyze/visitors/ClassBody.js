@@ -4,7 +4,7 @@
 import * as b from '#compiler/builders';
 import { get_rune } from '../../scope.js';
 import * as e from '../../../errors.js';
-import { is_state_creation_rune } from '../../../../utils.js';
+import { is_derived_deep_rune, is_state_creation_rune } from '../../../../utils.js';
 import { get_name } from '../../nodes.js';
 import { regex_invalid_identifier_chars } from '../../patterns.js';
 
@@ -58,7 +58,7 @@ export function ClassBody(node, context) {
 		if (!rune || !is_state_creation_rune(rune)) return;
 
 		const call = /** @type {CallExpression} */ (value);
-		const proxy = rune === '$state' || rune === '$state.deep' || rune === '$derived.deep';
+		const proxy = rune === '$state' || rune === '$state.deep' || is_derived_deep_rune(rune);
 		if (key.type === 'PrivateIdentifier') {
 			if (state_fields.private.has(key.name)) {
 				e.state_field_duplicate(node, { name: '#' + key.name });

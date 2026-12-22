@@ -3878,6 +3878,16 @@ declare namespace $derived {
 	 */
 	export function deep<T>(expression: T): T;
 
+	export namespace deep {
+		/**
+		 * The function-body version of `$derived.deep`.
+		 *
+		 * @see {@link https://svelte.dev/docs/svelte/$derived#$derived.deep.by Documentation}
+		 * @since 5.64
+		 */
+		export function by<T>(fn: () => T): T;
+	}
+
 	// prevent intellisense from being unhelpful
 	/** @deprecated */
 	export const apply: never;
