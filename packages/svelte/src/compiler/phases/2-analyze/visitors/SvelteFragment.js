@@ -1,6 +1,7 @@
 /** @import { AST } from '#compiler' */
 /** @import { Context } from '../types' */
 import * as e from '../../../errors.js';
+import * as w from '../../../warnings.js';
 import { validate_slot_attribute } from './shared/attribute.js';
 
 /**
@@ -16,12 +17,13 @@ export function SvelteFragment(node, context) {
 	for (const attribute of node.attributes) {
 		if (attribute.type === 'Attribute') {
 			if (attribute.name === 'slot') {
-				validate_slot_attribute(context, attribute);
+				validate_slot_attribute(context, attribute, node);
 			}
 		} else if (attribute.type !== 'LetDirective') {
 			e.svelte_fragment_invalid_attribute(attribute);
 		}
 	}
 
+	w.svelte_fragment_deprecated(node);
 	context.next({ ...context.state, parent_element: null });
 }

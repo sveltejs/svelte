@@ -1,16 +1,16 @@
-/** @import { Blocker, Effect } from '#client' */
+/** @import { Effect } from '#client' */
+/** @import { Blocker } from '../../reactivity/async.js' */
 import { DEV } from 'esm-env';
 import { hydrating, set_hydrating } from '../hydration.js';
 import { get_descriptors, get_prototype_of } from '../../../shared/utils.js';
-import { create_event, delegate, delegated, event, event_symbol } from './events.js';
+import { create_event, delegate, delegated } from './events.js';
 import { add_form_reset_listener, autofocus } from './misc.js';
 import * as w from '../../warnings.js';
 import {
 	ATTRIBUTES_CACHE,
 	FORM_RESET_HANDLER,
 	HYDRATION_FORM_STATE,
-	IS_XHTML,
-	LOADING_ATTR_SYMBOL
+	IS_XHTML
 } from '#client/constants';
 import { queue_micro_task } from '../task.js';
 import { is_capture_event, can_delegate_event, normalize_attribute } from '../../../../utils.js';
@@ -34,6 +34,19 @@ import {
 	set_selected
 } from './bindings/select.js';
 import { flatten } from '../../reactivity/async.js';
+import {
+	has_attribute,
+	get_attribute,
+	remove_attribute,
+	set_attribute as set_attribute_op,
+	remove_event_listener,
+	node_name,
+	set_element_value,
+	set_element_checked,
+	set_element_default_value,
+	set_element_default_checked
+} from '../operations.js';
+import { current_renderer } from '../../custom-renderer/state.js';
 
 export const CLASS = Symbol('class');
 export const STYLE = Symbol('style');
@@ -47,7 +60,6 @@ const LINK_TAG = IS_XHTML ? 'link' : 'LINK';
 const INPUT_TAG = IS_XHTML ? 'input' : 'INPUT';
 const OPTION_TAG = IS_XHTML ? 'option' : 'OPTION';
 const SELECT_TAG = IS_XHTML ? 'select' : 'SELECT';
-const PROGRESS_TAG = IS_XHTML ? 'progress' : 'PROGRESS';
 
 /**
  * Returns whether a form control was modified before hydration.
@@ -86,6 +98,8 @@ export function remove_input_defaults(input, is_hydrating = hydrating) {
 
 	mark_hydration_form_state(input, is_hydrating);
 
+	// we should be safe here from custom renderers as this only run during hydration
+
 	var already_removed = false;
 
 	// We try and remove the default attributes later, rather than sync during hydration.
@@ -96,14 +110,19 @@ export function remove_input_defaults(input, is_hydrating = hydrating) {
 		if (already_removed) return;
 		already_removed = true;
 
-		// Remove the attributes but preserve the values
-		if (input.hasAttribute('value')) {
+		if (has_attribute(input, 'value')) {
 			var value = input.value;
+			var preserve_selection = /^(email|number|password|search|tel|text|url)$/.test(input.type);
+
+			// Mark text fields dirty first so removing the attribute doesn't clear the selection.
+			// Other inputs need the value restored afterwards, e.g. checkboxes reflect the
+			// attribute directly and range inputs may need to snap to a new step base.
+			if (preserve_selection) input.value = value;
 			set_attribute(input, 'value', null);
-			input.value = value;
+			if (!preserve_selection) input.value = value;
 		}
 
-		if (input.hasAttribute('checked')) {
+		if (has_attribute(input, 'checked')) {
 			var checked = input.checked;
 			set_attribute(input, 'checked', null);
 			input.checked = checked;
@@ -129,16 +148,19 @@ export function set_value(element, value) {
 			(attributes.value =
 				// treat null and undefined the same for the initial value
 				value ?? undefined) ||
-		// @ts-expect-error
-		// `progress` elements always need their value set when it's `0`
-		(element.value === value && (value !== 0 || element.nodeName !== PROGRESS_TAG)) ||
+		// Only skip when `value` is a string (e.g. `<input>` / `<textarea>`): numeric
+		// getters like `progress.value` and `meter.value` return a clamped number (or `0`
+		// when unset), so `element.value === value` can match even when the underlying
+		// attribute is stale or missing.
+		(current_renderer == null &&
+			typeof value === 'string' &&
+			/** @type {any} */ (element).value === value) ||
 		(initial && should_preserve_user_state(element, 'value'))
 	) {
 		return;
 	}
 
-	// @ts-expect-error
-	element.value = value ?? '';
+	set_element_value(element, value);
 }
 
 /**
@@ -160,8 +182,34 @@ export function set_checked(element, checked) {
 		return;
 	}
 
-	// @ts-expect-error
-	element.checked = checked;
+	set_element_checked(element, checked);
+}
+
+/**
+ * @param {HTMLSelectElement} select
+ * @param {any} value
+ */
+export function set_multiple(select, value) {
+	var multiple = typeof value === 'string' || !!value;
+	var attributes = get_attributes(select);
+	if (attributes.multiple === multiple) return;
+
+	var initial = !hydrating && attributes.multiple === undefined;
+	attributes.multiple = multiple;
+
+	if (select.multiple === multiple) return;
+
+	// Removing `multiple` can keep the first selection, whereas parsing a
+	// single select keeps the last. Only reconcile this on initial creation.
+	var options = initial && !multiple ? select.selectedOptions : null;
+	var last = options && options.length > 1 ? options[options.length - 1] : null;
+	select.multiple = multiple;
+
+	if (last && !last.selected) {
+		// Don't dirty the option — a subsequent defaultValue must still win.
+		last.defaultSelected = false;
+		last.defaultSelected = true;
+	}
 }
 
 /**
@@ -170,9 +218,7 @@ export function set_checked(element, checked) {
  * @param {boolean} checked
  */
 export function set_default_checked(element, checked) {
-	const existing_value = element.checked;
-	element.defaultChecked = checked;
-	element.checked = existing_value;
+	set_element_default_checked(element, checked);
 }
 
 /**
@@ -181,9 +227,7 @@ export function set_default_checked(element, checked) {
  * @param {string} value
  */
 export function set_default_value(element, value) {
-	const existing_value = element.value;
-	element.defaultValue = value;
-	element.value = existing_value;
+	set_element_default_value(element, value);
 }
 
 /**
@@ -196,12 +240,12 @@ export function set_attribute(element, attribute, value, skip_warning) {
 	var attributes = get_attributes(element);
 
 	if (hydrating) {
-		attributes[attribute] = element.getAttribute(attribute);
+		attributes[attribute] = get_attribute(element, attribute);
 
 		if (
 			attribute === 'src' ||
 			attribute === 'srcset' ||
-			(attribute === 'href' && element.nodeName === LINK_TAG)
+			(attribute === 'href' && node_name(element) === LINK_TAG)
 		) {
 			if (!skip_warning) {
 				check_src_in_dev_hydration(element, attribute, value ?? '');
@@ -215,30 +259,24 @@ export function set_attribute(element, attribute, value, skip_warning) {
 		}
 	}
 
-	if (attributes[attribute] === (attributes[attribute] = value)) return;
-
-	if (attribute === 'loading') {
-		// @ts-expect-error
-		element[LOADING_ATTR_SYMBOL] = value;
-	}
+	var previous = attributes[attribute];
+	if (previous === (attributes[attribute] = value)) return;
 
 	if (value == null) {
-		element.removeAttribute(attribute);
+		remove_attribute(element, attribute);
 	} else if (typeof value !== 'string' && get_setters(element).has(attribute)) {
 		// @ts-ignore
 		element[attribute] = value;
-	} else {
-		element.setAttribute(attribute, value);
+	} else if (
+		// while hydrating, skip a number or boolean whose string the server already rendered
+		!(
+			hydrating &&
+			(typeof value === 'number' || typeof value === 'boolean') &&
+			previous === String(value)
+		)
+	) {
+		set_attribute_op(element, attribute, value);
 	}
-}
-
-/**
- * @param {Element} dom
- * @param {string} attribute
- * @param {string} value
- */
-export function set_xlink_attribute(dom, attribute, value) {
-	dom.setAttributeNS('http://www.w3.org/1999/xlink', attribute, value);
 }
 
 /**
@@ -247,6 +285,7 @@ export function set_xlink_attribute(dom, attribute, value) {
  * @param {any} value
  */
 export function set_custom_element_data(node, prop, value) {
+	// custom renderer safe since we never emit this
 	// We need to ensure that setting custom element props, which can
 	// invoke lifecycle methods on other custom elements, does not also
 	// associate those lifecycle methods with the current active reaction
@@ -271,10 +310,10 @@ export function set_custom_element_data(node, prop, value) {
 			// Don't compute setters for custom elements while they aren't registered yet,
 			// because during their upgrade/instantiation they might add more setters.
 			// Instead, fall back to a simple "an object, then set as property" heuristic.
-			(setters_cache.has(node.getAttribute('is') || node.nodeName) ||
+			(setters_cache.has(get_attribute(node, 'is') || node_name(node)) ||
 			// customElements may not be available in browser extension contexts
 			!customElements ||
-			customElements.get(node.getAttribute('is') || node.nodeName.toLowerCase())
+			customElements.get(get_attribute(node, 'is') || node_name(node).toLowerCase())
 				? get_setters(node).has(prop)
 				: value && typeof value === 'object')
 		) {
@@ -317,13 +356,13 @@ function set_attributes(
 ) {
 	if (
 		is_hydrating &&
-		!element.nodeName.includes('-') &&
+		!node_name(element).includes('-') &&
 		('defaultValue' in element || 'defaultChecked' in element)
 	) {
 		mark_hydration_form_state(element, is_hydrating);
 	}
 
-	if (is_hydrating && should_remove_defaults && element.nodeName === INPUT_TAG) {
+	if (is_hydrating && should_remove_defaults && node_name(element) === INPUT_TAG) {
 		if (!('defaultValue' in next || 'defaultChecked' in next)) {
 			remove_input_defaults(/** @type {HTMLInputElement} */ (element), is_hydrating);
 		}
@@ -342,8 +381,8 @@ function set_attributes(
 	}
 
 	var current = prev || {};
-	var is_option_element = element.nodeName === OPTION_TAG;
-	var is_select_element = element.nodeName === SELECT_TAG;
+	var is_option_element = node_name(element) === OPTION_TAG;
+	var is_select_element = node_name(element) === SELECT_TAG;
 
 	try {
 		for (var key in prev) {
@@ -366,7 +405,9 @@ function set_attributes(
 		var setters = get_setters(element);
 
 		if (
-			element.nodeName === INPUT_TAG &&
+			// the following logic only makes sense in a DOM environment
+			current_renderer == null &&
+			node_name(element) === INPUT_TAG &&
 			'type' in next &&
 			('value' in next || '__value' in next)
 		) {
@@ -377,6 +418,8 @@ function set_attributes(
 				set_attribute(element, 'type', type, skip_warning);
 			}
 		}
+
+		var multiple;
 
 		// since key is captured we use const
 		for (const key in next) {
@@ -390,7 +433,7 @@ function set_attributes(
 				// the value is set to the text content of the option element, and setting the value
 				// to null or undefined means the value is set to the string "null" or "undefined".
 				// To align with how we handle this case in non-spread-scenarios, this logic is needed.
-				// There's a super-edge-case bug here that is left in in favor of smaller code size:
+				// There's a super-edge-case bug here that is left in favor of smaller code size:
 				// Because of the "set missing props to null" logic above, we can't differentiate
 				// between a missing value and an explicitly set value of null or undefined. That means
 				// that once set, the value attribute of an <option> element can't be removed. This is
@@ -402,8 +445,13 @@ function set_attributes(
 				continue;
 			}
 
+			if (is_select_element && current_renderer == null && key.toLowerCase() === 'multiple') {
+				multiple = value;
+				continue;
+			}
+
 			if (key === 'class') {
-				var is_html = element.namespaceURI === 'http://www.w3.org/1999/xhtml';
+				var is_html = current_renderer == null && element.namespaceURI === NAMESPACE_HTML;
 				set_class(element, is_html, value, css_hash, prev?.[CLASS], next[CLASS]);
 				current[key] = value;
 				current[CLASS] = next[CLASS];
@@ -420,7 +468,7 @@ function set_attributes(
 			var prev_value = current[key];
 
 			// Skip if value is unchanged, unless it's `undefined` and the element still has the attribute
-			if (value === prev_value && !(value === undefined && element.hasAttribute(key))) {
+			if (value === prev_value && !(value === undefined && has_attribute(element, key))) {
 				continue;
 			}
 
@@ -429,12 +477,15 @@ function set_attributes(
 			var prefix = key[0] + key[1]; // this is faster than key.slice(0, 2)
 			if (prefix === '$$') continue;
 
+			// omit event handler attributes regardless of casing, matching SSR
+			if (prefix !== 'on' && key.length > 2 && prefix.toLowerCase() === 'on') continue;
+
 			if (prefix === 'on') {
 				/** @type {{ capture?: true }} */
 				const opts = {};
 				const event_handle_key = '$$' + key;
 				let event_name = key.slice(2);
-				var is_delegated = can_delegate_event(event_name);
+				var is_delegated = current_renderer == null && can_delegate_event(event_name);
 
 				if (is_capture_event(event_name)) {
 					event_name = event_name.slice(0, -7);
@@ -448,7 +499,7 @@ function set_attributes(
 					// https://github.com/sveltejs/svelte/issues/11903
 					if (value != null) continue;
 
-					element.removeEventListener(event_name, current[event_handle_key], opts);
+					remove_event_listener(element, event_name, current[event_handle_key], opts);
 					current[event_handle_key] = null;
 				}
 
@@ -458,10 +509,10 @@ function set_attributes(
 				} else if (value != null) {
 					/**
 					 * @this {any}
-					 * @param {Event} evt
+					 * @param {...any} args
 					 */
-					function handle(evt) {
-						current[key].call(this, evt);
+					function handle(...args) {
+						current[key].apply(this, args);
 					}
 
 					current[event_handle_key] = create_event(event_name, element, handle, opts);
@@ -470,7 +521,16 @@ function set_attributes(
 				// avoid using the setter
 				set_attribute(element, key, value);
 			} else if (key === 'autofocus') {
-				autofocus(/** @type {HTMLElement} */ (element), Boolean(value));
+				if (current_renderer == null) {
+					autofocus(/** @type {HTMLElement} */ (element), Boolean(value));
+				} else {
+					// In custom renderer mode, just set autofocus as a regular attribute
+					if (value) {
+						set_attribute_op(element, key, value);
+					} else {
+						remove_attribute(element, key);
+					}
+				}
 			} else if (!is_custom_element && (key === '__value' || (key === 'value' && value != null))) {
 				// @ts-ignore We're not running this for custom elements because __value is actually
 				// how Lit stores the current value on the element, and messing with that would break things.
@@ -483,12 +543,14 @@ function set_attributes(
 				if (
 					!(prev === undefined && should_preserve_user_state(element, 'value')) &&
 					(prev_value == null ||
+						current_renderer != null ||
+						// Only skip when `value` is a string (see `set_value` for why numeric getters
+						// like `progress.value` and `meter.value` cannot use this shortcut)
+						typeof value !== 'string' ||
 						// @ts-ignore
-						element.value !== value ||
-						(value === 0 && element.nodeName === PROGRESS_TAG))
+						element.value !== value)
 				) {
-					// @ts-ignore
-					element.value = value;
+					set_element_value(element, value);
 				}
 			} else if (key === 'selected' && is_option_element) {
 				set_selected(/** @type {HTMLOptionElement} */ (element), value);
@@ -505,8 +567,7 @@ function set_attributes(
 
 				if (value == null && !is_custom_element && !is_default) {
 					attributes[key] = null;
-
-					if (name === 'value' || name === 'checked') {
+					if ((name === 'value' || name === 'checked') && current_renderer == null) {
 						// removing value/checked also removes defaultValue/defaultChecked — preserve
 						let input = /** @type {HTMLInputElement} */ (element);
 						const use_default = prev === undefined;
@@ -514,23 +575,39 @@ function set_attributes(
 						if (name === 'value') {
 							let previous = input.defaultValue;
 							let current = input.value;
-							input.removeAttribute(name);
-							input.defaultValue = previous;
+							remove_attribute(input, name);
+							set_element_default_value(input, previous);
 							let next = use_default ? previous : null;
 							// @ts-ignore
 							input.__value = next;
-							// @ts-ignore
-							input.value = preserve_user_state ? current : next;
+							set_element_value(input, preserve_user_state ? current : next);
 						} else {
 							let previous = input.defaultChecked;
 							let current = input.checked;
-							input.removeAttribute(name);
-							input.defaultChecked = previous;
-							input.checked = preserve_user_state ? current : use_default ? previous : false;
+							remove_attribute(input, name);
+							set_element_default_checked(input, previous);
+							set_element_checked(
+								input,
+								preserve_user_state ? current : use_default ? previous : false
+							);
 						}
 					} else {
-						element.removeAttribute(key);
+						remove_attribute(element, key);
+						if (name === 'value') {
+							// @ts-ignore
+							element.__value = null;
+						}
 					}
+				} else if (is_default && current_renderer != null) {
+					// Route through the renderer-aware abstraction so custom renderers
+					// see defaultValue/defaultChecked as proper attributes
+					if (name === 'defaultValue') {
+						set_element_default_value(element, value);
+					} else {
+						set_element_default_checked(element, value);
+					}
+					// remove it from attributes's cache
+					if (name in attributes) attributes[name] = UNINITIALIZED;
 				} else if (
 					is_default ||
 					((is_custom_element || typeof value !== 'string') && setters.has(name))
@@ -541,10 +618,15 @@ function set_attributes(
 					}
 					// remove it from attributes's cache
 					if (name in attributes) attributes[name] = UNINITIALIZED;
-				} else if (typeof value !== 'function') {
+				} else if (current_renderer != null || typeof value !== 'function') {
 					set_attribute(element, name, value, skip_warning);
 				}
 			}
+		}
+
+		if (is_select_element && current_renderer == null) {
+			// The template includes `multiple` even when the spread omits it.
+			set_multiple(/** @type {HTMLSelectElement} */ (element), multiple);
 		}
 	} finally {
 		if (is_hydrating_custom_element) {
@@ -584,7 +666,7 @@ export function attribute_effect(
 		/** @type {Record<symbol, Effect>} */
 		var effects = {};
 
-		var is_select = element.nodeName === SELECT_TAG;
+		var is_select = node_name(element) === SELECT_TAG;
 		var inited = false;
 
 		managed(() => {
@@ -656,21 +738,34 @@ export function attribute_effect(
 function get_attributes(element) {
 	return /** @type {Record<string | symbol, unknown>} **/ (
 		/** @type {any} */ (element)[ATTRIBUTES_CACHE] ??= {
-			[IS_CUSTOM_ELEMENT]: element.nodeName.includes('-'),
-			[IS_HTML]: element.namespaceURI === NAMESPACE_HTML
+			[IS_CUSTOM_ELEMENT]: node_name(element).includes('-'),
+			[IS_HTML]: current_renderer == null && element.namespaceURI === NAMESPACE_HTML
 		}
 	);
 }
 
 /** @type {Map<string, Set<string>>} */
 var setters_cache = new Map();
+var empty_setters = new Set();
 
 /** @param {Element} element */
 function get_setters(element) {
-	var cache_key = element.getAttribute('is') || element.nodeName;
+	// if we have a custom renderer we just skip the check all together
+	if (current_renderer) return empty_setters;
+	var is = get_attribute(element, 'is');
+	var cache_key = is || node_name(element);
 	var setters = setters_cache.get(cache_key);
 	if (setters) return setters;
-	setters_cache.set(cache_key, (setters = new Set()));
+	setters = new Set();
+
+	// an unregistered custom element can gain setters when it upgrades
+	if (
+		!customElements ||
+		!(is || cache_key.includes('-')) ||
+		customElements.get(is || cache_key.toLowerCase())
+	) {
+		setters_cache.set(cache_key, setters);
+	}
 
 	var descriptors;
 	var proto = element; // In the case of custom elements there might be setters on the instance
@@ -705,15 +800,15 @@ function get_setters(element) {
  * @param {string} value
  */
 function check_src_in_dev_hydration(element, attribute, value) {
-	if (!DEV) return;
+	if (!DEV || current_renderer != null) return;
 	if (attribute === 'srcset' && srcset_url_equal(element, value)) return;
-	if (src_url_equal(element.getAttribute(attribute) ?? '', value)) return;
+	if (src_url_equal(get_attribute(element, attribute) ?? '', value)) return;
 
-	w.hydration_attribute_changed(
+	w.hydration_attribute_changed({
 		attribute,
-		element.outerHTML.replace(element.innerHTML, element.innerHTML && '...'),
-		String(value)
-	);
+		html: element.outerHTML.replace(element.innerHTML, element.innerHTML && '...'),
+		value: String(value)
+	});
 }
 
 /**
@@ -722,7 +817,7 @@ function check_src_in_dev_hydration(element, attribute, value) {
  * @returns {boolean}
  */
 function src_url_equal(element_src, url) {
-	if (element_src === url) return true;
+	if (element_src === url || current_renderer != null) return true;
 	return new URL(element_src, document.baseURI).href === new URL(url, document.baseURI).href;
 }
 
@@ -737,6 +832,7 @@ function split_srcset(srcset) {
  * @returns {boolean}
  */
 function srcset_url_equal(element, srcset) {
+	if (current_renderer != null) return true;
 	var element_urls = split_srcset(element.srcset);
 	var urls = split_srcset(srcset);
 
