@@ -234,12 +234,6 @@ export function set_attribute(element, attribute, value, skip_warning) {
 }
 
 /**
- * No longer emitted by the compiler, but kept so that previously compiled components keep working
- * @deprecated use `set_attribute` instead
- */
-export const set_xlink_attribute = set_attribute;
-
-/**
  * @param {HTMLElement} node
  * @param {string} prop
  * @param {any} value
