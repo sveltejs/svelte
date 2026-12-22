@@ -107,6 +107,20 @@ let selected = $derived(items[index]);
 
 ...you can change (or `bind:` to) properties of `selected` and it will affect the underlying `items` array. If `items` was _not_ deeply reactive, mutating `selected` would have no effect.
 
+## `$derived.deep`
+
+> [!NOTE] `$derived.deep` is available since Svelte 5.63.
+
+Like `$derived`, `$derived.deep` can only be used in a declaration. It turns arrays and simple objects into [deeply reactive proxies]($state#Deep-state), both when the expression is evaluated and when you override the derived value:
+
+```js
+let user = $state('Ada');
+let draft = $derived.deep({ name: user });
+
+draft = { name: 'Grace' };
+draft.name = 'Grace Hopper'; // still reactive
+```
+
 ## Destructuring
 
 If you use destructuring with a `$derived` declaration, the resulting variables will all be reactive — this...

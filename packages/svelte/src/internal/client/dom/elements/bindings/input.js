@@ -1,14 +1,13 @@
 /** @import { Batch } from '../../../reactivity/batch.js' */
 import { DEV } from 'esm-env';
 import { effect, render_effect, teardown } from '../../../reactivity/effects.js';
-import { listen_to_event_and_reset_event } from './shared.js';
+import { is_selected, listen_to_event_and_reset_event } from './shared.js';
 import * as e from '../../../errors.js';
 import { is } from '../../../proxy.js';
 import { queue_micro_task } from '../../task.js';
 import { hydrating } from '../../hydration.js';
 import { tick, untrack } from '../../../runtime.js';
-import { current_batch, previous_batch } from '../../../reactivity/batch.js';
-import { async_mode_flag } from '../../../../flags/index.js';
+import { current_batch, view_batch } from '../../../reactivity/batch.js';
 
 /**
  * @param {HTMLInputElement} input
@@ -114,16 +113,12 @@ export function bind_value(
 		var value = get();
 
 		if (input === document.activeElement) {
-			// In sync mode render effects are executed during tree traversal -> needs current_batch
-			// In async mode render effects are flushed once batch resolved, at which point current_batch is null -> needs previous_batch
-			var batch = /** @type {Batch} */ (async_mode_flag ? previous_batch : current_batch);
-
 			// Never rewrite the contents of a focused input. We can get here if, for example,
 			// an update is deferred because of async work depending on the input:
 			//
 			// <input bind:value={query}>
 			// <p>{await find(query)}</p>
-			if (batches.has(batch)) {
+			if (batches.has(/** @type {Batch} */ (view_batch))) {
 				return;
 			}
 		}
@@ -168,7 +163,7 @@ export function bind_group(
 	set = get,
 	hydration_mismatch = hydrating && input.defaultChecked !== input.checked
 ) {
-	var is_checkbox = input.getAttribute('type') === 'checkbox';
+	var is_checkbox = input.type === 'checkbox';
 	var binding_group = inputs;
 
 	if (group_index !== null) {
@@ -209,7 +204,7 @@ export function bind_group(
 		if (is_checkbox) {
 			value = value || [];
 			// @ts-ignore
-			input.checked = value.includes(input.__value);
+			input.checked = is_selected(value, input.__value);
 		} else {
 			// @ts-ignore
 			input.checked = is(input.__value, value);
@@ -333,9 +328,23 @@ function to_number(value) {
  * @param {boolean} [was_hydrating]
  */
 export function bind_files(input, get, set = get, was_hydrating = hydrating) {
-	listen_to_event_and_reset_event(input, 'change', () => {
-		set(input.files);
-	});
+	listen_to_event_and_reset_event(
+		input,
+		'change',
+		() => {
+			set(input.files);
+		},
+		() => {
+			// A form reset can empty the input's `FileList` in place, which is then the very
+			// object the binding already holds and would not be seen as a change: give the
+			// input a new, empty one instead
+			if (typeof DataTransfer === 'function') {
+				input.files = new DataTransfer().files;
+			}
+
+			set(input.files);
+		}
+	);
 
 	if (
 		// If we are hydrating and the value has since changed,

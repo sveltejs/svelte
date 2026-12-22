@@ -5,6 +5,7 @@ let hydrating = false;
 
 export default test({
 	mode: ['hydrate'],
+	compileOptions: { warningFilter: (warning) => warning.code !== 'action_deprecated' },
 
 	before_test() {
 		const [input, files] = document.querySelectorAll('input');
