@@ -97,6 +97,7 @@ function read_declaration(parser) {
 
 		const end = find_matching_bracket(parser.template, start, '{');
 		if (end === undefined) throw error;
+		parser.report(error);
 
 		parser.index = end;
 		const kind = parser.template.startsWith('const', start) ? 'const' : 'let';
@@ -424,8 +425,8 @@ function open(parser) {
 
 		const id = parser.read_identifier();
 
-		if (id.name === '' && !parser.loose) {
-			e.expected_identifier(parser.index);
+		if (id.name === '') {
+			parser.recover(e.expected_identifier, parser.index);
 		}
 
 		parser.allow_whitespace();
@@ -643,12 +644,9 @@ function close(parser) {
 			break;
 
 		case 'RegularElement':
-			if (parser.loose) {
-				matched = false;
-			} else {
-				// TODO handle implicitly closed elements
-				e.block_unexpected_close(start);
-			}
+			// TODO handle implicitly closed elements
+			parser.recover(e.block_unexpected_close, start);
+			matched = false;
 			break;
 
 		default:

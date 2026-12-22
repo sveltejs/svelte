@@ -64,6 +64,11 @@ export class Parser {
 	/** @type {AST.TemplateNode[]} */
 	stack = [];
 
+	/** Elements already closed in strict mode before loose parsing backtracked.
+	 * @type {Set<AST.TemplateNode> | undefined}
+	 */
+	closed;
+
 	/** @type {AST.Fragment[]} */
 	fragments = [];
 
@@ -79,14 +84,16 @@ export class Parser {
 	/**
 	 * @param {string} template
 	 * @param {boolean} loose
+	 * @param {CompileError[]} [errors]
 	 * @param {boolean} [ts] Force TypeScript parsing when checking for a missing `lang="ts"`
 	 */
-	constructor(template, loose, ts = false) {
+	constructor(template, loose, errors, ts = false) {
 		if (typeof template !== 'string') {
 			throw new TypeError('Template must be a string');
 		}
 
 		this.loose = loose;
+		this.errors = errors;
 		this.template = template.trimEnd();
 		this.lf_only = has_lf_line_breaks_only(this.template);
 
@@ -138,7 +145,7 @@ export class Parser {
 				state.ignore_stack.push(new Set(w.codes));
 				let ts = false;
 				try {
-					walk(/** @type {any} */ (new Parser(template, false, true).root), null, {
+					walk(/** @type {any} */ (new Parser(template, false, undefined, true).root), null, {
 						_(node, { next }) {
 							// Acorn also accepts Flow-style casts, which aren't valid TypeScript.
 							if (node.type === 'TSTypeCastExpression') throw error;
@@ -166,16 +173,19 @@ export class Parser {
 
 		if (this.stack.length > 1) {
 			const current = this.current();
+			const unclosed = this.closed
+				? this.stack.findLast((node) => !this.closed?.has(node))
+				: current;
 
-			if (this.loose) {
-				current.end = this.template.length;
-			} else if (current.type === 'RegularElement') {
-				current.end = current.start + 1;
-				e.element_unclosed(current, { name: current.name });
-			} else {
-				current.end = current.start + 1;
-				e.block_unclosed(current);
+			if (unclosed && unclosed.type !== 'Root') {
+				const bounds = { start: unclosed.start, end: unclosed.start + 1 };
+				if (unclosed.type === 'RegularElement') {
+					this.recover(e.element_unclosed, bounds, { name: unclosed.name });
+				} else {
+					this.recover(e.block_unclosed, bounds);
+				}
 			}
+			current.end = this.template.length;
 		}
 
 		if (next !== fragment) {
@@ -204,6 +214,30 @@ export class Parser {
 		}
 	}
 
+	/** @param {unknown} error */
+	report(error) {
+		if (!(error instanceof Error) || error.name !== 'CompileError' || !('code' in error))
+			throw error;
+		// Further errors may be a consequence of the first recovery.
+		if (this.errors?.length === 0) this.errors.push(/** @type {CompileError} */ (error));
+	}
+
+	/**
+	 * @template {any[]} T
+	 * @param {(...args: T) => never} fail
+	 * @param {T} args
+	 */
+	recover(fail, ...args) {
+		if (!this.loose) fail(...args);
+		if (this.errors?.length === 0) {
+			try {
+				fail(...args);
+			} catch (error) {
+				this.report(error);
+			}
+		}
+	}
+
 	current() {
 		return this.stack[this.stack.length - 1];
 	}
@@ -219,8 +253,9 @@ export class Parser {
 			return true;
 		}
 
-		if (required && (!this.loose || required_in_loose)) {
-			e.expected_token(this.index, { token: str });
+		if (required) {
+			if (required_in_loose) e.expected_token(this.index, { token: str });
+			this.recover(e.expected_token, this.index, { token: str });
 		}
 
 		return false;
@@ -311,8 +346,8 @@ export class Parser {
 	/** @param {string} delimiter */
 	read_until(delimiter) {
 		if (this.index >= this.template.length) {
-			if (this.loose) return '';
-			e.unexpected_eof(this.template.length);
+			this.recover(e.unexpected_eof, this.template.length);
+			return '';
 		}
 
 		const start = this.index;
@@ -330,8 +365,8 @@ export class Parser {
 	/** @param {RegExp} pattern */
 	read_until_regex(pattern) {
 		if (this.index >= this.template.length) {
-			if (this.loose) return '';
-			e.unexpected_eof(this.template.length);
+			this.recover(e.unexpected_eof, this.template.length);
+			return '';
 		}
 
 		const start = this.index;
@@ -377,12 +412,13 @@ export class Parser {
 /**
  * @param {string} template
  * @param {boolean} [loose]
+ * @param {CompileError[]} [errors]
  * @returns {AST.Root}
  */
-export function parse(template, loose = false) {
+export function parse(template, loose = false, errors) {
 	state.set_source(template);
 
-	const parser = new Parser(template, loose);
+	const parser = new Parser(template, loose, errors);
 	return parser.root;
 }
 

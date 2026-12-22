@@ -93,15 +93,25 @@ export default function element(parser) {
 
 		// close any elements that don't have their own closing tags, e.g. <div><p></div>
 		while (/** @type {AST.RegularElement} */ (parent).name !== name) {
-			if (parser.loose) {
-				// If the previous element did interpret the next opening tag as an attribute, backtrack
-				if (is_element_node(parent)) {
-					const last = parent.attributes.at(-1);
-					if (last?.type === 'Attribute' && last.name === `<${name}`) {
-						parser.index = last.start;
-						parent.attributes.pop();
-						break;
+			if (parser.loose && is_element_node(parent)) {
+				// Backtrack if an opening tag was read as an attribute.
+				const last = parent.attributes.at(-1);
+				if (last?.type === 'Attribute' && last.name === `<${name}`) {
+					if (parser.errors?.length === 0) {
+						// Strict parsing would implicitly close regular elements up to the
+						// matching ancestor, but cannot cross a component or block.
+						const ancestor = parser.stack.findLast(
+							(node) => node.type !== 'RegularElement' || node.name === name
+						);
+						if (ancestor && 'name' in ancestor && ancestor.name === name) {
+							(parser.closed ??= new Set()).add(ancestor);
+						} else {
+							invalid_closing_tag(parser, start, name);
+						}
 					}
+					parser.index = last.start;
+					parent.attributes.pop();
+					break;
 				}
 			}
 
@@ -113,23 +123,20 @@ export default function element(parser) {
 						{ tag: `</${name}>`, closing: `</${parent.name}>` }
 					);
 				}
-			} else if (!parser.loose) {
-				if (parser.last_auto_closed_tag && parser.last_auto_closed_tag.tag === name) {
-					e.element_invalid_closing_tag_autoclosed(start, {
-						name,
-						reason: parser.last_auto_closed_tag.reason
-					});
-				} else {
-					e.element_invalid_closing_tag(start, { name });
-				}
+			} else {
+				invalid_closing_tag(parser, start, name);
+				if (parent.type === 'Root') return;
 			}
 
 			parent.end = start;
-			parser.pop();
+			// An else-if shares its fragment stack entry with the enclosing if.
+			if (parent.type === 'IfBlock' && parent.elseif) parser.stack.pop();
+			else parser.pop();
 
 			parent = parser.current();
 		}
 
+		if (parser.closed?.has(parent)) invalid_closing_tag(parser, start, name);
 		parent.end = parser.index;
 		parser.pop();
 
@@ -149,10 +156,9 @@ export default function element(parser) {
 
 	if (!is_valid_element_name(tag.name) && !regex_valid_component_name.test(tag.name)) {
 		// <div. -> in the middle of typing -> allow in loose mode
-		if (!parser.loose || !tag.name.endsWith('.')) {
-			const bounds = { start: start + 1, end: start + 1 + tag.name.length };
-			e.tag_invalid_name(bounds);
-		}
+		const bounds = { start: start + 1, end: start + 1 + tag.name.length };
+		if (!tag.name.endsWith('.')) e.tag_invalid_name(bounds);
+		parser.recover(e.tag_invalid_name, bounds);
 	}
 
 	if (root_only_meta_tags.has(tag.name)) {
@@ -450,6 +456,22 @@ export default function element(parser) {
 	}
 }
 
+/**
+ * @param {Parser} parser
+ * @param {number} start
+ * @param {string} name
+ */
+function invalid_closing_tag(parser, start, name) {
+	if (parser.last_auto_closed_tag && parser.last_auto_closed_tag.tag === name) {
+		parser.recover(e.element_invalid_closing_tag_autoclosed, start, {
+			name,
+			reason: parser.last_auto_closed_tag.reason
+		});
+	} else {
+		parser.recover(e.element_invalid_closing_tag, start, { name });
+	}
+}
+
 /** @param {AST.TemplateNode[]} stack */
 function parent_is_head(stack) {
 	let i = stack.length;
@@ -585,18 +607,13 @@ function read_attribute(parser) {
 			const id = parser.read_identifier();
 
 			if (id.name === '') {
-				if (
-					parser.loose &&
-					(parser.match('#') || parser.match('/') || parser.match('@') || parser.match(':'))
-				) {
+				if (parser.match('#') || parser.match('/') || parser.match('@') || parser.match(':')) {
 					// We're likely in an unclosed opening tag and did read part of a block.
-					// Return null to not crash the parser so it can continue with closing the tag.
+					parser.recover(e.attribute_empty_shorthand, start);
 					return null;
-				} else if (parser.loose && parser.match('}')) {
-					// Likely in the middle of typing, just created the shorthand
-				} else {
-					e.attribute_empty_shorthand(start);
 				}
+				if (!parser.match('}')) e.attribute_empty_shorthand(start);
+				parser.recover(e.attribute_empty_shorthand, start);
 			}
 
 			parser.allow_whitespace();
@@ -799,18 +816,6 @@ function get_directive_type(name) {
  */
 function read_attribute_value(parser) {
 	const quote_mark = parser.eat("'") ? "'" : parser.eat('"') ? '"' : null;
-	if (quote_mark && parser.eat(quote_mark)) {
-		return [
-			{
-				start: parser.index - 1,
-				end: parser.index - 1,
-				type: 'Text',
-				raw: '',
-				data: ''
-			}
-		];
-	}
-
 	/** @type {Array<AST.ExpressionTag | AST.Text>} */
 	let value;
 	try {
@@ -837,11 +842,12 @@ function read_attribute_value(parser) {
 		throw error;
 	}
 
-	if (value.length === 0 && !quote_mark) {
-		e.expected_attribute_value(parser.index);
+	if (value.length === 0) {
+		if (!quote_mark) e.expected_attribute_value(parser.index);
+		value.push({ start: parser.index, end: parser.index, type: 'Text', raw: '', data: '' });
 	}
 
-	if (quote_mark) parser.index += 1;
+	if (quote_mark) parser.eat(quote_mark);
 
 	if (quote_mark || value.length > 1 || value[0].type === 'Text') {
 		return value;
@@ -921,11 +927,9 @@ function read_sequence(parser, done, location) {
 		}
 	}
 
-	if (parser.loose) {
-		return chunks;
-	} else {
-		e.unexpected_eof(parser.template.length);
-	}
+	parser.recover(e.unexpected_eof, parser.template.length);
+	flush(parser.index);
+	return chunks;
 }
 
 /**
@@ -934,7 +938,7 @@ function read_sequence(parser, done, location) {
  */
 function read_tag_name(parser, attribute = false) {
 	const start = parser.index;
-	if (start >= parser.template.length && !parser.loose) e.unexpected_eof(parser.template.length);
+	if (start >= parser.template.length) parser.recover(e.unexpected_eof, parser.template.length);
 
 	while (parser.index < parser.template.length) {
 		const cc = parser.template.charCodeAt(parser.index);

@@ -4,7 +4,7 @@ import { parse, print } from 'svelte/compiler';
 import { try_load_json } from '../helpers.js';
 import { suite, type BaseTest } from '../suite.js';
 import { walk } from 'zimmerframe';
-import type { AST } from 'svelte/compiler';
+import type { AST, CompileError } from 'svelte/compiler';
 
 interface ParserTest extends BaseTest {}
 
@@ -125,6 +125,70 @@ function clean(ast: AST.SvelteNode) {
 export { test };
 
 await run(__dirname);
+
+it.each([
+	'<div>{#if a}</div>',
+	'</div>',
+	'<div>',
+	'{#if a}',
+	'{foo.}{bar.}',
+	'<div><Comp <div></div></div>',
+	'<p><div <p></p>',
+	'<div title="unfinished',
+	'{const x = }',
+	'<div {} />',
+	'{#if a}<span>{/if}',
+	'{#snippet foo}{/snippet}'
+])('reports the first syntax error while recovering from %s', (source) => {
+	const onRecoverableError = vi.fn();
+	const error = assert.throws(() =>
+		parse(source, { onRecoverableError })
+	) as unknown as CompileError;
+	assert.equal(onRecoverableError.mock.calls.length, 0);
+
+	const ast = parse(source, { modern: true, loose: true, onRecoverableError });
+	assert.deepEqual(ast, parse(source, { modern: true, loose: true }));
+	assert.equal(onRecoverableError.mock.calls.length, 1);
+	const [reported] = onRecoverableError.mock.calls[0];
+	assert.equal(reported.code, error.code);
+	assert.equal(reported.message, error.message);
+	assert.deepEqual(reported.position, error.position);
+});
+
+it('does not report implicit closing tags or fatal errors as recoveries', () => {
+	const onRecoverableError = vi.fn();
+	const options = { loose: true, onRecoverableError };
+	parse('<div><p></div>', options);
+	parse('<span><div <span></span>', options);
+	assert.throws(() => parse('<div>{/if}', options));
+	assert.throws(() => parse('<div a a/>', options));
+	assert.throws(() => parse('{#each foo bar}{/each}', options));
+	assert.equal(onRecoverableError.mock.calls.length, 0);
+});
+
+it.each(['', 'unfinished', 'a {b} c'])('preserves unfinished attribute content: %s', (value) => {
+	const ast = parse(`<div title="${value}`, { modern: true, loose: true });
+	assert.equal(print(ast).code, `<div title="${value}"></div>`);
+});
+
+it('preserves backtracking when a nested opening tag is missing its delimiter', () => {
+	const onRecoverableError = vi.fn();
+	const ast = parse('<div><span <div></div><p>Text</p></div>', {
+		modern: true,
+		loose: true,
+		onRecoverableError
+	});
+	assert.equal(print(ast).code, '<div><span></span><div></div><p>Text</p></div>');
+	assert.deepEqual(onRecoverableError.mock.calls[0][0].position, [33, 33]);
+});
+
+it('keeps markup after an unmatched closing tag in an else-if', () => {
+	const ast = parse('{#if a}{:else if b}</div><p>Hello</p>', { modern: true, loose: true });
+	assert.deepEqual(
+		ast.fragment.nodes.map((node) => node.type),
+		['IfBlock', 'RegularElement']
+	);
+});
 
 it('preserves snippet type parameter comments before and after printing', () => {
 	const source = `<script lang="ts"></script>
