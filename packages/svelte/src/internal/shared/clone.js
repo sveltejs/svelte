@@ -82,9 +82,28 @@ function clone(value, cloned, path, paths, original = null, no_tojson = false) {
 
 		var prototype = get_prototype_of(value);
 
-		// `null`-prototype objects (such as the result of `Object.groupBy`) can contain proxies,
-		// which `structuredClone` cannot clone, so copy them like plain objects
-		if (prototype === object_prototype || prototype === null) {
+		// `structuredClone` detaches everything inside a `null`-prototype object (such as the result
+		// of `Object.groupBy`), but throws if it contains a proxy or something uncloneable. In that
+		// case, copy it like a plain object
+		if (
+			prototype === null &&
+			(no_tojson || typeof (/** @type {T & { toJSON?: any } } */ (value).toJSON) !== 'function')
+		) {
+			try {
+				copy = /** @type {Snapshot<any>} */ (structuredClone(value));
+				cloned.set(value, copy);
+
+				if (original !== null) {
+					cloned.set(original, copy);
+				}
+
+				return copy;
+			} catch {
+				prototype = object_prototype;
+			}
+		}
+
+		if (prototype === object_prototype) {
 			/** @type {Snapshot<any>} */
 			copy = {};
 			cloned.set(value, copy);

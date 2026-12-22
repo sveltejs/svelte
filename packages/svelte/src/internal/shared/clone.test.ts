@@ -76,6 +76,66 @@ test('null-prototype object containing proxied state', () => {
 	assert.deepEqual(structuredClone(copy), { a: [{ category: 'a', n: 1 }] });
 });
 
+for (const nested of [false, true]) {
+	const label = nested ? 'inside a state proxy' : 'at the root';
+
+	function snapshot_null_prototype(properties: Record<string, any>, no_tojson = false): any {
+		const object = Object.assign(Object.create(null), properties);
+
+		return nested
+			? (snapshot(proxy({ object }), false, no_tojson) as any).object
+			: snapshot(proxy(object), false, no_tojson);
+	}
+
+	test(`null-prototype object with toJSON ${label}`, () => {
+		const cart = {
+			items: proxy([{ id: 1 }]),
+			toJSON(this: { items: Array<{ id: number }> }) {
+				return this.items.map((item) => item.id);
+			}
+		};
+
+		assert.deepEqual(snapshot_null_prototype(cart), [1]);
+
+		// `$inspect` opts out of `toJSON`
+		const warnings = capture_warnings();
+		const copy = snapshot_null_prototype(cart, true);
+		assert.equal(warnings().length, 1);
+		assert.deepEqual(copy.items, [{ id: 1 }]);
+		assert.equal(copy.toJSON, cart.toJSON);
+	});
+
+	test(`null-prototype object detaches Map and Set entries ${label}`, () => {
+		const row = { n: 1 };
+		const copy = snapshot_null_prototype({ map: new Map([['x', row]]), set: new Set([row]) });
+
+		row.n = 2;
+		assert.deepEqual(copy.map.get('x'), { n: 1 });
+		assert.deepEqual([...copy.set], [{ n: 1 }]);
+	});
+
+	test(`null-prototype object keeps enumerable array properties ${label}`, () => {
+		const one = [...'one two one'.matchAll(/\w+/g)].filter((match) => match[0] === 'one');
+		const copy = snapshot_null_prototype({ one });
+
+		assert.equal(copy.one[1][0], 'one');
+		assert.equal(copy.one[1].index, 8);
+		assert.equal(copy.one[1].input, 'one two one');
+	});
+}
+
+test('null-prototype object preserves cycles and aliases', () => {
+	for (const extra of [{}, { state: proxy({ n: 1 }) }]) {
+		const object = Object.assign(Object.create(null), extra);
+		object.self = object;
+		const copy = snapshot({ a: object, b: object }) as any;
+
+		assert.notEqual(copy.a, object);
+		assert.equal(copy.a.self, copy.a);
+		assert.equal(copy.a, copy.b);
+	}
+});
+
 test('cycles', () => {
 	const object: { self?: any } = {};
 	object.self = object;
