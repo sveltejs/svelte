@@ -64,8 +64,10 @@ export class Parser {
 	/** @type {AST.TemplateNode[]} */
 	stack = [];
 
-	/** Elements already closed in strict mode before loose parsing backtracked.
-	 * @type {Set<AST.TemplateNode> | undefined}
+	/**
+	 * Ranges of the loose stack already closed in strict mode by a backtracked tag.
+	 * Maps the top index of each range to the index immediately below it.
+	 * @type {Map<number, number> | undefined}
 	 */
 	closed;
 
@@ -173,11 +175,9 @@ export class Parser {
 
 		if (this.stack.length > 1) {
 			const current = this.current();
-			const unclosed = this.closed
-				? this.stack.findLast((node) => !this.closed?.has(node))
-				: current;
+			const unclosed = this.stack[this.open_index(this.stack.length - 1)];
 
-			if (unclosed && unclosed.type !== 'Root') {
+			if (unclosed.type !== 'Root') {
 				const bounds = { start: unclosed.start, end: unclosed.start + 1 };
 				if (unclosed.type === 'RegularElement') {
 					this.recover(e.element_unclosed, bounds, { name: unclosed.name });
@@ -216,8 +216,7 @@ export class Parser {
 
 	/** @param {unknown} error */
 	report(error) {
-		if (!(error instanceof Error) || error.name !== 'CompileError' || !('code' in error))
-			throw error;
+		if (!(error instanceof Error) || error.name !== 'CompileError' || !('code' in error)) return;
 		// Further errors may be a consequence of the first recovery.
 		if (this.errors?.length === 0) this.errors.push(/** @type {CompileError} */ (error));
 	}
@@ -390,12 +389,30 @@ export class Parser {
 		this.allow_whitespace();
 	}
 
+	/** @param {number} index */
+	open_index(index) {
+		return this.closed?.get(index) ?? index;
+	}
+
 	pop() {
+		const node = this.stack.pop();
+		// An else-if shares its fragment stack entry with the enclosing if.
+		if (node?.type === 'IfBlock' && node.elseif) return node;
+
+		if (this.closed) {
+			const index = this.stack.length;
+			const open = this.closed.get(index);
+			if (open !== undefined) {
+				this.closed.delete(index);
+				if (open < index - 1) this.closed.set(index - 1, open);
+			}
+		}
+
 		const fragment = this.fragments.pop();
 		if (fragment?.metadata.transparent && fragment.nodes.some((n) => n.type === 'DeclarationTag')) {
 			fragment.metadata.transparent = false;
 		}
-		return this.stack.pop();
+		return node;
 	}
 
 	/**

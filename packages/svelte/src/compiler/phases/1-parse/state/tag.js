@@ -622,7 +622,7 @@ function close(parser) {
 
 			while (block.elseif) {
 				block.end = parser.index;
-				parser.stack.pop();
+				parser.pop();
 				block = /** @type {AST.IfBlock} */ (parser.current());
 			}
 
@@ -645,7 +645,8 @@ function close(parser) {
 
 		case 'RegularElement':
 			// TODO handle implicitly closed elements
-			parser.recover(e.block_unexpected_close, start);
+			if (!parser.closed?.has(parser.stack.length - 1))
+				parser.recover(e.block_unexpected_close, start);
 			matched = false;
 			break;
 

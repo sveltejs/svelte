@@ -97,18 +97,6 @@ export default function element(parser) {
 				// Backtrack if an opening tag was read as an attribute.
 				const last = parent.attributes.at(-1);
 				if (last?.type === 'Attribute' && last.name === `<${name}`) {
-					if (parser.errors?.length === 0) {
-						// Strict parsing would implicitly close regular elements up to the
-						// matching ancestor, but cannot cross a component or block.
-						const ancestor = parser.stack.findLast(
-							(node) => node.type !== 'RegularElement' || node.name === name
-						);
-						if (ancestor && 'name' in ancestor && ancestor.name === name) {
-							(parser.closed ??= new Set()).add(ancestor);
-						} else {
-							invalid_closing_tag(parser, start, name);
-						}
-					}
 					parser.index = last.start;
 					parent.attributes.pop();
 					break;
@@ -129,14 +117,19 @@ export default function element(parser) {
 			}
 
 			parent.end = start;
-			// An else-if shares its fragment stack entry with the enclosing if.
-			if (parent.type === 'IfBlock' && parent.elseif) parser.stack.pop();
-			else parser.pop();
+			parser.pop();
 
 			parent = parser.current();
 		}
 
-		if (parser.closed?.has(parent)) invalid_closing_tag(parser, start, name);
+		// Backtracking can leave elements on the loose stack that strict parsing
+		// would have closed. Only consult that stack when the two diverge.
+		if (
+			parser.errors?.length === 0 &&
+			(parser.index < start || parser.closed?.has(parser.stack.length - 1))
+		) {
+			track_closing_tag(parser, start, name);
+		}
 		parent.end = parser.index;
 		parser.pop();
 
@@ -457,6 +450,29 @@ export default function element(parser) {
 }
 
 /**
+ * A strict closing tag implicitly closes regular elements up to its matching
+ * ancestor. Remember the whole range so later tags never rescan those elements.
+ * @param {Parser} parser
+ * @param {number} start
+ * @param {string} name
+ */
+function track_closing_tag(parser, start, name) {
+	const top = parser.stack.length - 1;
+	let i = parser.open_index(top);
+	let ancestor = parser.stack[i];
+	while (ancestor.type === 'RegularElement' && ancestor.name !== name) {
+		i = parser.open_index(i - 1);
+		ancestor = parser.stack[i];
+	}
+
+	if ('name' in ancestor && ancestor.name === name) {
+		(parser.closed ??= new Map()).set(top, parser.open_index(i - 1));
+	} else {
+		invalid_closing_tag(parser, start, name);
+	}
+}
+
+/**
  * @param {Parser} parser
  * @param {number} start
  * @param {string} name
@@ -664,7 +680,7 @@ function read_attribute(parser) {
 			];
 			end = parser.index;
 		} else {
-			value = read_attribute_value(parser);
+			value = read_attribute_value(parser, !type || type === 'StyleDirective');
 			end = parser.index;
 		}
 	} else if (parser.match_regex(regex_starts_with_quote_characters)) {
@@ -812,9 +828,10 @@ function get_directive_type(name) {
 
 /**
  * @param {Parser} parser
+ * @param {boolean} allow_text
  * @return {AST.ExpressionTag | Array<AST.ExpressionTag | AST.Text>}
  */
-function read_attribute_value(parser) {
+function read_attribute_value(parser, allow_text) {
 	const quote_mark = parser.eat("'") ? "'" : parser.eat('"') ? '"' : null;
 	/** @type {Array<AST.ExpressionTag | AST.Text>} */
 	let value;
@@ -826,7 +843,8 @@ function read_attribute_value(parser) {
 				if (quote_mark) return parser.match(quote_mark);
 				return !!parser.match_regex(regex_invalid_unquoted_attribute_value);
 			},
-			'in attribute value'
+			'in attribute value',
+			allow_text && !!quote_mark
 		);
 	} catch (/** @type {any} */ error) {
 		if (error.code === 'js_parse_error') {
@@ -844,7 +862,9 @@ function read_attribute_value(parser) {
 
 	if (value.length === 0) {
 		if (!quote_mark) e.expected_attribute_value(parser.index);
-		value.push({ start: parser.index, end: parser.index, type: 'Text', raw: '', data: '' });
+		if (allow_text || parser.match(quote_mark)) {
+			value.push({ start: parser.index, end: parser.index, type: 'Text', raw: '', data: '' });
+		}
 	}
 
 	if (quote_mark) parser.eat(quote_mark);
@@ -860,9 +880,10 @@ function read_attribute_value(parser) {
  * @param {Parser} parser
  * @param {() => boolean} done
  * @param {string} location
+ * @param {boolean} [flush_at_eof]
  * @returns {any[]}
  */
-function read_sequence(parser, done, location) {
+function read_sequence(parser, done, location, flush_at_eof = false) {
 	/** @type {Array<AST.Text | AST.ExpressionTag>} */
 	const chunks = [];
 	let chunk_start = parser.index;
@@ -928,7 +949,7 @@ function read_sequence(parser, done, location) {
 	}
 
 	parser.recover(e.unexpected_eof, parser.template.length);
-	flush(parser.index);
+	if (flush_at_eof) flush(parser.index);
 	return chunks;
 }
 
