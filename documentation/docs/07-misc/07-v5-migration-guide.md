@@ -269,6 +269,18 @@ Since event handlers are just functions, you can create your own wrappers as nec
 <button onclick={once(preventDefault(handler))}>...</button>
 ```
 
+For `self`, compare `event.target` with `event.currentTarget`. This handler logs clicks on the button itself:
+
+```svelte
+<button onclick={(event) => {
+	if (event.target === event.currentTarget) {
+		console.log('clicked the button');
+	}
+}}>
+	Click <span>this</span> button
+</button>
+```
+
 There are three modifiers — `capture`, `passive` and `nonpassive` — that can't be expressed as wrapper functions, since they need to be applied when the event handler is bound rather than when it runs.
 
 For `capture`, we add the modifier to the event name:
@@ -277,7 +289,20 @@ For `capture`, we add the modifier to the event name:
 <button onclickcapture={...}>...</button>
 ```
 
-Changing the [`passive`](https://developer.mozilla.org/en-US/docs/Web/API/EventTarget/addEventListener#using_passive_listeners) option of an event handler, meanwhile, is not something to be done lightly. If you have a use case for it — and you probably don't! — then you will need to use an action to apply the event handler yourself.
+Changing the [`passive`](https://developer.mozilla.org/en-US/docs/Web/API/EventTarget/addEventListener#using_passive_listeners) option of an event handler, meanwhile, is not something to be done lightly. If you have a use case for it — and you probably don't! — then you will need to use an attachment to apply the event handler yourself, using [`on`](svelte-events#on) (return the cleanup function from `on` so Svelte removes the listener when the attachment is destroyed):
+
+```svelte
+<script>
+	import { on } from 'svelte/events';
+
+	/** @param {HTMLElement} node */
+	function listenForWheel(node) {
+		return on(node, 'wheel', (event) => console.log(event.deltaY), { passive: true });
+	}
+</script>
+
+<div {@attach listenForWheel}>Scroll here</div>
+```
 
 ### Multiple event handlers
 
@@ -582,7 +607,7 @@ import App from './App.svelte'
 export default app;
 ```
 
-If this component is not under your control, you can use the `compatibility.componentApi` compiler option for auto-applied backwards compatibility, which means code using `new Component(...)` keeps working without adjustments (note that this adds a bit of overhead to each component). This will also add `$set` and `$on` methods for all component instances you get through `bind:this`.
+If you depend on a library that still uses `new Component(...)`, check for an updated version. As a temporary workaround, you can set the deprecated `compatibility.componentApi` compiler option to `4` to keep that code working without adjustments. This adds a bit of overhead to each component and also adds `$set` and `$on` methods to component instances you get through `bind:this`.
 
 ```js
 /// svelte.config.js
@@ -731,6 +756,22 @@ Content inside component tags becomes a snippet prop called `children`. You cann
 
 Some breaking changes only apply once your component is in runes mode.
 
+### State is proxied
+
+Objects and arrays declared with `$state` are deeply reactive [proxies](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Proxy), not the plain objects you passed in. Third-party APIs — and some built-ins like `structuredClone` — may not accept a proxy and can throw errors or behave unexpectedly when given one.
+
+If you need a plain, static copy of your state to pass to such an API, use [`$state.snapshot`]($state#$state.snapshot):
+
+```js
+let user = $state({ name: 'Ada' });
+
+// fails, because `user` is a proxy rather than a plain object
+structuredClone(user);
+
+// works — snapshot returns a plain object
+structuredClone($state.snapshot(user));
+```
+
 ### Bindings to component exports are not allowed
 
 Exports from runes mode components cannot be bound to directly. For example, having `export const foo = ...` in component `A` and then doing `<A bind:foo />` causes an error. Use `bind:this` instead — `<A bind:this={a} />` — and access the export as `a.foo`. This change makes things easier to reason about, as it enforces a clear separation between props and exports.
@@ -847,6 +888,12 @@ Svelte 5 is more strict about the HTML structure and will throw a compiler error
 
 ## Other breaking changes
 
+### Legacy component bindings during teardown
+
+In legacy mode, when a parent uses `bind:` to read a child's `export const`, the binding can be cleared before the parent's `onDestroy` callback runs. In [this example](/playground/e7886cdc76d14523bec2b84ea5ace46f?version=5.60.2), the callback reads `null` in Svelte 5 and the exported value in Svelte 4.
+
+If cleanup needs the value, save it while the child is mounted. For a child that mounts with its parent, capture the value in [`onMount`](/docs/svelte/lifecycle-hooks#onMount) and return the cleanup function from `onMount`.
+
 ### Stricter `@const` assignment validation
 
 Assignments to destructured parts of a `@const` declaration are no longer allowed. It was an oversight that this was ever allowed.
@@ -898,6 +945,40 @@ The `foreign` namespace was only useful for Svelte Native, which we're planning 
 `beforeUpdate/afterUpdate` no longer run when the component contains a `<slot>` and its content is updated.
 
 Both functions are disallowed in runes mode — use `$effect.pre(...)` and `$effect(...)` instead.
+
+### `$:` statements can see bound values before `onMount`
+
+In Svelte 4, if a child component set a bound prop during initialisation (for example through a default value like `export let foo = true`), the parent's `$:` statements only saw that value after `onMount` had run. In Svelte 5, they see it before `onMount`:
+
+```svelte
+<!--- file: App.svelte --->
+<script>
+	import { onMount } from 'svelte';
+	import Child from './Child.svelte';
+
+	let foo;
+
+	onMount(() => {
+		foo = false;
+	});
+
+	$: if (foo) {
+		// runs in Svelte 5, but not in Svelte 4
+		console.log('foo is true');
+	}
+</script>
+
+<Child bind:foo />
+```
+
+```svelte
+<!--- file: Child.svelte --->
+<script>
+	export let foo = true;
+</script>
+```
+
+If the parent should decide the initial value, initialise it where it's declared (`let foo = false`) instead of in `onMount`.
 
 ### `contenteditable` behavior change
 

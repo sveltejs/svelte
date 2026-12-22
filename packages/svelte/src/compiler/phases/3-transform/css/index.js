@@ -89,7 +89,7 @@ const visitors = {
 			if (node.prelude.startsWith('-global-')) {
 				state.code.remove(start, start + 8);
 			} else if (!is_in_global_block(path)) {
-				state.code.prependRight(start, `${state.hash}-`);
+				scope_keyframe_name(start, state);
 			}
 
 			return; // don't transform anything within
@@ -100,22 +100,54 @@ const visitors = {
 	Declaration(node, { state }) {
 		const property = node.property && remove_css_prefix(node.property.toLowerCase());
 		if (property === 'animation' || property === 'animation-name') {
+			const source = state.code.original;
 			let index = node.start + node.property.length + 1;
 			let name = '';
 
-			while (index < state.code.original.length) {
-				const character = state.code.original[index];
+			while (index < source.length) {
+				const character = source[index];
 
-				if (regex_css_name_boundary.test(character)) {
-					if (state.keyframes.includes(name)) {
-						state.code.prependRight(index - name.length, `${state.hash}-`);
+				if (character === '\\') {
+					// an escaped character, e.g. the `!` in `a\!b`, is part of the name
+					name += source.slice(index, index + 2);
+					index += 2;
+					continue;
+				}
+
+				if (character === '"' || character === "'") {
+					// a string can contain characters that would otherwise be boundaries
+					let end = index + 1;
+					while (end < source.length && source[end] !== character) {
+						end += source[end] === '\\' ? 2 : 1;
 					}
 
-					if (character === ';' || character === '}') {
+					name += source.slice(index, end + 1);
+					index = end + 1;
+					continue;
+				}
+
+				const comment = character === '/' && source[index + 1] === '*';
+
+				if (comment || character === '!' || regex_css_name_boundary.test(character)) {
+					if (state.keyframes.includes(name)) {
+						scope_keyframe_name(index - name.length, state);
+					}
+
+					// a `!` at this point can only be the start of `!important`,
+					// which ends the value, so there are no more names to find
+					if (character === ';' || character === '}' || character === '!') {
 						break;
 					}
 
 					name = '';
+
+					if (comment) {
+						const end = source.indexOf('*/', index + 2);
+						if (end === -1) break;
+
+						index = end + 2;
+						continue;
+					}
 				} else {
 					name += character;
 				}
@@ -388,6 +420,17 @@ const visitors = {
 };
 
 /**
+ * @param {number} start
+ * @param {State} state
+ */
+function scope_keyframe_name(start, state) {
+	const first = state.code.original[start];
+	if (first === '"' || first === "'") start++;
+
+	state.code.prependRight(start, `${state.hash}-`);
+}
+
+/**
  * @param {Array<AST.CSS.Node>} path
  */
 function is_in_global_block(path) {
@@ -410,9 +453,10 @@ function remove_global_pseudo_class(selector, combinator, state) {
 		// update(...), not remove(...) because there could be a closing unused comment at the end
 		state.code.update(start, selector.start + ':global'.length, '');
 	} else {
+		// Preserve any closing unused comment at the end of the selector
 		state.code
 			.remove(selector.start, selector.start + ':global('.length)
-			.remove(selector.end - 1, selector.end);
+			.update(selector.end - 1, selector.end, '');
 	}
 }
 
@@ -461,9 +505,8 @@ function is_used(rule) {
 }
 
 /**
- * Finds the comma between two selectors in a list. It skips comments and
- * CDO/CDC (`<!--`, `-->`) blocks like the parser does, because they can
- * contain commas too
+ * Finds the comma between two selectors in a list. It skips comments like
+ * the parser does, because they can contain commas too
  * @param {string} css
  * @param {number} start the end of the previous selector
  */
@@ -473,8 +516,6 @@ function find_comma(css, start) {
 	while (css[i] !== ',') {
 		if (css.startsWith('/*', i)) {
 			i = css.indexOf('*/', i + 2) + 2;
-		} else if (css.startsWith('<!--', i)) {
-			i = css.indexOf('-->', i + 4) + 3;
 		} else {
 			i++;
 		}

@@ -104,6 +104,10 @@ Note that this will evaluate to `color`, ignoring `size`.
 
 > %name% cannot appear more than once within a block
 
+## block_invalid_await
+
+> Cannot use `await` in a block binding pattern
+
 ## block_invalid_continuation_placement
 
 > {:...} block is invalid at this position (did you forget to close the preceding element or block?)
@@ -300,10 +304,6 @@ HTML restricts where certain elements can appear. In case of a violation the bro
 - `<p>hello <div>world</div></p>` will result in `<p>hello </p><div>world</div><p></p>` (the `<div>` autoclosed the `<p>` because `<p>` cannot contain block-level elements)
 - `<option><div>option a</div></option>` will result in `<option>option a</option>` (the `<div>` is removed)
 - `<table><tr><td>cell</td></tr></table>` will result in `<table><tbody><tr><td>cell</td></tr></tbody></table>` (a `<tbody>` is auto-inserted)
-
-## render_tag_invalid_call_expression
-
-> Calling a snippet function using apply, bind or call is not allowed
 
 ## render_tag_invalid_expression
 
@@ -510,6 +510,10 @@ See https://html.spec.whatwg.org/multipage/custom-elements.html#valid-custom-ele
 ## transition_duplicate
 
 > Cannot use multiple `%type%:` directives on a single element
+
+## transition_invalid_modifier
+
+> Invalid transition modifier `%modifier%`. Valid modifiers are `local` and `global`
 
 ## unexpected_eof
 

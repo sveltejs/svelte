@@ -1,4 +1,6 @@
-<svelte:options customElement={{ tag: "foo-bar" } /* option */} /><script>
+<svelte:options customElement={{ tag: "foo-bar" } /* option */} />
+
+<script>
 	const c = 1; // script comment
 </script>
 

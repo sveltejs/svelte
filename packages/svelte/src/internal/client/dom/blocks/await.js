@@ -19,6 +19,8 @@ import { BranchManager } from './branches.js';
 import { capture, merge_target, unset_context } from '../../reactivity/async.js';
 import { DEV } from 'esm-env';
 import { active_effect } from '../../runtime.js';
+import { invoke_error_boundary } from '../../error-handling.js';
+import { async_mode_flag } from '../../../flags/index.js';
 
 const PENDING = 0;
 const THEN = 1;
@@ -85,6 +87,8 @@ export function await_block(node, get_input, pending_fn, then_fn, catch_fn) {
 	 * @param {Batch} batch
 	 */
 	var is_latest = (run, batch) => {
+		if (!async_mode_flag) return run === current;
+
 		if (forks.has(batch)) return forks.get(batch) === run;
 		if (run !== current) return false;
 
@@ -103,6 +107,8 @@ export function await_block(node, get_input, pending_fn, then_fn, catch_fn) {
 	 * @param {Batch} batch
 	 */
 	var owner = (batch) => {
+		if (!async_mode_flag) return null;
+
 		var target = merge_target(batch);
 		return forks.has(batch) && target.linked ? target : null;
 	};
@@ -114,17 +120,19 @@ export function await_block(node, get_input, pending_fn, then_fn, catch_fn) {
 		var run = {};
 
 		// (not the first run, which creates the block for every batch's view, see `should_defer_append`)
-		var fork = batch.is_fork && should_defer_append();
+		var fork = async_mode_flag && batch.is_fork && should_defer_append();
 
-		if (fork || forks.has(batch)) {
+		if (async_mode_flag && (fork || forks.has(batch))) {
 			forks.set(batch, run);
 			batch.oncommit(commit);
 			batch.ondiscard(discard);
 		}
 
 		if (!fork) {
-			for (const b of forks.keys()) {
-				if (!b.is_fork && b !== batch) forks.set(b, null);
+			if (async_mode_flag) {
+				for (const b of forks.keys()) {
+					if (!b.is_fork && b !== batch) forks.set(b, null);
+				}
 			}
 
 			current = run;
@@ -144,6 +152,7 @@ export function await_block(node, get_input, pending_fn, then_fn, catch_fn) {
 		if (is_promise(input)) {
 			var restore = capture();
 			var resolved = false;
+			var sync = true;
 
 			/**
 			 * @param {(set: (source: Source, value: any) => void) => void} fn
@@ -151,9 +160,31 @@ export function await_block(node, get_input, pending_fn, then_fn, catch_fn) {
 			const resolve = (fn) => {
 				if ((effect.f & DESTROYED) !== 0 || !is_latest(run, batch)) return;
 
+				if (sync && hydrating) {
+					// Wait until hydration is complete before switching from the server's pending branch.
+					queueMicrotask(() => resolve(fn));
+					return;
+				}
+
 				resolved = true;
 
 				var target = owner(batch);
+
+				// A synchronous thenable settles inside the running block, not in a continuation.
+				// Keep its context and batch intact for the rest of the branch being created.
+				if (sync) {
+					try {
+						fn(
+							target === null
+								? internal_set
+								: (source, v) => /** @type {Batch} */ (target).capture(source, v, source.equals(v))
+						);
+					} catch (error) {
+						invoke_error_boundary(error, effect);
+					}
+
+					return;
+				}
 
 				if (target !== null) {
 					var previous = current_batch;
@@ -161,6 +192,8 @@ export function await_block(node, get_input, pending_fn, then_fn, catch_fn) {
 
 					try {
 						fn((source, v) => /** @type {Batch} */ (target).capture(source, v, source.equals(v)));
+					} catch (error) {
+						invoke_error_boundary(error, effect);
 					} finally {
 						unset_context(false);
 						target.flush();
@@ -186,6 +219,8 @@ export function await_block(node, get_input, pending_fn, then_fn, catch_fn) {
 
 				try {
 					fn(internal_set);
+				} catch (error) {
+					invoke_error_boundary(error, effect);
 				} finally {
 					unset_context(false);
 
@@ -214,6 +249,8 @@ export function await_block(node, get_input, pending_fn, then_fn, catch_fn) {
 					});
 				}
 			);
+
+			sync = false;
 
 			if (hydrating) {
 				branches.ensure(PENDING, pending_fn);

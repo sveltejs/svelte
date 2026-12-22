@@ -1,0 +1,98 @@
+[
+	{
+		"code": "a11y_autoplay",
+		"end": {
+			"column": 32,
+			"line": 1
+		},
+		"message": "`<audio>` elements should not autoplay unless muted",
+		"start": {
+			"column": 0,
+			"line": 1
+		}
+	},
+	{
+		"code": "a11y_autoplay",
+		"end": {
+			"column": 57,
+			"line": 6
+		},
+		"message": "`<video>` elements should not autoplay unless muted",
+		"start": {
+			"column": 0,
+			"line": 6
+		}
+	},
+	{
+		"code": "a11y_autoplay",
+		"end": {
+			"column": 57,
+			"line": 8
+		},
+		"message": "`<video>` elements should not autoplay unless muted",
+		"start": {
+			"column": 0,
+			"line": 8
+		}
+	},
+	{
+		"code": "a11y_autoplay",
+		"end": {
+			"column": 46,
+			"line": 10
+		},
+		"message": "`<audio>` elements should not autoplay unless muted",
+		"start": {
+			"column": 0,
+			"line": 10
+		}
+	},
+	{
+		"code": "a11y_autoplay",
+		"end": {
+			"column": 78,
+			"line": 11
+		},
+		"message": "`<video>` elements should not autoplay unless muted",
+		"start": {
+			"column": 0,
+			"line": 11
+		}
+	},
+	{
+		"code": "a11y_autoplay",
+		"end": {
+			"column": 40,
+			"line": 12
+		},
+		"message": "`<audio>` elements should not autoplay unless muted",
+		"start": {
+			"column": 0,
+			"line": 12
+		}
+	},
+	{
+		"code": "a11y_autoplay",
+		"end": {
+			"column": 32,
+			"line": 13
+		},
+		"message": "`<video>` elements should not autoplay unless muted",
+		"start": {
+			"column": 0,
+			"line": 13
+		}
+	},
+	{
+		"code": "a11y_media_has_caption",
+		"end": {
+			"column": 32,
+			"line": 13
+		},
+		"message": "`<video>` elements must have a `<track kind=\"captions\">`",
+		"start": {
+			"column": 0,
+			"line": 13
+		}
+	}
+]

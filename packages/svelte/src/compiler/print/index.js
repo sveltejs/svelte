@@ -5,6 +5,7 @@ import * as esrap from 'esrap';
 import ts from 'esrap/languages/ts';
 import { walk } from 'zimmerframe';
 import { is_void } from '../../utils.js';
+import { parse } from '../phases/1-parse/acorn.js';
 import { regex_ends_with_whitespaces, regex_starts_with_whitespaces } from '../phases/patterns.js';
 
 /** Threshold for when content should be formatted on separate lines */
@@ -15,6 +16,31 @@ const REGEX_IDENTIFIER_CHAR = /^[a-zA-Z0-9_-]$/;
 
 /** Hex digits — a backslash followed by one of these is read as a hex escape */
 const REGEX_HEX_DIGIT = /[0-9a-fA-F]/;
+
+/**
+ * Quote a CSS attribute selector value. The parser keeps escape sequences as
+ * written, so a quote mark that also appears unescaped in the value would end
+ * it early — pick the other one, or escape the `"` when both are present.
+ * @param {string} value
+ */
+function quote_attribute_value(value) {
+	const unescaped = value.replace(/\\./gs, '');
+	const double = unescaped.includes('"');
+	const single = unescaped.includes("'");
+
+	if (double && !single) return `'${value}'`;
+	if (!double) return `"${value}"`;
+
+	let escaped = '';
+	for (let i = 0; i < value.length; i += 1) {
+		if (value[i] === '\\') {
+			escaped += value[i] + value.charAt(++i);
+		} else {
+			escaped += value[i] === '"' ? '\\"' : value[i];
+		}
+	}
+	return `"${escaped}"`;
+}
 
 /**
  * Re-escape a CSS identifier name so that it prints as valid CSS.
@@ -73,6 +99,55 @@ function escape_identifier(name) {
 }
 
 /**
+ * Snippet type parameters are printed verbatim. Exclude their comments before
+ * esrap visits any nodes, since even a script after a snippet is printed first.
+ * @param {AST.Root} ast
+ */
+function get_comments(ast) {
+	const comments = ast.comments ?? [];
+	if (comments.length === 0) return comments;
+
+	/** @type {Set<AST.JSComment>} */
+	const verbatim = new Set();
+	walk(/** @type {AST.SvelteNode} */ (ast.fragment), null, {
+		SnippetBlock(node, { visit }) {
+			visit(node.body);
+
+			const start = node.expression.end;
+			if (start == null || !node.typeParams || !/\/[/*]/.test(node.typeParams)) return;
+
+			const limit = node.parameters[0]?.start ?? node.end;
+			let i = comments.findIndex((comment) => comment.start > start);
+			if (i === -1 || comments[i].end >= limit) return;
+
+			// Use the TypeScript parser to distinguish comments from literals. A JS
+			// tokenizer alone can mistake division after a non-null assertion for a regexp.
+			const signature = `<${node.typeParams}>`;
+			/** @type {AST.JSComment[]} */
+			const local = [];
+			parse(`${signature}() => {}`, local, true);
+			if (local.length === 0) return;
+
+			// Whitespace can separate the name and `<`, so align the first comment
+			// in the signature with the first one after the name.
+			const offset = comments[i].start - local[0].start;
+			if (offset + signature.length >= limit) return;
+
+			for (const { type, value, start, end } of local) {
+				const comment = comments[i++];
+				if (!comment || comment.start !== offset + start || comment.end !== offset + end) break;
+				// The parser de-indents multiline block comments.
+				if (comment.value === value || (type === 'Block' && value.includes('\n'))) {
+					verbatim.add(comment);
+				}
+			}
+		}
+	});
+
+	return comments.filter((comment) => !verbatim.has(comment));
+}
+
+/**
  * `print` converts a Svelte AST node back into Svelte source code.
  * It is primarily intended for tools that parse and transform components using the compiler’s modern AST representation.
  *
@@ -83,7 +158,7 @@ function escape_identifier(name) {
  * @param {import('./types.js').Options | undefined} options
  */
 export function print(ast, options = undefined) {
-	const comments = (ast.type === 'Root' && ast.comments) || [];
+	const comments = ast.type === 'Root' ? get_comments(ast) : [];
 	const state = {
 		preserve_whitespace: ast.type === 'Root' && ast.options?.preserveWhitespace ? 1 : 0
 	};
@@ -728,7 +803,7 @@ function css_visitors(comments, js_comments) {
 			context.write(`[${escape_identifier(node.name)}`);
 			if (node.matcher) {
 				context.write(node.matcher);
-				context.write(`"${node.value}"`);
+				context.write(quote_attribute_value(/** @type {string} */ (node.value)));
 				if (node.flags) context.write(` ${node.flags}`);
 			}
 			context.write(']');
@@ -864,6 +939,17 @@ function is_shorthand(node) {
 }
 
 /**
+ * Attribute values are printed inside double quotes, but the raw text is
+ * preserved as written — and can contain `"` if the source used single quotes.
+ * @param {AST.Text} node
+ * @returns {AST.Text}
+ */
+function escape_attribute_text(node) {
+	if (!node.raw.includes('"')) return node;
+	return { ...node, raw: node.raw.replaceAll('"', '&quot;') };
+}
+
+/**
  * @param {AST.JSComment[]} comments
  * @param {{ preserve_whitespace: number }} state
  * @param {Map<AST.SnippetBlock, AST.JSComment[]>} snippet_comments
@@ -871,6 +957,8 @@ function is_shorthand(node) {
  */
 const svelte_visitors = (comments, state, snippet_comments) => ({
 	Root(node, context) {
+		let started = false;
+
 		if (node.options) {
 			context.write('<svelte:options');
 
@@ -880,9 +968,8 @@ const svelte_visitors = (comments, state, snippet_comments) => ({
 			}
 
 			context.write(' />');
+			started = true;
 		}
-
-		let started = false;
 
 		for (const item of [node.module, node.instance, node.fragment, node.css]) {
 			if (!item) continue;
@@ -1047,7 +1134,7 @@ const svelte_visitors = (comments, state, snippet_comments) => ({
 			}
 
 			for (const chunk of node.value) {
-				context.visit(chunk);
+				context.visit(chunk.type === 'Text' ? escape_attribute_text(chunk) : chunk);
 			}
 
 			if (node.value.length > 1 || node.value[0].type === 'Text') {
@@ -1258,13 +1345,11 @@ const svelte_visitors = (comments, state, snippet_comments) => ({
 		}
 
 		if (node.alternate !== null) {
-			if (
-				!(
-					node.alternate.nodes.length === 1 &&
-					node.alternate.nodes[0].type === 'IfBlock' &&
-					node.alternate.nodes[0].elseif
-				)
-			) {
+			if (!(
+				node.alternate.nodes.length === 1 &&
+				node.alternate.nodes[0].type === 'IfBlock' &&
+				node.alternate.nodes[0].elseif
+			)) {
 				context.write('{:else}');
 				block(context, node.alternate, state.preserve_whitespace > 0);
 			} else {
@@ -1363,7 +1448,7 @@ const svelte_visitors = (comments, state, snippet_comments) => ({
 			context.write('"');
 
 			for (const tag of node.value) {
-				context.visit(tag);
+				context.visit(tag.type === 'Text' ? escape_attribute_text(tag) : tag);
 			}
 
 			context.write('"');

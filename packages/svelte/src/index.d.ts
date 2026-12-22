@@ -38,9 +38,8 @@ type Properties<Props, Slots> = Props &
 		: {});
 
 /**
- * This was the base class for Svelte components in Svelte 4. Svelte 5+ components
- * are completely different under the hood. For typing, use `Component` instead.
- * To instantiate components, use `mount` instead.
+ * @deprecated This was the base class for Svelte components in Svelte 4. Use `Component` for typing
+ * and `mount` or `hydrate` to instantiate components.
  * See [migration guide](https://svelte.dev/docs/svelte/v5-migration-guide#Components-are-no-longer-classes) for more info.
  */
 export class SvelteComponent<
@@ -120,29 +119,34 @@ export type ComponentInternals = Branded<{}, 'ComponentInternals'>;
 /**
  * Can be used to create strongly typed Svelte components.
  *
- * #### Example:
+ * ### Example:
  *
- * You have component library on npm called `component-library`, from which
+ * You have a component library on npm called `component-library`, from which
  * you export a component called `MyComponent`. For Svelte+TypeScript users,
  * you want to provide typings. Therefore you create a `index.d.ts`:
+ *
  * ```ts
  * import type { Component } from 'svelte';
  * export declare const MyComponent: Component<{ foo: string }> {}
  * ```
+ *
  * Typing this makes it possible for IDEs like VS Code with the Svelte extension
  * to provide intellisense and to use the component like this in a Svelte file
  * with TypeScript:
+ *
  * ```svelte
  * <script lang="ts">
  * 	import { MyComponent } from "component-library";
  * </script>
+ *
  * <MyComponent foo={'bar'} />
  * ```
  */
 export interface Component<
 	Props extends Record<string, any> = {},
 	Exports extends Record<string, any> = {},
-	Bindings extends keyof Props | '' = string
+	// Deliberately not keyof Props because it could produce giant unions and then TS throws, see https://github.com/sveltejs/language-tools/pull/3267 for more info
+	Bindings extends PropertyKey = string
 > {
 	/**
 	 * @param internal An internal object used by Svelte. Do not use or modify.
@@ -300,6 +304,7 @@ interface DispatchOptions {
 	cancelable?: boolean;
 }
 
+/** @deprecated Use callback props or `$host()` instead. */
 export interface EventDispatcher<EventMap extends Record<string, any>> {
 	// Implementation notes:
 	// - undefined extends X instead of X extends undefined makes this work better with both strict and nonstrict mode
@@ -338,30 +343,42 @@ type MountRendererAnchor<Renderer> = Renderer extends {
 	? TElement | TTextNode | TComment
 	: never;
 
+/**
+ * Options for `mount()`.
+ *
+ * When mounting into the DOM, `target` is a `Document`, `Element`, or `ShadowRoot`.
+ * Pass an optional `anchor` node inside `target` to mount immediately before it.
+ */
+type MountDOMOptions = {
+	/**
+	 * Target element where the component will be mounted.
+	 */
+	target: Document | Element | ShadowRoot;
+	/**
+	 * Optional node inside `target`. When specified, it is used to render the component immediately before it.
+	 */
+	anchor?: Node;
+	/** Custom renderer to use instead of the DOM. */
+	renderer?: undefined;
+};
+
+// Implementation note: `Renderer extends undefined` needs to be checked first, because without
+// `strictNullChecks`, `undefined` is assignable to everything (and would therefore extend `MountRenderer`)
 export type MountOptions<
 	Props extends Record<string, any> = Record<string, any>,
 	Renderer = undefined
-> = (Renderer extends MountRenderer
-	? {
-			/** Custom renderer to use instead of the DOM. */
-			renderer: Renderer;
-			/** Target node where the component will be mounted. */
-			target: MountRendererTarget<Renderer>;
-			/** Optional node inside `target`. When specified, it is used to render the component immediately before it. */
-			anchor?: MountRendererAnchor<Renderer>;
-		}
-	: {
-			/**
-			 * Target element where the component will be mounted.
-			 */
-			target: Document | Element | ShadowRoot;
-			/**
-			 * Optional node inside `target`. When specified, it is used to render the component immediately before it.
-			 */
-			anchor?: Node;
-			/** Custom renderer to use instead of the DOM. */
-			renderer?: undefined;
-		}) & {
+> = (Renderer extends undefined
+	? MountDOMOptions
+	: Renderer extends MountRenderer
+		? {
+				/** Custom renderer to use instead of the DOM. */
+				renderer: Renderer;
+				/** Target node where the component will be mounted. */
+				target: MountRendererTarget<Renderer>;
+				/** Optional node inside `target`. When specified, it is used to render the component immediately before it. */
+				anchor?: MountRendererAnchor<Renderer>;
+			}
+		: MountDOMOptions) & {
 	/**
 	 * Allows the specification of events.
 	 * @deprecated Use callback props instead.

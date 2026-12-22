@@ -1,6 +1,6 @@
 /** @import { Batch } from '../../../reactivity/batch.js' */
 import { effect, teardown } from '../../../reactivity/effects.js';
-import { listen_to_event_and_reset_event } from './shared.js';
+import { is_selected, listen_to_event_and_reset_event } from './shared.js';
 import { is } from '../../../proxy.js';
 import { is_array } from '../../../../shared/utils.js';
 import * as w from '../../../warnings.js';
@@ -8,8 +8,10 @@ import { current_batch, view_batch } from '../../../reactivity/batch.js';
 import {
 	has_attribute,
 	remove_attribute,
-	set_attribute as set_attribute_op
+	set_attribute as set_attribute_op,
+	set_renderer_property
 } from '../../operations.js';
+import { current_renderer } from '../../../custom-renderer/state.js';
 
 /**
  * Sets the `selected` attribute on an option so form reset can restore it.
@@ -17,6 +19,11 @@ import {
  * @param {boolean} selected
  */
 export function set_selected(option, selected) {
+	if (current_renderer) {
+		set_renderer_property(current_renderer, option, 'selected', selected);
+		return;
+	}
+
 	if (selected) {
 		// The selected option could've changed via user selection, and
 		// setting the value without this check would set it back.
@@ -53,7 +60,7 @@ function apply_default_select_value(select, preserve) {
 	// @ts-expect-error
 	var value = select.__defaultValue;
 	var multiple = select.multiple;
-	var values = multiple ? value ?? [] : null;
+	var values = multiple ? (value ?? []) : null;
 
 	if (multiple && !is_array(values)) return;
 
@@ -64,7 +71,7 @@ function apply_default_select_value(select, preserve) {
 		var option_value = get_option_value(option);
 		set_selected(
 			option,
-			multiple ? /** @type {any[]} */ (values).includes(option_value) : is(option_value, value)
+			multiple ? is_selected(/** @type {any[]} */ (values), option_value) : is(option_value, value)
 		);
 	}
 
@@ -101,7 +108,7 @@ export function select_option(select, value, mounting = false) {
 
 		// Otherwise, update the selection
 		for (var option of select.options) {
-			option.selected = value.includes(get_option_value(option));
+			option.selected = is_selected(value, get_option_value(option));
 		}
 
 		return;
@@ -110,7 +117,13 @@ export function select_option(select, value, mounting = false) {
 	for (option of select.options) {
 		var option_value = get_option_value(option);
 		if (is(option_value, value)) {
-			option.selected = true;
+			// In Firefox, arrow keys otherwise continue from the previous selection.
+			// Reassigning the same index would scroll it back into view.
+			if (select.size > 1 && !option.selected) {
+				select.selectedIndex = option.index;
+			} else {
+				option.selected = true;
+			}
 			return;
 		}
 	}
@@ -209,6 +222,10 @@ export function bind_select_value(select, get, set = get) {
 			// <select bind:value={selected}>...</select>
 			// <p>{await find(selected)}</p>
 			if (batches.has(/** @type {Batch} */ (view_batch))) {
+				// Still track mutations to the new selection without writing to the DOM.
+				if (select.multiple && is_array(value)) {
+					for (let i = 0; i < value.length; i++) void value[i];
+				}
 				return;
 			}
 		}
