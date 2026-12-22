@@ -1,0 +1,12 @@
+	div.svelte-xyz {
+		animation: "svelte-xyz-fade" 1s forwards;
+		animation-name: 'svelte-xyz-slide in';
+	}
+
+	@keyframes "svelte-xyz-fade" {
+		from { opacity: 0; }
+	}
+
+	@keyframes 'svelte-xyz-slide in' {
+		from { transform: translateX(-100%); }
+	}

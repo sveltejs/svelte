@@ -3,7 +3,7 @@ title: class
 tags: template-class
 ---
 
-There are two ways to set classes on elements: the `class` attribute, and the `class:` directive.
+Use the `class` attribute to set classes on elements.
 
 ## Attributes
 
@@ -18,7 +18,7 @@ Primitive values are treated like any other attribute:
 
 ### Objects and arrays
 
-Since Svelte 5.16, `class` can be an object or array, and is converted to a string using [clsx](https://github.com/lukeed/clsx).
+Since Svelte 5.16, `class` can be an object or array, and is converted to a string similarly to [clsx](https://github.com/lukeed/clsx).
 
 If the value is an object, the truthy keys are added:
 
@@ -42,7 +42,14 @@ If the value is an array, the truthy values are combined:
 
 Note that whether we're using the array or object form, we can set multiple classes simultaneously with a single condition, which is particularly useful if you're using things like Tailwind.
 
-Arrays can contain arrays and objects, and clsx will flatten them. This is useful for combining local classes with props, for example:
+Unlike clsx, Svelte lets you remove a class added earlier in the array by setting it to `false`. Setting it to `undefined` leaves it unchanged:
+
+```svelte
+<div class={['foo bar', { bar: false }]}>...</div> <!-- class="foo" -->
+<div class={['foo bar', { bar: undefined }]}>...</div> <!-- class="foo bar" -->
+```
+
+Arrays can contain arrays and objects, and Svelte will flatten them. This is useful for combining local classes with props, for example:
 
 ```svelte
 <!--- file: Button.svelte --->
@@ -86,7 +93,7 @@ Since Svelte 5.19, Svelte also exposes the `ClassValue` type, which is the type 
 
 ## The `class:` directive
 
-Prior to Svelte 5.16, the `class:` directive was the most convenient way to set classes on elements conditionally.
+> [!LEGACY] The `class:` directive is deprecated. Use the `class` attribute with [objects and arrays](#Attributes-Objects-and-arrays) instead.
 
 ```svelte
 <!-- These are equivalent -->
@@ -99,5 +106,3 @@ As with other directives, we can use a shorthand when the name of the class coin
 ```svelte
 <div class:cool class:lame={!cool}>...</div>
 ```
-
-> [!NOTE] Unless you're using an older version of Svelte, consider avoiding `class:`, since the attribute is more powerful and composable.

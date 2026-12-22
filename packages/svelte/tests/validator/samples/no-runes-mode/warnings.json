@@ -1,0 +1,8 @@
+[
+	{
+		"code": "legacy_mode_deprecated",
+		"message": "Legacy mode is deprecated. Remove the `runes: false` compiler option",
+		"start": null,
+		"end": null
+	}
+]

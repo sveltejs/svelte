@@ -22,6 +22,7 @@
 	trackColor1={nestTrackColor1}
 />
 
+<!-- svelte-ignore svelte_component_deprecated -->
 <svelte:component
 	this={Slider}
 	id="slider-2"
