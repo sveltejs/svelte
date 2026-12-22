@@ -91,12 +91,23 @@ export default function element(parser) {
 			e.void_element_invalid_content(start);
 		}
 
+		if (parser.strict_stack && start >= parser.strict_index) {
+			close_strict(parser, parser.strict_stack, start, name);
+		}
+
 		// close any elements that don't have their own closing tags, e.g. <div><p></div>
 		while (/** @type {AST.RegularElement} */ (parent).name !== name) {
 			if (parser.loose && is_element_node(parent)) {
 				// Backtrack if an opening tag was read as an attribute.
 				const last = parent.attributes.at(-1);
 				if (last?.type === 'Attribute' && last.name === `<${name}`) {
+					if (!parser.strict_stack && parser.errors?.length === 0) {
+						// The stacks diverge here. Copy once, then consume each strict ancestor
+						// at most once, regardless of how often loose parsing backtracks.
+						parser.strict_stack = [];
+						for (const node of parser.stack) push_strict(parser.strict_stack, node);
+						close_strict(parser, parser.strict_stack, start, name);
+					}
 					parser.index = last.start;
 					parent.attributes.pop();
 					break;
@@ -112,7 +123,7 @@ export default function element(parser) {
 					);
 				}
 			} else {
-				invalid_closing_tag(parser, start, name);
+				if (!parser.strict_stack) invalid_closing_tag(parser, start, name);
 				if (parent.type === 'Root') return;
 			}
 
@@ -122,18 +133,13 @@ export default function element(parser) {
 			parent = parser.current();
 		}
 
-		// Backtracking can leave elements on the loose stack that strict parsing
-		// would have closed. Only consult that stack when the two diverge.
-		if (
-			parser.errors?.length === 0 &&
-			(parser.index < start || parser.closed?.has(parser.stack.length - 1))
-		) {
-			track_closing_tag(parser, start, name);
-		}
 		parent.end = parser.index;
 		parser.pop();
 
-		if (parser.last_auto_closed_tag && parser.stack.length < parser.last_auto_closed_tag.depth) {
+		if (
+			parser.last_auto_closed_tag &&
+			(parser.strict_stack ?? parser.stack).length < parser.last_auto_closed_tag.depth
+		) {
 			parser.last_auto_closed_tag = undefined;
 		}
 
@@ -212,6 +218,17 @@ export default function element(parser) {
 
 	parser.allow_whitespace();
 
+	let auto_closed;
+	// After backtracking the strict parent may differ from the loose one, even
+	// if both have the same tag name. Only strict autoclosures affect diagnostics.
+	if (parser.strict_stack && start >= parser.strict_index) {
+		const name = parser.strict_stack.at(-1)?.regular;
+		if (name && closing_tag_omitted(name, tag.name)) {
+			parser.strict_stack.pop();
+			auto_closed = name;
+		}
+	}
+
 	if (parent.type === 'RegularElement' && closing_tag_omitted(parent.name, tag.name)) {
 		const end = parent.fragment.nodes[0]?.start ?? start;
 		w.element_implicitly_closed(
@@ -220,10 +237,14 @@ export default function element(parser) {
 		);
 		parent.end = start;
 		parser.pop();
+		if (!parser.strict_stack) auto_closed = parent.name;
+	}
+
+	if (auto_closed) {
 		parser.last_auto_closed_tag = {
-			tag: parent.name,
+			tag: auto_closed,
 			reason: tag.name,
-			depth: parser.stack.length
+			depth: (parser.strict_stack ?? parser.stack).length
 		};
 	}
 
@@ -444,29 +465,59 @@ export default function element(parser) {
 		parser.eat(`</${tag.name}>`, true);
 		element.end = parser.index;
 	} else {
-		parser.stack.push(element);
+		parser.push(element);
 		parser.fragments.push(element.fragment);
 	}
 }
 
+/** @typedef {{ node: AST.TemplateNode, regular: string | null, head: boolean, shadowroot: boolean }} StrictAncestor */
+
 /**
- * A strict closing tag implicitly closes regular elements up to its matching
- * ancestor. Remember the whole range so later tags never rescan those elements.
+ * A loose ancestor can change whether <title> or <slot> is a regular element.
+ * Carry their strict context forward rather than scanning ancestors on every push.
+ * @param {StrictAncestor[]} stack
+ * @param {AST.TemplateNode} node
+ */
+export function push_strict(stack, node) {
+	const parent = stack.at(-1);
+	let head = parent?.head ?? false;
+	let shadowroot = parent?.shadowroot ?? false;
+	let regular = null;
+
+	if (node.type === 'SvelteHead') head = true;
+	if (node.type === 'Component') head = false;
+	if (
+		node.type === 'RegularElement' ||
+		node.type === 'TitleElement' ||
+		node.type === 'SlotElement'
+	) {
+		const special = (node.name === 'title' && head) || (node.name === 'slot' && !shadowroot);
+		if (!special) {
+			regular = node.name;
+			head = false;
+			shadowroot ||= has_shadowroot_mode(node);
+		}
+	}
+
+	stack.push({ node, regular, head, shadowroot });
+}
+
+/**
  * @param {Parser} parser
+ * @param {StrictAncestor[]} stack
  * @param {number} start
  * @param {string} name
  */
-function track_closing_tag(parser, start, name) {
-	const top = parser.stack.length - 1;
-	let i = parser.open_index(top);
-	let ancestor = parser.stack[i];
-	while (ancestor.type === 'RegularElement' && ancestor.name !== name) {
-		i = parser.open_index(i - 1);
-		ancestor = parser.stack[i];
+function close_strict(parser, stack, start, name) {
+	parser.strict_index = parser.index;
+	let current = stack.at(-1);
+	while (current?.regular && current.regular !== name) {
+		stack.pop();
+		current = stack.at(-1);
 	}
-
-	if ('name' in ancestor && ancestor.name === name) {
-		(parser.closed ??= new Map()).set(top, parser.open_index(i - 1));
+	const ancestor = current?.node;
+	if (ancestor && 'name' in ancestor && ancestor.name === name) {
+		stack.pop();
 	} else {
 		invalid_closing_tag(parser, start, name);
 	}
@@ -499,19 +550,18 @@ function parent_is_head(stack) {
 	return false;
 }
 
+/** @param {AST.BaseElement} node */
+function has_shadowroot_mode(node) {
+	return node.attributes.some((a) => a.type === 'Attribute' && a.name === 'shadowrootmode');
+}
+
 /** @param {AST.TemplateNode[]} stack */
 function parent_is_shadowroot_template(stack) {
 	// https://developer.chrome.com/docs/css-ui/declarative-shadow-dom#building_a_declarative_shadow_root
 	let i = stack.length;
 	while (i--) {
-		if (
-			stack[i].type === 'RegularElement' &&
-			/** @type {AST.RegularElement} */ (stack[i]).attributes.some(
-				(a) => a.type === 'Attribute' && a.name === 'shadowrootmode'
-			)
-		) {
-			return true;
-		}
+		const node = stack[i];
+		if (node.type === 'RegularElement' && has_shadowroot_mode(node)) return true;
 	}
 	return false;
 }
