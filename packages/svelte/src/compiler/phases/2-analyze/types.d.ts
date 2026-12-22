@@ -32,7 +32,7 @@ export interface AnalysisState {
 
 	/** Used to analyze class state */
 	state_fields: StateFields | null;
-	/** Private names visible in the current class and its enclosing classes. */
+	/** Private names reserved across a class and its nested classes. */
 	private_names?: Set<string>;
 
 	function_depth: number;
