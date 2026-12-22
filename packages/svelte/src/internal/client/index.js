@@ -36,7 +36,6 @@ export {
 	set_multiple,
 	attribute_effect,
 	set_custom_element_data,
-	set_xlink_attribute,
 	set_value,
 	set_checked,
 	set_default_checked,

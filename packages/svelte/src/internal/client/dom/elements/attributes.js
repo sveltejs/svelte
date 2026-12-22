@@ -234,16 +234,6 @@ export function set_attribute(element, attribute, value, skip_warning) {
 }
 
 /**
- * @param {Element} dom
- * @param {string} attribute
- * @param {string} value
- */
-export function set_xlink_attribute(dom, attribute, value) {
-	// custom renderer safe since we never emit this
-	dom.setAttributeNS('http://www.w3.org/1999/xlink', attribute, value);
-}
-
-/**
  * @param {HTMLElement} node
  * @param {string} prop
  * @param {any} value
