@@ -396,9 +396,10 @@ export function proxy(value) {
 				// will not cause the length to be out of sync.
 				if (is_proxied_array && typeof prop === 'string') {
 					var ls = /** @type {Source<number>} */ (sources.get('length'));
-					var n = Number(prop);
+					// only canonical array indices (`'0'` to `'4294967294'`) affect the length
+					var n = Number(prop) >>> 0;
 
-					if (Number.isInteger(n) && n >= batch_value(ls)) {
+					if (n !== 0xffffffff && String(n) === prop && n >= batch_value(ls)) {
 						unchecked_set(ls, n + 1);
 					}
 				}
