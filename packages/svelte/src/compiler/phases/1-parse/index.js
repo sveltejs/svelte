@@ -18,6 +18,8 @@ import { has_lf_line_breaks_only } from './acorn.js';
 const regex_lang_attribute =
 	/<!--[^]*?-->|<script\s+(?:[^>]*|(?:[^=>'"/]+=(?:"[^"]*"|'[^']*'|[^>\s]+)\s+)*)lang=(["'])?([^"' >]+)\1[^>]*>/g;
 
+/** @typedef {{ crossed?: boolean, pending?: Set<number>, ends?: Map<number, number> }} BlockRecovery */
+
 export class Parser {
 	/**
 	 * @readonly
@@ -73,6 +75,9 @@ export class Parser {
 	/** Don't process tags a second time when loose parsing rewinds. */
 	strict_index = 0;
 
+	/** @type {AST.Root | undefined} */
+	strict_root;
+
 	/** @type {AST.Fragment[]} */
 	fragments = [];
 
@@ -90,14 +95,16 @@ export class Parser {
 	 * @param {boolean} loose
 	 * @param {CompileError[]} [errors]
 	 * @param {boolean} [ts] Force TypeScript parsing when checking for a missing `lang="ts"`
+	 * @param {BlockRecovery} [blocks]
 	 */
-	constructor(template, loose, errors, ts = false) {
+	constructor(template, loose, errors, ts = false, blocks) {
 		if (typeof template !== 'string') {
 			throw new TypeError('Template must be a string');
 		}
 
 		this.loose = loose;
 		this.errors = errors;
+		this.blocks = blocks;
 		this.template = template.trimEnd();
 		this.lf_only = has_lf_line_breaks_only(this.template);
 
@@ -190,7 +197,7 @@ export class Parser {
 				this.recover(e.block_unclosed, bounds);
 			}
 		}
-		if (this.stack.length > 1) this.current().end = this.template.length;
+		if (this.stack.length > 1) this.current().end = this.index;
 
 		if (next !== fragment) {
 			e.unexpected_eof(this.index);
@@ -393,6 +400,31 @@ export class Parser {
 		this.allow_whitespace();
 	}
 
+	/**
+	 * @param {number} start
+	 */
+	keep_block(start) {
+		const blocks = this.blocks;
+		if (!blocks) return false;
+		if (!blocks.ends) {
+			blocks.crossed = true;
+			return false;
+		}
+		if (blocks.pending) {
+			blocks.pending.add(start);
+			return true;
+		}
+		return (blocks.ends.get(start) ?? -1) > this.index;
+	}
+
+	/** @param {AST.TemplateNode} block */
+	confirm_block(block) {
+		if (this.blocks?.pending?.size) {
+			this.blocks.pending.delete(block.start);
+			this.blocks.ends?.set(block.start, this.index);
+		}
+	}
+
 	/** @param {AST.TemplateNode} node */
 	push(node) {
 		this.stack.push(node);
@@ -439,8 +471,36 @@ export class Parser {
 export function parse(template, loose = false, errors) {
 	state.set_source(template);
 
-	const parser = new Parser(template, loose, errors);
-	return parser.root;
+	if (!loose) return new Parser(template, false, errors).root;
+
+	/** @type {BlockRecovery} */
+	const blocks = {};
+	let original;
+	while (true) {
+		try {
+			const parser = new Parser(template, true, errors, false, blocks);
+			if (!blocks.pending?.size) return parser.root;
+		} catch (error) {
+			if (!blocks.crossed || !(error instanceof Error) || error.name !== 'CompileError') {
+				throw error;
+			}
+			original ??= error;
+		}
+
+		if (!blocks.ends) {
+			// Closing an outer element across a block failed. Try treating those tags
+			// as stray, recording real continuations and closers (not lookalikes in
+			// strings or comments). Never retry per tag or rescan the ancestor stack.
+			blocks.pending = new Set();
+			blocks.ends = new Map();
+		} else if (blocks.pending?.size && blocks.ends.size) {
+			// One final pass for mixed cases. Keep only confirmed blocks open, so
+			// siblings, scripts and comments are parsed in their original context.
+			blocks.pending = undefined;
+		} else {
+			throw original;
+		}
+	}
 }
 
 /** @typedef {(parser: Parser) => ParserState | void} ParserState */
