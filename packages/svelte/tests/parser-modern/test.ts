@@ -134,6 +134,11 @@ it.each([
 	'{foo.}{bar.}',
 	'<div><Comp <div></div></div>',
 	'<p><div <p></p>',
+	'<span><div><b <span></span><b <span></span>',
+	'<span><div><b <span></span></div>',
+	'{#if a}{:else if b}<span><b <span></span></span>{/if}',
+	'<Comp><div><b <Comp></Comp></Comp>',
+	'<Comp><div><b <span></span></Comp>',
 	'<div title="unfinished',
 	'{const x = }',
 	'<div {} />',
@@ -164,6 +169,30 @@ it('does not report implicit closing tags or fatal errors as recoveries', () => 
 	assert.throws(() => parse('<div a a/>', options));
 	assert.throws(() => parse('{#each foo bar}{/each}', options));
 	assert.equal(onRecoverableError.mock.calls.length, 0);
+});
+
+it.each([
+	'<section><span><div><b <span></span><b <section></section>',
+	'<span><div><b <span></span><div></div>',
+	'<Comp><span><div><b <span></span></Comp>'
+])('does not report implicitly closed ancestors after backtracking: %s', (source) => {
+	const onRecoverableError = vi.fn();
+	parse(source);
+	const ast = parse(source, { modern: true, loose: true, onRecoverableError });
+	assert.deepEqual(ast, parse(source, { modern: true, loose: true }));
+	assert.equal(onRecoverableError.mock.calls.length, 0);
+});
+
+it('reports repeated backtracking beneath deep regular-element nesting', () => {
+	const source = '<span>' + '<div>'.repeat(100) + '<b <span></span>'.repeat(1000);
+	const onRecoverableError = vi.fn();
+	const error = assert.throws(() => parse(source)) as unknown as CompileError;
+	const ast = parse(source, { modern: true, loose: true, onRecoverableError });
+	assert.deepEqual(ast, parse(source, { modern: true, loose: true }));
+	assert.equal(onRecoverableError.mock.calls.length, 1);
+	const [reported] = onRecoverableError.mock.calls[0];
+	assert.equal(reported.code, error.code);
+	assert.deepEqual(reported.position, error.position);
 });
 
 it.each(['', 'unfinished', 'a {b} c'])('preserves unfinished attribute content: %s', (value) => {

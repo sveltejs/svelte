@@ -64,6 +64,11 @@ export class Parser {
 	/** @type {AST.TemplateNode[]} */
 	stack = [];
 
+	/** Ancestors that remain open in strict parsing, when collecting diagnostics.
+	 * @type {AST.TemplateNode[] | undefined}
+	 */
+	strict_stack;
+
 	/** Elements already closed in strict mode before loose parsing backtracked.
 	 * @type {Set<AST.TemplateNode> | undefined}
 	 */
@@ -94,6 +99,7 @@ export class Parser {
 
 		this.loose = loose;
 		this.errors = errors;
+		this.strict_stack = errors ? [] : undefined;
 		this.template = template.trimEnd();
 		this.lf_only = has_lf_line_breaks_only(this.template);
 
@@ -122,7 +128,7 @@ export class Parser {
 			}
 		};
 
-		this.stack.push(this.root);
+		this.push(this.root);
 		this.fragments.push(this.root.fragment);
 
 		/** @type {ParserState} */
@@ -390,12 +396,24 @@ export class Parser {
 		this.allow_whitespace();
 	}
 
+	/** @param {AST.TemplateNode} node */
+	push(node) {
+		this.stack.push(node);
+		this.strict_stack?.push(node);
+	}
+
+	pop_stack() {
+		const node = this.stack.pop();
+		if (this.strict_stack?.at(-1) === node) this.strict_stack?.pop();
+		return node;
+	}
+
 	pop() {
 		const fragment = this.fragments.pop();
 		if (fragment?.metadata.transparent && fragment.nodes.some((n) => n.type === 'DeclarationTag')) {
 			fragment.metadata.transparent = false;
 		}
-		return this.stack.pop();
+		return this.pop_stack();
 	}
 
 	/**

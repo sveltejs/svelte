@@ -97,13 +97,17 @@ export default function element(parser) {
 				// Backtrack if an opening tag was read as an attribute.
 				const last = parent.attributes.at(-1);
 				if (last?.type === 'Attribute' && last.name === `<${name}`) {
-					if (parser.errors?.length === 0) {
-						// Strict parsing would implicitly close regular elements up to the
-						// matching ancestor, but cannot cross a component or block.
-						const ancestor = parser.stack.findLast(
-							(node) => node.type !== 'RegularElement' || node.name === name
-						);
+					if (parser.strict_stack && parser.errors?.length === 0) {
+						// Consume strict ancestors, including implicitly closed elements, so
+						// later backtracks cannot rescan the same loose ancestor stack.
+						let ancestor = parser.strict_stack.at(-1);
+						while (ancestor?.type === 'RegularElement' && ancestor.name !== name) {
+							parser.strict_stack.pop();
+							if (ancestor !== parent) (parser.closed ??= new Set()).add(ancestor);
+							ancestor = parser.strict_stack.at(-1);
+						}
 						if (ancestor && 'name' in ancestor && ancestor.name === name) {
+							parser.strict_stack.pop();
 							(parser.closed ??= new Set()).add(ancestor);
 						} else {
 							invalid_closing_tag(parser, start, name);
@@ -130,7 +134,7 @@ export default function element(parser) {
 
 			parent.end = start;
 			// An else-if shares its fragment stack entry with the enclosing if.
-			if (parent.type === 'IfBlock' && parent.elseif) parser.stack.pop();
+			if (parent.type === 'IfBlock' && parent.elseif) parser.pop_stack();
 			else parser.pop();
 
 			parent = parser.current();
@@ -451,7 +455,7 @@ export default function element(parser) {
 		parser.eat(`</${tag.name}>`, true);
 		element.end = parser.index;
 	} else {
-		parser.stack.push(element);
+		parser.push(element);
 		parser.fragments.push(element.fragment);
 	}
 }

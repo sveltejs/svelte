@@ -183,7 +183,7 @@ function open(parser) {
 		parser.allow_whitespace();
 		parser.eat('}', true);
 
-		parser.stack.push(block);
+		parser.push(block);
 		parser.fragments.push(block.consequent);
 
 		return;
@@ -302,7 +302,7 @@ function open(parser) {
 			metadata: /** @type {any} */ (null) // filled in later
 		});
 
-		parser.stack.push(block);
+		parser.push(block);
 		parser.fragments.push(block.body);
 
 		return;
@@ -389,7 +389,7 @@ function open(parser) {
 			}
 		}
 
-		parser.stack.push(block);
+		parser.push(block);
 
 		return;
 	}
@@ -414,7 +414,7 @@ function open(parser) {
 			}
 		});
 
-		parser.stack.push(block);
+		parser.push(block);
 		parser.fragments.push(block.fragment);
 
 		return;
@@ -473,7 +473,7 @@ function open(parser) {
 				sites: new Set()
 			}
 		});
-		parser.stack.push(block);
+		parser.push(block);
 		parser.fragments.push(block.body);
 
 		return;
@@ -526,7 +526,7 @@ function next(parser) {
 				}
 			});
 
-			parser.stack.push(child);
+			parser.push(child);
 			parser.fragments.pop();
 			parser.fragments.push(child.consequent);
 		} else {
@@ -622,7 +622,7 @@ function close(parser) {
 
 			while (block.elseif) {
 				block.end = parser.index;
-				parser.stack.pop();
+				parser.pop_stack();
 				block = /** @type {AST.IfBlock} */ (parser.current());
 			}
 
