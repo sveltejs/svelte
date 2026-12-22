@@ -205,6 +205,30 @@ test('handles array length mutation', () => {
 	assert.deepEqual(state[0], undefined);
 });
 
+test('array length ignores keys that are not array indices', () => {
+	const keys = ['', ' ', '05', '1e2', '1.0', '-0', '-1', '4294967295', '4294967296', 'foo'];
+
+	for (const key of keys) {
+		const plain: any[] = [];
+		const state: any[] = proxy([]);
+
+		plain[key as any] = 'x';
+		state[key as any] = 'x';
+
+		assert.equal(plain.length, 0, key);
+		assert.equal(state.length, 0, key);
+		assert.deepEqual(state, plain, key);
+	}
+
+	// canonical indices, including the highest valid one, still extend the length
+	const state: any[] = proxy([]);
+	state['3'] = 'x';
+	assert.equal(state.length, 4);
+
+	state['4294967294'] = 'x';
+	assert.equal(state.length, 4294967295);
+});
+
 test('deleting or truncating an accessor does not invoke its getter', () => {
 	const getter = { get: () => assert.fail('read'), configurable: true, enumerable: true };
 
