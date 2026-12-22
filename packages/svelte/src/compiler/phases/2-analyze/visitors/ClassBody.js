@@ -28,21 +28,25 @@ export function ClassBody(node, context) {
 	context.state.analysis.classes.set(node, state_fields);
 
 	// Generated getters can be referenced from nested classes, so reserve their names too.
-	const private_names = context.state.private_names ?? new Set();
+	const private_names = context.state.private_names ?? new Map();
 	/** @type {Map<string, PropertyDefinition | MethodDefinition>} */
 	const private_ids = new Map();
 	for (const member of node.body) {
 		if (member.type === 'StaticBlock' || member.key.type !== 'PrivateIdentifier') continue;
 		const name = member.key.name;
 		private_ids.set(name, member);
-		private_names.add(name);
+		if (!private_names.has(name)) private_names.set(name, 0);
 		state_fields.private.set(name, null);
 	}
 
 	/** @param {string} id */
 	function unique(id) {
-		while (private_names.has(id)) id = '_' + id;
-		private_names.add(id);
+		const base = id;
+		let n = private_names.get(base) ?? 0;
+		// Cache the suffix so sibling classes do not repeat an ever-growing collision search.
+		while (private_names.has(id)) id = `${base}_${++n}`;
+		private_names.set(base, n);
+		private_names.set(id, 0);
 		return id;
 	}
 

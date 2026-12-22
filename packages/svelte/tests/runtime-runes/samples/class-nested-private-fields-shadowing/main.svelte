@@ -7,11 +7,14 @@
 			const self = this;
 			return new class {
 				#fallback = -1;
+				#count_1 = 0;
+				#_count = 0;
+				#_count_1 = 0;
 				// The backing field must not shadow the getter for Counter.#count.
 				count = $state(0);
 
 				read(counter: Counter | null) {
-					return counter?.#count ?? this.#fallback;
+					return counter?.#count ?? this.#fallback + this.#count_1 + this.#_count + this.#_count_1;
 				}
 
 				increment() {
