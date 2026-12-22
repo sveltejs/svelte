@@ -4,6 +4,7 @@
 /** @import { Parser } from '../index.js' */
 import { is_void, REGEX_VALID_TAG_NAME } from '../../../../utils.js';
 import read_expression from '../read/expression.js';
+import { parse_expression_at } from '../acorn.js';
 import { read_script } from '../read/script.js';
 import read_style from '../read/style.js';
 import { decode_character_references } from '../utils/html.js';
@@ -18,7 +19,7 @@ import {
 import { get_attribute_expression, is_expression_attribute } from '../../../utils/ast.js';
 import { closing_tag_omitted } from '../../../../html-tree-validation.js';
 import { list } from '../../../utils/string.js';
-import { locator } from '../../../state.js';
+import { locator, source } from '../../../state.js';
 import { is_whitespace } from '../utils/whitespace.js';
 
 const regex_invalid_unquoted_attribute_value = /(\/>|[\s"'=<>`])/y;
@@ -124,7 +125,7 @@ export default function element(parser) {
 				}
 			} else {
 				if (!parser.strict_stack) invalid_closing_tag(parser, start, name);
-				if (parent.type === 'Root') return;
+				if (parent.type === 'Root' || (!('name' in parent) && parser.keep_block(name))) return;
 			}
 
 			parent.end = start;
@@ -252,8 +253,18 @@ export default function element(parser) {
 	const unique_names = [];
 
 	const current = parser.current();
-	const is_top_level_script_or_style =
-		(tag.name === 'script' || tag.name === 'style') && current.type === 'Root';
+	const script_or_style = tag.name === 'script' || tag.name === 'style';
+	const is_top_level_script_or_style = script_or_style && current.type === 'Root';
+
+	if (
+		script_or_style &&
+		parser.strict_stack?.at(-1)?.node === parser.root &&
+		start >= parser.strict_index &&
+		parser.errors?.length === 0 &&
+		(current !== parser.root || parser.strict_root)
+	) {
+		check_top_level_tag(parser, start);
+	}
 
 	const read = is_top_level_script_or_style ? read_static_attribute : read_attribute;
 
@@ -467,6 +478,33 @@ export default function element(parser) {
 	} else {
 		parser.push(element);
 		parser.fragments.push(element.fragment);
+	}
+}
+
+/**
+ * Backtracking can leave a top-level script or style inside a loose element.
+ * Check just this tag in its strict context, keeping its comments and duplicate
+ * checks separate from the loose AST (which treats its contents as raw text).
+ * @param {Parser} parser
+ * @param {number} start
+ */
+function check_top_level_tag(parser, start) {
+	const root = (parser.strict_root ??= {
+		...parser.root,
+		fragment: create_fragment(),
+		comments: []
+	});
+	/** @type {Parser} */
+	const strict = Object.create(parser);
+	strict.root = root;
+	strict.stack = [root];
+	strict.strict_stack = undefined;
+	strict.loose = false;
+	strict.index = start;
+	try {
+		element(strict);
+	} catch (error) {
+		parser.report(error);
 	}
 }
 
@@ -883,32 +921,33 @@ function get_directive_type(name) {
  */
 function read_attribute_value(parser, allow_text) {
 	const quote_mark = parser.eat("'") ? "'" : parser.eat('"') ? '"' : null;
-	/** @type {Array<AST.ExpressionTag | AST.Text>} */
-	let value;
-	try {
-		value = read_sequence(
-			parser,
-			() => {
-				// handle common case of quote marks existing outside of regex for performance reasons
-				if (quote_mark) return parser.match(quote_mark);
-				return !!parser.match_regex(regex_invalid_unquoted_attribute_value);
-			},
-			'in attribute value',
-			allow_text && !!quote_mark
-		);
-	} catch (/** @type {any} */ error) {
-		if (error.code === 'js_parse_error') {
-			// if the attribute value didn't close + self-closing tag
-			// eg: `<Component test={{a:1} />`
-			// acorn may throw a `Unterminated regular expression` because of `/>`
-			const pos = error.position?.[0];
-			if (pos !== undefined && parser.template.slice(pos - 1, pos + 1) === '/>') {
-				parser.index = pos;
-				e.expected_token(pos, { token: quote_mark || '}' });
+	const value = read_sequence(
+		parser,
+		() => {
+			// handle common case of quote marks existing outside of regex for performance reasons
+			if (quote_mark) return parser.match(quote_mark);
+			return !!parser.match_regex(regex_invalid_unquoted_attribute_value);
+		},
+		'in attribute value',
+		allow_text && !!quote_mark,
+		(parser, index) => {
+			try {
+				return parse_expression_at(parser, index);
+			} catch (/** @type {any} */ error) {
+				// Translate Acorn's error at `/>` before loose expression recovery,
+				// e.g. `<Component test={{a:1} />`.
+				const pos = error.position?.[0];
+				if (
+					error.code === 'js_parse_error' &&
+					pos !== undefined &&
+					parser.template.slice(pos - 1, pos + 1) === '/>'
+				) {
+					e.expected_token(pos, { token: quote_mark || '}' });
+				}
+				throw error;
 			}
 		}
-		throw error;
-	}
+	);
 
 	if (value.length === 0) {
 		if (!quote_mark) e.expected_attribute_value(parser.index);
@@ -931,17 +970,18 @@ function read_attribute_value(parser, allow_text) {
  * @param {() => boolean} done
  * @param {string} location
  * @param {boolean} [flush_at_eof]
- * @returns {any[]}
+ * @param {typeof parse_expression_at} [parse]
+ * @returns {Array<AST.Text | AST.ExpressionTag>}
  */
-function read_sequence(parser, done, location, flush_at_eof = false) {
+function read_sequence(parser, done, location, flush_at_eof = false, parse) {
 	/** @type {Array<AST.Text | AST.ExpressionTag>} */
 	const chunks = [];
 	let chunk_start = parser.index;
 
 	/** @param {number} end */
-	function flush(end) {
+	function flush(end, template = parser.template) {
 		if (end > chunk_start) {
-			const raw = parser.template.slice(chunk_start, end);
+			const raw = template.slice(chunk_start, end);
 			chunks.push({
 				start: chunk_start,
 				end,
@@ -976,7 +1016,7 @@ function read_sequence(parser, done, location, flush_at_eof = false) {
 			flush(parser.index - 1);
 
 			parser.allow_whitespace();
-			const expression = read_expression(parser);
+			const expression = read_expression(parser, undefined, parse);
 			parser.allow_whitespace();
 			parser.eat('}', true);
 
@@ -999,7 +1039,11 @@ function read_sequence(parser, done, location, flush_at_eof = false) {
 	}
 
 	parser.recover(e.unexpected_eof, parser.template.length);
-	if (flush_at_eof) flush(parser.index);
+	if (flush_at_eof) {
+		// Whitespace trimmed from the template is part of the unfinished value.
+		parser.index = source.length;
+		flush(parser.index, source);
+	}
 	return chunks;
 }
 

@@ -128,6 +128,11 @@ await run(__dirname);
 
 it.each([
 	'<div>{#if a}</div>',
+	'{#if show}<p>Hi</div>{/if}',
+	'{#if show}{:else if other}</div>{#if nested}Hi{/if}{/if}',
+	'{#if show}<input checked={/abc/.test(text)}></div><!-- {#if x} -->{/if}',
+	'{#each items as item}<p>{item}</div>{:else}empty{/each}',
+	'<div>{#if a}</div>{#if b}ok{/if}',
 	'</div>',
 	'<div>',
 	'{#if a}',
@@ -147,6 +152,11 @@ it.each([
 	'<Comp><div><b <Comp></Comp></Comp>',
 	'<Comp><div><b <span></span></Comp>',
 	'<div title="unfinished',
+	'<input value={foo />}',
+	'<input value="{foo />}">',
+	'<div><span <div></div>\n<script>/* comment */ let a = ;</script>',
+	'<div><span <div></div>\n<style>.foo { color: red;</style>',
+	'<div><span <div></div><style></style><style></style>',
 	'<input bind:value="\n',
 	'<input bind:value={x}a',
 	'{const x = }',
@@ -212,10 +222,17 @@ it('reports repeated backtracking beneath deep regular-element nesting', () => {
 	assert.deepEqual(reported.position, error.position);
 });
 
-it.each(['', 'unfinished', 'a {b} c'])('preserves unfinished attribute content: %s', (value) => {
-	const ast = parse(`<div title="${value}`, { modern: true, loose: true });
-	assert.equal(print(ast).code, `<div title="${value}"></div>`);
-});
+it.each(['', 'unfinished', 'a {b} c', 'btn ', 'a {b} '])(
+	'preserves unfinished attribute content: %s',
+	(value) => {
+		const source = `<div title="${value}`;
+		const ast = parse(source, { modern: true, loose: true });
+		const element = ast.fragment.nodes[0] as AST.RegularElement;
+		assert.equal(element.attributes[0].end, source.length);
+		assert.equal(element.end, source.length);
+		assert.equal(print(ast).code, `<div title="${value}"></div>`);
+	}
+);
 
 it('preserves backtracking when a nested opening tag is missing its delimiter', () => {
 	const onRecoverableError = vi.fn();
@@ -236,6 +253,17 @@ it.each([
 	assert.deepEqual(
 		ast.fragment.nodes.map((node) => node.type),
 		[type, 'RegularElement']
+	);
+});
+
+it('does not mistake a later block for a continuation of an unclosed block', () => {
+	const ast = parse('{#if a}{:else if b}</div><svelte:head></svelte:head>{#if c}{/if}', {
+		modern: true,
+		loose: true
+	});
+	assert.deepEqual(
+		ast.fragment.nodes.map((node) => node.type),
+		['IfBlock', 'SvelteHead', 'IfBlock']
 	);
 });
 

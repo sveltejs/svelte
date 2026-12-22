@@ -73,6 +73,15 @@ export class Parser {
 	/** Don't process tags a second time when loose parsing rewinds. */
 	strict_index = 0;
 
+	/** @type {AST.Root | undefined} */
+	strict_root;
+
+	/** @type {Map<string, number> | undefined} */
+	open_tags;
+
+	/** @type {Map<number, number> | undefined} */
+	block_markers;
+
 	/** @type {AST.Fragment[]} */
 	fragments = [];
 
@@ -190,7 +199,7 @@ export class Parser {
 				this.recover(e.block_unclosed, bounds);
 			}
 		}
-		if (this.stack.length > 1) this.current().end = this.template.length;
+		if (this.stack.length > 1) this.current().end = this.index;
 
 		if (next !== fragment) {
 			e.unexpected_eof(this.index);
@@ -393,14 +402,59 @@ export class Parser {
 		this.allow_whitespace();
 	}
 
+	/**
+	 * Don't discard a block that can still be continued or closed unless the tag
+	 * matches an outer element. Index once rather than scanning on every stray tag.
+	 * @param {string} name
+	 */
+	keep_block(name) {
+		if (!this.block_markers) {
+			// A marker in a later, independent block doesn't close this one.
+			// `{:else if}` continues the current block but starts a new IfBlock node.
+			this.block_markers = new Map();
+			const blocks = [];
+			const markers = /<!--|-->|\{\s*(#(?=[a-z]+\s)|:else\s+if\b|:|\/(?=[a-z]+\s*}))/g;
+			let in_comment = false;
+			for (const match of this.template.matchAll(markers)) {
+				const marker = match[1];
+				if (!marker) {
+					in_comment = match[0] === '<!--';
+					continue;
+				}
+				if (in_comment) continue;
+
+				if (marker !== '#') {
+					const start = marker === ':' ? blocks.at(-1) : blocks.pop();
+					if (start !== undefined) this.block_markers.set(start, match.index);
+				}
+				if (marker === '#' || marker.startsWith(':else')) blocks.push(match.index);
+			}
+		}
+		if ((this.block_markers.get(this.current().start) ?? -1) < this.index) return false;
+
+		if (!this.open_tags) {
+			this.open_tags = new Map();
+			for (const node of this.stack) {
+				if ('name' in node) this.open_tags.set(node.name, (this.open_tags.get(node.name) ?? 0) + 1);
+			}
+		}
+		return !this.open_tags.get(name);
+	}
+
 	/** @param {AST.TemplateNode} node */
 	push(node) {
 		this.stack.push(node);
+		if (this.open_tags && 'name' in node) {
+			this.open_tags.set(node.name, (this.open_tags.get(node.name) ?? 0) + 1);
+		}
 		if (this.strict_stack && node.start >= this.strict_index) push_strict(this.strict_stack, node);
 	}
 
 	pop() {
 		const node = this.stack.pop();
+		if (this.open_tags && node && 'name' in node) {
+			this.open_tags.set(node.name, /** @type {number} */ (this.open_tags.get(node.name)) - 1);
+		}
 		if (
 			this.strict_stack &&
 			this.index > this.strict_index &&
