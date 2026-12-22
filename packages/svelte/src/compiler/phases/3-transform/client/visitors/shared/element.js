@@ -9,6 +9,7 @@ import { is_event_attribute, is_text_attribute } from '../../../../../utils/ast.
 import * as b from '#compiler/builders';
 import { build_class_directives_object, build_style_directives_object } from '../RegularElement.js';
 import { build_expression, build_template_chunk, Memoizer } from './utils.js';
+import { is_custom_element_node } from '../../../../nodes.js';
 
 /**
  * @param {Array<AST.Attribute | AST.SpreadAttribute>} attributes
@@ -39,7 +40,11 @@ export function build_attribute_effect(
 
 	for (const attribute of attributes) {
 		if (attribute.type === 'Attribute') {
-			if (!custom_renderer && get_attribute_name(element, attribute) === 'muted') {
+			if (
+				!custom_renderer &&
+				!is_custom_element_node(element) &&
+				get_attribute_name(element, attribute) === 'muted'
+			) {
 				literal_muted =
 					attribute.value === true
 						? ''
@@ -68,7 +73,6 @@ export function build_attribute_effect(
 				values.push(b.init(name, value));
 			}
 		} else {
-			literal_muted = undefined;
 			let value = /** @type {Expression} */ (context.visit(attribute));
 
 			value = memoizer.add(value, attribute.metadata.expression);
