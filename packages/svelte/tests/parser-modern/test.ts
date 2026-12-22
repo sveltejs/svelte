@@ -136,6 +136,12 @@ it.each([
 	'<p><div <p></p>',
 	'<span><div><b <span></span><b <span></span>',
 	'<span><div><b <span></span></div>',
+	'<div><span><div><b <span></span></div>{foo.}',
+	'<p><A><p><b <A></A><hr><b <p></p>',
+	'<p><A><b <A></A><hr></p>',
+	'<div><template shadowrootmode="open"><div><b <template></template><slot></div>',
+	'<svelte:head><span><b <span></span><title>',
+	'<svelte:head>{#if a}<span><b <span></span><title>{/if}',
 	'{#if a}{:else if b}<span><b <span></span></span>{/if}',
 	'<Comp><div><b <Comp></Comp></Comp>',
 	'<Comp><div><b <span></span></Comp>',
@@ -174,7 +180,12 @@ it('does not report implicit closing tags or fatal errors as recoveries', () => 
 it.each([
 	'<section><span><div><b <span></span><b <section></section>',
 	'<span><div><b <span></span><div></div>',
-	'<Comp><span><div><b <span></span></Comp>'
+	'<Comp><span><div><b <span></span></Comp>',
+	'<section><div><span><div><b <span></span></div></section>',
+	'<p><span><b <span></span><hr>',
+	'<div><span><b <div><i <span></span></div>',
+	'{#if a}<span><b <span></span>{/if}',
+	'<div><Comp><b <Comp></Comp></div>'
 ])('does not report implicitly closed ancestors after backtracking: %s', (source) => {
 	const onRecoverableError = vi.fn();
 	parse(source);

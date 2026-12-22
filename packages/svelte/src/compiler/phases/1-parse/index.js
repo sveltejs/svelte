@@ -4,6 +4,7 @@
 // @ts-expect-error acorn type definitions are borked in the release we use
 import { isIdentifierStart, isIdentifierChar } from 'acorn';
 import fragment from './state/fragment.js';
+import { push_strict } from './state/element.js';
 import * as e from '../../errors.js';
 import * as w from '../../warnings.js';
 import { walk } from 'zimmerframe';
@@ -64,15 +65,13 @@ export class Parser {
 	/** @type {AST.TemplateNode[]} */
 	stack = [];
 
-	/** Ancestors that remain open in strict parsing, when collecting diagnostics.
-	 * @type {AST.TemplateNode[] | undefined}
+	/** Ancestors that remain open in strict parsing after the first loose backtrack.
+	 * @type {import('./state/element.js').StrictAncestor[] | undefined}
 	 */
 	strict_stack;
 
-	/** Elements already closed in strict mode before loose parsing backtracked.
-	 * @type {Set<AST.TemplateNode> | undefined}
-	 */
-	closed;
+	/** Don't process tags a second time when loose parsing rewinds. */
+	strict_index = 0;
 
 	/** @type {AST.Fragment[]} */
 	fragments = [];
@@ -99,7 +98,6 @@ export class Parser {
 
 		this.loose = loose;
 		this.errors = errors;
-		this.strict_stack = errors ? [] : undefined;
 		this.template = template.trimEnd();
 		this.lf_only = has_lf_line_breaks_only(this.template);
 
@@ -177,22 +175,22 @@ export class Parser {
 			throw error;
 		}
 
-		if (this.stack.length > 1) {
-			const current = this.current();
-			const unclosed = this.closed
-				? this.stack.findLast((node) => !this.closed?.has(node))
-				: current;
-
-			if (unclosed && unclosed.type !== 'Root') {
-				const bounds = { start: unclosed.start, end: unclosed.start + 1 };
-				if (unclosed.type === 'RegularElement') {
-					this.recover(e.element_unclosed, bounds, { name: unclosed.name });
-				} else {
-					this.recover(e.block_unclosed, bounds);
-				}
+		const strict = this.strict_stack?.at(-1);
+		const unclosed = strict?.node ?? this.current();
+		if (unclosed.type !== 'Root') {
+			const bounds = { start: unclosed.start, end: unclosed.start + 1 };
+			const name = strict
+				? strict.regular
+				: unclosed.type === 'RegularElement'
+					? unclosed.name
+					: null;
+			if (name !== null) {
+				this.recover(e.element_unclosed, bounds, { name });
+			} else {
+				this.recover(e.block_unclosed, bounds);
 			}
-			current.end = this.template.length;
 		}
+		if (this.stack.length > 1) this.current().end = this.template.length;
 
 		if (next !== fragment) {
 			e.unexpected_eof(this.index);
@@ -399,12 +397,18 @@ export class Parser {
 	/** @param {AST.TemplateNode} node */
 	push(node) {
 		this.stack.push(node);
-		this.strict_stack?.push(node);
+		if (this.strict_stack && node.start >= this.strict_index) push_strict(this.strict_stack, node);
 	}
 
 	pop_stack() {
 		const node = this.stack.pop();
-		if (this.strict_stack?.at(-1) === node) this.strict_stack?.pop();
+		if (
+			this.strict_stack &&
+			this.index > this.strict_index &&
+			this.strict_stack.at(-1)?.node === node
+		) {
+			this.strict_stack.pop();
+		}
 		return node;
 	}
 
