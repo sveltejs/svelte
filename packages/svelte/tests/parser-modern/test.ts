@@ -133,6 +133,7 @@ it.each([
 	'{#if a}',
 	'{foo.}{bar.}',
 	'<div><Comp <div></div></div>',
+	'<div><section><span <div></div><span <div></div>',
 	'<p><div <p></p>',
 	'<span><div><b <span></span><b <span></span>',
 	'<span><div><b <span></span></div>',
@@ -146,6 +147,8 @@ it.each([
 	'<Comp><div><b <Comp></Comp></Comp>',
 	'<Comp><div><b <span></span></Comp>',
 	'<div title="unfinished',
+	'<input bind:value="\n',
+	'<input bind:value={x}a',
 	'{const x = }',
 	'<div {} />',
 	'{#if a}<span>{/if}',
@@ -171,6 +174,9 @@ it('does not report implicit closing tags or fatal errors as recoveries', () => 
 	const options = { loose: true, onRecoverableError };
 	parse('<div><p></div>', options);
 	parse('<span><div <span></span>', options);
+	parse('<div><div><span <div></div></div>', options);
+	parse('{#if a}<div><span <div></div>{/if}', options);
+	parse('<div><div><section><span <div></div><span <div></div>', options);
 	assert.throws(() => parse('<div>{/if}', options));
 	assert.throws(() => parse('<div a a/>', options));
 	assert.throws(() => parse('{#each foo bar}{/each}', options));
@@ -222,11 +228,14 @@ it('preserves backtracking when a nested opening tag is missing its delimiter', 
 	assert.deepEqual(onRecoverableError.mock.calls[0][0].position, [33, 33]);
 });
 
-it('keeps markup after an unmatched closing tag in an else-if', () => {
-	const ast = parse('{#if a}{:else if b}</div><p>Hello</p>', { modern: true, loose: true });
+it.each([
+	['{#if a}{:else if b}</div>', 'IfBlock'],
+	['{#each items as item}{#if a}{:else if b}{/each}', 'EachBlock']
+])('keeps markup after an unmatched closing tag in %s', (source, type) => {
+	const ast = parse(`${source}<p>Hello</p>`, { modern: true, loose: true });
 	assert.deepEqual(
 		ast.fragment.nodes.map((node) => node.type),
-		['IfBlock', 'RegularElement']
+		[type, 'RegularElement']
 	);
 });
 

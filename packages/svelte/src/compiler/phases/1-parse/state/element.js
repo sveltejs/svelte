@@ -128,9 +128,7 @@ export default function element(parser) {
 			}
 
 			parent.end = start;
-			// An else-if shares its fragment stack entry with the enclosing if.
-			if (parent.type === 'IfBlock' && parent.elseif) parser.pop_stack();
-			else parser.pop();
+			parser.pop();
 
 			parent = parser.current();
 		}
@@ -732,7 +730,7 @@ function read_attribute(parser) {
 			];
 			end = parser.index;
 		} else {
-			value = read_attribute_value(parser);
+			value = read_attribute_value(parser, !type || type === 'StyleDirective');
 			end = parser.index;
 		}
 	} else if (parser.match_regex(regex_starts_with_quote_characters)) {
@@ -880,9 +878,10 @@ function get_directive_type(name) {
 
 /**
  * @param {Parser} parser
+ * @param {boolean} allow_text
  * @return {AST.ExpressionTag | Array<AST.ExpressionTag | AST.Text>}
  */
-function read_attribute_value(parser) {
+function read_attribute_value(parser, allow_text) {
 	const quote_mark = parser.eat("'") ? "'" : parser.eat('"') ? '"' : null;
 	/** @type {Array<AST.ExpressionTag | AST.Text>} */
 	let value;
@@ -894,7 +893,8 @@ function read_attribute_value(parser) {
 				if (quote_mark) return parser.match(quote_mark);
 				return !!parser.match_regex(regex_invalid_unquoted_attribute_value);
 			},
-			'in attribute value'
+			'in attribute value',
+			allow_text && !!quote_mark
 		);
 	} catch (/** @type {any} */ error) {
 		if (error.code === 'js_parse_error') {
@@ -912,7 +912,9 @@ function read_attribute_value(parser) {
 
 	if (value.length === 0) {
 		if (!quote_mark) e.expected_attribute_value(parser.index);
-		value.push({ start: parser.index, end: parser.index, type: 'Text', raw: '', data: '' });
+		if (allow_text || parser.match(quote_mark)) {
+			value.push({ start: parser.index, end: parser.index, type: 'Text', raw: '', data: '' });
+		}
 	}
 
 	if (quote_mark) parser.eat(quote_mark);
@@ -928,9 +930,10 @@ function read_attribute_value(parser) {
  * @param {Parser} parser
  * @param {() => boolean} done
  * @param {string} location
+ * @param {boolean} [flush_at_eof]
  * @returns {any[]}
  */
-function read_sequence(parser, done, location) {
+function read_sequence(parser, done, location, flush_at_eof = false) {
 	/** @type {Array<AST.Text | AST.ExpressionTag>} */
 	const chunks = [];
 	let chunk_start = parser.index;
@@ -996,7 +999,7 @@ function read_sequence(parser, done, location) {
 	}
 
 	parser.recover(e.unexpected_eof, parser.template.length);
-	flush(parser.index);
+	if (flush_at_eof) flush(parser.index);
 	return chunks;
 }
 

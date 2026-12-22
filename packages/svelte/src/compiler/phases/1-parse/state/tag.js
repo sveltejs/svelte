@@ -622,7 +622,7 @@ function close(parser) {
 
 			while (block.elseif) {
 				block.end = parser.index;
-				parser.pop_stack();
+				parser.pop();
 				block = /** @type {AST.IfBlock} */ (parser.current());
 			}
 

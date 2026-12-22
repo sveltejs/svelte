@@ -220,8 +220,7 @@ export class Parser {
 
 	/** @param {unknown} error */
 	report(error) {
-		if (!(error instanceof Error) || error.name !== 'CompileError' || !('code' in error))
-			throw error;
+		if (!(error instanceof Error) || error.name !== 'CompileError' || !('code' in error)) return;
 		// Further errors may be a consequence of the first recovery.
 		if (this.errors?.length === 0) this.errors.push(/** @type {CompileError} */ (error));
 	}
@@ -400,7 +399,7 @@ export class Parser {
 		if (this.strict_stack && node.start >= this.strict_index) push_strict(this.strict_stack, node);
 	}
 
-	pop_stack() {
+	pop() {
 		const node = this.stack.pop();
 		if (
 			this.strict_stack &&
@@ -409,15 +408,15 @@ export class Parser {
 		) {
 			this.strict_stack.pop();
 		}
-		return node;
-	}
 
-	pop() {
+		// An else-if shares its fragment stack entry with the enclosing if.
+		if (node?.type === 'IfBlock' && node.elseif) return node;
+
 		const fragment = this.fragments.pop();
 		if (fragment?.metadata.transparent && fragment.nodes.some((n) => n.type === 'DeclarationTag')) {
 			fragment.metadata.transparent = false;
 		}
-		return this.pop_stack();
+		return node;
 	}
 
 	/**
