@@ -1,1 +1,14 @@
-[]
+[
+	{
+		"code": "slot_element_deprecated",
+		"message": "Using `<slot>` to render parent content is deprecated. Use `{@render ...}` tags instead",
+		"start": {
+			"line": 6,
+			"column": 2
+		},
+		"end": {
+			"line": 6,
+			"column": 10
+		}
+	}
+]

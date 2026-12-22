@@ -1,0 +1,14 @@
+[
+	{
+		"code": "inspect_invalid_placement",
+		"message": "`$inspect(...)` can only be used as a standalone statement or template expression",
+		"start": {
+			"line": 4,
+			"column": 24
+		},
+		"end": {
+			"line": 4,
+			"column": 35
+		}
+	}
+]

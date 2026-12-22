@@ -7,7 +7,7 @@
   }
 </script>
 
-<div class:toggle>
+<div class={{ toggle }}>
   <div bind:offsetHeight bind:offsetWidth>{offsetHeight}</div>
 </div>
 

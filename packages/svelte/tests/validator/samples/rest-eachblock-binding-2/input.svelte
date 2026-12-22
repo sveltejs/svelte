@@ -1,8 +1,8 @@
 <script>
-	let objArray = [
+	let objArray = $state([
 		[1, 2, 3, "4"],
 		[5, 6, 7, "8"],
-	];
+	]);
 </script>
 
 {#each objArray as [id, ...rest] (id)}

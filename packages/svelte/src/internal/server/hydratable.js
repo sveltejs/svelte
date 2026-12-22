@@ -15,7 +15,7 @@ import { get_user_code_location } from './dev.js';
  */
 export function hydratable(key, fn) {
 	if (!async_mode_flag) {
-		e.experimental_async_required('hydratable');
+		e.experimental_async_required({ name: 'hydratable' });
 	}
 
 	const { hydratable } = get_render_context();
@@ -78,10 +78,10 @@ function encode(key, value, unresolved) {
 					);
 				})
 				.catch((devalue_error) =>
-					e.hydratable_serialization_failed(
+					e.hydratable_serialization_failed({
 						key,
-						serialization_stack(entry.stack, devalue_error?.stack)
-					)
+						stack: serialization_stack(entry.stack, devalue_error?.stack)
+					})
 				);
 
 			unresolved?.set(p, key);
@@ -92,7 +92,11 @@ function encode(key, value, unresolved) {
 
 			// the replacer must return a `js` fragment — interpolated values are serialized,
 			// so `<${id}>` renders as e.g. `<1>`, matching `placeholder`
-			return js`<${id}>`;
+			const fragment = js`<${id}>`;
+
+			// A user may still be using SvelteKit 2/3 which may resolve to devalue v5
+			// rather than v6 on the server because of npm's node_modules structure
+			return typeof fragment === 'string' ? /** @type {any} */ (placeholder) : fragment;
 		}
 	};
 
@@ -137,7 +141,7 @@ async function compare(key, a, b) {
 				? `Occurred at:\n${a_stack}`
 				: `First occurrence at:\n${a_stack}\n\nSecond occurrence at:\n${b_stack}`;
 
-		e.hydratable_clobbering(key, stack);
+		e.hydratable_clobbering({ key, stack });
 	}
 }
 
