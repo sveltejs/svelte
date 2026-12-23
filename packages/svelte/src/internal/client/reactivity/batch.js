@@ -873,7 +873,17 @@ export class Batch {
 
 		try {
 			is_flushing_effects = true;
-			var earlier_writes = flush_queued_effects(render_effects);
+			var earlier_writes;
+			try {
+				is_flushing_render_effects = true;
+				earlier_writes = flush_queued_effects(render_effects);
+			} finally {
+				is_flushing_render_effects = false;
+			}
+
+			if (before_size_effects !== null) {
+				before_size_effects();
+			}
 
 			// the content has been updated, and user effects are about to see it
 			if (custom_renderers_flag && before_effects !== null) {
@@ -1829,6 +1839,34 @@ let before_effects = null;
  */
 export function set_before_effects(fn) {
 	before_effects = fn;
+}
+
+/**
+ * Called after render effects commit and before user effects run when element
+ * size bindings have queued initial measurements to flush as a single read pass.
+ * @type {(() => void) | null}
+ */
+let before_size_effects = null;
+
+let is_flushing_render_effects = false;
+
+/**
+ * @param {(() => void) | null} fn
+ */
+export function set_before_size_effects(fn) {
+	before_size_effects = fn;
+}
+
+/**
+ * Registers the batched size-read callback and ensures a flush is scheduled
+ * if called outside batch traversal and render-effect flushing.
+ * @param {() => void} fn
+ */
+export function schedule_size_effects(fn) {
+	before_size_effects = fn;
+	if (collected_effects === null && !is_flushing_render_effects) {
+		Batch.ensure();
+	}
 }
 
 /** Whether a synchronous drain would interrupt unfinished runtime work. */
