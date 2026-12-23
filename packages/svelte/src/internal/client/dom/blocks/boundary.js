@@ -201,7 +201,6 @@ export class Boundary {
 				this.#render();
 			}
 
-			// A reset can use a pending snippet even if the getter initially returned undefined.
 			if (async_mode_flag && 'pending' in props) {
 				return () => {
 					pending_boundaries.delete(this);
@@ -347,7 +346,7 @@ export class Boundary {
 				this.#children(this.#anchor);
 			});
 
-			// Tracking the getter would rerun the boundary block and create another main branch.
+			// avoid tracking `pending`, otherwise its children are appended whenever it reevaluates
 			const pending = async_mode_flag ? untrack(() => this.#props.pending) : undefined;
 
 			// We use `Batch.ensure()` rather than `current_batch` because a Cartesian demon
