@@ -1,13 +1,8 @@
-// Regenerates `src/compiler/phases/2-analyze/visitors/shared/a11y/aria.js` from the ARIA specs.
-// `a11y-spec-overrides.txt` lists where we differ from them
+// Regenerates `src/compiler/phases/2-analyze/visitors/shared/a11y/data.js`
+// from the ARIA specs, keeping only what the a11y checks read
 import fs from 'node:fs';
 
-const file = new URL(
-	'../src/compiler/phases/2-analyze/visitors/shared/a11y/aria.js',
-	import.meta.url
-);
-
-const overrides_file = new URL('./a11y-spec-overrides.txt', import.meta.url);
+const file = './src/compiler/phases/2-analyze/visitors/shared/a11y/data.js';
 
 /** @type {Record<string, string>} */
 const value_types = {
@@ -18,253 +13,161 @@ const value_types = {
 	string: 'string',
 	token: 'token',
 	token_list: 'tokenlist',
+	// the specs also allow `undefined` for some of these, which we warn about
 	tristate: 'tristate',
 	'true-false': 'boolean',
-	'true-false-undefined': 'boolean or undefined'
+	'true-false-undefined': 'boolean'
 };
 
 // the start of each role, property and state, then the table cells and allowed values we read from it
 const spec_part =
-	/<(?:section|div) class="(role|property|state)(?: [^"]*)?" id="([^"]+)"|<td class="(?:role|property|state)-(abstract|parent|required-properties|properties|inherited|disallowed|value)"[^>]*>(.*?)<\/td>|class="value-name"[^>]*>(.*?)<\/th>/gs;
+	/<(?:section|div) class="(role|property|state)(?: [^"]*)?" id="([^"]+)"|<td class="(?:role|property|state)-(abstract|parent|required-properties|properties|inherited|disallowed|value)"[^>]*>(.*?)<\/td>|class="value-name"[^>]*>(?:<[^>]+>)?([^<]+)/gs;
 
 /**
- * What the specs say, one statement each
- * @type {Set<string>}
+ * @param {string[]} [props]
  */
-const statements = new Set();
+function create_role(props) {
+	return {
+		abstract: false,
+		/** @type {string[]} */
+		parents: [],
+		props: new Set(props),
+		/** @type {Set<string>} */
+		required_props: new Set(),
+		/** @type {Set<string>} */
+		prohibited_props: new Set()
+	};
+}
 
-/**
- * The parents of each role, with the condition under which each one applies
- * @type {Map<string, Array<[string, string]>>}
- */
-const parents = new Map();
+/** @type {Map<string, ReturnType<typeof create_role>>} */
+const roles = new Map();
 
-const pages = await Promise.all(
-	['wai-aria', 'dpub-aria', 'graphics-aria'].map(async (spec) => {
-		const response = await fetch(`https://www.w3.org/TR/${spec}/`);
-		if (!response.ok) throw new Error(`Failed to fetch the ${spec} spec: ${response.status}`);
-		return [spec, await response.text()];
-	})
-);
+/** @type {Map<string, { type: string, values?: string[] }>} */
+const aria_properties = new Map();
 
-for (const [spec, html] of pages) {
-	let name = '';
-	let has_tokens = false;
-	let references = 0;
+for (const spec of ['wai-aria-1.2', 'dpub-aria-1.0', 'graphics-aria-1.0']) {
+	const response = await fetch(`https://www.w3.org/TR/${spec}/`);
+	if (!response.ok) throw new Error(`Failed to fetch ${spec}: ${response.status}`);
 
-	for (const [, kind, id, cell, content = '', value] of html.matchAll(spec_part)) {
-		if (id) {
-			name = id;
-			has_tokens = false;
-			if (kind === 'role') statements.add(`role ${name} exists`);
-		} else if (value !== undefined) {
-			const token =
-				value
-					.match(/(?:^|>)([^<>]+)/)?.[1]
-					.replace('(default)', '')
-					.trim() ?? '';
+	const size = roles.size;
+	let role = create_role();
+	let property = { type: '', values: /** @type {string[] | undefined} */ (undefined) };
 
-			if (has_tokens) {
-				// a value with a space in it is a default made of several tokens
-				if (!token.includes(' ')) statements.add(`property ${name} allows ${token}`);
-			} else if (token === 'undefined' && statements.delete(`property ${name} is tristate`)) {
-				statements.add(`property ${name} is tristate or undefined`);
-			}
+	for (const [, kind, id, cell, content, value] of (await response.text()).matchAll(spec_part)) {
+		if (kind === 'role') {
+			roles.set(id, (role = create_role()));
+		} else if (kind) {
+			aria_properties.set(id, (property = { type: '', values: undefined }));
+		} else if (value) {
+			// a value with a space in it is a default made of several tokens
+			const token = value.replace('(default)', '').trim();
+			if (!token.includes(' ')) property.values?.push(token);
 		} else if (cell === 'abstract') {
-			if (content.includes('True')) statements.add(`role ${name} is abstract`);
+			role.abstract = content.includes('True');
 		} else if (cell === 'value') {
-			const type = value_types[content.match(/#valuetype_([a-z_-]+)/)?.[1] ?? ''];
-			has_tokens = type === 'token' || type === 'tokenlist';
-			statements.add(`property ${name} is ${type}`);
+			property.type = value_types[content.match(/#valuetype_([a-z_-]+)/)?.[1] ?? ''];
+			if (property.type.startsWith('token')) property.values = [];
 		} else {
-			if (cell === 'parent') parents.set(name, []);
-
 			for (const item of content.split('<li>')) {
-				const reference = item.match(/-reference"[^>]*><code>([^<]+)<\/code>/)?.[1];
-				if (!reference) continue;
-				references++;
+				const name = item.match(/-reference"[^>]*><code>([^ <]+)/)?.[1];
+				if (!name || item.includes('deprecated on this role')) continue;
 
-				// we warn about a property that is deprecated on a role as if the role did not support it
-				if (item.includes('deprecated on this role')) continue;
-
-				// such as `(if focusable)`
-				const condition = item.match(/\(((?:if|when) [^)]+)\)/)?.[1] ?? '';
+				// something that only applies under a condition, such as `(if focusable)`,
+				// counts as supported but not as a parent or as required
+				const conditional = /\((if|when) /.test(item);
 
 				if (cell === 'parent') {
-					parents.get(name)?.push([reference, condition]);
-					continue;
-				}
+					if (!conditional) role.parents.push(name);
+				} else if (cell === 'disallowed') {
+					role.prohibited_props.add(name);
+				} else {
+					role.props.add(name);
 
-				const prop = `${reference.replace(' (state)', '')}${condition && ` ${condition}`}`;
-
-				if (cell === 'disallowed') {
-					statements.add(`role ${name} prohibits ${prop}`);
-					continue;
-				}
-
-				statements.add(`role ${name} supports ${prop}`);
-
-				if (cell === 'required-properties' || item.includes('(required)')) {
-					statements.add(`role ${name} requires ${prop}`);
+					if (!conditional && (cell === 'required-properties' || item.includes('(required)'))) {
+						role.required_props.add(name);
+					}
 				}
 			}
 		}
 	}
 
-	// otherwise a page we cannot read would look like a spec that has dropped everything
-	if (references === 0) throw new Error(`Found nothing to read in the ${spec} spec`);
+	if (roles.size === size || role.parents.length === 0) throw new Error(`Failed to read ${spec}`);
 }
 
-// `none` is a synonym of `presentation` and has no table of its own
-if (statements.has('role none exists')) {
-	for (const line of statements) {
-		if (line.startsWith('role presentation ')) {
-			statements.add(line.replace('presentation', 'none'));
-		}
-	}
-}
+// every role that supports any property supports or prohibits these, so each role only lists the rest
+const global_aria_properties = [...aria_properties.keys()].filter((name) =>
+	[...roles.values()].every(
+		({ props, prohibited_props }) =>
+			props.size === 0 || props.has(name) || prohibited_props.has(name)
+	)
+);
+
+// from newer versions of the specs
+const new_props = ['aria-braillelabel', 'aria-brailleroledescription', 'aria-description'];
+for (const name of new_props) aria_properties.set(name, { type: 'string' });
+
+const page_props = ['aria-disabled', 'aria-errormessage', 'aria-haspopup', 'aria-invalid'];
+roles.set('mark', create_role(new_props));
+roles.set('doc-pagefooter', create_role([...new_props, ...page_props]));
+roles.set('doc-pageheader', create_role([...new_props, ...page_props]));
+
+// where our warnings differ from the specs
+const menuitem_props = ['aria-errormessage', 'aria-invalid', 'aria-readonly', 'aria-required'];
+const value_props = ['aria-valuemax', 'aria-valuemin', 'aria-valuenow', 'aria-valuetext'];
+for (const prop of menuitem_props) roles.get('menuitemcheckbox')?.props.add(prop);
+for (const prop of menuitem_props) roles.get('menuitemradio')?.props.add(prop);
+for (const prop of value_props) roles.get('doc-pagebreak')?.props.add(prop);
+for (const prop of page_props) roles.get('roletype')?.props.delete(prop);
+roles.get('range')?.props.delete('aria-valuetext');
+roles.get('tablist')?.props.add('aria-level');
+roles.get('generic')?.prohibited_props.delete('aria-roledescription');
 
 /**
  * @param {string} name
- * @returns {string | undefined} `''` if the role descends from `widget` or `window`, or the condition under which it does
+ * @returns {boolean}
  */
-function widget_condition(name) {
-	let result;
+function is_widget(name) {
+	return name === 'widget' || name === 'window' || !!roles.get(name)?.parents.some(is_widget);
+}
 
-	for (const [parent, condition] of parents.get(name) ?? []) {
-		const inherited = parent === 'widget' || parent === 'window' ? '' : widget_condition(parent);
-		if (inherited === undefined) continue;
+/** @param {string} name */
+function get_kind(name) {
+	if (roles.get(name)?.abstract) return 'abstract';
 
-		result = condition || inherited;
-		if (result === '') break;
+	// 'generic' is meant to have no semantic meaning.
+	if (name === 'generic') return undefined;
+
+	// The `progressbar` is descended from `widget`, but in practice, its
+	// value is always `readonly`, so we treat it as a non-interactive role.
+	if (name === 'progressbar') return 'non-interactive';
+
+	// 'toolbar' does not descend from widget, but it does support
+	// aria-activedescendant, thus in practice we treat it as a widget.
+	// focusable tabpanel elements are recommended if any panels in a set contain content where the first element in the panel is not focusable.
+	// 'cell' is treated as CellRole by the AXObject which is interactive, so we treat 'cell' it as interactive as well.
+	if (['toolbar', 'tabpanel', 'cell'].includes(name)) return 'interactive';
+
+	return is_widget(name) ? 'interactive' : 'non-interactive';
+}
+
+const role_data = [...roles].map(([name, { props, required_props, prohibited_props }]) => [
+	name,
+	{
+		kind: get_kind(name),
+		props: [...props].filter((prop) => !global_aria_properties.includes(prop)).sort(),
+		required_props: required_props.size > 0 ? [...required_props].sort() : undefined,
+		prohibited_props: prohibited_props.size > 0 ? [...prohibited_props].sort() : undefined,
+		// `none` has no table in the specs, which only call it a synonym of `presentation`
+		global: props.size > 0 ? undefined : false
 	}
-
-	return result;
-}
-
-for (const name of parents.keys()) {
-	const condition = widget_condition(name);
-
-	if (condition !== undefined && !statements.has(`role ${name} is abstract`)) {
-		statements.add(`role ${name} descends from widget or window${condition && ` ${condition}`}`);
-	}
-}
-
-const unused = [];
-
-for (const line of fs.readFileSync(overrides_file, 'utf-8').split(/\r?\n/)) {
-	if (line === '' || line.startsWith('#')) continue;
-
-	const statement = line.slice(2);
-	const add = line.startsWith('+ ');
-	if (!add && !line.startsWith('- ')) throw new Error(`Expected "+ " or "- " in "${line}"`);
-
-	if (statements.has(statement) === add) unused.push(line);
-	else if (add) statements.add(statement);
-	else statements.delete(statement);
-}
-
-if (unused.length > 0) {
-	throw new Error(
-		`The specs already agree with these overrides, remove them:\n${unused.join('\n')}`
-	);
-}
+]);
 
 /**
- * @param {string} prefix
- * @returns {string[]} what follows `prefix` in each statement that starts with it, in the order of the specs
+ * This is `JSON.stringify` so that nothing in the specs can end up as code
+ * @param {unknown[]} items
  */
-function after(prefix) {
-	return [...statements]
-		.filter((line) => line.startsWith(prefix))
-		.map((line) => line.slice(prefix.length));
-}
-
-const aria_properties = after('property ')
-	.filter((rest) => rest.includes(' is '))
-	.map((rest) => {
-		const name = rest.split(' ')[0];
-		const [type, ...others] = after(`property ${name} is `);
-		const values = after(`property ${name} allows `);
-
-		if (others.length > 0 || !Object.values(value_types).includes(type) || type.includes(' ')) {
-			throw new Error(`The a11y checks cannot validate ${name}, which is ${[type, ...others]}`);
-		}
-
-		return [name, { type, values: values.length > 0 ? values : undefined }];
-	})
-	.sort(([a], [b]) => (a < b ? -1 : 1));
-
-const role_names = after('role ')
-	.filter((rest) => rest.endsWith(' exists'))
-	.map((rest) => rest.split(' ')[0])
-	.sort();
-
-// a property that is only supported under some condition still counts as supported
-const supported = new Map(
-	role_names.map((name) => [
-		name,
-		[...new Set(after(`role ${name} supports `).map((prop) => prop.split(' ')[0]))].sort()
-	])
-);
-
-// every role that supports any property supports or prohibits these, so each role only lists the rest
-const global_aria_properties = aria_properties
-	.map(([name]) => /** @type {string} */ (name))
-	.filter((name) =>
-		[...supported].every(
-			([role, props]) =>
-				props.length === 0 ||
-				props.includes(name) ||
-				statements.has(`role ${role} prohibits ${name}`)
-		)
-	);
-
-const roles = role_names.map((name) => {
-	const props = supported.get(name) ?? [];
-
-	// a property that is only required under some condition does not count as required
-	const required_props = after(`role ${name} requires `)
-		.filter((prop) => !prop.includes(' '))
-		.sort();
-	const prohibited_props = after(`role ${name} prohibits `).sort();
-
-	return [
-		name,
-		{
-			// `generic` is meant to have no semantic meaning
-			kind: statements.has(`role ${name} is abstract`)
-				? 'abstract'
-				: name === 'generic'
-					? undefined
-					: statements.has(`role ${name} descends from widget or window`)
-						? 'interactive'
-						: 'non-interactive',
-			props: props.filter((prop) => !global_aria_properties.includes(prop)),
-			required_props: required_props.length > 0 ? required_props : undefined,
-			prohibited_props: prohibited_props.length > 0 ? prohibited_props : undefined,
-			global: props.length > 0 ? undefined : false
-		}
-	];
-});
-
-/**
- * @param {unknown} value
- * @returns {string}
- */
-function print(value) {
-	if (Array.isArray(value)) return `[${value.map(print).join(', ')}]`;
-	if (typeof value === 'string') return `'${value}'`;
-	if (value && typeof value === 'object') {
-		const entries = Object.entries(value).filter(([, v]) => v !== undefined);
-		return `{ ${entries.map(([k, v]) => `${k}: ${print(v)}`).join(', ')} }`;
-	}
-	return String(value);
-}
-
-/** @param {unknown[]} items */
 function print_lines(items) {
-	return `[\n${items.map((item) => `\t${print(item)}`).join(',\n')}\n]`;
+	return `[\n${items.map((item) => `\t${JSON.stringify(item)}`).join(',\n')}\n]`;
 }
 
 const content = `/* This file is generated by scripts/generate-a11y-data.js. Do not edit! */
@@ -274,7 +177,7 @@ const content = `/* This file is generated by scripts/generate-a11y-data.js. Do 
  */
 
 /** @type {Map<string, AriaProperty>} */
-export const aria_properties = new Map(${print_lines(aria_properties)});
+export const aria_properties = new Map(${print_lines([...aria_properties].sort())});
 
 /** The ARIA properties that a role supports unless it has \`global: false\` */
 export const global_aria_properties = new Set(${print_lines(global_aria_properties)});
@@ -283,7 +186,7 @@ export const global_aria_properties = new Set(${print_lines(global_aria_properti
  * \`props\` are the ARIA properties that a role supports besides the global ones
  * @type {Map<string, { kind?: 'abstract' | 'interactive' | 'non-interactive', props: string[], required_props?: string[], prohibited_props?: string[], global?: false }>}
  */
-export const roles = new Map(${print_lines(roles)});
+export const roles = new Map(${print_lines(role_data.sort())});
 `;
 
 if (fs.readFileSync(file, 'utf-8') !== content) {

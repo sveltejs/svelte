@@ -72,7 +72,8 @@ export const a11y_nested_implicit_semantics = new Map([
 ]);
 
 /**
- * What each element is. `kind` is only given when the role doesn't decide it
+ * What each element is. `kind` is only given when the role doesn't decide it.
+ * `<a>` and `<area>` are interactive with an `href`, `<section>` is non-interactive with a label
  * @type {Map<string, { role?: string, kind?: 'interactive' | 'non-interactive' | 'static' }>}
  */
 export const a11y_elements = new Map([
@@ -265,7 +266,6 @@ export const autofill_contact_field_name_tokens = [
 
 export const invisible_elements = ['meta', 'html', 'script', 'style'];
 
-// `<a>` and `<area>` are also interactive if they have an `href`
 // `<input>`s that have a role natively, and so don't need its required ARIA properties
 export const input_type_to_native_roles = new Map([
 	['checkbox', ['checkbox', 'switch']],
