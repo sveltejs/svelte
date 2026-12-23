@@ -50,6 +50,7 @@ const pages = await Promise.all(
 for (const [spec, html] of pages) {
 	let name = '';
 	let has_tokens = false;
+	let references = 0;
 
 	for (const [, kind, id, cell, content = '', value] of html.matchAll(spec_part)) {
 		if (id) {
@@ -57,9 +58,18 @@ for (const [spec, html] of pages) {
 			has_tokens = false;
 			if (kind === 'role') statements.add(`role ${name} exists`);
 		} else if (value !== undefined) {
-			// a value with a space in it is a default made of several tokens
-			const token = value.replace(/<[^>]+>|\(default\)/g, '').trim();
-			if (has_tokens && !token.includes(' ')) statements.add(`property ${name} allows ${token}`);
+			const token =
+				value
+					.match(/(?:^|>)([^<>]+)/)?.[1]
+					.replace('(default)', '')
+					.trim() ?? '';
+
+			if (has_tokens) {
+				// a value with a space in it is a default made of several tokens
+				if (!token.includes(' ')) statements.add(`property ${name} allows ${token}`);
+			} else if (token === 'undefined' && statements.delete(`property ${name} is tristate`)) {
+				statements.add(`property ${name} is tristate or undefined`);
+			}
 		} else if (cell === 'abstract') {
 			if (content.includes('True')) statements.add(`role ${name} is abstract`);
 		} else if (cell === 'value') {
@@ -71,7 +81,11 @@ for (const [spec, html] of pages) {
 
 			for (const item of content.split('<li>')) {
 				const reference = item.match(/-reference"[^>]*><code>([^<]+)<\/code>/)?.[1];
-				if (!reference || item.includes('deprecated on this role')) continue;
+				if (!reference) continue;
+				references++;
+
+				// we warn about a property that is deprecated on a role as if the role did not support it
+				if (item.includes('deprecated on this role')) continue;
 
 				// such as `(if focusable)`
 				const condition = item.match(/\(((?:if|when) [^)]+)\)/)?.[1] ?? '';
@@ -97,12 +111,17 @@ for (const [spec, html] of pages) {
 		}
 	}
 
-	if (name === '') throw new Error(`Found nothing to read in the ${spec} spec`);
+	// otherwise a page we cannot read would look like a spec that has dropped everything
+	if (references === 0) throw new Error(`Found nothing to read in the ${spec} spec`);
 }
 
 // `none` is a synonym of `presentation` and has no table of its own
-for (const line of statements) {
-	if (line.startsWith('role presentation ')) statements.add(line.replace('presentation', 'none'));
+if (statements.has('role none exists')) {
+	for (const line of statements) {
+		if (line.startsWith('role presentation ')) {
+			statements.add(line.replace('presentation', 'none'));
+		}
+	}
 }
 
 /**

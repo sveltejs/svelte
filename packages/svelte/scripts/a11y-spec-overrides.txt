@@ -40,14 +40,18 @@
 + role mark supports aria-relevant
 + role mark supports aria-roledescription
 
-# The a11y checks have no type for a boolean that can also be `undefined`
+# The a11y checks have no type for a boolean or tristate that can also be `undefined`
 
++ property aria-checked is tristate
+- property aria-checked is tristate or undefined
 + property aria-expanded is boolean
 - property aria-expanded is boolean or undefined
 + property aria-grabbed is boolean
 - property aria-grabbed is boolean or undefined
 + property aria-hidden is boolean
 - property aria-hidden is boolean or undefined
++ property aria-pressed is tristate
+- property aria-pressed is tristate or undefined
 + property aria-selected is boolean
 - property aria-selected is boolean or undefined
 
@@ -58,14 +62,17 @@
 - role none prohibits aria-label
 - role none prohibits aria-labelledby
 
-# Not looked at yet
+# Deprecated on these roles, but we do not warn about them yet
 
 + role menuitemcheckbox supports aria-errormessage
 + role menuitemcheckbox supports aria-invalid
-+ role menuitemcheckbox supports aria-readonly
-+ role menuitemcheckbox supports aria-required
 + role menuitemradio supports aria-errormessage
 + role menuitemradio supports aria-invalid
+
+# Not looked at yet
+
++ role menuitemcheckbox supports aria-readonly
++ role menuitemcheckbox supports aria-required
 + role menuitemradio supports aria-readonly
 + role menuitemradio supports aria-required
 - role none supports aria-atomic
