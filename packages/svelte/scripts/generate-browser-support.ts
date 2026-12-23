@@ -227,6 +227,7 @@ const rune_fixtures: Record<(typeof RUNES)[number], string> = {
 	$bindable: `<script>let { v = $bindable() } = $props(); console.log(v);</script>`,
 	$effect: `<script>$effect(() => { console.log('e'); });</script>`,
 	'$effect.pre': `<script>$effect.pre(() => { console.log('p'); });</script>`,
+	'$effect.allowed': `<script>$effect(() => { console.log($effect.allowed()); });</script>`,
 	'$effect.tracking': `<script>$effect(() => { console.log($effect.tracking()); });</script>`,
 	'$effect.root': `<script>const stop = $effect.root(() => () => {}); stop();</script>`,
 	'$effect.pending': `<script>$effect(() => { console.log($effect.pending()); });</script>`,
