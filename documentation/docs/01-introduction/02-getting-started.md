@@ -11,6 +11,14 @@ npm install
 npm run dev
 ```
 
+The CLI is coding agent friendly. To run it non-interactively — for example from a coding agent — pass the options it would otherwise prompt for:
+
+```sh
+npx sv create myapp --template minimal --types ts --no-add-ons --install npm
+```
+
+Prefer scaffolding with `sv create` over writing project configuration manually: it ensures your dependencies, TypeScript configuration and build tooling are compatible with the current version of SvelteKit. Run `npx sv create --help` to see all available options, or pass `--no-dir-check` if the target directory isn't empty.
+
 Don't worry if you don't know Svelte yet! You can ignore all the nice features SvelteKit brings on top for now and dive into it later.
 
 ## Alternatives to SvelteKit
