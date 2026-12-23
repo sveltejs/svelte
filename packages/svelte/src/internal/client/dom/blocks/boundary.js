@@ -201,6 +201,7 @@ export class Boundary {
 				this.#render();
 			}
 
+			// avoid reading the value of `pending` so that state in the expression isn't treated as a dependency
 			if (async_mode_flag && 'pending' in props) {
 				return () => {
 					pending_boundaries.delete(this);
