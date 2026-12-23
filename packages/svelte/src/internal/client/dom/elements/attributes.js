@@ -6,7 +6,12 @@ import { get_descriptors, get_prototype_of } from '../../../shared/utils.js';
 import { create_event, delegate, delegated } from './events.js';
 import { add_form_reset_listener, autofocus } from './misc.js';
 import * as w from '../../warnings.js';
-import { ATTRIBUTES_CACHE, FORM_RESET_HANDLER, IS_XHTML } from '#client/constants';
+import {
+	ATTRIBUTES_CACHE,
+	FORM_RESET_HANDLER,
+	HYDRATION_FORM_STATE,
+	IS_XHTML
+} from '#client/constants';
 import { queue_micro_task } from '../task.js';
 import { is_capture_event, can_delegate_event, normalize_attribute } from '../../../../utils.js';
 import {
@@ -48,6 +53,8 @@ export const STYLE = Symbol('style');
 
 const IS_CUSTOM_ELEMENT = Symbol('is custom element');
 const IS_HTML = Symbol('is html');
+const VALUE_SET = Symbol('value set');
+const CHECKED_SET = Symbol('checked set');
 
 const LINK_TAG = IS_XHTML ? 'link' : 'LINK';
 const INPUT_TAG = IS_XHTML ? 'input' : 'INPUT';
@@ -55,13 +62,41 @@ const OPTION_TAG = IS_XHTML ? 'option' : 'OPTION';
 const SELECT_TAG = IS_XHTML ? 'select' : 'SELECT';
 
 /**
+ * Returns whether a form control was modified before hydration.
+ * @param {Element} element
+ * @param {string} property
+ */
+function should_preserve_user_state(element, property) {
+	if (!hydrating && !(/** @type {any} */ (element)[HYDRATION_FORM_STATE])) return false;
+
+	var input = /** @type {HTMLInputElement} */ (element);
+
+	return property === 'value'
+		? 'defaultValue' in input && input.defaultValue !== input.value
+		: property === 'checked' && 'defaultChecked' in input && input.defaultChecked !== input.checked;
+}
+
+/**
+ * @param {Element} element
+ * @param {boolean} [is_hydrating]
+ */
+export function mark_hydration_form_state(element, is_hydrating = hydrating) {
+	if (is_hydrating) {
+		/** @type {any} */ (element)[HYDRATION_FORM_STATE] = true;
+	}
+}
+
+/**
  * The value/checked attribute in the template actually corresponds to the defaultValue property, so we need
  * to remove it upon hydration to avoid a bug when someone resets the form value.
  * @param {HTMLInputElement} input
+ * @param {boolean} [is_hydrating]
  * @returns {void}
  */
-export function remove_input_defaults(input) {
-	if (!hydrating) return;
+export function remove_input_defaults(input, is_hydrating = hydrating) {
+	if (!is_hydrating) return;
+
+	mark_hydration_form_state(input, is_hydrating);
 
 	// we should be safe here from custom renderers as this only run during hydration
 
@@ -122,6 +157,8 @@ export function set_property(element, property, value) {
  */
 export function set_value(element, value) {
 	var attributes = get_attributes(element);
+	var initial = attributes[VALUE_SET] !== true;
+	attributes[VALUE_SET] = true;
 
 	if (
 		attributes.value ===
@@ -134,7 +171,8 @@ export function set_value(element, value) {
 		// attribute is stale or missing.
 		(current_renderer == null &&
 			typeof value === 'string' &&
-			/** @type {any} */ (element).value === value)
+			/** @type {any} */ (element).value === value) ||
+		(initial && should_preserve_user_state(element, 'value'))
 	) {
 		return;
 	}
@@ -148,12 +186,15 @@ export function set_value(element, value) {
  */
 export function set_checked(element, checked) {
 	var attributes = get_attributes(element);
+	var initial = attributes[CHECKED_SET] !== true;
+	attributes[CHECKED_SET] = true;
 
 	if (
 		attributes.checked ===
-		(attributes.checked =
-			// treat null and undefined the same for the initial value
-			checked ?? undefined)
+			(attributes.checked =
+				// treat null and undefined the same for the initial value
+				checked ?? undefined) ||
+		(initial && should_preserve_user_state(element, 'checked'))
 	) {
 		return;
 	}
@@ -318,6 +359,7 @@ export function set_custom_element_data(node, prop, value) {
  * @param {string} [css_hash]
  * @param {boolean} [should_remove_defaults]
  * @param {boolean} [skip_warning]
+ * @param {boolean} [is_hydrating]
  * @returns {Record<string, any>}
  */
 function set_attributes(
@@ -326,11 +368,20 @@ function set_attributes(
 	next,
 	css_hash,
 	should_remove_defaults = false,
-	skip_warning = false
+	skip_warning = false,
+	is_hydrating = hydrating
 ) {
-	if (hydrating && should_remove_defaults && node_name(element) === INPUT_TAG) {
+	if (
+		is_hydrating &&
+		!node_name(element).includes('-') &&
+		('defaultValue' in element || 'defaultChecked' in element)
+	) {
+		mark_hydration_form_state(element, is_hydrating);
+	}
+
+	if (is_hydrating && should_remove_defaults && node_name(element) === INPUT_TAG) {
 		if (!('defaultValue' in next || 'defaultChecked' in next)) {
-			remove_input_defaults(/** @type {HTMLInputElement} */ (element));
+			remove_input_defaults(/** @type {HTMLInputElement} */ (element), is_hydrating);
 		}
 	}
 
@@ -507,13 +558,14 @@ function set_attributes(
 				// 3. the spreaded value is ''
 				// 4. updating input.value would thus, clear the user value
 				if (
-					prev_value == null ||
-					current_renderer != null ||
-					// Only skip when `value` is a string (see `set_value` for why numeric getters
-					// like `progress.value` and `meter.value` cannot use this shortcut)
-					typeof value !== 'string' ||
-					// @ts-ignore
-					element.value !== value
+					!(prev === undefined && should_preserve_user_state(element, 'value')) &&
+					(prev_value == null ||
+						current_renderer != null ||
+						// Only skip when `value` is a string (see `set_value` for why numeric getters
+						// like `progress.value` and `meter.value` cannot use this shortcut)
+						typeof value !== 'string' ||
+						// @ts-ignore
+						element.value !== value)
 				) {
 					set_element_value(element, value);
 				}
@@ -536,17 +588,25 @@ function set_attributes(
 						// removing value/checked also removes defaultValue/defaultChecked — preserve
 						let input = /** @type {HTMLInputElement} */ (element);
 						const use_default = prev === undefined;
+						const preserve_user_state = use_default && should_preserve_user_state(element, name);
 						if (name === 'value') {
 							let previous = input.defaultValue;
+							let current = input.value;
 							remove_attribute(input, name);
 							set_element_default_value(input, previous);
+							let next = use_default ? previous : null;
 							// @ts-ignore
-							set_element_value(input, (input.__value = use_default ? previous : null));
+							input.__value = next;
+							set_element_value(input, preserve_user_state ? current : next);
 						} else {
 							let previous = input.defaultChecked;
+							let current = input.checked;
 							remove_attribute(input, name);
 							set_element_default_checked(input, previous);
-							set_element_checked(input, use_default ? previous : false);
+							set_element_checked(
+								input,
+								preserve_user_state ? current : use_default ? previous : false
+							);
 						}
 					} else {
 						remove_attribute(element, key);
@@ -569,8 +629,10 @@ function set_attributes(
 					is_default ||
 					((is_custom_element || typeof value !== 'string') && setters.has(name))
 				) {
-					// @ts-ignore
-					element[name] = value;
+					if (!(prev === undefined && should_preserve_user_state(element, name))) {
+						// @ts-ignore
+						element[name] = value;
+					}
 					// remove it from attributes's cache
 					if (name in attributes) attributes[name] = UNINITIALIZED;
 				} else if (current_renderer != null || typeof value !== 'function') {
@@ -612,6 +674,8 @@ export function attribute_effect(
 	should_remove_defaults = false,
 	skip_warning = false
 ) {
+	var was_hydrating = hydrating;
+
 	flatten(blockers, sync, async, (values) => {
 		/** @type {Record<string | symbol, any> | undefined} */
 		var prev = undefined;
@@ -631,7 +695,8 @@ export function attribute_effect(
 				next,
 				css_hash,
 				should_remove_defaults,
-				skip_warning
+				skip_warning,
+				prev === undefined && was_hydrating
 			);
 
 			if (inited && is_select) {
