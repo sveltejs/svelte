@@ -68,9 +68,16 @@ const linear = (t) => t;
 /** @type {Effect | null} */
 let animation_effect_override = null;
 
-/** @param {Effect | null} v */
-export function set_animation_effect_override(v) {
-	animation_effect_override = v;
+/** @type {Element | null} */
+let animation_element_override = null;
+
+/**
+ * @param {Effect | null} effect
+ * @param {Element | null} element the `<svelte:element>` that the override applies to
+ */
+export function set_animation_effect_override(effect, element) {
+	animation_effect_override = effect;
+	animation_element_override = element;
 }
 
 /**
@@ -82,7 +89,10 @@ export function set_animation_effect_override(v) {
  * @param {(() => P) | null} get_params
  */
 export function animation(element, get_fn, get_params) {
-	var effect = animation_effect_override ?? /** @type {Effect} */ (active_effect);
+	// elements inside a `<svelte:element>` belong to their own each block, not the `<svelte:element>`'s
+	var effect = /** @type {Effect} */ (
+		element === animation_element_override ? animation_effect_override : active_effect
+	);
 	var nodes = /** @type {EffectNodes} */ (effect.nodes);
 
 	/** @type {DOMRect} */
