@@ -40,12 +40,14 @@ import {
 	set_hydrating
 } from '../hydration.js';
 import { queue_micro_task } from '../task.js';
+import { snippet } from './snippet.js';
 import * as e from '../../errors.js';
 import * as w from '../../warnings.js';
 import { DEV } from 'esm-env';
 import { Batch, current_batch, pending_boundaries } from '../../reactivity/batch.js';
 import { internal_set, source } from '../../reactivity/sources.js';
 import { tag } from '../../dev/tracing.js';
+import { noop } from '../../../shared/utils.js';
 import { createSubscriber } from '../../../../reactivity/create-subscriber.js';
 import { create_anchor, create_fragment, append_child, insert_before } from '../operations.js';
 import { set_signal_status } from '../../reactivity/status.js';
@@ -229,6 +231,9 @@ export class Boundary {
 	 * @param {unknown} error The deserialized error from the server's hydration comment
 	 */
 	#hydrate_failed_content(error) {
+		// Without this, apps that have no boundaries would still bundle `snippet`
+		if (!boundaries_used) return;
+
 		const failed = untrack(() => this.#props.failed);
 		const { reset, invoke_onerror } = this.#create_reset(error);
 
@@ -238,8 +243,9 @@ export class Boundary {
 		if (!failed) return;
 
 		this.#failed_effect = branch(() => {
-			failed(
+			snippet(
 				this.#anchor,
+				() => this.#props.failed ?? noop,
 				() => error,
 				() => reset
 			);
@@ -547,8 +553,9 @@ export class Boundary {
 							effect.b = this;
 							effect.f |= BOUNDARY_EFFECT;
 
-							failed(
+							snippet(
 								this.#anchor,
+								() => this.#props.failed ?? noop,
 								() => transformed_error,
 								() => reset
 							);
