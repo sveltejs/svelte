@@ -578,6 +578,12 @@ export function set_element_value(element, value) {
 		set_renderer_property(current_renderer, element, 'value', value);
 		return;
 	}
+	// The numeric setters of `<progress>`, `<meter>` and `<li>` turn an empty string into `0`,
+	// but no value means something else (e.g. indeterminate progress), so remove the attribute
+	if (value == null && typeof (/** @type {any} */ (element).value) === 'number') {
+		element.removeAttribute('value');
+		return;
+	}
 	// @ts-expect-error
 	element.value = value ?? '';
 }
