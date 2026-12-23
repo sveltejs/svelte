@@ -479,7 +479,7 @@ export function RegularElement(node, context) {
 			child_state.consts.push(
 				b.var(
 					child_state.async_consts.id,
-					b.call('$.run', b.array(child_state.async_consts.thunks))
+					b.call('$.run', b.array(child_state.async_consts.thunks), b.true)
 				)
 			);
 		}
