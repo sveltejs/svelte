@@ -1,5 +1,5 @@
 import { hydrating } from '../hydration.js';
-import { clear_text_content, get_first_child, add_event_listener } from '../operations.js';
+import { clear_text_content, get_first_child } from '../operations.js';
 import { queue_micro_task } from '../task.js';
 import { FORM_RESET_HANDLER } from '../../constants.js';
 
@@ -33,18 +33,26 @@ export function remove_textarea_child(dom) {
 	}
 }
 
-let listening_to_form_reset = false;
+/** @type {WeakSet<Node>} */
+const form_reset_roots = new WeakSet();
 
-export function add_form_reset_listener() {
-	if (!listening_to_form_reset) {
-		listening_to_form_reset = true;
-		add_event_listener(
-			document,
+/** @type {WeakSet<Event>} */
+const pending_resets = new WeakSet();
+
+/** @param {Node} root */
+export function add_form_reset_listener(root = document) {
+	if (!form_reset_roots.has(root)) {
+		form_reset_roots.add(root);
+		// The root of a detached element can be a form, where a control named `addEventListener` shadows the method
+		EventTarget.prototype.addEventListener.call(
+			root,
 			'reset',
 			(evt) => {
-				if (!(evt.target instanceof HTMLFormElement)) return;
+				// An event can pass through several roots, e.g. the shadow root a form is slotted into
+				if (!(evt.target instanceof HTMLFormElement) || pending_resets.has(evt)) return;
 
 				const form = evt.target;
+				pending_resets.add(evt);
 
 				// Needs to happen one tick later or else the dom properties of the form
 				// elements have not updated to their reset values yet
@@ -55,6 +63,8 @@ export function add_form_reset_listener() {
 						setTimeout(callback);
 						return;
 					}
+
+					pending_resets.delete(evt);
 
 					if (!evt.defaultPrevented) {
 						// A control named `elements` can shadow the form's collection.
