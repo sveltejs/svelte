@@ -222,12 +222,7 @@ export function VariableDeclaration(node, context) {
 					if (is_by || value.type !== 'Identifier') {
 						const expression = /** @type {Expression} */ (context.visit(value, child_state));
 						const id = b.id(context.state.scope.generate('$$d'));
-						const derived =
-							is_by && is_deep
-								? build_deep_derived(value, expression)
-								: is_by
-									? expression
-									: b.arrow([], expression);
+						const derived = is_by ? expression : b.arrow([], expression);
 
 						/** @type {Expression} */
 						let call = b.call('$.derived', derived);
