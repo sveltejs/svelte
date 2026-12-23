@@ -1,0 +1,22 @@
+	@keyframes
+		svelte-xyz-fade {
+		from { opacity: 0; }
+		to { opacity: 1; }
+	}
+
+	@keyframes	svelte-xyz-spin {
+		from { opacity: 1; }
+		to { opacity: 0; }
+	}
+
+	@keyframes
+	pulse {
+		from { opacity: 0; }
+		to { opacity: 1; }
+	}
+
+	.animated.svelte-xyz {
+		animation: svelte-xyz-fade 1s;
+		animation-name: svelte-xyz-spin;
+		animation-name: pulse;
+	}
