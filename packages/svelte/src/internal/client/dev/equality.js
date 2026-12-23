@@ -20,6 +20,26 @@ function start_index(from_index, length) {
 	return index < 0 ? Math.max(length + index, 0) : Math.min(index, length);
 }
 
+/**
+ * The index `Array.prototype.lastIndexOf` starts from, per the spec
+ * (`from_index` is clamped to `-1..length - 1`, negative counting from the
+ * end). A negative result means the search visits no elements at all.
+ * @param {number | undefined} from_index
+ * @param {number} length
+ * @returns {number}
+ */
+function last_start_index(from_index, length) {
+	if (from_index === undefined) return length - 1;
+
+	let index = Number(from_index);
+
+	if (Number.isNaN(index)) return 0;
+
+	index = Math.trunc(index);
+
+	return index >= 0 ? Math.min(index, length - 1) : length + index;
+}
+
 export function init_array_prototype_warnings() {
 	const array_prototype = Array.prototype;
 	// The REPL ends up here over and over, and this prevents it from adding more and more patches
@@ -37,9 +57,13 @@ export function init_array_prototype_warnings() {
 
 		if (index === -1) {
 			// `indexOf` skips holes, so only elements the search could reach
-			// count: a hole reads as `undefined` but is not an element.
+			// count: a hole reads as `undefined` but is not an element. A
+			// borrowed method can run on a primitive (`'abc'`), which has no
+			// holes and no `in` operator.
+			const object = typeof this === 'object' && this !== null;
+
 			for (let i = start_index(from_index, this.length); i < this.length; i += 1) {
-				if (!(i in this)) continue;
+				if (object && !(i in this)) continue;
 
 				if (get_proxied_value(this[i]) === item) {
 					w.state_proxy_equality_mismatch({ operator: 'array.indexOf(...)' });
@@ -57,12 +81,12 @@ export function init_array_prototype_warnings() {
 		const index = lastIndexOf.call(this, item, from_index ?? this.length - 1);
 
 		if (index === -1) {
-			// `lastIndexOf` searches backwards from `from_index`, and skips holes
-			const start =
-				from_index === undefined ? this.length - 1 : start_index(from_index, this.length);
+			// `lastIndexOf` searches backwards from `from_index`, and skips
+			// holes. A `from_index` below `-length` visits no elements at all.
+			const object = typeof this === 'object' && this !== null;
 
-			for (let i = Math.min(start, this.length - 1); i >= 0; i -= 1) {
-				if (!(i in this)) continue;
+			for (let i = last_start_index(from_index, this.length); i >= 0; i -= 1) {
+				if (object && !(i in this)) continue;
 
 				if (get_proxied_value(this[i]) === item) {
 					w.state_proxy_equality_mismatch({ operator: 'array.lastIndexOf(...)' });
@@ -80,8 +104,10 @@ export function init_array_prototype_warnings() {
 		if (!has) {
 			// Only elements at or after `from_index` were searched: an element
 			// before it, or a hole, is not a proxy/raw mismatch (#19702)
+			const object = typeof this === 'object' && this !== null;
+
 			for (let i = start_index(from_index, this.length); i < this.length; i += 1) {
-				if (!(i in this)) continue;
+				if (object && !(i in this)) continue;
 
 				if (get_proxied_value(this[i]) === item) {
 					w.state_proxy_equality_mismatch({ operator: 'array.includes(...)' });
