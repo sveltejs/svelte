@@ -347,7 +347,7 @@ export class Boundary {
 				this.#children(this.#anchor);
 			});
 
-			// avoid tracking `pending`, otherwise its children are appended whenever it reevaluates
+			// avoid tracking `pending`, otherwise the children are appended whenever state in `pending` changes
 			const pending = async_mode_flag ? untrack(() => this.#props.pending) : undefined;
 
 			// We use `Batch.ensure()` rather than `current_batch` because a Cartesian demon
