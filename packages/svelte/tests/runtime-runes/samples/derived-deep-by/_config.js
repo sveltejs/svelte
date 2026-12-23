@@ -3,8 +3,7 @@ import { test } from '../../test';
 
 export default test({
 	test({ assert, target }) {
-		const [mutate, override, recompute, edit_draft, append_row] =
-			target.querySelectorAll('button');
+		const [mutate, override, recompute, edit_draft, append_row] = target.querySelectorAll('button');
 		const [output] = target.querySelectorAll('output');
 
 		assert.htmlEqual(output.innerHTML, '0:0:true:1:0:initial');
