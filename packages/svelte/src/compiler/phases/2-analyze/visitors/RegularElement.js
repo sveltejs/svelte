@@ -177,9 +177,11 @@ export function RegularElement(node, context) {
 				ancestor.type === 'IfBlock' ||
 				ancestor.type === 'EachBlock' ||
 				ancestor.type === 'AwaitBlock' ||
-				ancestor.type === 'KeyBlock'
+				ancestor.type === 'KeyBlock' ||
+				ancestor.type === 'SvelteBoundary'
 			) {
 				// We're creating a separate template string inside blocks, which means client-side this would work
+				if (context.state.client_only) break;
 				only_warn = true;
 			}
 

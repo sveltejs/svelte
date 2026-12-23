@@ -29,7 +29,13 @@ export function SnippetBlock(node, context) {
 		visit_block_pattern(arg, node.metadata.parameters, context);
 	}
 
-	context.visit(node.body, { ...context.state, parent_element: null });
+	// Only the boundary's pending and failed snippets are emitted outside its children.
+	let { client_only } = context.state;
+	if (context.path.at(-2) === client_only && ['pending', 'failed'].includes(node.expression.name)) {
+		client_only = undefined;
+	}
+
+	context.visit(node.body, { ...context.state, parent_element: null, client_only });
 
 	const is_top_level = context.path.length === 1 && context.path[0].type === 'Fragment';
 

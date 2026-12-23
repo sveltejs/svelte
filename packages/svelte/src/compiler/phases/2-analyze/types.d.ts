@@ -17,6 +17,8 @@ export interface AnalysisState {
 	 * Parent doesn't necessarily mean direct path predecessor because there could be `#each`, `#if` etc in-between.
 	 */
 	parent_element: string | null;
+	/** The outermost boundary whose children are never rendered on the server. */
+	client_only?: AST.SvelteBoundary;
 	/** True if inside DeclarationTag */
 	in_declaration_tag: boolean;
 	/**
