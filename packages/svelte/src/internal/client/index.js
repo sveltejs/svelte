@@ -55,7 +55,13 @@ export {
 	bind_body_focused,
 	bind_document_focused
 } from './dom/elements/bindings/document.js';
-export { bind_checked, bind_files, bind_group, bind_value } from './dom/elements/bindings/input.js';
+export {
+	bind_checked,
+	bind_files,
+	bind_group,
+	bind_value,
+	defer_input_binding
+} from './dom/elements/bindings/input.js';
 export {
 	bind_buffered,
 	bind_current_time,
