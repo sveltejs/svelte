@@ -48,10 +48,10 @@ export function await_block(node, get_input, pending_fn, then_fn, catch_fn) {
 	var value = runes ? source(v) : mutable_source(v, false, false);
 	var error = runes ? source(v) : mutable_source(v, false, false);
 
-	// like the result of an async expression, the states of a run belong to the batch
-	// that holds them: another batch's commit doesn't overwrite them (see `BatchValue#async`)
-	value.f |= ASYNC;
-	error.f |= ASYNC;
+	// Like async expressions and each items, these values are computed in the batch's view,
+	// not independent state writes (see `BatchValue#assigned`).
+	value.f = ASYNC;
+	error.f = ASYNC;
 
 	if (DEV) {
 		value.label = '{#await ...} value';
