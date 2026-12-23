@@ -214,6 +214,12 @@ export let legacy_updates = null;
 
 var flush_count = 0;
 
+/**
+ * Incremented each time a batch is about to run its user effects. `bind_element_size` uses it
+ * to tell whether a size it read ahead of time was read during the current flush
+ */
+export var effect_flush_count = 0;
+
 /** Sources whose DEV update counts and stack traces need resetting after the flush. @type {Set<Value>} */
 export const source_stacks = new Set();
 
@@ -873,23 +879,14 @@ export class Batch {
 
 		try {
 			is_flushing_effects = true;
-			var earlier_writes;
-			try {
-				is_flushing_render_effects = true;
-				earlier_writes = flush_queued_effects(render_effects);
-			} finally {
-				is_flushing_render_effects = false;
-			}
-
-			if (before_size_effects !== null) {
-				before_size_effects();
-			}
+			var earlier_writes = flush_queued_effects(render_effects);
 
 			// the content has been updated, and user effects are about to see it
 			if (custom_renderers_flag && before_effects !== null) {
 				before_effects();
 			}
 
+			effect_flush_count++;
 			flush_queued_effects(effects, earlier_writes);
 		} finally {
 			is_flushing_effects = was_flushing_effects;
@@ -1839,34 +1836,6 @@ let before_effects = null;
  */
 export function set_before_effects(fn) {
 	before_effects = fn;
-}
-
-/**
- * Called after render effects commit and before user effects run when element
- * size bindings have queued initial measurements to flush as a single read pass.
- * @type {(() => void) | null}
- */
-let before_size_effects = null;
-
-let is_flushing_render_effects = false;
-
-/**
- * @param {(() => void) | null} fn
- */
-export function set_before_size_effects(fn) {
-	before_size_effects = fn;
-}
-
-/**
- * Registers the batched size-read callback and ensures a flush is scheduled
- * if called outside batch traversal and render-effect flushing.
- * @param {() => void} fn
- */
-export function schedule_size_effects(fn) {
-	before_size_effects = fn;
-	if (collected_effects === null && !is_flushing_render_effects) {
-		Batch.ensure();
-	}
 }
 
 /** Whether a synchronous drain would interrupt unfinished runtime work. */
