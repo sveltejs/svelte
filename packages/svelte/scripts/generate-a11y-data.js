@@ -189,6 +189,6 @@ export const global_aria_properties = new Set(${print_lines(global_aria_properti
 export const roles = new Map(${print_lines(role_data.sort())});
 `;
 
-if (fs.readFileSync(file, 'utf-8') !== content) {
+if (!fs.existsSync(file) || fs.readFileSync(file, 'utf-8') !== content) {
 	fs.writeFileSync(file, content);
 }
