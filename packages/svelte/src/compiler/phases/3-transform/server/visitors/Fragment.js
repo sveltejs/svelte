@@ -28,8 +28,7 @@ export function Fragment(node, context) {
 		init: [],
 		template: [],
 		namespace,
-		is_standalone,
-		async_consts: undefined
+		is_standalone
 	};
 
 	for (const node of hoisted) {
@@ -46,12 +45,6 @@ export function Fragment(node, context) {
 	// the client sets titles after the rest of the fragment
 	for (const node of hoisted) {
 		if (node.type === 'TitleElement') context.visit(node, state);
-	}
-
-	if (state.async_consts && state.async_consts.thunks.length > 0) {
-		state.init.push(
-			b.var(state.async_consts.id, b.call('$$renderer.run', b.array(state.async_consts.thunks)))
-		);
 	}
 
 	return b.block([...state.init, ...build_template(state.template)]);

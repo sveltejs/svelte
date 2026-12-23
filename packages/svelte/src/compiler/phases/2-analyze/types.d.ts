@@ -2,7 +2,6 @@ import type { Scope } from '../scope.js';
 import type { ComponentAnalysis, ReactiveStatement, StateFields } from '../types.js';
 import type { AST, ValidatedCompileOptions } from '#compiler';
 import type { ExpressionMetadata } from '../nodes.js';
-import type { Identifier } from 'estree';
 
 export interface AnalysisState {
 	scope: Scope;
@@ -39,13 +38,6 @@ export interface AnalysisState {
 
 	// legacy stuff
 	reactive_statement: null | ReactiveStatement;
-
-	/** Collected info about async `{@const }`/`{let/const ...}` declarations */
-	async_consts?: {
-		id: Identifier;
-		/** How many `$.run(...)` entries are already allocated in this scope */
-		declaration_count: number;
-	};
 }
 
 export type Context<State extends AnalysisState = AnalysisState> = import('zimmerframe').Context<

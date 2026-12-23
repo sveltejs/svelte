@@ -2,8 +2,7 @@
 /** @import { AST } from '#compiler' */
 /** @import { ComponentContext } from '../types.js' */
 import * as b from '#compiler/builders';
-import { extract_identifiers } from '../../../../utils/ast.js';
-import { add_async_declaration } from './DeclarationTag.js';
+import { build_async_declaration } from '../../shared/transform-async.js';
 
 /**
  * @param {AST.ConstTag} node
@@ -15,13 +14,7 @@ export function ConstTag(node, context) {
 	const init = /** @type {Expression} */ (context.visit(declaration.init));
 
 	if (node.metadata.promises_id) {
-		add_async_declaration(
-			context,
-			node.metadata,
-			extract_identifiers(id),
-			[b.stmt(b.assignment('=', id, init))],
-			'let'
-		);
+		context.state.init.push(...build_async_declaration(context, node.metadata, b.const(id, init)));
 	} else {
 		context.state.init.push(b.const(id, init));
 	}

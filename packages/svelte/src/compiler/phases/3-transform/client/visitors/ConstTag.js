@@ -7,7 +7,7 @@ import * as b from '#compiler/builders';
 import { create_async_derived, create_derived } from '../utils.js';
 import { get_value } from './shared/declarations.js';
 import { build_expression } from './shared/utils.js';
-import { add_async_declaration } from './DeclarationTag.js';
+import { build_async_declaration } from '../../shared/transform-async.js';
 
 /**
  * @param {AST.ConstTag} node
@@ -93,12 +93,8 @@ function add_const_declaration(context, id, expression, metadata) {
 	const after = dev ? [b.stmt(b.call('$.get', id))] : [];
 
 	if (metadata.promises_id) {
-		add_async_declaration(
-			context,
-			metadata,
-			[id],
-			[b.stmt(b.assignment('=', id, expression))],
-			'let'
+		context.state.consts.push(
+			...build_async_declaration(context, metadata, b.const(id, expression))
 		);
 	} else {
 		const { state } = context;

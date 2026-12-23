@@ -251,10 +251,11 @@ export class Renderer {
 			promises.push(promise);
 		}
 
-		// prevent unhandled rejections, and attach the promise to the renderer instance
-		// so that rejections correctly cause rendering to fail
-		promise.catch(noop);
-		this.promise = this.global.track(promise);
+		// Independent declarations can start multiple runs on the same renderer.
+		// Track each for teardown, and surface errors from any of them during collection.
+		this.global.track(promise);
+		this.promise = this.promise ? Promise.all([this.promise, promise]).then(noop) : promise;
+		this.promise.catch(noop);
 
 		return promises;
 	}
@@ -757,7 +758,12 @@ export class Renderer {
 	 * @returns {Promise<AccumulatedContent>}
 	 */
 	async #collect_content_async(content = { head: '', body: '' }) {
-		await this.promise;
+		// An async block may start declaration runs after collection has begun.
+		let promise;
+		do {
+			promise = this.promise;
+			await promise;
+		} while (promise !== this.promise);
 
 		// no danger to sequentially awaiting stuff in here; all of the work is already kicked off
 		for (const item of this.#out) {
