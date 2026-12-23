@@ -1,4 +1,5 @@
 import * as e from '../../../errors.js';
+import { effect_flush_count } from '../../../reactivity/batch.js';
 import { effect, teardown } from '../../../reactivity/effects.js';
 import { untrack } from '../../../runtime.js';
 
@@ -109,6 +110,45 @@ export function bind_resize_observer(element, type, set) {
 }
 
 /**
+ * @typedef {{
+ *   element: HTMLElement;
+ *   type: 'clientWidth' | 'clientHeight' | 'offsetWidth' | 'offsetHeight';
+ *   size: number;
+ *   flush: number;
+ * }} InitialSize
+ */
+
+/**
+ * The size bindings that have not reported their initial size yet
+ * @type {Set<InitialSize>}
+ */
+var pending_sizes = new Set();
+
+/**
+ * Reading a size after the DOM has been written to forces the browser to calculate layout again,
+ * and the setters and effects that run between initial reads often write to it. So the first
+ * initial read of a flush also reads every other pending element, while one layout calculation
+ * covers them all. Each setter still runs in its own effect, in the usual order. If an element is
+ * resized between this read and its setter, the `ResizeObserver` reports the new size afterwards
+ * @param {InitialSize} initial
+ */
+function read_initial_size(initial) {
+	// detached elements, such as those in offscreen branches, are only read by their own effect
+	if (initial.flush !== effect_flush_count && initial.element.isConnected) {
+		for (var pending of pending_sizes) {
+			if (pending.element.isConnected) {
+				pending.size = pending.element[pending.type];
+				pending.flush = effect_flush_count;
+			}
+		}
+	}
+
+	pending_sizes.delete(initial);
+
+	return initial.flush === effect_flush_count ? initial.size : initial.element[initial.type];
+}
+
+/**
  * @param {HTMLElement} element
  * @param {'clientWidth' | 'clientHeight' | 'offsetWidth' | 'offsetHeight'} type
  * @param {(size: number) => void} set
@@ -116,9 +156,18 @@ export function bind_resize_observer(element, type, set) {
 export function bind_element_size(element, type, set) {
 	var unsub = resize_observer_border_box.observe(element, () => set(element[type]));
 
+	/** @type {InitialSize} */
+	var initial = { element, type, size: 0, flush: -1 };
+	pending_sizes.add(initial);
+
 	effect(() => {
 		// The update could contain reads which should be ignored
-		untrack(() => set(element[type]));
-		return unsub;
+		untrack(() => set(read_initial_size(initial)));
+	});
+
+	// the effect may be destroyed without ever running
+	teardown(() => {
+		pending_sizes.delete(initial);
+		unsub();
 	});
 }

@@ -214,6 +214,12 @@ export let legacy_updates = null;
 
 var flush_count = 0;
 
+/**
+ * Incremented each time a batch is about to run its user effects. `bind_element_size` uses it
+ * to tell whether a size it read ahead of time was read during the current flush
+ */
+export var effect_flush_count = 0;
+
 /** Sources whose DEV update counts and stack traces need resetting after the flush. @type {Set<Value>} */
 export const source_stacks = new Set();
 
@@ -880,6 +886,7 @@ export class Batch {
 				before_effects();
 			}
 
+			effect_flush_count++;
 			flush_queued_effects(effects, earlier_writes);
 		} finally {
 			is_flushing_effects = was_flushing_effects;
