@@ -75,6 +75,7 @@ export function remove_input_defaults(input) {
 		if (already_removed) return;
 		already_removed = true;
 
+		// Remove the default attributes without affecting the cached value/checked expressions.
 		if (has_attribute(input, 'value')) {
 			var value = input.value;
 			var preserve_selection = /^(email|number|password|search|tel|text|url)$/.test(input.type);
@@ -83,13 +84,13 @@ export function remove_input_defaults(input) {
 			// Other inputs need the value restored afterwards, e.g. checkboxes reflect the
 			// attribute directly and range inputs may need to snap to a new step base.
 			if (preserve_selection) input.value = value;
-			set_attribute(input, 'value', null);
+			remove_attribute(input, 'value');
 			if (!preserve_selection) input.value = value;
 		}
 
 		if (has_attribute(input, 'checked')) {
 			var checked = input.checked;
-			set_attribute(input, 'checked', null);
+			remove_attribute(input, 'checked');
 			input.checked = checked;
 		}
 	};
