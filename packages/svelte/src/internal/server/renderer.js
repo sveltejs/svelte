@@ -121,6 +121,12 @@ export class Renderer {
 	#out = [];
 
 	/**
+	 * Children replaced by a failed snippet still need to be visited for `onDestroy`.
+	 * @type {RendererItem[] | undefined}
+	 */
+	#discarded;
+
+	/**
 	 * Any `onDestroy` callbacks registered during execution of this renderer.
 	 * @type {(() => void)[] | undefined}
 	 */
@@ -356,7 +362,8 @@ export class Renderer {
 
 			const result = with_ssr_context(parent_context, () => this.global.transformError(error));
 
-			child.#out.length = 0;
+			child.#discarded = child.#out;
+			child.#out = [];
 			child.#boundary = null;
 
 			if (result instanceof Promise) {
@@ -512,7 +519,12 @@ export class Renderer {
 	 * @param {() => void} fn
 	 */
 	on_destroy(fn) {
-		(this.#on_destroy ??= []).push(fn);
+		// Work in a discarded boundary can resume after the render has finished.
+		if (this.global.destroyed) {
+			fn();
+		} else {
+			(this.#on_destroy ??= []).push(fn);
+		}
 	}
 
 	/**
@@ -612,7 +624,8 @@ export class Renderer {
 			if (renderer.#is_component_body) callbacks = [];
 			if (renderer.#on_destroy) push_array(callbacks, renderer.#on_destroy);
 
-			for (const child of renderer.#out) {
+			const children = renderer.#discarded?.concat(renderer.#out) ?? renderer.#out;
+			for (const child of children) {
 				if (child instanceof Renderer) visit(child, callbacks);
 			}
 
@@ -631,6 +644,7 @@ export class Renderer {
 		};
 
 		visit(this, []);
+		this.global.destroyed = true;
 
 		if (has_error) throw first_error;
 	}
@@ -789,7 +803,8 @@ export class Renderer {
 
 						// Render the failed snippet instead of the partial children content
 						const failed_renderer = new Renderer(item.global, item);
-						failed_renderer.type = item.type;
+						// Keep the failed snippet in the tree for `onDestroy` as well.
+						item.#out.push(failed_renderer);
 						with_ssr_context(context, () => {
 							failed_renderer.#out.push(Renderer.#serialize_failed_boundary(transformed));
 							failed(failed_renderer, transformed, noop);
@@ -949,6 +964,7 @@ export class SSRState {
 	#controller = null;
 
 	#aborted = false;
+	destroyed = false;
 
 	/**
 	 * `transformError` passed to `render`. Called when an error boundary catches an error.
