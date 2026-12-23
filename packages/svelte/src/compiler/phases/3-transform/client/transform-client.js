@@ -204,8 +204,6 @@ export function client_component(analysis, options) {
 		)
 	);
 
-	module.body.unshift(...state.legacy_reactive_imports);
-
 	/** @type {ESTree.Statement[]} */
 	const store_setup = [];
 	/** @type {ESTree.Statement} */
@@ -499,7 +497,7 @@ export function client_component(analysis, options) {
 	/** @type {ESTree.Program['body']} */
 	let body = [];
 
-	for (const entry of [...module.body, ...state.hoisted]) {
+	for (const entry of [...state.legacy_reactive_imports, ...module.body, ...state.hoisted]) {
 		if (entry.type === 'ImportDeclaration') {
 			imports.push(entry);
 		} else {

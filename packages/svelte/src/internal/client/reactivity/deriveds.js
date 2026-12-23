@@ -495,14 +495,10 @@ export function execute_derived(derived) {
 /**
  * Update the global state of a derived, adopting the active batch's run if its view has
  * become the real world (e.g. because a fork was committed), or re-evaluating it otherwise.
- * `signal` can be a source, too, which is cheaper than checking first (this is called for every dependency that
- * is checked): only reactions ever get a dirty status, so `is_dirty` returns `false` for a source right away
- * @param {Value} signal
+ * @param {Derived} derived
  * @returns {void}
  */
-export function update_derived(signal) {
-	var derived = /** @type {Derived} */ (signal);
-
+export function update_derived(derived) {
 	if (!is_dirty(derived)) return;
 
 	var records = view_batch?.records;
