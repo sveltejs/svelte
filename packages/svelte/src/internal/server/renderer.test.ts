@@ -493,6 +493,23 @@ describe('async', () => {
 		expect(() => Renderer.render(component as unknown as Component).head).toThrow('await_invalid');
 	});
 
+	test('runs cleanup registered after adopting a renderer from another render', async () => {
+		let destroyed = 0;
+		const component = (renderer: Renderer) => {
+			const other = new Renderer(new SSRState('async'));
+			other.component((child) => {
+				child.child(async (nested) => {
+					await Promise.resolve();
+					nested.on_destroy(() => destroyed++);
+				});
+			});
+			renderer.subsume(other);
+		};
+
+		await Renderer.render(component as unknown as Component);
+		expect(destroyed).toBe(1);
+	});
+
 	test('on_destroy yields callbacks in the correct order', async () => {
 		const destroyed: string[] = [];
 		const component = (renderer: Renderer) => {
