@@ -1,6 +1,8 @@
 import { snapshot } from './clone';
 import { assert, test } from 'vitest';
 import { proxy } from '../client/proxy';
+import { SvelteMap } from '../../reactivity/map';
+import { SvelteSet } from '../../reactivity/set';
 
 function capture_warnings() {
 	const warnings: string[] = [];
@@ -122,6 +124,108 @@ for (const nested of [false, true]) {
 		assert.equal(copy.one[1].index, 8);
 		assert.equal(copy.one[1].input, 'one two one');
 	});
+
+	test(`null-prototype object keeps enumerable properties of proxied arrays ${label}`, () => {
+		const matches = proxy([...'one two one'.matchAll(/(?<word>\w+)/g)]);
+		const one = matches.filter((match) => match[0] === 'one');
+		const extra = proxy(['a', , 'b']);
+		Object.defineProperty(extra, '__proto__', {
+			value: { n: 1 },
+			writable: true,
+			enumerable: true,
+			configurable: true
+		});
+
+		const warnings = capture_warnings();
+		const copy = snapshot_null_prototype({ one, extra });
+
+		assert.deepEqual(warnings(), []);
+		assert.equal(copy.one[1][0], 'one');
+		assert.equal(copy.one[1].index, 8);
+		assert.equal(copy.one[1].input, 'one two one');
+		assert.equal(copy.one[1].groups.word, 'one');
+		assert.deepEqual(Object.keys(copy.extra), ['0', '2', '__proto__']);
+		assert.equal(Object.getPrototypeOf(copy.extra), Array.prototype);
+		structuredClone(copy);
+	});
+
+	test(`null-prototype object detaches proxied Map and Set entries ${label}`, () => {
+		const row = proxy({ n: 1 });
+		const date = new Date(0);
+		const map: Map<any, any> = new Map<any, any>([
+			['x', row],
+			[row, 'x'],
+			[date, 'date']
+		]);
+		const set: Set<any> = new Set([row]);
+		map.set('map', map);
+		set.add(set);
+
+		const warnings = capture_warnings();
+		const copy = snapshot_null_prototype({
+			map,
+			set,
+			row,
+			date,
+			reactive_map: new SvelteMap([['x', row]]),
+			reactive_set: new SvelteSet([row])
+		});
+
+		row.n = 2;
+		assert.deepEqual(warnings(), []);
+		assert.deepEqual(copy.row, { n: 1 });
+		assert.equal(copy.map.get('x'), copy.row);
+		assert.equal(copy.map.get(copy.row), 'x');
+		assert.equal(copy.map.get(copy.date), 'date');
+		assert.equal(copy.map.get('map'), copy.map);
+		assert.ok(copy.set.has(copy.row));
+		assert.ok(copy.set.has(copy.set));
+		assert.equal(Object.getPrototypeOf(copy.reactive_map), Map.prototype);
+		assert.equal(copy.reactive_map.get('x'), copy.row);
+		assert.equal(Object.getPrototypeOf(copy.reactive_set), Set.prototype);
+		assert.ok(copy.reactive_set.has(copy.row));
+		structuredClone(copy);
+	});
+
+	test(`null-prototype object warns about uncloneable Map and Set entries ${label}`, () => {
+		const fn = () => {};
+		const target = new EventTarget();
+
+		const warnings = capture_warnings();
+		const copy = snapshot_null_prototype({ map: new Map([[fn, target]]), set: new Set([fn]) });
+
+		assert.equal(copy.map.get(fn), target);
+		assert.ok(copy.set.has(fn));
+
+		const path = nested ? '<value>.object' : '<value>';
+		const [warning] = warnings();
+		assert.include(
+			warning,
+			`- ${path}.map.entries()[0][0]\n- ${path}.map.entries()[0][1]\n- ${path}.set.values()[0]\n`
+		);
+	});
+
+	test(`null-prototype object with a throwing getter ${label}`, () => {
+		const row = {
+			raw: '{',
+			get parsed() {
+				return JSON.parse(this.raw);
+			}
+		};
+
+		// a proxied row makes `structuredClone` fail before it reaches the getter
+		for (const rows of [[row], proxy([row])]) {
+			const dictionary = Object.assign(Object.create(null), { rows });
+
+			const warnings = capture_warnings();
+			const copy: any = nested
+				? snapshot({ dictionary, rows: [1] }).dictionary
+				: snapshot(dictionary);
+
+			assert.equal(warnings().length, 1);
+			assert.equal(copy, dictionary);
+		}
+	});
 }
 
 test('null-prototype object preserves cycles and aliases', () => {
@@ -134,6 +238,27 @@ test('null-prototype object preserves cycles and aliases', () => {
 		assert.equal(copy.a.self, copy.a);
 		assert.equal(copy.a, copy.b);
 	}
+});
+
+test('failed null-prototype snapshot does not leave partial copies behind', () => {
+	const shared = proxy({ n: 1 });
+	const dictionary = Object.assign(Object.create(null), { shared, child: { shared } });
+	Object.defineProperty(dictionary.child, 'broken', {
+		enumerable: true,
+		get() {
+			throw new Error('nope');
+		}
+	});
+	const child = dictionary.child;
+
+	const warnings = capture_warnings();
+	const copy = snapshot({ dictionary, shared }) as any;
+
+	assert.equal(warnings().length, 1);
+	assert.equal(copy.dictionary, dictionary);
+	assert.equal(copy.dictionary.child, child);
+	assert.deepEqual(copy.shared, { n: 1 });
+	assert.notEqual(copy.shared, shared);
 });
 
 test('cycles', () => {
