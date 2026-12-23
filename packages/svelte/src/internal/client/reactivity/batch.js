@@ -272,6 +272,9 @@ export class Batch {
 	/** True as soon as `#process` was called */
 	started = false;
 
+	/** True while running commit callbacks, including during a nested flush */
+	committing = false;
+
 	linked = true;
 
 	/** @type {Batch | null} */
@@ -866,7 +869,13 @@ export class Batch {
 		this.#release_records(true);
 
 		// append/remove/resume branches
-		this.#run_callbacks(this.#commit_callbacks);
+		var was_committing = this.committing;
+		this.committing = true;
+		try {
+			this.#run_callbacks(this.#commit_callbacks);
+		} finally {
+			this.committing = was_committing;
+		}
 
 		var was_flushing_effects = is_flushing_effects;
 		var previous_captured_writes = captured_writes;
