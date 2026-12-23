@@ -16,7 +16,11 @@ import { current_batch, view_batch } from '../../../reactivity/batch.js';
  * @returns {void}
  */
 export function bind_value(input, get, set = get) {
-	var batches = new WeakSet();
+	/**
+	 * Batches started by this input's own `input` events, mapped to the input's value at that time
+	 * @type {WeakMap<Batch, string>}
+	 */
+	var batches = new WeakMap();
 
 	listen_to_event_and_reset_event(input, 'input', async (is_reset) => {
 		if (DEV && input.type === 'checkbox') {
@@ -30,7 +34,7 @@ export function bind_value(input, get, set = get) {
 		set(value);
 
 		if (current_batch !== null) {
-			batches.add(current_batch);
+			batches.set(current_batch, input.value);
 		}
 
 		// Because `{#each ...}` blocks work by updating sources inside the flush,
@@ -73,7 +77,7 @@ export function bind_value(input, get, set = get) {
 		set(is_numberlike_input(input) ? to_number(input.value) : input.value);
 
 		if (current_batch !== null) {
-			batches.add(current_batch);
+			batches.set(current_batch, input.value);
 		}
 	}
 
@@ -91,7 +95,13 @@ export function bind_value(input, get, set = get) {
 			//
 			// <input bind:value={query}>
 			// <p>{await find(query)}</p>
-			if (batches.has(/** @type {Batch} */ (view_batch))) {
+			// Skip the write only while the input shows something other than what it showed when
+			// that event fired, i.e. the user kept typing since. If it still shows the same text,
+			// the value can only have been changed from elsewhere (e.g. `query = ''`), possibly by a
+			// later batch that was merged into the input's batch — so it must be written.
+			// See https://github.com/sveltejs/svelte/issues/19819
+			var batch = /** @type {Batch} */ (view_batch);
+			if (batches.has(batch) && input.value !== batches.get(batch)) {
 				return;
 			}
 		}
