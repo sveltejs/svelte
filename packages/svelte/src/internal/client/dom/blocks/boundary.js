@@ -473,8 +473,8 @@ export class Boundary {
 		// If we have nothing to capture the error, or if we hit an error while
 		// rendering the fallback, re-throw for another boundary to handle.
 		// (Without `boundaries_used`, this is a root boundary, which has neither — see its docs)
-		// Tracking error handlers would cause the boundary block to render its children
-		// again when a handler's dependencies change, without a call to `reset`.
+		// Error handlers must not be tracked. Otherwise, its children may render in addition to
+		// the failed snippet when the handler expression reevaluates
 		if (!boundaries_used || !untrack(() => this.#props.onerror || this.#props.failed)) {
 			throw error;
 		}
