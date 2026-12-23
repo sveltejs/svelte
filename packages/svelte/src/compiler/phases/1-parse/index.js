@@ -131,7 +131,7 @@ export class Parser {
 
 				// Exclude the root from the nesting depth.
 				if (this.stack.length - 1 > MAX_TEMPLATE_DEPTH) {
-					e.template_too_deep(this.current().start, String(MAX_TEMPLATE_DEPTH));
+					e.template_too_deep(this.current().start, { limit: String(MAX_TEMPLATE_DEPTH) });
 				}
 			}
 		} catch (error) {
