@@ -11,5 +11,12 @@ export default test({
 
 		// other entities in attribute values still decode
 		assert.equal(target.querySelector('#attr-other-entity')?.getAttribute('title'), '©');
+
+		// a line feed entity in text stays a line feed, like a literal one
+		assert.equal(target.querySelector('#pre')?.textContent, 'A\nB');
+		assert.equal(target.querySelector('#pre-decimal')?.textContent, 'A\nB');
+		assert.equal(target.querySelector('#pre-named')?.textContent, 'A\nB');
+		assert.equal(target.querySelector('#pre-expression')?.textContent, 'xA\nB');
+		assert.equal(target.querySelector('#text')?.textContent, 'A\nB');
 	}
 });

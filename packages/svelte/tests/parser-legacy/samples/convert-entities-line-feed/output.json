@@ -44,7 +44,7 @@
 						"start": 20,
 						"end": 28,
 						"raw": "A&#x0A;B",
-						"data": "A B"
+						"data": "A\nB"
 					}
 				]
 			}
