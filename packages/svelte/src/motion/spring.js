@@ -148,11 +148,17 @@ export function spring(value, opts = {}) {
 					settled: true,
 					dt: (elapsed * 60) / 1000
 				};
-				// @ts-ignore
-				const next_value = tick_spring(ctx, last_value, value, target_value);
-				last_time = now;
-				last_value = /** @type {T} */ (value);
-				store.set((value = /** @type {T} */ (next_value)));
+				try {
+					// @ts-ignore
+					const next_value = tick_spring(ctx, last_value, value, target_value);
+					last_time = now;
+					last_value = /** @type {T} */ (value);
+					store.set((value = /** @type {T} */ (next_value)));
+				} catch (error) {
+					// the loop drops a task that throws, so start a new one on the next `set`
+					task = null;
+					throw error;
+				}
 				if (ctx.settled) {
 					task = null;
 				}
@@ -292,10 +298,16 @@ export class Spring {
 					dt: (elapsed * 60) / 1000
 				};
 
-				var next = tick_spring(ctx, this.#last_value, this.#current.v, this.#target.v);
-				this.#last_value = this.#current.v;
-				this.#last_time = now;
-				set(this.#current, next);
+				try {
+					var next = tick_spring(ctx, this.#last_value, this.#current.v, this.#target.v);
+					this.#last_value = this.#current.v;
+					this.#last_time = now;
+					set(this.#current, next);
+				} catch (error) {
+					// the loop drops a task that throws, so start a new one on the next `set`
+					this.#task = null;
+					throw error;
+				}
 
 				if (ctx.settled) {
 					this.#task = null;

@@ -11,6 +11,20 @@ import { get, render_effect } from 'svelte/internal/client';
 import { DEV } from 'esm-env';
 
 /**
+ * Stops the animations started before `task`, or all of them. Several can be pending if a tween
+ * is set again before the next frame, or while a delayed animation waits to start
+ * @param {Set<Task>} tasks animations that have been set and not finished, in order
+ * @param {Task} [task]
+ */
+function abort_previous(tasks, task) {
+	for (const previous of tasks) {
+		if (previous === task) break;
+		previous.abort();
+		tasks.delete(previous);
+	}
+}
+
+/**
  * @template T
  * @param {T} a
  * @param {T} b
@@ -89,9 +103,13 @@ function get_interpolator(a, b) {
  */
 export function tweened(value, defaults = {}) {
 	const store = writable(value);
-	/** @type {Task} */
-	let task;
+	/**
+	 * Animations that have been set and not finished, in order
+	 * @type {Set<Task>}
+	 */
+	const tasks = new Set();
 	let target_value = value;
+
 	/**
 	 * @param {T} new_value
 	 * @param {TweenOptions<T>} [opts]
@@ -100,12 +118,10 @@ export function tweened(value, defaults = {}) {
 		target_value = new_value;
 
 		if (value == null) {
+			abort_previous(tasks);
 			store.set((value = new_value));
 			return Promise.resolve();
 		}
-
-		/** @type {Task | null} */
-		let previous_task = task;
 
 		let started = false;
 		let {
@@ -116,10 +132,7 @@ export function tweened(value, defaults = {}) {
 		} = { ...defaults, ...opts };
 
 		if (duration === 0) {
-			if (previous_task) {
-				previous_task.abort();
-				previous_task = null;
-			}
+			abort_previous(tasks);
 			store.set((value = target_value));
 			return Promise.resolve();
 		}
@@ -128,27 +141,34 @@ export function tweened(value, defaults = {}) {
 
 		/** @type {(t: number) => T} */
 		let fn;
-		task = loop((now) => {
-			if (now < start) return true;
-			if (!started) {
-				fn = interpolate(/** @type {any} */ (value), new_value);
-				if (typeof duration === 'function')
-					duration = duration(/** @type {any} */ (value), new_value);
-				started = true;
+		const task = loop((now) => {
+			try {
+				if (now < start) return true;
+				if (!started) {
+					// stop every animation set before this one, including one still running behind a
+					// delayed animation that hasn't started, so that none outlives this one if `interpolate` throws
+					abort_previous(tasks, task);
+					fn = interpolate(/** @type {any} */ (value), new_value);
+					if (typeof duration === 'function')
+						duration = duration(/** @type {any} */ (value), new_value);
+					started = true;
+				}
+				const elapsed = now - start;
+				if (elapsed > /** @type {number} */ (duration)) {
+					tasks.delete(task);
+					store.set((value = new_value));
+					return false;
+				}
+				// @ts-ignore
+				store.set((value = fn(easing(elapsed / duration))));
+				return true;
+			} catch (error) {
+				// the loop drops a task that throws, so forget it here too
+				tasks.delete(task);
+				throw error;
 			}
-			if (previous_task) {
-				previous_task.abort();
-				previous_task = null;
-			}
-			const elapsed = now - start;
-			if (elapsed > /** @type {number} */ (duration)) {
-				store.set((value = new_value));
-				return false;
-			}
-			// @ts-ignore
-			store.set((value = fn(easing(elapsed / duration))));
-			return true;
 		});
+		tasks.add(task);
 		return task.promise;
 	}
 	return {
@@ -228,16 +248,6 @@ export class Tween {
 		return tween;
 	}
 
-	/** @param {Task} [task] */
-	#abort_previous(task) {
-		// Several tweens can be pending if set is called again before the next frame.
-		for (const previous of this.#tasks) {
-			if (previous === task) break;
-			previous.abort();
-			this.#tasks.delete(previous);
-		}
-	}
-
 	/**
 	 * Sets `tween.target` to `value` and returns a `Promise` that resolves if and when `tween.current` catches up to it.
 	 *
@@ -257,7 +267,7 @@ export class Tween {
 		} = { ...this.#defaults, ...options };
 
 		if (duration === 0 || (this.#current.v == null && interpolate === get_interpolator)) {
-			this.#abort_previous();
+			abort_previous(this.#tasks);
 			set(this.#current, value);
 			return Promise.resolve();
 		}
@@ -269,33 +279,39 @@ export class Tween {
 		let started = false;
 
 		const task = loop((now) => {
-			if (now < start) {
-				return true;
-			}
-
-			if (!started) {
-				started = true;
-				this.#abort_previous(task);
-
-				const prev = this.#current.v;
-
-				fn = interpolate(prev, value);
-
-				if (typeof duration === 'function') {
-					duration = duration(prev, value);
+			try {
+				if (now < start) {
+					return true;
 				}
-			}
 
-			const elapsed = now - start;
+				if (!started) {
+					started = true;
+					abort_previous(this.#tasks, task);
 
-			if (elapsed > /** @type {number} */ (duration)) {
+					const prev = this.#current.v;
+
+					fn = interpolate(prev, value);
+
+					if (typeof duration === 'function') {
+						duration = duration(prev, value);
+					}
+				}
+
+				const elapsed = now - start;
+
+				if (elapsed > /** @type {number} */ (duration)) {
+					this.#tasks.delete(task);
+					set(this.#current, value);
+					return false;
+				}
+
+				set(this.#current, fn(easing(elapsed / /** @type {number} */ (duration))));
+				return true;
+			} catch (error) {
+				// the loop drops a task that throws, so forget it here too
 				this.#tasks.delete(task);
-				set(this.#current, value);
-				return false;
+				throw error;
 			}
-
-			set(this.#current, fn(easing(elapsed / /** @type {number} */ (duration))));
-			return true;
 		});
 
 		this.#tasks.add(task);

@@ -3,6 +3,7 @@ import '../helpers.js'; // for the matchMedia polyfill
 import { describe, it, assert } from 'vitest';
 import { get } from 'svelte/store';
 import { spring, tweened, Spring, Tween, type TweenOptions } from 'svelte/motion';
+import { raf as svelte_raf } from 'svelte/internal/client';
 import { raf } from '../animation-helpers.js';
 
 describe('motion', () => {
@@ -297,6 +298,26 @@ describe('motion', () => {
 			assert.equal(boolean.current, true);
 		});
 
+		it('keeps other tweens running after one throws', () => {
+			const run_frame = use_manual_frames();
+
+			const failing = new Tween(0, { duration: 100 });
+			const size = new Tween(0, { duration: 100 });
+
+			failing.set(100, {
+				easing: () => {
+					throw new Error('easing failed');
+				}
+			});
+			size.set(100);
+
+			assert.throws(() => run_frame(50), 'easing failed');
+			assert.equal(size.current, 50);
+
+			run_frame(75);
+			assert.equal(size.current, 75);
+		});
+
 		it.each([null, undefined])('sets immediately from %s by default', (initial) => {
 			raf.reset();
 			const size = new Tween<number | null | undefined>(initial);
@@ -341,6 +362,125 @@ describe('motion', () => {
 		);
 	});
 
+	it.each(['Spring', 'spring'])('%s animates again after a frame throws', async (kind) => {
+		const run_frame = use_manual_frames();
+		const instance = kind === 'Spring' ? new Spring([0]) : null;
+		const store = kind === 'spring' ? spring([0]) : null;
+		const size = (instance ?? store)!;
+		const current = () => (instance ? instance.current : get(store!));
+
+		// a target that isn't an array, unlike the current value, throws in the first frame
+		size.set(5 as unknown as number[]);
+		assert.throws(() => run_frame(16));
+
+		let resolved = false;
+		size.set([10]).then(() => (resolved = true));
+		for (let time = 32; time < 5000; time += 16) run_frame(time);
+		await new Promise((fulfil) => setTimeout(fulfil, 0));
+
+		assert.equal(current()[0], 10);
+		assert.ok(resolved);
+	});
+
+	it.each(['Tween', 'tweened'])(
+		'%s stops every earlier animation when a retargeted one throws',
+		(kind) => {
+			const run_frame = use_manual_frames();
+			const tween = kind === 'Tween' ? new Tween(0, { duration: 1000 }) : null;
+			const store = kind === 'tweened' ? tweened(0, { duration: 1000 }) : null;
+			const size = (tween ?? store)!;
+			const current = () => (tween ? tween.current : get(store!));
+
+			// one animation running, one waiting behind a delay, then one that throws
+			size.set(100);
+			run_frame(100);
+			size.set(150, { delay: 500 });
+			size.set(200, {
+				interpolate: () => {
+					throw new Error('interpolate failed');
+				}
+			});
+			assert.throws(() => run_frame(200), 'interpolate failed');
+
+			const value = current();
+			run_frame(700);
+			run_frame(2000);
+			assert.equal(current(), value);
+
+			// and a later animation still runs
+			size.set(500);
+			run_frame(2100);
+			assert.notEqual(current(), value);
+		}
+	);
+
+	it.each(['Tween', 'tweened'])(
+		'runs one frame loop after %s stops every animation and starts another',
+		(kind) => {
+			const run_frame = use_manual_frames();
+			let calls = 0;
+			const options = {
+				easing: (t: number) => {
+					calls += 1;
+					return t;
+				}
+			};
+
+			const size =
+				kind === 'Tween' ? new Tween(0, { duration: 1000 }) : tweened(0, { duration: 1000 });
+			size.set(100);
+			size.set(0, { duration: 0 });
+			size.set(200, options);
+
+			run_frame(16);
+			run_frame(32);
+			assert.equal(calls, 2);
+		}
+	);
+
+	it('runs one frame loop after a tween restarts from inside a frame', () => {
+		const run_frame = use_manual_frames();
+		let calls = 0;
+		let restarted = false;
+		const size = tweened(0, { duration: 1000 });
+
+		size.subscribe((value) => {
+			if (restarted || value <= 10) return;
+			restarted = true;
+
+			// stops the only running task, then starts a new one while the frame runs
+			size.set(0, { duration: 0 });
+			size.set(100, {
+				easing: (t) => {
+					calls += 1;
+					return t;
+				}
+			});
+		});
+
+		size.set(100);
+		run_frame(0);
+		run_frame(200);
+
+		const before = calls;
+		run_frame(300);
+		run_frame(400);
+		assert.equal(calls - before, 2);
+	});
+
+	it('tweened stops an animation whose value became nullish when set immediately', () => {
+		const run_frame = use_manual_frames();
+		const size = tweened<number | null>(0);
+
+		size.set(null, { duration: 1000, interpolate: (_, to) => () => to });
+		run_frame(10);
+		assert.equal(get(size), null);
+
+		size.set(300);
+		run_frame(20);
+		assert.equal(get(size), 300);
+	});
+
 	it('updates correctly when initialized with a `null`-ish value', () => {
 		const size = new Tween(undefined as unknown as number, { duration: 0 });
 
@@ -348,3 +488,32 @@ describe('motion', () => {
 		assert.equal(size.current, 10);
 	});
 });
+
+/**
+ * Like `requestAnimationFrame`, runs a scheduled callback once, unless it schedules itself again.
+ * The shared helper keeps its callbacks forever, so it can't show a loop that stops scheduling
+ */
+function use_manual_frames() {
+	raf.reset();
+
+	// like `requestAnimationFrame`, run each requested callback once, in the next frame
+	let callbacks: Array<(time: number) => void> = [];
+	svelte_raf.tick = (callback: (time: number) => void) => callbacks.push(callback);
+
+	return (time: number) => {
+		const frame = callbacks;
+		callbacks = [];
+		raf.time = time;
+
+		// one callback throwing doesn't stop the others
+		const errors: unknown[] = [];
+		for (const callback of frame) {
+			try {
+				callback(time);
+			} catch (error) {
+				errors.push(error);
+			}
+		}
+		if (errors.length > 0) throw errors[0];
+	};
+}
