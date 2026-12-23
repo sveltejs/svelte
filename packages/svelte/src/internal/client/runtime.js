@@ -200,21 +200,16 @@ export function set_update_version(value) {
 }
 
 /**
- * We reserve 0 for when no check is in progress, so the outermost read starts at 1
- * before checking any dependencies. We only use the count to decide when to start memoizing.
- */
-let checked_deps = 0;
-
-/**
  * Disconnected deriveds checked in a batch view during this read. Unlike the real world,
  * where a stamp suffices, we need the entry `get_view` resolved and its version, since a
- * real-world evaluation can replace the run of the derived itself.
- * @type {Map<Derived, { entry: Derived | DerivedRecord | BatchValue, wv: number }> | null}
+ * real-world evaluation can replace the run of the derived itself. One read can span
+ * multiple views (e.g. an abort listener can create successive forks).
+ * @type {Map<Derived, { view: typeof view_cache, entry: Derived | DerivedRecord | BatchValue, wv: number }> | null}
  */
 export let derived_checks = null;
 
 /**
- * `is_dirty` uses a fresh stamp for each outermost disconnected read. Such a read can
+ * Each outermost disconnected read has a unique stamp (0 outside a read). Such a read can
  * start inside `get_view`, so it must not invalidate the enclosing batch view check.
  */
 let read_stamp = 0;
@@ -225,16 +220,16 @@ let read_stamp = 0;
 export let derived_checks_version = 0;
 
 export function invalidate_derived_checks() {
-	if (checked_deps !== 0 || batch_values !== null) {
+	if (read_stamp !== 0 || batch_values !== null) {
 		derived_checks?.clear();
 		derived_checks_version++;
-		read_stamp = next_mark_version();
+		if (read_stamp !== 0) read_stamp = next_mark_version();
 	}
 }
 
 /** End an outermost derived read (see `get`) */
 function end_derived_checks() {
-	checked_deps = 0;
+	read_stamp = 0;
 	derived_checks = null;
 }
 
@@ -244,10 +239,26 @@ function end_derived_checks() {
  * @returns {Derived | DerivedRecord | BatchValue | undefined}
  */
 export function get_view_check(derived) {
-	if (derived_checks === null) return;
+	if (Math.abs(derived.mv) !== read_stamp) return;
 
-	var check = derived_checks.get(derived);
-	if (check && check.entry.wv === check.wv) return check.entry;
+	var check = derived_checks?.get(derived);
+	if (check && check.view === view_cache && check.entry.wv === check.wv) return check.entry;
+}
+
+/**
+ * @param {Derived} derived
+ * @param {Derived | DerivedRecord | BatchValue} entry
+ */
+export function set_view_check(derived, entry) {
+	if (read_stamp === 0) return;
+
+	// Either sign means we've visited this derived. Preserve a positive stamp so
+	// alternating batch and real-world reads don't undo each other's validation.
+	if (Math.abs(derived.mv) === read_stamp) {
+		(derived_checks ??= new Map()).set(derived, { view: view_cache, entry, wv: entry.wv });
+	} else {
+		derived.mv = -read_stamp;
+	}
 }
 
 /** @param {boolean} [is_derived] A computed result, rather than an explicit write (including a derived assignment). */
@@ -283,14 +294,6 @@ export function version_of(signal) {
  */
 export function is_current(deps, dv, owner = null) {
 	if (deps !== null) {
-		// Within an outermost derived read in a batch's view, only pay
-		// for a memo once repeated paths through the graph might be expensive (see `get_view_check`)
-		if (checked_deps !== 0 && batch_values !== null) {
-			checked_deps += dv.length;
-
-			if (checked_deps > 100000) derived_checks ??= new Map();
-		}
-
 		for (var i = 0; i < dv.length; i++) {
 			var version = version_of(deps[i]);
 
@@ -435,11 +438,7 @@ export function is_dirty(reaction) {
 
 		if (dv === null) return true;
 
-		if (
-			checked_deps !== 0 &&
-			(flags & (CONNECTED | DERIVED)) === DERIVED &&
-			batch_values === null
-		) {
+		if (read_stamp !== 0 && (flags & (CONNECTED | DERIVED)) === DERIVED && batch_values === null) {
 			// Disconnected deriveds stay MAYBE_DIRTY. Check them once per read, not once per path.
 			var derived = /** @type {Derived} */ (reaction);
 			var version = read_stamp;
@@ -1571,13 +1570,10 @@ export function get(signal) {
 			// A derived that was connected before the read only reads connected deriveds, so reads of connected
 			// deriveds — the hot path — don't pay for this.
 
-			// Nested reads share the counter and memo, so only the outermost read
+			// Nested reads share the stamp and memo, so only the outermost read
 			// manages their lifetime. Each read still needs its own `finally` to reconnect.
-			var outermost = checked_deps === 0;
-			if (outermost) {
-				checked_deps = 1;
-				read_stamp = next_mark_version();
-			}
+			var outermost = read_stamp === 0;
+			if (outermost) read_stamp = next_mark_version();
 
 			try {
 				if (batch_values === null) {

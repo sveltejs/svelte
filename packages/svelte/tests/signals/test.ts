@@ -28,6 +28,7 @@ import { capture, unset_context } from '../../src/internal/client/reactivity/asy
 import {
 	Batch,
 	eager,
+	in_real_world,
 	source_stacks,
 	view_cache
 } from '../../src/internal/client/reactivity/batch';
@@ -1974,9 +1975,9 @@ describe('signals', () => {
 						chain.runs,
 						chain.values.map(() => 1)
 					);
-					assert.isBelow(checks.count, 100_000 + 100 * chain.values.length);
-					// Each read has its own, lazily allocated memo.
-					assert.isAbove(checks.count, 100_000 - 10 * chain.values.length);
+					// Each dependency is checked at most twice per read.
+					assert.isAtLeast(checks.count, chain.edges);
+					assert.isAtMost(checks.count, 2 * chain.edges);
 				}
 			});
 			f.discard();
@@ -1991,21 +1992,15 @@ describe('signals', () => {
 		it(`batch view validation memo is invalidated by ${same ? 'writing the real value' : 'a write'} during the read`, () => {
 			enable_async_mode_flag();
 			try {
-				const input = source(0);
 				const other = source(0);
 				const trigger = source(0);
-				const chain = create_diamond_chain(input, 18);
 				const value = derived(() => $.get(other));
-				let checks_at_write = 0;
-				let checks: { count: number };
 				const result = derived(() => {
-					$.get(trigger);
-					// Checking the chain allocates the memo...
-					$.get(chain.value);
-					// ...which then holds what the view resolved for `value`.
+					const write = $.get(trigger);
+					// Reading the same derived twice starts memoization.
+					$.get(value);
 					const before = $.get(value);
-					if ($.get(trigger)) {
-						checks_at_write = checks.count;
+					if (write) {
 						// Writing the real value doesn't allocate a version, but changes what the view holds.
 						$.untrack(() => set(other, same ? 0 : 2));
 					}
@@ -2013,13 +2008,11 @@ describe('signals', () => {
 				});
 
 				assert.deepEqual($.get(result), [0, 0]);
-				checks = count_dependency_checks(chain.values);
 
 				const f = fork(() => {
 					if (same) set(other, 1);
 					set(trigger, 1);
 					assert.deepEqual($.get(result), same ? [1, 0] : [0, 2]);
-					assert.isAbove(checks_at_write, 100_000);
 				});
 				f.discard();
 				assert.deepEqual($.get(result), [0, 0]);
@@ -2029,29 +2022,107 @@ describe('signals', () => {
 		});
 	}
 
+	it('visiting a derived in a batch view does not validate its real-world value', () => {
+		enable_async_mode_flag();
+		try {
+			const input = source(0);
+			const trigger = source(false);
+			const value = derived(() => $.get(input));
+			const result = derived(() =>
+				$.get(trigger) ? [$.get(value), in_real_world(() => $.get(value))] : []
+			);
+
+			$.get(value);
+			$.get(result);
+			set(input, 1);
+			fork(() => {
+				set(input, 2);
+				set(trigger, true);
+				assert.deepEqual($.get(result), [2, 1]);
+			}).discard();
+		} finally {
+			disable_async_mode_flag();
+		}
+	});
+
+	it('does not reuse a disconnected derived from a discarded fork during the same read', () => {
+		enable_async_mode_flag();
+		try {
+			const input = source(0);
+			const value = derived(() => $.get(input) * 2);
+			const trigger = source(0);
+			const log: number[] = [];
+			const outer = derived(() => {
+				$.get_abort_signal($.active_reaction!).addEventListener('abort', () => {
+					fork(() => {
+						set(input, 1);
+						log.push($.get(value), $.get(value));
+					}).discard();
+					fork(() => {
+						log.push($.get(input), $.get(value));
+					}).discard();
+				});
+				return $.get(trigger);
+			});
+
+			$.get(outer);
+			set(trigger, 1);
+			$.get(outer);
+			assert.deepEqual(log, [2, 2, 0, 0]);
+		} finally {
+			disable_async_mode_flag();
+		}
+	});
+
+	it('alternating batch and eager reads preserve both validation results', () => {
+		enable_async_mode_flag();
+		try {
+			const input = source(1);
+			const value = derived(() => $.get(input));
+			const trigger = source(false);
+			const result = derived(() => {
+				if (!$.get(trigger)) return 0;
+				let sum = 0;
+				for (let i = 0; i < 10; i++) {
+					sum += $.get(value) + eager(() => $.untrack(() => $.get(value)));
+				}
+				return sum;
+			});
+
+			$.get(value);
+			$.get(result);
+			const checks = count_dependency_checks([value]);
+			fork(() => {
+				set(trigger, true);
+				assert.equal($.get(result), 20);
+				// One real-world check and at most two in the fork.
+				assert.isAtMost(checks.count, 3);
+			}).discard();
+		} finally {
+			disable_async_mode_flag();
+		}
+	});
+
 	it('batch view validation memo expires after an exception', () => {
 		enable_async_mode_flag();
 		try {
 			const input = source(0);
-			const chain = create_diamond_chain(input, 18);
+			const chain = create_diamond_chain(input, 2);
 			assert.equal($.get(chain.value), 0);
 
 			const error = new Error('validation failed');
 			let fail = true;
-			const checks = count_dependency_checks(chain.values, () => {
+			count_dependency_checks(chain.values, () => {
 				// Throw from validation itself, after the lazy memo has been allocated.
-				if (fail && checks.count === 100_001) throw error;
+				if (fail && $.derived_checks?.size) throw error;
 			});
 
 			const f = fork(() => {
 				assert.throws(() => $.get(chain.value), 'validation failed');
+				assert.isNull($.derived_checks);
 
 				fail = false;
-				checks.count = 0;
 				assert.equal($.get(chain.value), 0);
-				// No write clears the memo for us: the throwing read must do so in finally.
-				assert.isAbove(checks.count, 100_000);
-				assert.isBelow(checks.count, 100_000 + 100 * chain.values.length);
 			});
 			f.discard();
 		} finally {
