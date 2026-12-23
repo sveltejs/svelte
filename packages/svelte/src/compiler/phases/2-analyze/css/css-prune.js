@@ -9,8 +9,17 @@ import {
 import { regex_ends_with_whitespace, regex_starts_with_whitespace } from '../../patterns.js';
 import { get_attribute_chunks, is_text_attribute } from '../../../utils/ast.js';
 
+/** @typedef {Compiler.AST.RegularElement | Compiler.AST.SvelteElement | Compiler.AST.SlotElement} CSSElement */
 /** @typedef {typeof NODE_PROBABLY_EXISTS | typeof NODE_DEFINITELY_EXISTS} NodeExistsValue */
 /** @typedef {typeof FORWARD | typeof BACKWARD} Direction */
+
+/**
+ * @param {Compiler.AST.SvelteNode} node
+ * @returns {node is Compiler.AST.RegularElement | (Compiler.AST.SlotElement & { metadata: { native: true } })}
+ */
+function is_static_element(node) {
+	return node.type === 'RegularElement' || (node.type === 'SlotElement' && node.metadata.native);
+}
 
 const NODE_PROBABLY_EXISTS = 0;
 const NODE_DEFINITELY_EXISTS = 1;
@@ -117,7 +126,7 @@ const any_selector = {
 };
 
 /**
- * @param {Compiler.AST.RegularElement | Compiler.AST.SvelteElement | Compiler.AST.RenderTag | Compiler.AST.Component | Compiler.AST.SvelteComponent | Compiler.AST.SvelteSelf} node
+ * @param {CSSElement | Compiler.AST.RenderTag | Compiler.AST.Component | Compiler.AST.SvelteComponent | Compiler.AST.SvelteSelf} node
  */
 function is_inside_svelte_head(node) {
 	return node.metadata.path.some((ancestor) => ancestor.type === 'SvelteHead');
@@ -126,7 +135,7 @@ function is_inside_svelte_head(node) {
 /**
  *
  * @param {Compiler.AST.CSS.StyleSheet} stylesheet
- * @param {Iterable<Compiler.AST.RegularElement | Compiler.AST.SvelteElement>} elements
+ * @param {Iterable<CSSElement>} elements
  */
 export function prune(stylesheet, elements) {
 	walk(/** @type {Compiler.AST.CSS.Node} */ (stylesheet), null, {
@@ -237,7 +246,7 @@ function truncate(node) {
 /**
  * @param {Compiler.AST.CSS.RelativeSelector[]} relative_selectors
  * @param {Compiler.AST.CSS.Rule} rule
- * @param {Compiler.AST.RegularElement | Compiler.AST.SvelteElement} element
+ * @param {CSSElement} element
  * @param {Direction} direction
  * @param {number} [from]
  * @param {number} [to]
@@ -287,7 +296,7 @@ function apply_selector(
  * @param {number} from
  * @param {number} to
  * @param {Compiler.AST.CSS.Rule} rule
- * @param {Compiler.AST.RegularElement | Compiler.AST.SvelteElement | Compiler.AST.RenderTag | Compiler.AST.Component | Compiler.AST.SvelteComponent | Compiler.AST.SvelteSelf} node
+ * @param {CSSElement | Compiler.AST.RenderTag | Compiler.AST.Component | Compiler.AST.SvelteComponent | Compiler.AST.SvelteSelf} node
  * @param {Direction} direction
  * @returns {boolean}
  */
@@ -333,7 +342,7 @@ function apply_combinator(relative_selector, relative_selectors, from, to, rule,
 			for (const possible_sibling of siblings.keys()) {
 				if (
 					possible_sibling.type === 'RenderTag' ||
-					possible_sibling.type === 'SlotElement' ||
+					(possible_sibling.type === 'SlotElement' && !possible_sibling.metadata.native) ||
 					possible_sibling.type === 'Component'
 				) {
 					// `{@render foo()}<p>foo</p>` with `:global(.x) + p` is a match
@@ -432,7 +441,7 @@ const regex_backslash_and_following_character = /\\(.)/g;
  *
  * @param {Compiler.AST.CSS.RelativeSelector} relative_selector
  * @param {Compiler.AST.CSS.Rule} rule
- * @param {Compiler.AST.RegularElement | Compiler.AST.SvelteElement} element
+ * @param {CSSElement} element
  * @param {Direction} direction
  * @returns {boolean}
  */
@@ -553,7 +562,7 @@ function relative_selector_might_apply_to_node(relative_selector, rule, element,
 								selector.metadata.scoped = true;
 							}
 
-							/** @type {Compiler.AST.RegularElement | Compiler.AST.SvelteElement | null} */
+							/** @type {CSSElement | null} */
 							let el = element;
 							while (el) {
 								el.metadata.scoped = true;
@@ -707,7 +716,7 @@ function test_attribute(operator, expected_value, case_insensitive, value) {
 }
 
 /**
- * @param {Compiler.AST.RegularElement | Compiler.AST.SvelteElement} node
+ * @param {CSSElement} node
  * @param {string} name
  * @param {string | null} expected_value
  * @param {string | null} operator
@@ -717,6 +726,13 @@ function attribute_matches(node, name, expected_value, operator, case_insensitiv
 	const name_lower = name.toLowerCase();
 
 	for (const attribute of node.attributes) {
+		// Only the name is forwarded to a native <slot>. Other attributes are slot props.
+		if (
+			node.type === 'SlotElement' &&
+			(attribute.type !== 'Attribute' || attribute.name !== 'name')
+		) {
+			continue;
+		}
 		if (attribute.type === 'SpreadAttribute') return true;
 		if (attribute.type === 'BindDirective' && attribute.name === name) return true;
 		// match attributes against the corresponding directive but bail out on exact matching
@@ -833,12 +849,12 @@ function unquote(str) {
 }
 
 /**
- * @param {Compiler.AST.RegularElement | Compiler.AST.SvelteElement | Compiler.AST.RenderTag | Compiler.AST.Component | Compiler.AST.SvelteComponent | Compiler.AST.SvelteSelf} node
+ * @param {CSSElement | Compiler.AST.RenderTag | Compiler.AST.Component | Compiler.AST.SvelteComponent | Compiler.AST.SvelteSelf} node
  * @param {boolean} adjacent_only
  * @param {Set<Compiler.AST.SnippetBlock>} seen
  */
 function get_ancestor_elements(node, adjacent_only, seen = new Set()) {
-	/** @type {Array<Compiler.AST.RegularElement | Compiler.AST.SvelteElement>} */
+	/** @type {Array<CSSElement>} */
 	const ancestors = [];
 
 	const path = node.metadata.path;
@@ -859,7 +875,7 @@ function get_ancestor_elements(node, adjacent_only, seen = new Set()) {
 			break;
 		}
 
-		if (parent.type === 'RegularElement' || parent.type === 'SvelteElement') {
+		if (is_static_element(parent) || parent.type === 'SvelteElement') {
 			// Special handling for <option> inside <select>: elements inside <option> should
 			// also be considered descendants of <selectedcontent>, which clones the selected option's content
 			if (parent.type === 'RegularElement' && parent.name === 'option') {
@@ -903,12 +919,12 @@ function get_ancestor_elements(node, adjacent_only, seen = new Set()) {
 }
 
 /**
- * @param {Compiler.AST.RegularElement | Compiler.AST.SvelteElement | Compiler.AST.RenderTag | Compiler.AST.Component | Compiler.AST.SvelteComponent | Compiler.AST.SvelteSelf} node
+ * @param {CSSElement | Compiler.AST.RenderTag | Compiler.AST.Component | Compiler.AST.SvelteComponent | Compiler.AST.SvelteSelf} node
  * @param {boolean} adjacent_only
  * @param {Set<Compiler.AST.SnippetBlock>} seen
  */
 function get_descendant_elements(node, adjacent_only, seen = new Set()) {
-	/** @type {Array<Compiler.AST.RegularElement | Compiler.AST.SvelteElement>} */
+	/** @type {Array<CSSElement>} */
 	const descendants = [];
 
 	/**
@@ -917,7 +933,7 @@ function get_descendant_elements(node, adjacent_only, seen = new Set()) {
 	function walk_children(node) {
 		walk(node, null, {
 			_(node, context) {
-				if (node.type === 'RegularElement' || node.type === 'SvelteElement') {
+				if (is_static_element(node) || node.type === 'SvelteElement') {
 					descendants.push(node);
 
 					if (!adjacent_only) {
@@ -971,8 +987,8 @@ function get_descendant_elements(node, adjacent_only, seen = new Set()) {
 }
 
 /**
- * @param {Compiler.AST.RegularElement | Compiler.AST.SvelteElement | Compiler.AST.RenderTag | Compiler.AST.Component | Compiler.AST.SvelteComponent | Compiler.AST.SvelteSelf} node
- * @returns {Compiler.AST.RegularElement | Compiler.AST.SvelteElement | null}
+ * @param {CSSElement | Compiler.AST.RenderTag | Compiler.AST.Component | Compiler.AST.SvelteComponent | Compiler.AST.SvelteSelf} node
+ * @returns {CSSElement | null}
  */
 function get_element_parent(node) {
 	let path = node.metadata.path;
@@ -981,7 +997,7 @@ function get_element_parent(node) {
 	while (i--) {
 		const parent = path[i];
 
-		if (parent.type === 'RegularElement' || parent.type === 'SvelteElement') {
+		if (is_static_element(parent) || parent.type === 'SvelteElement') {
 			return parent;
 		}
 	}
@@ -990,14 +1006,14 @@ function get_element_parent(node) {
 }
 
 /**
- * @param {Compiler.AST.RegularElement | Compiler.AST.SvelteElement | Compiler.AST.RenderTag | Compiler.AST.Component | Compiler.AST.SvelteComponent | Compiler.AST.SvelteSelf} node
+ * @param {CSSElement | Compiler.AST.RenderTag | Compiler.AST.Component | Compiler.AST.SvelteComponent | Compiler.AST.SvelteSelf} node
  * @param {Direction} direction
  * @param {boolean} adjacent_only
  * @param {Set<Compiler.AST.SnippetBlock>} seen
- * @returns {Map<Compiler.AST.RegularElement | Compiler.AST.SvelteElement | Compiler.AST.SlotElement | Compiler.AST.RenderTag | Compiler.AST.Component, NodeExistsValue>}
+ * @returns {Map<CSSElement | Compiler.AST.RenderTag | Compiler.AST.Component, NodeExistsValue>}
  */
 function get_possible_element_siblings(node, direction, adjacent_only, seen = new Set()) {
-	/** @type {Map<Compiler.AST.RegularElement | Compiler.AST.SvelteElement | Compiler.AST.SlotElement | Compiler.AST.RenderTag | Compiler.AST.Component, NodeExistsValue>} */
+	/** @type {Map<CSSElement | Compiler.AST.RenderTag | Compiler.AST.Component, NodeExistsValue>} */
 	const result = new Map();
 	const path = node.metadata.path;
 
@@ -1013,10 +1029,12 @@ function get_possible_element_siblings(node, direction, adjacent_only, seen = ne
 		while (j >= 0 && j < fragment.nodes.length) {
 			const node = fragment.nodes[j];
 
-			if (node.type === 'RegularElement') {
-				const has_slot_attribute = node.attributes.some(
-					(attr) => attr.type === 'Attribute' && attr.name.toLowerCase() === 'slot'
-				);
+			if (is_static_element(node)) {
+				const has_slot_attribute =
+					node.type === 'RegularElement' &&
+					node.attributes.some(
+						(attr) => attr.type === 'Attribute' && attr.name.toLowerCase() === 'slot'
+					);
 
 				if (!has_slot_attribute) {
 					result.set(node, NODE_DEFINITELY_EXISTS);
@@ -1095,7 +1113,7 @@ function get_possible_element_siblings(node, direction, adjacent_only, seen = ne
  * @param {Direction} direction
  * @param {boolean} adjacent_only
  * @param {Set<Compiler.AST.SnippetBlock>} seen
- * @returns {Map<Compiler.AST.RegularElement | Compiler.AST.SvelteElement, NodeExistsValue>}
+ * @returns {Map<CSSElement, NodeExistsValue>}
  */
 function get_possible_nested_siblings(node, direction, adjacent_only, seen = new Set()) {
 	/** @type {Array<Compiler.AST.Fragment | undefined | null>} */
@@ -1132,7 +1150,7 @@ function get_possible_nested_siblings(node, direction, adjacent_only, seen = new
 			break;
 	}
 
-	/** @type {Map<Compiler.AST.RegularElement | Compiler.AST.SvelteElement, NodeExistsValue>} NodeMap */
+	/** @type {Map<CSSElement, NodeExistsValue>} NodeMap */
 	const result = new Map();
 
 	let exhaustive = node.type !== 'SlotElement' && node.type !== 'SnippetBlock';
@@ -1202,7 +1220,7 @@ function higher_existence(exist1, exist2) {
  * @param {Set<Compiler.AST.SnippetBlock>} seen
  */
 function loop_child(children, direction, adjacent_only, seen) {
-	/** @type {Map<Compiler.AST.RegularElement | Compiler.AST.SvelteElement, NodeExistsValue>} */
+	/** @type {Map<CSSElement, NodeExistsValue>} */
 	const result = new Map();
 
 	let i = direction === FORWARD ? 0 : children.length - 1;
@@ -1210,7 +1228,7 @@ function loop_child(children, direction, adjacent_only, seen) {
 	while (i >= 0 && i < children.length) {
 		const child = children[i];
 
-		if (child.type === 'RegularElement') {
+		if (is_static_element(child)) {
 			result.set(child, NODE_DEFINITELY_EXISTS);
 			if (adjacent_only) {
 				break;

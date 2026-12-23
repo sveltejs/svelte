@@ -559,6 +559,7 @@ export function analyze_component(root, source, options) {
 		template,
 		comments: root.comments,
 		elements: [],
+		native_slots: [],
 		runes,
 		// Components without explicit legacy syntax may use runes from external modules.
 		// We also check for reactive statements and exported `let`s below.
@@ -969,6 +970,12 @@ export function analyze_component(root, source, options) {
 
 		// mark nodes as scoped/unused/empty etc
 		prune(analysis.css.ast, analysis.elements);
+		// The default export can also be mounted as an ordinary component. Keep those
+		// matches before considering the native slots created inside a shadow root.
+		if (analysis.native_slots.length > 0) {
+			for (const slot of analysis.native_slots) slot.metadata.native = true;
+			prune(analysis.css.ast, analysis.native_slots);
+		}
 
 		const { comment } = analysis.css.ast.content;
 		const should_ignore_unused =
