@@ -49,6 +49,7 @@ import { derived_safe_equal } from '../../reactivity/deriveds.js';
 import { current_batch } from '../../reactivity/batch.js';
 import * as e from '../../errors.js';
 import { tag } from '../../dev/tracing.js';
+import { invoke_error_boundary } from '../../error-handling.js';
 
 import { push_renderer, current_renderer, pop_renderer } from '../../custom-renderer/state.js';
 import { async_mode_flag, custom_renderers_flag } from '../../../flags/index.js';
@@ -802,7 +803,11 @@ function reconcile(state, array, anchor, flags, get_key) {
 		queue_micro_task(() => {
 			if (to_animate === undefined) return;
 			for (effect of to_animate) {
-				effect.nodes?.a?.apply();
+				try {
+					effect.nodes?.a?.apply();
+				} catch (error) {
+					invoke_error_boundary(error, effect);
+				}
 			}
 		});
 	}

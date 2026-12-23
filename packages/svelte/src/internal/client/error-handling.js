@@ -42,8 +42,10 @@ export function handle_error(error) {
 /**
  * @param {unknown} error
  * @param {Effect | null} effect
+ * @param {() => void} [handled] called once a boundary has handled the error, which takes a while
+ * when `transformError` is async
  */
-export function invoke_error_boundary(error, effect) {
+export function invoke_error_boundary(error, effect, handled) {
 	if (error === HYDRATION_ERROR) {
 		throw error;
 	}
@@ -61,7 +63,7 @@ export function invoke_error_boundary(error, effect) {
 			}
 
 			try {
-				/** @type {Boundary} */ (effect.b).error(error);
+				/** @type {Boundary} */ (effect.b).error(error, handled);
 				return;
 			} catch (e) {
 				error = e;
