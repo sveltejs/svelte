@@ -1,7 +1,37 @@
-import { render_effect, effect_root } from '../internal/client/reactivity/effects.js';
+import { eager_effect, render_effect, effect_root } from '../internal/client/reactivity/effects.js';
 import { flushSync } from '../index-client.js';
 import { SvelteURL } from './url.js';
 import { assert, test } from 'vitest';
+
+test('eager effects see one consistent URL per mutation', () => {
+	const url = new SvelteURL('http://a.test/path?q=1');
+	const log: string[] = [];
+
+	const cleanup = effect_root(() => {
+		eager_effect(() => {
+			log.push(
+				`${url.protocol}//${url.host}${url.pathname}${url.search} (${url.searchParams.get('q')})`
+			);
+		});
+	});
+
+	url.href = 'https://b.test/next?q=2';
+	url.host = 'c.test:80';
+	url.protocol = 'http:';
+	url.search = '?q=3';
+	url.searchParams.set('q', '4');
+
+	assert.deepEqual(log, [
+		'http://a.test/path?q=1 (1)',
+		'https://b.test/next?q=2 (2)',
+		'https://c.test:80/next?q=2 (2)',
+		'http://c.test/next?q=2 (2)',
+		'http://c.test/next?q=3 (3)',
+		'http://c.test/next?q=4 (4)'
+	]);
+
+	cleanup();
+});
 
 test('url.hash', () => {
 	const url = new SvelteURL('https://svelte.dev');

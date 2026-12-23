@@ -1,5 +1,12 @@
 import { DEV } from 'esm-env';
-import { state, check_mutation, unchecked_set } from '../internal/client/reactivity/sources.js';
+import {
+	state,
+	check_mutation,
+	unchecked_set,
+	defer_eager_effects,
+	flush_deferred_eager_effects
+} from '../internal/client/reactivity/sources.js';
+import { eager_effects_used } from '../internal/client/reactivity/effects.js';
 import { tag } from '../internal/client/dev/tracing.js';
 import { get } from '../internal/client/runtime.js';
 import { REPLACE, SvelteURLSearchParams } from './url-search-params.js';
@@ -93,8 +100,10 @@ export class SvelteURL extends URL {
 	set host(value) {
 		check_mutation(this.#hostname);
 		super.host = value;
+		if (eager_effects_used) defer_eager_effects();
 		unchecked_set(this.#hostname, super.hostname);
 		unchecked_set(this.#port, super.port);
+		if (eager_effects_used) flush_deferred_eager_effects();
 	}
 
 	get hostname() {
@@ -122,15 +131,21 @@ export class SvelteURL extends URL {
 	set href(value) {
 		check_mutation(this.#protocol);
 		super.href = value;
-		unchecked_set(this.#protocol, super.protocol);
-		unchecked_set(this.#username, super.username);
-		unchecked_set(this.#password, super.password);
-		unchecked_set(this.#hostname, super.hostname);
-		unchecked_set(this.#port, super.port);
-		unchecked_set(this.#pathname, super.pathname);
-		unchecked_set(this.#hash, super.hash);
-		unchecked_set(this.#search, super.search);
-		this.#searchParams[REPLACE](super.searchParams);
+		if (eager_effects_used) defer_eager_effects();
+		try {
+			// Eager effects must see all URL components and search params change together.
+			unchecked_set(this.#protocol, super.protocol);
+			unchecked_set(this.#username, super.username);
+			unchecked_set(this.#password, super.password);
+			unchecked_set(this.#hostname, super.hostname);
+			unchecked_set(this.#port, super.port);
+			unchecked_set(this.#pathname, super.pathname);
+			unchecked_set(this.#hash, super.hash);
+			unchecked_set(this.#search, super.search);
+			this.#searchParams[REPLACE](super.searchParams);
+		} finally {
+			if (eager_effects_used) flush_deferred_eager_effects();
+		}
 	}
 
 	get password() {
@@ -170,9 +185,11 @@ export class SvelteURL extends URL {
 	set protocol(value) {
 		check_mutation(this.#protocol);
 		super.protocol = value;
+		if (eager_effects_used) defer_eager_effects();
 		unchecked_set(this.#protocol, super.protocol);
 		// changing the protocol can clear the port when it matches the new scheme's default
 		unchecked_set(this.#port, super.port);
+		if (eager_effects_used) flush_deferred_eager_effects();
 	}
 
 	get search() {
@@ -182,8 +199,13 @@ export class SvelteURL extends URL {
 	set search(value) {
 		check_mutation(this.#search);
 		super.search = value;
-		unchecked_set(this.#search, super.search);
-		this.#searchParams[REPLACE](super.searchParams);
+		if (eager_effects_used) defer_eager_effects();
+		try {
+			unchecked_set(this.#search, super.search);
+			this.#searchParams[REPLACE](super.searchParams);
+		} finally {
+			if (eager_effects_used) flush_deferred_eager_effects();
+		}
 	}
 
 	get username() {
