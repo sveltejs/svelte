@@ -13,7 +13,7 @@ import { assign_nodes } from '../template.js';
 import * as w from '../../warnings.js';
 import { hash, sanitize_location } from '../../../../utils.js';
 import { DEV } from 'esm-env';
-import { component_context, dev_current_component_function, dev_stack } from '../../context.js';
+import { dev_current_component_function, dev_stack } from '../../context.js';
 import {
 	create_element,
 	get_first_child,
@@ -26,6 +26,7 @@ import {
 } from '../operations.js';
 import { active_effect } from '../../runtime.js';
 import { COMMENT_NODE, ELEMENT_NODE } from '#client/constants';
+import { set_dev_metadata } from '../../dev/elements.js';
 
 /**
  * @param {string | null} server_hash
@@ -43,7 +44,8 @@ function check_hash(server_hash, value, loc) {
 		location = `in ${dev_current_component_function[FILENAME]}`;
 	}
 
-	w.hydration_html_changed(sanitize_location(location));
+	const sanitized = sanitize_location(location);
+	w.hydration_html_changed(sanitized === undefined ? undefined : { location: sanitized });
 }
 
 /**
@@ -60,13 +62,12 @@ function assign_locations(effect, parent, loc) {
 	var node = effect.nodes.start;
 
 	while (node !== null) {
-		if (node_type(node) === ELEMENT_NODE) {
-			// @ts-expect-error
-			node.__svelte_meta = {
-				parent,
-				loc: { file: loc[0], line: loc[1], column: loc[2] },
-				component: component_context
-			};
+		if (node.nodeType === ELEMENT_NODE) {
+			set_dev_metadata(
+				/** @type {Element} */ (node),
+				{ file: loc[0], line: loc[1], column: loc[2] },
+				parent
+			);
 		}
 
 		if (node === effect.nodes.end) break;
@@ -110,12 +111,43 @@ export function html(
 	template_effect(() => {
 		var effect = /** @type {Effect} */ (active_effect);
 
-		if (value === (value = get_value() ?? '')) {
-			if (hydrating) hydrate_next();
+		if (value === (value = get_value() ?? '') && !hydrating) return;
+
+		if (hydrating) {
+			// We're deliberately not trying to repair mismatches between server and client,
+			// as it's costly and error-prone (and it's an edge case to have a mismatch anyway)
+			var hash = get_node_value(hydrate_node);
+
+			/** @type {TemplateNode | null} */
+			var next = hydrate_next();
+
+			/** @type {TemplateNode | null} */
+			var last = null;
+
+			while (next !== null && (node_type(next) !== COMMENT_NODE || get_node_value(next) !== '')) {
+				last = next;
+				next = get_next_sibling(next);
+			}
+
+			if (next === null) {
+				w.hydration_mismatch();
+				throw HYDRATION_ERROR;
+			}
+
+			if (DEV && !skip_warning) {
+				check_hash(hash, value, location);
+			}
+
+			if (last !== null) {
+				assign_nodes(hydrate_node, last);
+				if (DEV && location) assign_locations(effect, parent, location);
+			}
+
+			anchor = set_hydrate_node(next);
 			return;
 		}
 
-		if (is_controlled && !hydrating) {
+		if (is_controlled) {
 			// When @html is the only child, use innerHTML directly.
 			// This also handles contenteditable, where the user may delete the anchor comment.
 			effect.nodes = null;
@@ -139,35 +171,6 @@ export function html(
 		}
 
 		if (value === '') return;
-
-		if (hydrating) {
-			// We're deliberately not trying to repair mismatches between server and client,
-			// as it's costly and error-prone (and it's an edge case to have a mismatch anyway)
-			var hash = get_node_value(hydrate_node);
-
-			/** @type {TemplateNode | null} */
-			var next = hydrate_next();
-			var last = next;
-
-			while (next !== null && (node_type(next) !== COMMENT_NODE || get_node_value(next) !== '')) {
-				last = next;
-				next = get_next_sibling(next);
-			}
-
-			if (next === null) {
-				w.hydration_mismatch();
-				throw HYDRATION_ERROR;
-			}
-
-			if (DEV && !skip_warning) {
-				check_hash(hash, value, location);
-			}
-
-			assign_nodes(hydrate_node, last);
-			if (DEV && location) assign_locations(effect, parent, location);
-			anchor = set_hydrate_node(next);
-			return;
-		}
 
 		// Don't use create_fragment_with_script_from_html here because that would mean script tags are executed.
 		// @html is basically `.innerHTML = ...` and that doesn't execute scripts either due to security reasons.

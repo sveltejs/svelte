@@ -1,3 +1,4 @@
+import * as e from '../../../errors.js';
 import { effect, teardown } from '../../../reactivity/effects.js';
 import { untrack } from '../../../runtime.js';
 
@@ -15,12 +16,19 @@ class ResizeObserverSingleton {
 	/** @type {ResizeObserverOptions} */
 	#options;
 
+	/** @type {(() => never) | undefined} */
+	#unsupported;
+
 	/** @static */
 	static entries = new WeakMap();
 
-	/** @param {ResizeObserverOptions} options */
-	constructor(options) {
+	/**
+	 * @param {ResizeObserverOptions} options
+	 * @param {() => never} [unsupported]
+	 */
+	constructor(options, unsupported) {
 		this.#options = options;
+		this.#unsupported = unsupported;
 	}
 
 	/**
@@ -28,11 +36,19 @@ class ResizeObserverSingleton {
 	 * @param {(entry: ResizeObserverEntry) => any} listener
 	 */
 	observe(element, listener) {
+		var observer = this.#getObserver();
+		try {
+			observer.observe(element, this.#options);
+		} catch (error) {
+			if (this.#unsupported && error instanceof TypeError && element?.nodeType === 1) {
+				this.#unsupported();
+			}
+			throw error;
+		}
+
 		var listeners = this.#listeners.get(element) || new Set();
 		listeners.add(listener);
-
 		this.#listeners.set(element, listeners);
-		this.#getObserver().observe(element, this.#options);
 
 		return () => {
 			var listeners = this.#listeners.get(element);
@@ -70,9 +86,10 @@ var resize_observer_border_box = /* @__PURE__ */ new ResizeObserverSingleton({
 	box: 'border-box'
 });
 
-var resize_observer_device_pixel_content_box = /* @__PURE__ */ new ResizeObserverSingleton({
-	box: 'device-pixel-content-box'
-});
+var resize_observer_device_pixel_content_box = /* @__PURE__ */ new ResizeObserverSingleton(
+	{ box: 'device-pixel-content-box' },
+	e.bind_device_pixel_content_box_unsupported
+);
 
 /**
  * @param {Element} element

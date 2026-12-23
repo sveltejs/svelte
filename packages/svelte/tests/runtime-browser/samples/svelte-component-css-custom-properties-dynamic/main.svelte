@@ -10,6 +10,7 @@
 	}
 </script>
 
+<!-- svelte-ignore svelte_component_deprecated -->
 <svelte:component
 	this={Slider}
 	id="slider-1"
@@ -17,6 +18,7 @@
 	--track-color={trackColor1}
 />
 
+<!-- svelte-ignore svelte_component_deprecated -->
 <svelte:component
 	this={Slider}
 	id="slider-2"

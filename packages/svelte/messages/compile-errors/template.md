@@ -104,6 +104,10 @@ Note that this will evaluate to `color`, ignoring `size`.
 
 > %name% cannot appear more than once within a block
 
+## block_invalid_await
+
+> Cannot use `await` in a block binding pattern
+
 ## block_invalid_continuation_placement
 
 > {:...} block is invalid at this position (did you forget to close the preceding element or block?)
@@ -301,10 +305,6 @@ HTML restricts where certain elements can appear. In case of a violation the bro
 - `<option><div>option a</div></option>` will result in `<option>option a</option>` (the `<div>` is removed)
 - `<table><tr><td>cell</td></tr></table>` will result in `<table><tbody><tr><td>cell</td></tr></tbody></table>` (a `<tbody>` is auto-inserted)
 
-## render_tag_invalid_call_expression
-
-> Calling a snippet function using apply, bind or call is not allowed
-
 ## render_tag_invalid_expression
 
 > `{@render ...}` tags can only contain call expressions
@@ -491,6 +491,12 @@ See https://html.spec.whatwg.org/multipage/custom-elements.html#valid-custom-ele
 
 > {@%name% ...} tag cannot be %location%
 
+## template_too_deep
+
+> Template nesting exceeds the maximum depth of %limit% levels
+
+Each open element, component or block adds one level of nesting. Each `{:else if}` counts as a nested `{#if}` block. Reduce the nesting or split the template into smaller components.
+
 ## textarea_invalid_content
 
 > A `<textarea>` can have either a value attribute or (equivalently) child content, but not both
@@ -510,6 +516,10 @@ See https://html.spec.whatwg.org/multipage/custom-elements.html#valid-custom-ele
 ## transition_duplicate
 
 > Cannot use multiple `%type%:` directives on a single element
+
+## transition_invalid_modifier
+
+> Invalid transition modifier `%modifier%`. Valid modifiers are `local` and `global`
 
 ## unexpected_eof
 

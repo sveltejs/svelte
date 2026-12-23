@@ -1,8 +1,9 @@
 /** @import { Effect, TemplateNode } from '#client' */
+/** @import { Renderer } from '../custom-renderer/types.js' */
 import { hydrate_node, hydrating, reset, set_hydrate_node } from './hydration.js';
 import { DEV } from 'esm-env';
 import { init_array_prototype_warnings } from '../dev/equality.js';
-import { get_descriptor, is_extensible } from '../../shared/utils.js';
+import { define_property, get_descriptor, is_extensible } from '../../shared/utils.js';
 import { active_effect } from '../runtime.js';
 import { async_mode_flag } from '../../flags/index.js';
 import {
@@ -30,10 +31,11 @@ export var $document;
 /** @type {boolean} */
 export var is_firefox;
 
+// If the side-effect import was removed by a bundler, report why DOM traversal cannot work.
 /** @type {() => Node | null} */
-var first_child_getter;
+var first_child_getter = e.invalid_bundler_config;
 /** @type {() => Node | null} */
-var next_sibling_getter;
+var next_sibling_getter = e.invalid_bundler_config;
 
 /**
  * Initialize these lazily to avoid issues when using the runtime in a server context
@@ -46,7 +48,6 @@ export function init_operations() {
 
 	$window = window;
 	$document = document;
-	is_firefox = /Firefox/.test(navigator.userAgent);
 
 	var element_prototype = Element.prototype;
 	var node_prototype = Node.prototype;
@@ -71,20 +72,50 @@ export function init_operations() {
 	}
 
 	if (DEV) {
-		// @ts-expect-error
-		element_prototype.__svelte_meta = null;
+		is_firefox = /Firefox/.test(navigator.userAgent);
+
+		define_property(element_prototype, '__svelte_meta', {
+			value: null,
+			enumerable: false,
+			writable: true,
+			configurable: true
+		});
 
 		init_array_prototype_warnings();
 	}
 }
 
 /**
+ * Creates a text node with the given content. To mark a position, use `create_anchor` instead,
+ * and to create an empty text node while hydrating, use `create_hydration_text`
  * @param {string} value
  * @returns {Text}
  */
-export function create_text(value = '') {
+export function create_text(value) {
 	if (current_renderer) return /** @type {Text} */ (current_renderer.createText(value));
 	return document.createTextNode(value);
+}
+
+/**
+ * Creates the text node of an `{expression}` that was empty during SSR, so there was no text
+ * node to hydrate. Only use this while hydrating: elsewhere, an empty text node is an anchor,
+ * which should be created with `create_anchor`
+ * @returns {Text}
+ */
+export function create_hydration_text() {
+	if (current_renderer) return /** @type {Text} */ (current_renderer.createText(''));
+	return document.createTextNode('');
+}
+
+/**
+ * Creates a node that only marks a position. In the DOM this is an empty text node; with a
+ * custom renderer it's an empty comment, so that renderers can treat every comment as
+ * plumbing and every text node as content
+ * @returns {Text}
+ */
+export function create_anchor() {
+	if (current_renderer) return /** @type {Text} */ (current_renderer.createComment(''));
+	return document.createTextNode('');
 }
 
 /**
@@ -125,9 +156,9 @@ export function child(node, is_text) {
 
 	// Child can be null if we have an element with a single child, like `<p>{text}</p>`, where `text` is empty
 	if (child === null) {
-		child = /** @type {TemplateNode} */ (append_child(hydrate_node, create_text()));
+		child = /** @type {TemplateNode} */ (append_child(hydrate_node, create_hydration_text()));
 	} else if (is_text && node_type(child) !== TEXT_NODE) {
-		var text = create_text();
+		var text = create_hydration_text();
 		insert_before(child, text);
 		set_hydrate_node(text);
 		return text;
@@ -161,7 +192,7 @@ export function first_child(node, is_text = false) {
 		// if an {expression} is empty during SSR, there might be no
 		// text node to hydrate — we must therefore create one
 		if (node_type(hydrate_node) !== TEXT_NODE) {
-			var text = create_text();
+			var text = create_hydration_text();
 
 			if (hydrate_node) insert_before(hydrate_node, text);
 			set_hydrate_node(text);
@@ -218,7 +249,7 @@ export function sibling(node, count = 1, is_text = false) {
 		// if a sibling {expression} is empty during SSR, there might be no
 		// text node to hydrate — we must therefore create one
 		if (node_type(next_sibling) !== TEXT_NODE) {
-			var text = create_text();
+			var text = create_hydration_text();
 			// If the next sibling is `null` and we're handling text then it's because
 			// the SSR content was empty for the text, so we need to generate a new text
 			// node and insert it after the last sibling
@@ -495,7 +526,7 @@ export function replace_with(old_node, new_node) {
 export function set_text_content(node, value) {
 	if (current_renderer) {
 		// only used for DOM-only features (injected styles and `<script>` tags in `{@html ...}`)
-		e.custom_renderer_unsupported_operation('textContent');
+		e.custom_renderer_unsupported_operation({ operation: 'textContent' });
 	}
 	node.textContent = value;
 }
@@ -522,13 +553,29 @@ export function get_node_value(node) {
 }
 
 /**
+ * Passes a value the DOM keeps as a property (`value`, `checked`, etc.) to a custom renderer as-is,
+ * or removes the attribute when it is `null` or `undefined`, like any other attribute
+ * @param {Renderer<any>} renderer
+ * @param {Element} element
+ * @param {string} name
+ * @param {any} value
+ */
+export function set_renderer_property(renderer, element, name, value) {
+	if (value == null) {
+		renderer.removeAttribute(element, name);
+	} else {
+		renderer.setAttribute(element, name, value);
+	}
+}
+
+/**
  * Sets the `value` property on an element. For custom renderers, uses `setAttribute`.
  * @param {Element} element
  * @param {any} value
  */
 export function set_element_value(element, value) {
 	if (current_renderer) {
-		current_renderer.setAttribute(element, 'value', value ?? '');
+		set_renderer_property(current_renderer, element, 'value', value);
 		return;
 	}
 	// @ts-expect-error
@@ -542,11 +589,7 @@ export function set_element_value(element, value) {
  */
 export function set_element_checked(element, checked) {
 	if (current_renderer) {
-		if (checked) {
-			current_renderer.setAttribute(element, 'checked', '');
-		} else {
-			current_renderer.removeAttribute(element, 'checked');
-		}
+		set_renderer_property(current_renderer, element, 'checked', checked);
 		return;
 	}
 	// @ts-expect-error
@@ -555,13 +598,13 @@ export function set_element_checked(element, checked) {
 
 /**
  * Sets the `defaultValue` property on an element without affecting the current `value`.
- * For custom renderers, uses `setAttribute` on `defaultvalue`.
+ * For custom renderers, uses `setAttribute` on `defaultValue`.
  * @param {Element} element
  * @param {string} value
  */
 export function set_element_default_value(element, value) {
 	if (current_renderer) {
-		current_renderer.setAttribute(element, 'defaultValue', value);
+		set_renderer_property(current_renderer, element, 'defaultValue', value);
 		return;
 	}
 	// @ts-expect-error
@@ -574,17 +617,13 @@ export function set_element_default_value(element, value) {
 
 /**
  * Sets the `defaultChecked` property on an element without affecting the current `checked` state.
- * For custom renderers, uses `setAttribute` on `defaultchecked`.
+ * For custom renderers, uses `setAttribute` on `defaultChecked`.
  * @param {Element} element
  * @param {boolean} checked
  */
 export function set_element_default_checked(element, checked) {
 	if (current_renderer) {
-		if (checked) {
-			current_renderer.setAttribute(element, 'defaultChecked', '');
-		} else {
-			current_renderer.removeAttribute(element, 'defaultChecked');
-		}
+		set_renderer_property(current_renderer, element, 'defaultChecked', checked);
 		return;
 	}
 	// @ts-expect-error
@@ -633,7 +672,7 @@ export function has_attribute(element, name) {
  */
 export function set_inner_html(element, value) {
 	if (current_renderer) {
-		e.custom_renderer_unsupported_operation('innerHTML');
+		e.custom_renderer_unsupported_operation({ operation: 'innerHTML' });
 	}
 	element.innerHTML = value;
 }
@@ -643,21 +682,9 @@ export function set_inner_html(element, value) {
  * @param {boolean} deep
  * @returns {Node}
  */
-export function clone_node(node, deep) {
-	if (current_renderer) {
-		e.custom_renderer_unsupported_operation('cloneNode');
-	}
-	return node.cloneNode(deep);
-}
-
-/**
- * @param {Node} node
- * @param {boolean} deep
- * @returns {Node}
- */
 export function import_node(node, deep) {
 	if (current_renderer) {
-		e.custom_renderer_unsupported_operation('importNode');
+		e.custom_renderer_unsupported_operation({ operation: 'importNode' });
 	}
 	return document.importNode(node, deep);
 }
@@ -697,7 +724,7 @@ export function remove_event_listener(target, type, handler, options) {
  */
 export function dispatch_event(target, event) {
 	if (current_renderer) {
-		e.custom_renderer_unsupported_operation('dispatchEvent');
+		e.custom_renderer_unsupported_operation({ operation: 'dispatchEvent' });
 	}
 	return target.dispatchEvent(event);
 }

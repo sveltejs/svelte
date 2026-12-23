@@ -1,6 +1,8 @@
 /** @import { AssignmentExpression, Expression, UpdateExpression } from 'estree' */
 /** @import { Context } from '../types' */
+import { get_state_field } from '../../../nodes.js';
 import { object } from '../../../../utils/ast.js';
+import { visit_private_field } from '../../shared/assignments.js';
 import * as b from '#compiler/builders';
 import { validate_mutation } from './shared/utils.js';
 
@@ -14,13 +16,13 @@ export function UpdateExpression(node, context) {
 	if (
 		argument.type === 'MemberExpression' &&
 		argument.property.type === 'PrivateIdentifier' &&
-		context.state.state_fields.has('#' + argument.property.name)
+		get_state_field(context.state.state_fields, argument)
 	) {
 		let fn = '$.update';
 		if (node.prefix) fn += '_pre';
 
 		/** @type {Expression[]} */
-		const args = [argument];
+		const args = [visit_private_field(argument, context)];
 		if (node.operator === '--') {
 			args.push(b.literal(-1));
 		}
@@ -41,7 +43,7 @@ export function UpdateExpression(node, context) {
 		return transformers.update(node);
 	}
 
-	let update = /** @type {Expression} */ (context.next());
+	let update = /** @type {Expression} */ (context.next() ?? node);
 
 	if (left && transformers?.mutate) {
 		update = transformers.mutate(
