@@ -469,44 +469,40 @@ function animate(element, options, counterpart, t2, on_begin, on_finish) {
 		animation.onfinish = finish;
 	}
 
-	if (!duration && !delay) {
-		start();
-	} else {
-		// wait a microtask before applying the initial styles and creating the dummy animation,
-		// so that transitions created in the same batch (e.g. on nested elements) all measure
-		// the DOM first (#18421). this still happens before the next paint, so the element
-		// won't be rendered without styles applied (#14732)
-		queue_micro_task(() => {
-			if (aborted) return;
+	// wait a microtask before applying the initial styles and creating the dummy animation,
+	// so that transitions created in the same batch (e.g. on nested elements) all measure
+	// the DOM first (#18421). this still happens before the next paint, so the element
+	// won't be rendered without styles applied (#14732)
+	queue_micro_task(() => {
+		if (aborted) return;
 
-			var keyframes = [];
+		var keyframes = [];
 
-			if (is_intro && counterpart === undefined) {
-				if (tick) {
-					tick(0, 1); // TODO put in nested effect, to avoid interleaved reads/writes?
-				}
-
-				if (css) {
-					var styles = css_to_keyframe(css(0, 1));
-					keyframes.push(styles, styles);
-				}
+		if (is_intro && counterpart === undefined) {
+			if (tick) {
+				tick(0, 1); // TODO put in nested effect, to avoid interleaved reads/writes?
 			}
 
-			// create a dummy animation that lasts as long as the delay (but with whatever devtools
-			// multiplier is in effect). in the common case that it is `0`, we keep it anyway so that
-			// the CSS keyframes aren't created until the DOM is updated
-			//
-			// fill forwards to prevent the element from rendering without styles applied
-			// see https://github.com/sveltejs/svelte/issues/14732
-			animation = element.animate(keyframes, { duration: delay, fill: 'forwards' });
+			if (css) {
+				var styles = css_to_keyframe(css(0, 1));
+				keyframes.push(styles, styles);
+			}
+		}
 
-			animation.onfinish = () => {
-				// remove dummy animation from the stack to prevent conflict with main animation
-				animation.cancel();
-				start();
-			};
-		});
-	}
+		// create a dummy animation that lasts as long as the delay (but with whatever devtools
+		// multiplier is in effect). in the common case that it is `0`, we keep it anyway so that
+		// the CSS keyframes aren't created until the DOM is updated
+		//
+		// fill forwards to prevent the element from rendering without styles applied
+		// see https://github.com/sveltejs/svelte/issues/14732
+		animation = element.animate(keyframes, { duration: delay, fill: 'forwards' });
+
+		animation.onfinish = () => {
+			// remove dummy animation from the stack to prevent conflict with main animation
+			animation.cancel();
+			start();
+		};
+	});
 
 	return {
 		abort: () => {
