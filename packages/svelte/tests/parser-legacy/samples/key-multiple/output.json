@@ -1,0 +1,226 @@
+{
+	"html": {
+		"type": "Fragment",
+		"start": 0,
+		"end": 71,
+		"children": [
+			{
+				"type": "KeyBlock",
+				"start": 0,
+				"end": 34,
+				"expression": {
+					"type": "SequenceExpression",
+					"start": 6,
+					"end": 12,
+					"loc": {
+						"start": {
+							"line": 1,
+							"column": 6
+						},
+						"end": {
+							"line": 1,
+							"column": 12
+						}
+					},
+					"expressions": [
+						{
+							"type": "Identifier",
+							"start": 6,
+							"end": 7,
+							"loc": {
+								"start": {
+									"line": 1,
+									"column": 6
+								},
+								"end": {
+									"line": 1,
+									"column": 7
+								}
+							},
+							"name": "a"
+						},
+						{
+							"type": "MemberExpression",
+							"start": 9,
+							"end": 12,
+							"loc": {
+								"start": {
+									"line": 1,
+									"column": 9
+								},
+								"end": {
+									"line": 1,
+									"column": 12
+								}
+							},
+							"object": {
+								"type": "Identifier",
+								"start": 9,
+								"end": 10,
+								"loc": {
+									"start": {
+										"line": 1,
+										"column": 9
+									},
+									"end": {
+										"line": 1,
+										"column": 10
+									}
+								},
+								"name": "b"
+							},
+							"property": {
+								"type": "Identifier",
+								"start": 11,
+								"end": 12,
+								"loc": {
+									"start": {
+										"line": 1,
+										"column": 11
+									},
+									"end": {
+										"line": 1,
+										"column": 12
+									}
+								},
+								"name": "c"
+							},
+							"computed": false,
+							"optional": false
+						}
+					]
+				},
+				"children": [
+					{
+						"type": "Element",
+						"start": 13,
+						"end": 28,
+						"name": "p",
+						"attributes": [],
+						"children": [
+							{
+								"type": "Text",
+								"start": 16,
+								"end": 24,
+								"raw": "multiple",
+								"data": "multiple"
+							}
+						]
+					}
+				]
+			},
+			{
+				"type": "Text",
+				"start": 34,
+				"end": 35,
+				"raw": "\n",
+				"data": "\n"
+			},
+			{
+				"type": "KeyBlock",
+				"start": 35,
+				"end": 71,
+				"expression": {
+					"type": "SequenceExpression",
+					"start": 42,
+					"end": 48,
+					"loc": {
+						"start": {
+							"line": 2,
+							"column": 7
+						},
+						"end": {
+							"line": 2,
+							"column": 13
+						}
+					},
+					"expressions": [
+						{
+							"type": "Identifier",
+							"start": 42,
+							"end": 43,
+							"loc": {
+								"start": {
+									"line": 2,
+									"column": 7
+								},
+								"end": {
+									"line": 2,
+									"column": 8
+								}
+							},
+							"name": "a"
+						},
+						{
+							"type": "MemberExpression",
+							"start": 45,
+							"end": 48,
+							"loc": {
+								"start": {
+									"line": 2,
+									"column": 10
+								},
+								"end": {
+									"line": 2,
+									"column": 13
+								}
+							},
+							"object": {
+								"type": "Identifier",
+								"start": 45,
+								"end": 46,
+								"loc": {
+									"start": {
+										"line": 2,
+										"column": 10
+									},
+									"end": {
+										"line": 2,
+										"column": 11
+									}
+								},
+								"name": "b"
+							},
+							"property": {
+								"type": "Identifier",
+								"start": 47,
+								"end": 48,
+								"loc": {
+									"start": {
+										"line": 2,
+										"column": 12
+									},
+									"end": {
+										"line": 2,
+										"column": 13
+									}
+								},
+								"name": "c"
+							},
+							"computed": false,
+							"optional": false
+						}
+					]
+				},
+				"children": [
+					{
+						"type": "Element",
+						"start": 50,
+						"end": 65,
+						"name": "p",
+						"attributes": [],
+						"children": [
+							{
+								"type": "Text",
+								"start": 53,
+								"end": 61,
+								"raw": "sequence",
+								"data": "sequence"
+							}
+						]
+					}
+				]
+			}
+		]
+	}
+}

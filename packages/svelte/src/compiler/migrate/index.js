@@ -1434,7 +1434,8 @@ const template = {
 	},
 	KeyBlock(node, { state, next }) {
 		const start = node.start;
-		const end = state.str.original.indexOf('}', node.expression.end) + 1;
+		const end =
+			state.str.original.indexOf('}', node.expressions[node.expressions.length - 1].end) + 1;
 		trim_block(state, start, end);
 		next();
 	}

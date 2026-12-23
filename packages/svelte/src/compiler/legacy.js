@@ -267,12 +267,27 @@ export function convert(source, ast) {
 			},
 			// @ts-ignore
 			KeyBlock(node, { visit }) {
+				const first = node.expressions[0];
+				const last = node.expressions[node.expressions.length - 1];
+
 				remove_surrounding_whitespace_nodes(node.fragment.nodes);
 				return {
 					type: 'KeyBlock',
 					start: node.start,
 					end: node.end,
-					expression: node.expression,
+					expression:
+						node.expressions.length === 1
+							? first
+							: {
+									type: 'SequenceExpression',
+									start: first.start,
+									end: last.end,
+									loc:
+										first.loc && last.loc
+											? { start: first.loc.start, end: last.loc.end }
+											: undefined,
+									expressions: node.expressions
+								},
 					children: node.fragment.nodes.map(
 						(child) => /** @type {Legacy.LegacyElementLike} */ (visit(child))
 					)

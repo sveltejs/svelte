@@ -15,12 +15,17 @@ export function KeyBlock(node, context) {
 	const has_await = node.metadata.expression.has_await;
 	const has_blockers = node.metadata.expression.has_blockers();
 
-	const expression = build_expression(context, node.expression, node.metadata.expression);
+	const multiple = node.expressions.length > 1;
+	const expression = build_expression(
+		context,
+		multiple ? b.array(node.expressions) : node.expressions[0],
+		node.metadata.expression
+	);
 	const key = b.thunk(has_await ? b.call('$.get', b.id('$$key')) : expression);
 	const body = /** @type {Expression} */ (context.visit(node.fragment));
 
 	const statement = add_svelte_meta(
-		b.call('$.key', context.state.node, key, b.arrow([b.id('$$anchor')], body)),
+		b.call('$.key', context.state.node, key, b.arrow([b.id('$$anchor')], body), multiple && b.true),
 		node,
 		'key'
 	);

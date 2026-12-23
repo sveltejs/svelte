@@ -44,10 +44,15 @@ var root_8 = $.from_html(`<option>Boundary</option>`);
 var option_content_4 = $.from_html(`<span>Rich in boundary</span>`, 1);
 var root_9 = $.from_html(`<select><option><!></option></select> <select></select> <select><!></select> <select><!></select>  <select><!></select> <select></select> <select><optgroup label="Group"><option><!></option></optgroup></select> <select><optgroup label="Group"></optgroup></select> <select><option><!></option></select> <select></select> <select><!></select> <select><!></select> <select><!></select> <select><!></select>  <select><!></select> <select><!></select> <select><optgroup label="Group"><!></optgroup></select>  <select><optgroup label="Group"><!></optgroup></select> <select><option><!></option></select> <select><!></select>  <select><!></select>`, 1);
 
-export default function Select_with_rich_content($$anchor) {
+export default function Select_with_rich_content($$anchor, $$props) {
+	$.push($$props, false);
+
 	let items = [1, 2, 3];
 	let show = true;
 	let html = '<option>From HTML</option>';
+
+	$.init();
+
 	var fragment = root_9();
 	var select = $.first_child(fragment);
 	var option_4 = $.child(select);
@@ -384,4 +389,5 @@ export default function Select_with_rich_content($$anchor) {
 	});
 
 	$.append($$anchor, fragment);
+	$.pop();
 }
