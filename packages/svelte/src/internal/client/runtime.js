@@ -35,7 +35,13 @@ import {
 	update_derived,
 	get_view
 } from './reactivity/deriveds.js';
-import { async_mode_flag, tracing_mode_flag, custom_renderers_flag } from '../flags/index.js';
+import {
+	abort_signals_used,
+	async_mode_flag,
+	custom_renderers_flag,
+	mark_abort_signals_used,
+	tracing_mode_flag
+} from '../flags/index.js';
 import { tracing_expressions } from './dev/tracing.js';
 import { get_error } from '../shared/dev.js';
 import {
@@ -502,15 +508,6 @@ function schedule_possible_effect_self_invalidation(value, effect, version, stat
 export let abort_controller = null;
 
 /**
- * Whether `getAbortSignal()` was ever called. Until then `abort_controller` is `null`, no reaction has the
- * `HAS_ABORT_CONTROLLER` flag, and every `ac` (of reactions and of batch records) is `null`/`undefined`, so
- * code that handles abort signals can be skipped. Since this is only assigned in `get_abort_signal`, bundlers
- * treat it as `false` when that isn't bundled, and remove the abort-signal handling it guards from apps that
- * don't use `getAbortSignal()`. It must be the first operand of those guards so that they can be folded away
- */
-export let abort_signals_used = false;
-
-/**
  * The signal of the run of `reaction` that is in progress. Its controller is stored with the run once it's done
  * (see `set_global_signal` and `update_record`) — `reaction.ac` is the previous global run's until then
  * @param {Reaction} reaction
@@ -522,7 +519,7 @@ export function get_abort_signal(reaction) {
 		e.get_abort_signal_after_await();
 	}
 
-	abort_signals_used = true;
+	mark_abort_signals_used();
 	reaction.f |= HAS_ABORT_CONTROLLER;
 
 	return (abort_controller ??= new AbortController()).signal;
