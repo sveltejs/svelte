@@ -29,11 +29,14 @@ export function SvelteBoundary(node, context) {
 	const pending_attribute = /** @type {AST.Attribute} */ (
 		node.attributes.find((node) => node.type === 'Attribute' && node.name === 'pending')
 	);
-	const is_pending_attr_nullish =
+	const pending_chunk =
 		pending_attribute &&
-		typeof pending_attribute.value === 'object' &&
-		!Array.isArray(pending_attribute.value) &&
-		!context.state.scope.evaluate(pending_attribute.value.expression).is_defined;
+		(Array.isArray(pending_attribute.value) ? pending_attribute.value[0] : pending_attribute.value);
+	const is_pending_attr_nullish =
+		pending_chunk &&
+		pending_chunk !== true &&
+		pending_chunk.type === 'ExpressionTag' &&
+		!context.state.scope.evaluate(pending_chunk.expression).is_defined;
 	const pending_snippet = /** @type {AST.SnippetBlock | undefined} */ (
 		node.fragment.nodes.find(
 			(node) => node.type === 'SnippetBlock' && node.expression.name === 'pending'
