@@ -364,21 +364,21 @@ describe('motion', () => {
 
 	it.each(['Spring', 'spring'])('%s animates again after a frame throws', async (kind) => {
 		const run_frame = use_manual_frames();
-		const instance = kind === 'Spring' ? new Spring({ pos: { x: 0 } }) : null;
-		const store = kind === 'spring' ? spring({ pos: { x: 0 } }) : null;
+		const instance = kind === 'Spring' ? new Spring([0]) : null;
+		const store = kind === 'spring' ? spring([0]) : null;
 		const size = (instance ?? store)!;
 		const current = () => (instance ? instance.current : get(store!));
 
-		// a target of the wrong shape throws in the first frame
-		size.set({} as { pos: { x: number } });
+		// a target that isn't an array, unlike the current value, throws in the first frame
+		size.set(5 as unknown as number[]);
 		assert.throws(() => run_frame(16));
 
 		let resolved = false;
-		size.set({ pos: { x: 10 } }).then(() => (resolved = true));
+		size.set([10]).then(() => (resolved = true));
 		for (let time = 32; time < 5000; time += 16) run_frame(time);
 		await new Promise((fulfil) => setTimeout(fulfil, 0));
 
-		assert.equal(current().pos.x, 10);
+		assert.equal(current()[0], 10);
 		assert.ok(resolved);
 	});
 
