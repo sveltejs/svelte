@@ -88,6 +88,9 @@ if (typeof HTMLElement === 'function') {
 					this.$$l_u.delete(listener);
 				}
 			}
+			if (this.$$l[type]) {
+				this.$$l[type] = this.$$l[type].filter((l) => l !== listener);
+			}
 		}
 
 		async connectedCallback() {
