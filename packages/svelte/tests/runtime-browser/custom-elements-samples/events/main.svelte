@@ -6,4 +6,4 @@
 	const dispatch = createEventDispatcher();
 </script>
 
-<button on:click={() => dispatch("custom", "foo")}>bubble click</button>
+<button onclick={() => dispatch("custom", "foo")}>bubble click</button>

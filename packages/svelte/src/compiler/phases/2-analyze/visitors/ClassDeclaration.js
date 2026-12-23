@@ -12,10 +12,8 @@ export function ClassDeclaration(node, context) {
 		validate_identifier_name(context.state.scope.get(node.id.name));
 	}
 
-	// In modules, we allow top-level module scope only, in components, we allow the component scope,
-	// which is function_depth of 1. With the exception of `new class` which is also not allowed at
-	// component scope level either.
-	const allowed_depth = context.state.ast_type === 'module' ? 0 : 1;
+	// Only the instance script has a top-level function depth of 1.
+	const allowed_depth = context.state.ast_type === 'instance' ? 1 : 0;
 
 	if (context.state.scope.function_depth > allowed_depth) {
 		w.perf_avoid_nested_class(node);

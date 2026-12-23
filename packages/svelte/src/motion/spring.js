@@ -9,8 +9,28 @@ import { set, state } from '../internal/client/reactivity/sources.js';
 import { render_effect } from '../internal/client/reactivity/effects.js';
 import { tag } from '../internal/client/dev/tracing.js';
 import { get } from '../internal/client/runtime.js';
-import { deferred, noop } from '../internal/shared/utils.js';
+import { deferred, has_own_property, noop } from '../internal/shared/utils.js';
 import { DEV } from 'esm-env';
+
+/**
+ * @template T
+ * @param {T} value
+ * @returns {T}
+ */
+function snap(value) {
+	if (Array.isArray(value)) {
+		return /** @type {T} */ (value.map(snap));
+	} else if (value !== null && typeof value === 'object' && !is_date(value)) {
+		const copy = { ...value };
+		for (const key of Object.keys(copy)) {
+			// @ts-ignore
+			copy[key] = snap(copy[key]);
+		}
+		return /** @type {T} */ (copy);
+	}
+
+	return value;
+}
 
 /**
  * @template T
@@ -21,6 +41,9 @@ import { DEV } from 'esm-env';
  * @returns {T}
  */
 function tick_spring(ctx, last_value, current_value, target_value) {
+	if (current_value == null) return snap(target_value);
+	last_value ??= current_value;
+
 	if (typeof current_value === 'number' || is_date(current_value)) {
 		// @ts-ignore
 		const delta = target_value - current_value;
@@ -39,15 +62,18 @@ function tick_spring(ctx, last_value, current_value, target_value) {
 		}
 	} else if (Array.isArray(current_value)) {
 		// @ts-ignore
-		return current_value.map((_, i) =>
+		return target_value.map((target, i) =>
 			// @ts-ignore
-			tick_spring(ctx, last_value[i], current_value[i], target_value[i])
+			tick_spring(ctx, last_value[i], current_value[i], target)
 		);
 	} else if (typeof current_value === 'object') {
-		const next_value = {};
-		for (const k in current_value) {
+		const next_value = { .../** @type {Record<string, any>} */ (target_value) };
+		for (const k of Object.keys(next_value)) {
 			// @ts-ignore
-			next_value[k] = tick_spring(ctx, last_value[k], current_value[k], target_value[k]);
+			const last = has_own_property.call(last_value, k) ? last_value[k] : undefined;
+			// @ts-ignore
+			const current = has_own_property.call(current_value, k) ? current_value[k] : undefined;
+			next_value[k] = tick_spring(ctx, last, current, next_value[k]);
 		}
 		// @ts-ignore
 		return next_value;
@@ -100,9 +126,9 @@ export function spring(value, opts = {}) {
 			inv_mass_recovery_rate = 1 / (rate * 60);
 			inv_mass = 0; // infinite mass, unaffected by spring forces
 		}
+		cancel_task = false;
 		if (!task) {
 			last_time = raf.now();
-			cancel_task = false;
 			task = loop((now) => {
 				if (cancel_task) {
 					cancel_task = false;
@@ -164,7 +190,7 @@ export function spring(value, opts = {}) {
  * </script>
  *
  * <input type="range" bind:value={spring.target} />
- * <input type="range" bind:value={spring.current} disabled />
+ * <input type="range" value={spring.current} disabled />
  * ```
  * @template T
  * @since 5.8.0
@@ -247,9 +273,8 @@ export class Spring {
 		if (!this.#task) {
 			this.#last_time = raf.now();
 
-			var inv_mass_recovery_rate = 1000 / (this.#momentum * 60);
-
 			this.#task ??= loop((now) => {
+				var inv_mass_recovery_rate = 1000 / (this.#momentum * 60);
 				this.#inverse_mass = Math.min(this.#inverse_mass + inv_mass_recovery_rate, 1);
 
 				// clamp elapsed time to 1/30th of a second, so that longer pauses

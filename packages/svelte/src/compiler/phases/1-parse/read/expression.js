@@ -2,7 +2,7 @@
 /** @import { Parser } from '../index.js' */
 // @ts-expect-error acorn type definitions are borked in the release we use
 import { isIdentifierStart, isIdentifierChar } from 'acorn';
-import { has_lf_line_breaks_only, parse_expression_at, remove_parens } from '../acorn.js';
+import { parse_expression_at, remove_parens } from '../acorn.js';
 import { find_matching_bracket } from '../utils/bracket.js';
 import { is_reserved } from '../../../../utils.js';
 import { locator } from '../../../state.js';
@@ -31,15 +31,15 @@ export function get_loose_identifier(parser, opening_token) {
 /**
  * @param {Parser} parser
  * @param {string} [opening_token]
- * @param {boolean} [disallow_loose]
+ * @param {typeof parse_expression_at} [parse]
  * @returns {Expression}
  */
-export default function read_expression(parser, opening_token, disallow_loose) {
+export default function read_expression(parser, opening_token, parse = parse_expression_at) {
 	const simple = read_simple_expression(parser);
 	if (simple) return simple;
 
 	try {
-		const node = parse_expression_at(parser, parser.template, parser.index);
+		const node = parse(parser, parser.index);
 
 		let index = /** @type {number} */ (node.end);
 
@@ -48,11 +48,9 @@ export default function read_expression(parser, opening_token, disallow_loose) {
 
 		parser.index = index;
 
-		return /** @type {Expression} */ (remove_parens(node));
+		return /** @type {Expression} */ (remove_parens(node, parser.template));
 	} catch (err) {
-		// If we are in an each loop we need the error to be thrown in cases like
-		// `as { y = z }` so we still throw and handle the error there
-		if (parser.loose && !disallow_loose) {
+		if (parser.loose) {
 			const expression = get_loose_identifier(parser, opening_token);
 			if (expression) {
 				return expression;
@@ -70,7 +68,7 @@ export default function read_expression(parser, opening_token, disallow_loose) {
  * @returns {Expression | null}
  */
 function read_simple_expression(parser) {
-	if (!has_lf_line_breaks_only(parser)) return null;
+	if (!parser.lf_only) return null;
 
 	const template = parser.template;
 	const index = parser.index;

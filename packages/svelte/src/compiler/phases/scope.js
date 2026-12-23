@@ -14,12 +14,34 @@ import {
 } from '../utils/ast.js';
 import { is_reserved, is_rune } from '../../utils.js';
 import { determine_slot } from '../utils/slot.js';
+import { regex_directive_name_separator } from './patterns.js';
 
+// Set uses SameValueZero equality and normalizes -0 to +0, so represent -0 symbolically
+const NEGATIVE_ZERO = Symbol('negative zero');
 const UNKNOWN = Symbol('unknown');
 /** Includes `BigInt` */
 const NUMBER = Symbol('number');
 const STRING = Symbol('string');
 const FUNCTION = Symbol('string');
+
+/** @param {any} value */
+function normalize(value) {
+	return Object.is(value, -0) ? NEGATIVE_ZERO : value;
+}
+
+/**
+ * Static evaluation visits branches that may never run, e.g. `options && 'muted' in options`
+ * when `options` is null. Don't fail compilation if an operation would throw.
+ * @param {Function} fn
+ * @param {any[]} args
+ */
+function evaluate_operation(fn, ...args) {
+	try {
+		return normalize(fn(...args));
+	} catch {
+		return UNKNOWN;
+	}
+}
 
 /** @type {Record<string, [type: typeof NUMBER | typeof  STRING | typeof  UNKNOWN, fn?: Function]>} */
 const globals = {
@@ -98,8 +120,8 @@ export class Binding {
 	declaration_kind;
 
 	/**
-	 * What the value was initialized with.
-	 * For destructured props such as `let { foo = 'bar' } = $props()` this is `'bar'` and not `$props()`
+	 * What the value was initialized with (`null` for destructured declarations,
+	 * except destructured props such as `let { foo = 'bar' } = $props()` where this is `'bar'`).
 	 * @type {null | Expression | FunctionDeclaration | ClassDeclaration | ImportDeclaration | AST.EachBlock | AST.SnippetBlock}
 	 */
 	initial = null;
@@ -108,10 +130,12 @@ export class Binding {
 	references = [];
 
 	/**
-	 * (Re)assignments of this binding. Includes declarations such as `function x() {}`.
+	 * Expressions/declarations that contribute to this binding (including whole destructured
+	 * initializers/reassignments and function/class declarations), used for transitive
+	 * dependency tracing in `calculate_blockers`. Do not treat these as exact assigned values.
 	 * @type {Array<{ value: Expression; scope: Scope }>}
 	 */
-	assignments = [];
+	touches = [];
 
 	/**
 	 * For `legacy_reactive`: its reactive dependencies
@@ -133,7 +157,7 @@ export class Binding {
 
 	/**
 	 * Additional metadata, varies per binding type
-	 * @type {null | { inside_rest?: boolean; is_template_declaration?: boolean; exclude_props?: string[] }}
+	 * @type {null | { inside_rest?: boolean; is_template_declaration?: boolean; exclude_props?: string[]; deep?: boolean }}
 	 */
 	metadata = null;
 
@@ -166,7 +190,7 @@ export class Binding {
 		this.declaration_kind = declaration_kind;
 
 		if (initial) {
-			this.assignments.push({ value: /** @type {Expression} */ (initial), scope });
+			this.touches.push({ value: /** @type {Expression} */ (initial), scope });
 		}
 	}
 
@@ -266,7 +290,7 @@ class Evaluation {
 
 		switch (expression.type) {
 			case 'Literal': {
-				this.values.add(expression.value);
+				this.values.add(normalize(expression.value));
 				break;
 			}
 
@@ -320,7 +344,7 @@ class Evaluation {
 				const b = scope.evaluate(expression.right);
 
 				if (a.is_known && b.is_known) {
-					this.values.add(binary[expression.operator](a.value, b.value));
+					this.values.add(evaluate_operation(binary[expression.operator], a.value, b.value));
 					break;
 				}
 
@@ -397,7 +421,7 @@ class Evaluation {
 
 				if (a.is_known) {
 					if (b.is_known) {
-						this.values.add(logical[expression.operator](a.value, b.value));
+						this.values.add(normalize(logical[expression.operator](a.value, b.value)));
 						break;
 					}
 
@@ -406,7 +430,7 @@ class Evaluation {
 						(expression.operator === '||' && a.value) ||
 						(expression.operator === '??' && a.value != null)
 					) {
-						this.values.add(a.value);
+						this.values.add(normalize(a.value));
 					} else {
 						for (const value of b.values) {
 							this.values.add(value);
@@ -430,7 +454,7 @@ class Evaluation {
 				const argument = scope.evaluate(expression.argument);
 
 				if (argument.is_known) {
-					this.values.add(unary[expression.operator](argument.value));
+					this.values.add(evaluate_operation(unary[expression.operator], argument.value));
 					break;
 				}
 
@@ -471,6 +495,8 @@ class Evaluation {
 						switch (keypath) {
 							case '$state':
 							case '$state.raw':
+							case '$state.deep':
+							case '$derived.deep':
 							case '$derived':
 								if (arg) {
 									scope.evaluate(arg, this.values);
@@ -513,7 +539,7 @@ class Evaluation {
 						const values = expression.arguments.map((arg) => scope.evaluate(arg));
 
 						if (fn && values.every((e) => e.is_known)) {
-							this.values.add(fn(...values.map((e) => e.value)));
+							this.values.add(evaluate_operation(fn, ...values.map((e) => e.value)));
 						} else {
 							this.values.add(type);
 						}
@@ -568,7 +594,9 @@ class Evaluation {
 			}
 		}
 
-		for (const value of this.values) {
+		for (let value of this.values) {
+			if (value === NEGATIVE_ZERO) value = -0;
+
 			this.value = value; // saves having special logic for `size === 1`
 
 			if (value !== STRING && typeof value !== 'string') {
@@ -685,7 +713,7 @@ export class Scope {
 			if (binding && binding.declaration_kind !== 'var' && declaration_kind !== 'var') {
 				// This also errors on function types, but that's arguably a good thing
 				// declaring function twice is also caught by acorn in the parse phase
-				e.declaration_duplicate(node, node.name);
+				e.declaration_duplicate(node, { name: node.name });
 			}
 		}
 
@@ -1019,7 +1047,7 @@ export function create_scopes(ast, root, allow_reactive_declarations, parent) {
 	 * @type {Visitor<AST.AnimateDirective | AST.TransitionDirective | AST.UseDirective, State, AST.SvelteNode>}
 	 */
 	const SvelteDirective = (node, { state, path, visit }) => {
-		state.scope.reference(b.id(node.name.split('.')[0]), path);
+		state.scope.reference(b.id(node.name.split(regex_directive_name_separator)[0]), path);
 
 		if (node.expression) {
 			visit(node.expression);
@@ -1028,20 +1056,24 @@ export function create_scopes(ast, root, allow_reactive_declarations, parent) {
 
 	let has_await = false;
 
+	/** @param {AST.SvelteNode[]} path */
+	function check_await(path) {
+		// this doesn't _really_ belong here, but it allows us to
+		// automatically opt into runes mode on encountering
+		// blocking awaits, without doing an additional walk
+		// before the analysis occurs
+		// TODO remove this in Svelte 7.0 or whenever we get rid of legacy support
+		has_await ||= path.every(
+			({ type }) =>
+				type !== 'ArrowFunctionExpression' &&
+				type !== 'FunctionExpression' &&
+				type !== 'FunctionDeclaration'
+		);
+	}
+
 	walk(ast, state, {
 		AwaitExpression(node, context) {
-			// this doesn't _really_ belong here, but it allows us to
-			// automatically opt into runes mode on encountering
-			// blocking awaits, without doing an additional walk
-			// before the analysis occurs
-			// TODO remove this in Svelte 7.0 or whenever we get rid of legacy support
-			has_await ||= context.path.every(
-				({ type }) =>
-					type !== 'ArrowFunctionExpression' &&
-					type !== 'FunctionExpression' &&
-					type !== 'FunctionDeclaration'
-			);
-
+			check_await(context.path);
 			context.next();
 		},
 
@@ -1168,7 +1200,19 @@ export function create_scopes(ast, root, allow_reactive_declarations, parent) {
 
 		ForStatement: create_block_scope,
 		ForInStatement: create_block_scope,
-		ForOfStatement: create_block_scope,
+		ForOfStatement(node, context) {
+			if (node.await) {
+				check_await(context.path);
+				if (
+					parent &&
+					context.state.scope.function_depth === 1 &&
+					node.left.type !== 'VariableDeclaration'
+				) {
+					updates.push([context.state.scope, node.left, b.id('$$value')]);
+				}
+			}
+			create_block_scope(node, context);
+		},
 		SwitchStatement: create_block_scope,
 		BlockStatement(node, context) {
 			const parent = context.path.at(-1);
@@ -1192,6 +1236,12 @@ export function create_scopes(ast, root, allow_reactive_declarations, parent) {
 			next();
 		},
 
+		StaticBlock(node, { state, next }) {
+			const scope = state.scope.child();
+			scopes.set(node, scope);
+			next({ scope });
+		},
+
 		VariableDeclaration(node, { state, path, next }) {
 			const is_parent_const_tag = path.at(-1)?.type === 'ConstTag';
 			for (const declarator of node.declarations) {
@@ -1205,8 +1255,11 @@ export function create_scopes(ast, root, allow_reactive_declarations, parent) {
 						id,
 						is_parent_const_tag ? 'template' : 'normal',
 						node.kind,
-						declarator.init
+						declarator.id.type === 'Identifier' ? declarator.init : null
 					);
+					if (declarator.id.type !== 'Identifier' && declarator.init) {
+						binding.touches.push({ value: declarator.init, scope: state.scope });
+					}
 					binding.metadata = { is_template_declaration: true };
 					bindings.push(binding);
 				}
@@ -1348,7 +1401,7 @@ export function create_scopes(ast, root, allow_reactive_declarations, parent) {
 			const body_scope = /** @type {Scope} */ (scopes.get(node.body));
 			for (const [name, binding] of body_scope.declarations) {
 				if (child_scope.declarations.has(name)) {
-					e.declaration_duplicate(binding.node, name);
+					e.declaration_duplicate(binding.node, { name });
 				}
 			}
 		},
@@ -1407,7 +1460,7 @@ export function create_scopes(ast, root, allow_reactive_declarations, parent) {
 			if (binding !== null && left !== binding.node) {
 				if (left === expression) {
 					binding.reassigned = true;
-					binding.assignments.push({ value, scope });
+					binding.touches.push({ value, scope });
 				} else {
 					binding.mutated = true;
 				}
@@ -1434,7 +1487,7 @@ export function set_scope(node, { next, state }) {
 
 /**
  * Returns the name of the rune if the given expression is a `CallExpression` using a rune.
- * @param {Node | null | undefined} node
+ * @param {AST.SvelteNode | null | undefined} node
  * @param {Scope} scope
  */
 export function get_rune(node, scope) {
@@ -1445,6 +1498,17 @@ export function get_rune(node, scope) {
 
 	if (!keypath || !is_rune(keypath)) return null;
 	return keypath;
+}
+
+/**
+ * Returns `true` if the given node is a template `{$inspect(...)}` or `{$inspect(...).with(...)}` tag.
+ * @param {AST.SvelteNode} node
+ * @param {Scope} scope
+ */
+export function is_inspect_tag(node, scope) {
+	if (node.type !== 'ExpressionTag') return false;
+	const rune = get_rune(node.expression, scope);
+	return rune === '$inspect' || rune === '$inspect().with';
 }
 
 /**
@@ -1501,6 +1565,8 @@ export function should_proxy(node, scope) {
 		if (
 			binding !== null &&
 			!binding.reassigned &&
+			binding.kind !== 'prop' &&
+			binding.kind !== 'bindable_prop' &&
 			binding.initial !== null &&
 			binding.initial.type !== 'FunctionDeclaration' &&
 			binding.initial.type !== 'ClassDeclaration' &&
