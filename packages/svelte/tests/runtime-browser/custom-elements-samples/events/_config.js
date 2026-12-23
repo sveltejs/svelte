@@ -20,15 +20,15 @@ export default test({
 		el.addEventListener('custom', removed);
 		el.removeEventListener('custom', removed);
 		el.removeEventListener('custom', custom_before, true); // different capture flag
+		el.addEventListener('custom', (e) => {
+			events.push(e.detail);
+		});
 
 		target.appendChild(el);
 		el.addEventListener('click', click_before);
 
 		await tick();
 
-		el.addEventListener('custom', (e) => {
-			events.push(e.detail);
-		});
 		el.addEventListener('click', () => {
 			events.push('click');
 		});
