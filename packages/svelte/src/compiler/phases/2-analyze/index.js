@@ -430,13 +430,21 @@ export function analyze_component(root, source, options) {
 			if (store_references.length !== references.length) {
 				const module_references = references.filter(({ path }) => path[0] === module.ast);
 				for (const { node, path } of module_references) {
-					const parent = path.at(-1);
-					const member =
-						runes_option !== false && parent?.type === 'MemberExpression' && parent.object === node;
-					const call = member ? path.at(-2) : parent;
+					/** @type {ESTree.Expression} */
+					let callee = node;
+					let ancestor_index = -1;
+					let call = path.at(ancestor_index);
+					while (
+						runes_option !== false &&
+						call?.type === 'MemberExpression' &&
+						call.object === callee
+					) {
+						callee = call;
+						call = path.at(--ancestor_index);
+					}
 					if (
 						call?.type !== 'CallExpression' ||
-						call.callee !== (member ? parent : node) ||
+						call.callee !== callee ||
 						get_rune(call, module.scope) === null
 					) {
 						e.store_invalid_subscription(node);

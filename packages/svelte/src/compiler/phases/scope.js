@@ -515,6 +515,7 @@ class Evaluation {
 								break;
 
 							case '$derived.by':
+							case '$derived.deep.by':
 								if (arg?.type === 'ArrowFunctionExpression' && arg.body.type !== 'BlockStatement') {
 									scope.evaluate(arg.body, this.values);
 									break;

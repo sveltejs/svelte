@@ -121,6 +121,20 @@ draft = { name: 'Grace' };
 draft.name = 'Grace Hopper'; // still reactive
 ```
 
+### `$derived.deep.by`
+
+For more complex derivations, use `$derived.deep.by` with a callback:
+
+```js
+let user = $state('Ada');
+let draft = $derived.deep.by(() => ({ name: user }));
+
+draft = { name: 'Grace' };
+draft.name = 'Grace Hopper'; // still reactive
+```
+
+Objects and arrays are deeply proxied both when they are computed by the callback and when the derived value is overridden.
+
 ## Destructuring
 
 If you use destructuring with a `$derived` declaration, the resulting variables will all be reactive — this...

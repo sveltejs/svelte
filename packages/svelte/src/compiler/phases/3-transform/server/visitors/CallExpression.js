@@ -1,6 +1,6 @@
 /** @import { CallExpression, Expression, MemberExpression } from 'estree' */
 /** @import { Context } from '../types.js' */
-import { is_derived_rune, is_state_rune } from '../../../../../utils.js';
+import { is_derived_by_rune, is_derived_rune, is_state_rune } from '../../../../../utils.js';
 import { dev, is_ignored } from '../../../../state.js';
 import * as b from '#compiler/builders';
 import { get_rune } from '../../../scope.js';
@@ -46,7 +46,7 @@ export function CallExpression(node, context) {
 	if (is_derived_rune(rune)) {
 		const fn = /** @type {Expression} */ (context.visit(node.arguments[0]));
 		// Keep forward references lazy, even when the argument becomes a call like `source()`.
-		return b.call('$.derived', rune !== '$derived.by' ? b.arrow([], fn) : fn);
+		return b.call('$.derived', !is_derived_by_rune(rune) ? b.arrow([], fn) : fn);
 	}
 
 	if (rune === '$state.eager') {

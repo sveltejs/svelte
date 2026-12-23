@@ -221,6 +221,7 @@ const rune_fixtures: Record<(typeof RUNES)[number], string> = {
 	'$state.snapshot': `<script>const v = $state({}); const snap = $state.snapshot(v); console.log(snap);</script>`,
 	$derived: `<script>let a = $state(0); let d = $derived(a + 1); console.log(d);</script>`,
 	'$derived.deep': `<script>let a = $state(0); let d = $derived.deep({ a }); console.log(d);</script>`,
+	'$derived.deep.by': `<script>let a = $state(0); let d = $derived.deep.by(() => ({ a })); console.log(d);</script>`,
 	'$derived.by': `<script>let a = $state(0); let d = $derived.by(() => a + 1); console.log(d);</script>`,
 	$props: `<script>let { x } = $props(); console.log(x);</script>`,
 	'$props.id': `<script>const id = $props.id(); console.log(id);</script>`,
