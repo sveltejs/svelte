@@ -37,6 +37,7 @@ Prior to Svelte 5, stores were the go-to solution for creating cross-component r
 
 - when extracting logic, it's better to take advantage of runes' universal reactivity: You can use runes outside the top level of components and even place them into JavaScript or TypeScript files (using a `.svelte.js` or `.svelte.ts` file ending)
 - when creating shared state, you can create a `$state` object containing the values you need and then manipulate said state
+- when running a side effect in response to state changes, you can use [`$effect`]($effect) instead of subscribing to a store, as long as it's called while a parent effect is running (for example, during component initialisation)
 
 ```ts
 /// file: state.svelte.js
