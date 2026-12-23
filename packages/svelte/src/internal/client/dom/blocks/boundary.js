@@ -26,7 +26,8 @@ import {
 	active_reaction,
 	get,
 	set_active_effect,
-	set_active_reaction
+	set_active_reaction,
+	untrack
 } from '../../runtime.js';
 import {
 	hydrate_next,
@@ -228,7 +229,7 @@ export class Boundary {
 	 * @param {unknown} error The deserialized error from the server's hydration comment
 	 */
 	#hydrate_failed_content(error) {
-		const failed = this.#props.failed;
+		const failed = untrack(() => this.#props.failed);
 		const { reset, invoke_onerror } = this.#create_reset(error);
 
 		// `onerror` may mutate state, which is disallowed while hydrating
@@ -472,7 +473,9 @@ export class Boundary {
 		// If we have nothing to capture the error, or if we hit an error while
 		// rendering the fallback, re-throw for another boundary to handle.
 		// (Without `boundaries_used`, this is a root boundary, which has neither — see its docs)
-		if (!boundaries_used || (!this.#props.onerror && !this.#props.failed)) {
+		// Tracking error handlers would cause the boundary block to render its children
+		// again when a handler's dependencies change, without a call to `reset`.
+		if (!boundaries_used || !untrack(() => this.#props.onerror || this.#props.failed)) {
 			throw error;
 		}
 
@@ -523,7 +526,7 @@ export class Boundary {
 			set_hydrate_node(skip_nodes());
 		}
 
-		let failed = this.#props.failed;
+		const failed = untrack(() => this.#props.failed);
 
 		/** @param {unknown} transformed_error */
 		const handle_error_result = (transformed_error) => {
