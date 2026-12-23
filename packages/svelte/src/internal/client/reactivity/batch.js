@@ -386,6 +386,13 @@ export class Batch {
 	 */
 	#unskipped_branches = null;
 
+	/**
+	 * Block effects whose branch selection for this batch is deferred until it commits (see `BranchManager`).
+	 * Such a selection is keyed by batch, so a batch that takes this one over has to make it again
+	 * @type {Set<Effect> | null}
+	 */
+	#selecting_blocks = null;
+
 	is_fork = false;
 
 	/**
@@ -546,6 +553,14 @@ export class Batch {
 		}
 
 		(this.#unskipped_branches ??= new Set()).add(effect);
+	}
+
+	/**
+	 * Remember that `effect` selected a branch for this batch that is only committed with it
+	 * @param {Effect} effect
+	 */
+	select_block(effect) {
+		(this.#selecting_blocks ??= new Set()).add(effect);
 	}
 
 	/**
@@ -1129,6 +1144,19 @@ export class Batch {
 			}
 
 			batch.#unprocessed.clear();
+		}
+
+		// A block effect that ran outside of traversal (e.g. eagerly, because of a write of an effect that ran
+		// while another batch committed) stores its run globally, so re-validation finds it up to date in this
+		// batch's view — but the branch it selected is keyed by the merged batch, and is destroyed with it
+		if (async_mode_flag && batch.#selecting_blocks !== null) {
+			for (const effect of batch.#selecting_blocks) {
+				if ((effect.f & DESTROYED) !== 0) continue;
+				this.#add_dirty_effect(effect, DIRTY);
+				(this.#selecting_blocks ??= new Set()).add(effect);
+			}
+
+			batch.#selecting_blocks = null;
 		}
 
 		// What the merged batch did on its own (e.g. branches it selected) is obsolete once this batch is
