@@ -1,6 +1,6 @@
 import { get_descriptor, is_array } from '../../../../shared/utils.js';
 import { get_proxied_value, proxy } from '../../../proxy.js';
-import { teardown } from '../../../reactivity/effects.js';
+import { effect, teardown } from '../../../reactivity/effects.js';
 import {
 	active_effect,
 	active_reaction,
@@ -52,8 +52,8 @@ export function without_reactive_context(fn) {
 }
 
 /**
- * Listen to the given event, and then instantiate a global form reset listener if not already done,
- * to notify all bindings when the form is reset
+ * Listen to the given event, and then instantiate form reset listeners on the document and the
+ * element's root if not already done, to notify all bindings when the form is reset
  * @param {HTMLElement} element
  * @param {string} event
  * @param {(is_reset?: true) => void} handler
@@ -73,6 +73,10 @@ export function listen_to_event_and_reset_event(element, event, handler, on_rese
 	}
 
 	add_form_reset_listener();
+
+	// `reset` events are not composed, so `document` never sees those from inside a shadow root.
+	// Use an effect to ensure `element` is in the DOM, otherwise getRootNode() will yield wrong results
+	effect(() => add_form_reset_listener(element.getRootNode()));
 }
 
 /**
