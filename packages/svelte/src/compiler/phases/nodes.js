@@ -4,6 +4,9 @@
 import * as b from '#compiler/builders';
 import * as e from '../errors.js';
 
+// Printing the generated JS for nested components in dev mode uses many frames per level.
+export const MAX_TEMPLATE_DEPTH = 64;
+
 /**
  * All nodes that can appear elsewhere than the top level, have attributes and can contain children
  */

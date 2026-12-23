@@ -22,25 +22,25 @@ export function IfBlock(node, context) {
 		expression: node.metadata.expression
 	});
 
-	context.visit(node.consequent);
-	if (node.alternate) context.visit(node.alternate);
+	// An else-if with an await or new blockers still generates a nested block.
+	const parent = context.path.at(-2);
+	const flatten =
+		node.elseif &&
+		parent?.type === 'IfBlock' &&
+		!node.metadata.expression.has_await &&
+		!node.metadata.expression.has_more_blockers_than(parent.metadata.expression);
 
-	// Check if we can flatten branches
-	const alt = node.alternate;
+	// A flattened branch replaces its parent's alternate fragment rather than nesting inside it.
+	const state = flatten
+		? { ...context.state, template_depth: (context.state.template_depth ?? 0) - 1 }
+		: context.state;
 
-	if (alt && alt.nodes.length === 1 && alt.nodes[0].type === 'IfBlock' && alt.nodes[0].elseif) {
-		const elseif = alt.nodes[0];
+	context.visit(node.consequent, state);
+	if (node.alternate) context.visit(node.alternate, state);
 
-		// Don't flatten if this else-if has an await expression or new blockers
-		// TODO would be nice to check the await expression itself to see if it's awaiting the same thing as a previous if expression
-		if (
-			!elseif.metadata.expression.has_await &&
-			!elseif.metadata.expression.has_more_blockers_than(node.metadata.expression)
-		) {
-			// Roll the existing flattened branches (if any) into this one, then delete those of the else-if block
-			// to avoid processing them multiple times as we walk down the chain during code transformation.
-			node.metadata.flattened = [elseif, ...(elseif.metadata.flattened ?? [])];
-			elseif.metadata.flattened = undefined;
-		}
+	if (flatten) {
+		// Roll the flattened branches into the parent so they're only transformed once.
+		parent.metadata.flattened = [node, ...(node.metadata.flattened ?? [])];
+		node.metadata.flattened = undefined;
 	}
 }
