@@ -132,7 +132,7 @@ export function element(node, get_tag, is_svg, render_fn, get_namespace, locatio
 						}
 					}
 
-					set_animation_effect_override(parent_effect);
+					set_animation_effect_override(parent_effect, element);
 
 					// `child_anchor` is undefined if this is a void element, but we still
 					// need to call `render_fn` in order to run actions etc. If the element
@@ -142,7 +142,7 @@ export function element(node, get_tag, is_svg, render_fn, get_namespace, locatio
 					if (tmp_comment) {
 						remove_node(tmp_comment);
 					}
-					set_animation_effect_override(null);
+					set_animation_effect_override(null, null);
 				}
 
 				// we do this after calling `render_fn` so that child effects don't override `nodes.end`
