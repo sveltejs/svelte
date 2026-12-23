@@ -40,6 +40,9 @@ export function get_current_url() {
  * ```
  */
 export class SvelteURL extends URL {
+	// `search` and `hash` read as '' both when the query or fragment is absent and when it is
+	// present but empty, while `href` differs ('?' or '#' is kept), so track the serialization too
+	#href = state(super.href);
 	#protocol = state(super.protocol);
 	#username = state(super.username);
 	#password = state(super.password);
@@ -59,6 +62,7 @@ export class SvelteURL extends URL {
 		super(url);
 
 		if (DEV) {
+			tag(this.#href, 'SvelteURL.href');
 			tag(this.#protocol, 'SvelteURL.protocol');
 			tag(this.#username, 'SvelteURL.username');
 			tag(this.#password, 'SvelteURL.password');
@@ -82,6 +86,7 @@ export class SvelteURL extends URL {
 		check_mutation(this.#hash);
 		super.hash = value;
 		unchecked_set(this.#hash, super.hash);
+		unchecked_set(this.#href, super.href);
 	}
 
 	get host() {
@@ -116,6 +121,7 @@ export class SvelteURL extends URL {
 		get(this.#pathname);
 		get(this.#hash);
 		get(this.#search);
+		get(this.#href);
 		return super.href;
 	}
 
@@ -130,6 +136,7 @@ export class SvelteURL extends URL {
 		unchecked_set(this.#pathname, super.pathname);
 		unchecked_set(this.#hash, super.hash);
 		unchecked_set(this.#search, super.search);
+		unchecked_set(this.#href, super.href);
 		this.#searchParams[REPLACE](super.searchParams);
 	}
 
@@ -183,6 +190,7 @@ export class SvelteURL extends URL {
 		check_mutation(this.#search);
 		super.search = value;
 		unchecked_set(this.#search, super.search);
+		unchecked_set(this.#href, super.href);
 		this.#searchParams[REPLACE](super.searchParams);
 	}
 
