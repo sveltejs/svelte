@@ -270,9 +270,17 @@ export class Boundary {
 			}
 
 			if (this.#failed_effect !== null) {
-				pause_effect(this.#failed_effect, () => {
-					this.#failed_effect = null;
-				});
+				try {
+					pause_effect(this.#failed_effect, () => {
+						this.#failed_effect = null;
+					});
+				} catch (error) {
+					// an `out:` function of the failed snippet threw, which still removed it
+					this.#run(() => {
+						this.#render();
+					});
+					throw error;
+				}
 			}
 
 			this.#run(() => {
@@ -428,6 +436,11 @@ export class Boundary {
 				if (custom_renderers_flag) pop_renderer(previous_renderer);
 			}
 		}
+	}
+
+	/** Whether `error()` handles an error rather than passing it on */
+	handles_errors() {
+		return boundaries_used && !!(this.#props.onerror || this.#props.failed);
 	}
 
 	/**

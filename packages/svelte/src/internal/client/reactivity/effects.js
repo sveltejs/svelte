@@ -1,5 +1,6 @@
 /** @import { ComponentContext, ComponentContextLegacy, Derived, Effect, TemplateNode, TransitionManager } from '#client' */
 /** @import { Blocker } from './async.js' */
+/** @import { Boundary } from '../dom/blocks/boundary.js' */
 import {
 	is_dirty,
 	active_effect,
@@ -47,6 +48,7 @@ import {
 	Batch,
 	collected_effects,
 	enqueue_detached_root,
+	processing_batch,
 	set_teardown_context,
 	teardown_context
 } from './batch.js';
@@ -301,10 +303,23 @@ export function component_root(fn) {
 	return (options = {}) => {
 		return new Promise((fulfil) => {
 			if (options.outro) {
-				pause_effect(effect, () => {
-					destroy_effect(effect);
-					fulfil(undefined);
-				});
+				var sync = true;
+				var done = false;
+
+				pause_effect(
+					effect,
+					() => {
+						destroy_effect(effect);
+						if (sync) done = true;
+						else fulfil(undefined);
+					},
+					true,
+					true
+				);
+
+				// resolve only once `pause_effect` returns, so that an error from an outro rejects
+				sync = false;
+				if (done) fulfil(undefined);
 			} else {
 				destroy_effect(effect);
 				fulfil(undefined);
@@ -658,10 +673,14 @@ export function unlink_effect(effect) {
  * @param {Effect} effect
  * @param {() => void} [callback]
  * @param {boolean} [destroy]
+ * @param {boolean} [sync] throw an error from an `out:` function right away, rather than once the update is done
  */
-export function pause_effect(effect, callback, destroy = true) {
+export function pause_effect(effect, callback, destroy = true, sync = processing_batch === null) {
 	/** @type {TransitionManager[]} */
 	var transitions = [];
+
+	/** @type {unknown[] | null} */
+	var errors = null;
 
 	effect.f |= PAUSED;
 	pause_children(effect, transitions, true);
@@ -695,11 +714,59 @@ export function pause_effect(effect, callback, destroy = true) {
 		};
 
 		for (var transition of transitions) {
-			transition.out(check);
+			try {
+				transition.out(check);
+			} catch (error) {
+				// the last outro finished at once, and destroying the effect threw, as it would without outros
+				if (remaining === 0) throw error;
+				(errors ??= []).push(error);
+			}
+		}
+
+		if (errors !== null) {
+			// a throwing `out:` function never starts its outro, so let its element go as if it had
+			// none, once the other outros have started
+			for (var i = 0, failed = errors.length; i < failed; i += 1) {
+				try {
+					check();
+				} catch (error) {
+					// e.g. a teardown that throws once the branch is destroyed
+					errors.push(error);
+				}
+			}
+
+			// Then throw. During an update, wait until it is done, so that the rest of it (other
+			// blocks, effects of new content) isn't cut short, unless the block that is pausing the
+			// effect is running and passes the error to a boundary that handles it
+			var later = !sync && !(active_effect === effect.parent && has_error_handler(effect.parent));
+
+			for (i = later ? 0 : 1; i < errors.length; i += 1) {
+				let error = errors[i];
+				queueMicrotask(() => {
+					throw error;
+				});
+			}
+
+			if (!later) throw errors[0];
 		}
 	} else {
 		fn();
 	}
+}
+
+/**
+ * @param {Effect | null} effect
+ */
+function has_error_handler(effect) {
+	while (effect !== null) {
+		if ((effect.f & BOUNDARY_EFFECT) !== 0 && (effect.f & (DESTROYED | DESTROYING)) === 0) {
+			if (/** @type {Boundary} */ (effect.b).handles_errors()) return true;
+		}
+
+		effect = effect.parent;
+	}
+
+	return false;
 }
 
 /**
