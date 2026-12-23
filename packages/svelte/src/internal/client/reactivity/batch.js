@@ -418,6 +418,23 @@ export class Batch {
 		last_batch = this;
 	}
 
+	/** @param {Reaction} block */
+	record_block_error(block) {
+		if (this.is_fork) return;
+
+		var record = this.records?.get(block);
+		if (!record) return;
+
+		block.f |= ERROR_VALUE;
+
+		// Discarding a failed batch doesn't undo its writes. Keep the dependencies
+		// the block read before throwing, so a change to any of them can fix it.
+		if (!this.#is_deferred()) {
+			block.deps = record.deps;
+			block.dv = record.dv;
+		}
+	}
+
 	#is_deferred() {
 		if (!async_mode_flag) return false;
 
@@ -1008,6 +1025,13 @@ export class Batch {
 					render_effects.push(effect);
 				} else if (is_dirty(effect)) {
 					update_effect(effect);
+
+					// The failed traversal reset the block's children without applying their
+					// updates. Recheck them once the block successfully runs again.
+					if ((flags & ERROR_VALUE) !== 0) {
+						this.revalidate_branch(effect);
+						if (!this.is_fork) effect.f &= ~ERROR_VALUE;
+					}
 				}
 
 				var child = effect.first;
