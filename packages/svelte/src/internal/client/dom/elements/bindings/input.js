@@ -38,8 +38,10 @@ export function bind_value(input, get, set = get) {
 		// update the input and reset the selection state
 		await tick();
 
-		// Respect any validation in accessors
-		if (value !== (value = get())) {
+		// Respect any validation in accessors. A nullish value is already shown by an
+		// empty input: writing `''` would discard partial input that `input.value`
+		// doesn't reflect yet, such as a half-typed date or a lone `-` in a number input
+		if (value !== (value = get()) && (value ?? '') !== input.value) {
 			var start = input.selectionStart;
 			var end = input.selectionEnd;
 			var length = input.value.length;
