@@ -262,24 +262,7 @@ export function set_attribute(element, attribute, value, skip_warning) {
  */
 export function set_custom_element_data(node, prop, value) {
 	// custom renderer safe since we never emit this
-	// We need to ensure that setting custom element props, which can
-	// invoke lifecycle methods on other custom elements, does not also
-	// associate those lifecycle methods with the current active reaction
-	// or effect
-	var previous_reaction = active_reaction;
-	var previous_effect = active_effect;
-
-	// If we're hydrating but the custom element is from Svelte, and it already scaffolded,
-	// then it might run block logic in hydration mode, which we have to prevent.
-	let was_hydrating = hydrating;
-	if (hydrating) {
-		set_hydrating(false);
-	}
-
-	set_active_reaction(null);
-	set_active_effect(null);
-
-	try {
+	run_isolated(() => {
 		if (
 			// `style` should use `set_attribute` rather than the setter
 			prop !== 'style' &&
@@ -301,6 +284,33 @@ export function set_custom_element_data(node, prop, value) {
 			// the setters cache too early.
 			set_attribute(node, prop, value == null ? value : String(value));
 		}
+	});
+}
+
+/**
+ * Runs `fn`, which sets a custom element property, outside the current reaction, effect and hydration
+ * @param {() => void} fn
+ */
+function run_isolated(fn) {
+	// We need to ensure that setting custom element props, which can
+	// invoke lifecycle methods on other custom elements, does not also
+	// associate those lifecycle methods with the current active reaction
+	// or effect
+	var previous_reaction = active_reaction;
+	var previous_effect = active_effect;
+
+	// If we're hydrating but the custom element is from Svelte, and it already scaffolded,
+	// then it might run block logic in hydration mode, which we have to prevent.
+	let was_hydrating = hydrating;
+	if (hydrating) {
+		set_hydrating(false);
+	}
+
+	set_active_reaction(null);
+	set_active_effect(null);
+
+	try {
+		fn();
 	} finally {
 		set_active_reaction(previous_reaction);
 		set_active_effect(previous_effect);
@@ -521,7 +531,8 @@ function set_attributes(
 				set_selected(/** @type {HTMLOptionElement} */ (element), value);
 			} else {
 				var name = key;
-				if (!preserve_attribute_case) {
+				var is_custom_setter = setters.get(key) === true;
+				if (!preserve_attribute_case && !is_custom_setter) {
 					name = normalize_attribute(name);
 				}
 
@@ -530,7 +541,13 @@ function set_attributes(
 				// A select's default value is represented by selected options, not a property.
 				if (is_select_element && name === 'defaultValue') continue;
 
-				if (value == null && !is_custom_element && !is_default) {
+				if (
+					value == null &&
+					!is_custom_element &&
+					!is_default &&
+					// removing `value`/`checked` has to preserve the defaults, even if they are overridden
+					(!is_custom_setter || name === 'value' || name === 'checked')
+				) {
 					attributes[key] = null;
 					if ((name === 'value' || name === 'checked') && current_renderer == null) {
 						// removing value/checked also removes defaultValue/defaultChecked — preserve
@@ -563,6 +580,13 @@ function set_attributes(
 					} else {
 						set_element_default_checked(element, value);
 					}
+					// remove it from attributes's cache
+					if (name in attributes) attributes[name] = UNINITIALIZED;
+				} else if (is_custom_setter) {
+					run_isolated(() => {
+						// @ts-ignore
+						element[key] = value;
+					});
 					// remove it from attributes's cache
 					if (name in attributes) attributes[name] = UNINITIALIZED;
 				} else if (
@@ -696,11 +720,16 @@ function get_attributes(element) {
 	);
 }
 
-/** @type {Map<string, Set<string>>} */
+/** @type {Map<string, Map<string, boolean>>} */
 var setters_cache = new Map();
-var empty_setters = new Set();
+/** @type {Map<string, boolean>} */
+var empty_setters = new Map();
 
-/** @param {Element} element */
+/**
+ * Returns the names of the element's setters, mapped to whether the setter is defined by a custom
+ * element class (`true`) or inherited from the native element it extends (`false`)
+ * @param {Element} element
+ */
 function get_setters(element) {
 	// if we have a custom renderer we just skip the check all together
 	if (current_renderer) return empty_setters;
@@ -708,16 +737,22 @@ function get_setters(element) {
 	var cache_key = is || node_name(element);
 	var setters = setters_cache.get(cache_key);
 	if (setters) return setters;
-	setters = new Set();
+	setters = new Map();
+
+	var is_custom = !!is || cache_key.includes('-');
 
 	// an unregistered custom element can gain setters when it upgrades
-	if (
-		!customElements ||
-		!(is || cache_key.includes('-')) ||
-		customElements.get(is || cache_key.toLowerCase())
-	) {
+	if (!customElements || !is_custom || customElements.get(is || cache_key.toLowerCase())) {
 		setters_cache.set(cache_key, setters);
 	}
+
+	// Everything below this prototype in the chain belongs to the custom element
+	var native_proto =
+		is && !node_name(element).includes('-')
+			? get_prototype_of(
+					element.ownerDocument.createElementNS(element.namespaceURI, element.localName)
+				)
+			: HTMLElement.prototype;
 
 	var descriptors;
 	var proto = element; // In the case of custom elements there might be setters on the instance
@@ -726,17 +761,21 @@ function get_setters(element) {
 	// Stop at Element, from there on there's only unnecessary (and dangerous, like innerHTML) setters we're not interested in
 	// Do not use constructor.name here as that's unreliable in some browser environments
 	while (element_proto !== proto) {
+		if (proto === native_proto) is_custom = false;
+
 		descriptors = get_descriptors(proto);
 
 		for (var key in descriptors) {
 			if (
 				descriptors[key].set &&
+				// the closest setter wins, a custom element can override a native one
+				!setters.has(key) &&
 				// better safe than sorry, we don't want spread attributes to mess with HTML content
 				key !== 'innerHTML' &&
 				key !== 'textContent' &&
 				key !== 'innerText'
 			) {
-				setters.add(key);
+				setters.set(key, is_custom);
 			}
 		}
 
