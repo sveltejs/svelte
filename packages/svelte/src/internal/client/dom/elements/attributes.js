@@ -75,11 +75,16 @@ export function remove_input_defaults(input) {
 		if (already_removed) return;
 		already_removed = true;
 
-		// Remove the attributes but preserve the values
 		if (has_attribute(input, 'value')) {
 			var value = input.value;
+			var preserve_selection = /^(email|number|password|search|tel|text|url)$/.test(input.type);
+
+			// Mark text fields dirty first so removing the attribute doesn't clear the selection.
+			// Other inputs need the value restored afterwards, e.g. checkboxes reflect the
+			// attribute directly and range inputs may need to snap to a new step base.
+			if (preserve_selection) input.value = value;
 			set_attribute(input, 'value', null);
-			input.value = value;
+			if (!preserve_selection) input.value = value;
 		}
 
 		if (has_attribute(input, 'checked')) {
@@ -92,6 +97,23 @@ export function remove_input_defaults(input) {
 	/** @type {any} */ (input)[FORM_RESET_HANDLER] = remove_defaults;
 	queue_micro_task(remove_defaults);
 	add_form_reset_listener();
+}
+
+/**
+ * @param {Element} element
+ * @param {string} property
+ * @param {any} value
+ */
+export function set_property(element, property, value) {
+	var attributes = get_attributes(element);
+
+	// Even `undefined` must be assigned on the first call, since DOM setters
+	// can coerce it to a different value (e.g. defaultValue becomes "undefined").
+	if (property in attributes && attributes[property] === value) return;
+	attributes[property] = value;
+
+	// @ts-expect-error
+	element[property] = value;
 }
 
 /**
@@ -234,16 +256,6 @@ export function set_attribute(element, attribute, value, skip_warning) {
 }
 
 /**
- * @param {Element} dom
- * @param {string} attribute
- * @param {string} value
- */
-export function set_xlink_attribute(dom, attribute, value) {
-	// custom renderer safe since we never emit this
-	dom.setAttributeNS('http://www.w3.org/1999/xlink', attribute, value);
-}
-
-/**
  * @param {HTMLElement} node
  * @param {string} prop
  * @param {any} value
@@ -326,10 +338,13 @@ function set_attributes(
 
 	var is_custom_element = attributes[IS_CUSTOM_ELEMENT];
 	var preserve_attribute_case = !attributes[IS_HTML];
+	var should_isolate = is_custom_element || element.hasAttribute('is');
+	var previous_reaction = active_reaction;
+	var previous_effect = active_effect;
 
 	// If we're hydrating but the custom element is from Svelte, and it already scaffolded,
 	// then it might run block logic in hydration mode, which we have to prevent.
-	let is_hydrating_custom_element = hydrating && is_custom_element;
+	let is_hydrating_custom_element = hydrating && should_isolate;
 	if (is_hydrating_custom_element) {
 		set_hydrating(false);
 	}
@@ -354,6 +369,13 @@ function set_attributes(
 
 		if (next[STYLE]) {
 			next.style ??= null; /* force call to set_style() */
+		}
+
+		// Keep class normalization tracked, but do not let custom element setters or
+		// lifecycle callbacks capture the spread's dependencies or child effects.
+		if (should_isolate) {
+			set_active_reaction(null);
+			set_active_effect(null);
 		}
 
 		var setters = get_setters(element);
@@ -572,6 +594,11 @@ function set_attributes(
 			set_multiple(/** @type {HTMLSelectElement} */ (element), multiple);
 		}
 	} finally {
+		if (should_isolate) {
+			set_active_reaction(previous_reaction);
+			set_active_effect(previous_effect);
+		}
+
 		if (is_hydrating_custom_element) {
 			set_hydrating(true);
 		}

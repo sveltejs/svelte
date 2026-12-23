@@ -32,8 +32,8 @@ export interface AnalysisState {
 
 	/** Used to analyze class state */
 	state_fields: StateFields | null;
-	/** Private names visible in the current class and its enclosing classes. */
-	private_names?: Set<string>;
+	/** Private names reserved across a class and its nested classes, with cached numeric suffixes. */
+	private_names?: Map<string, number>;
 
 	function_depth: number;
 

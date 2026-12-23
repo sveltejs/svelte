@@ -1,5 +1,6 @@
 /** @import { MemberExpression } from 'estree' */
 /** @import { Context } from '../types' */
+import { get_state_field } from '../../../nodes.js';
 import { is_optional_chain } from '../../../../utils/ast.js';
 import { is_state_rune } from '../../../../../utils.js';
 import { visit_private_field } from '../../shared/assignments.js';
@@ -12,11 +13,17 @@ import * as b from '#compiler/builders';
 export function MemberExpression(node, context) {
 	// rewrite `this.#foo` as `this.#foo.v` inside a constructor
 	if (node.property.type === 'PrivateIdentifier') {
-		const field = context.state.state_fields?.private.get(node.property.name);
+		const field = get_state_field(context.state.state_fields, node);
 
 		if (field) {
 			node = visit_private_field(node, context);
-			if (context.state.in_constructor && is_state_rune(field.type)) return b.member(node, 'v');
+			if (
+				context.state.in_constructor &&
+				is_state_rune(field.type) &&
+				context.state.state_fields?.private.has(field.key.name)
+			) {
+				return b.member(node, 'v');
+			}
 			if (field.getter && is_optional_chain(node)) {
 				return { ...node, property: field.getter };
 			}

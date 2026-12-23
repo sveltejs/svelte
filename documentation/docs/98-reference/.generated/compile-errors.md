@@ -1233,6 +1233,14 @@ Expected a valid element or component name. Components must have a valid variabl
 {@%name% ...} tag cannot be %location%
 ```
 
+### template_too_deep
+
+```
+Template nesting exceeds the maximum depth of %limit% levels
+```
+
+Each open element, component or block adds one level of nesting. Each `{:else if}` counts as a nested `{#if}` block. Reduce the nesting or split the template into smaller components.
+
 ### textarea_invalid_content
 
 ```
