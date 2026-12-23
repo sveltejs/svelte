@@ -1,13 +1,3 @@
-/** @import { ARIARoleRelationConcept  } from 'aria-query' */
-import { roles as roles_map, elementRoles } from 'aria-query';
-// @ts-expect-error package doesn't provide typings
-import { AXObjects, elementAXObjects } from 'axobject-query';
-
-export const aria_attributes =
-	'activedescendant atomic autocomplete braillelabel brailleroledescription busy checked colcount colindex colspan controls current describedby description details disabled dropeffect errormessage expanded flowto grabbed haspopup hidden invalid keyshortcuts label labelledby level live modal multiline multiselectable orientation owns placeholder posinset pressed readonly relevant required roledescription rowcount rowindex rowspan selected setsize sort valuemax valuemin valuenow valuetext'.split(
-		' '
-	);
-
 /** @type {Record<string, string[]>} */
 export const a11y_required_attributes = {
 	a: ['href'],
@@ -22,17 +12,6 @@ export const a11y_required_attributes = {
 
 export const a11y_distracting_elements = ['blink', 'marquee'];
 
-// this excludes `<a>` and `<button>` because they are handled separately
-export const a11y_required_content = [
-	// heading-has-content
-	'h1',
-	'h2',
-	'h3',
-	'h4',
-	'h5',
-	'h6'
-];
-
 export const a11y_labelable = [
 	'button',
 	'input',
@@ -44,46 +23,6 @@ export const a11y_labelable = [
 	'textarea'
 ];
 
-export const a11y_interactive_handlers = [
-	// Keyboard events
-	'keypress',
-	'keydown',
-	'keyup',
-	// Click events
-	'click',
-	'contextmenu',
-	'dblclick',
-	'drag',
-	'dragend',
-	'dragenter',
-	'dragexit',
-	'dragleave',
-	'dragover',
-	'dragstart',
-	'drop',
-	'mousedown',
-	'mouseenter',
-	'mouseleave',
-	'mousemove',
-	'mouseout',
-	'mouseover',
-	'mouseup',
-	// Pointer events
-	'pointerdown',
-	'pointerup',
-	'pointermove',
-	'pointerenter',
-	'pointerleave',
-	'pointerover',
-	'pointerout',
-	'pointercancel',
-	// Touch events
-	'touchstart',
-	'touchend',
-	'touchmove',
-	'touchcancel'
-];
-
 export const a11y_recommended_interactive_handlers = [
 	'click',
 	'mousedown',
@@ -92,6 +31,40 @@ export const a11y_recommended_interactive_handlers = [
 	'keydown',
 	'keyup'
 ];
+
+export const a11y_interactive_handlers =
+	/* @__PURE__ */ a11y_recommended_interactive_handlers.concat([
+		// Click events
+		'contextmenu',
+		'dblclick',
+		'drag',
+		'dragend',
+		'dragenter',
+		'dragexit',
+		'dragleave',
+		'dragover',
+		'dragstart',
+		'drop',
+		'mouseenter',
+		'mouseleave',
+		'mousemove',
+		'mouseout',
+		'mouseover',
+		// Pointer events
+		'pointerdown',
+		'pointerup',
+		'pointermove',
+		'pointerenter',
+		'pointerleave',
+		'pointerover',
+		'pointerout',
+		'pointercancel',
+		// Touch events
+		'touchstart',
+		'touchend',
+		'touchmove',
+		'touchcancel'
+	]);
 
 export const a11y_nested_implicit_semantics = new Map([
 	['header', 'banner'],
@@ -175,22 +148,22 @@ export const input_type_to_implicit_role = new Map([
 	['url', 'textbox']
 ]);
 
+const list_roles = ['listbox', 'menu', 'menubar', 'radiogroup', 'tablist', 'tree', 'treegrid'];
+
 /**
  * Exceptions to the rule which follows common A11y conventions
  * TODO make this configurable by the user
  * @type {Record<string, string[]>}
  */
 export const a11y_non_interactive_element_to_interactive_role_exceptions = {
-	ul: ['listbox', 'menu', 'menubar', 'radiogroup', 'tablist', 'tree', 'treegrid'],
-	ol: ['listbox', 'menu', 'menubar', 'radiogroup', 'tablist', 'tree', 'treegrid'],
-	menu: ['listbox', 'menu', 'menubar', 'radiogroup', 'tablist', 'tree', 'treegrid'],
+	ul: list_roles,
+	ol: list_roles,
+	menu: list_roles,
 	li: ['menuitem', 'option', 'row', 'tab', 'treeitem'],
 	table: ['grid'],
 	td: ['gridcell'],
 	fieldset: ['radiogroup', 'presentation']
 };
-
-export const combobox_if_list = ['email', 'search', 'tel', 'text', 'url'];
 
 // https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#autofilling-form-controls:-the-autocomplete-attribute
 export const address_type_tokens = ['shipping', 'billing'];
@@ -260,84 +233,94 @@ export const autofill_contact_field_name_tokens = [
 	'impp'
 ];
 
-export const ElementInteractivity = /** @type {const} */ ({
-	Interactive: 'interactive',
-	NonInteractive: 'non-interactive',
-	Static: 'static'
-});
-
 export const invisible_elements = ['meta', 'html', 'script', 'style'];
 
-export const aria_roles = roles_map.keys();
+// `<a>` and `<area>` are also interactive if they have an `href`
+export const a11y_interactive_elements = new Set([
+	'audio',
+	'button',
+	'canvas',
+	'datalist',
+	'dialog',
+	'embed',
+	'input',
+	'menuitem',
+	'option',
+	'select',
+	'summary',
+	'td',
+	'textarea',
+	'th',
+	'tr',
+	'video'
+]);
 
-export const abstract_roles = aria_roles.filter((role) => roles_map.get(role)?.abstract);
+// `<section>` is also non-interactive if it is labelled
+export const a11y_non_interactive_elements = new Set([
+	'abbr',
+	'address',
+	'article',
+	'aside',
+	'blockquote',
+	'br',
+	'caption',
+	'code',
+	'dd',
+	'del',
+	'details',
+	'dfn',
+	'dir',
+	'dl',
+	'dt',
+	'em',
+	'fieldset',
+	'figcaption',
+	'figure',
+	'footer',
+	'form',
+	'h1',
+	'h2',
+	'h3',
+	'h4',
+	'h5',
+	'h6',
+	'hr',
+	'html',
+	'img',
+	'ins',
+	'label',
+	'legend',
+	'li',
+	'main',
+	'mark',
+	'marquee',
+	'math',
+	'menu',
+	'meter',
+	'nav',
+	'ol',
+	'optgroup',
+	'output',
+	'p',
+	'pre',
+	'progress',
+	'ruby',
+	'strong',
+	'sub',
+	'sup',
+	'table',
+	'tbody',
+	'tfoot',
+	'thead',
+	'time',
+	'ul'
+]);
 
-const non_abstract_roles = aria_roles.filter((name) => !abstract_roles.includes(name));
+// `<input>`s that have a role natively, and so don't need its required ARIA properties
+export const input_type_to_native_roles = new Map([
+	['checkbox', ['checkbox', 'switch']],
+	['radio', ['radio']],
+	['range', ['slider']]
+]);
 
-export const non_interactive_roles = non_abstract_roles
-	.filter((name) => {
-		const role = roles_map.get(name);
-		return (
-			// 'toolbar' does not descend from widget, but it does support
-			// aria-activedescendant, thus in practice we treat it as a widget.
-			// focusable tabpanel elements are recommended if any panels in a set contain content where the first element in the panel is not focusable.
-			// 'generic' is meant to have no semantic meaning.
-			// 'cell' is treated as CellRole by the AXObject which is interactive, so we treat 'cell' it as interactive as well.
-			!['toolbar', 'tabpanel', 'generic', 'cell'].includes(name) &&
-			!role?.superClass.some((classes) => classes.includes('widget') || classes.includes('window'))
-		);
-	})
-	.concat(
-		// The `progressbar` is descended from `widget`, but in practice, its
-		// value is always `readonly`, so we treat it as a non-interactive role.
-		'progressbar'
-	);
-
-export const interactive_roles = non_abstract_roles.filter(
-	(name) =>
-		!non_interactive_roles.includes(name) &&
-		// 'generic' is meant to have no semantic meaning.
-		name !== 'generic'
-);
-
-export const presentation_roles = ['presentation', 'none'];
-
-/** @type {ARIARoleRelationConcept[]} */
-export const non_interactive_element_role_schemas = [];
-
-/** @type {ARIARoleRelationConcept[]} */
-export const interactive_element_role_schemas = [];
-
-for (const [schema, roles] of elementRoles.entries()) {
-	if ([...roles].every((role) => role !== 'generic' && non_interactive_roles.includes(role))) {
-		non_interactive_element_role_schemas.push(schema);
-	}
-
-	if ([...roles].every((role) => interactive_roles.includes(role))) {
-		interactive_element_role_schemas.push(schema);
-	}
-}
-
-const interactive_ax_objects = [...AXObjects.keys()].filter(
-	(name) => AXObjects.get(name).type === 'widget'
-);
-
-/** @type {ARIARoleRelationConcept[]} */
-export const interactive_element_ax_object_schemas = [];
-
-/** @type {ARIARoleRelationConcept[]} */
-export const non_interactive_element_ax_object_schemas = [];
-
-const non_interactive_ax_objects = [...AXObjects.keys()].filter((name) =>
-	['windows', 'structure'].includes(AXObjects.get(name).type)
-);
-
-for (const [schema, ax_object] of elementAXObjects.entries()) {
-	if ([...ax_object].every((role) => interactive_ax_objects.includes(role))) {
-		interactive_element_ax_object_schemas.push(schema);
-	}
-
-	if ([...ax_object].every((role) => non_interactive_ax_objects.includes(role))) {
-		non_interactive_element_ax_object_schemas.push(schema);
-	}
-}
+export const presentation_roles = new Set(['presentation', 'none']);

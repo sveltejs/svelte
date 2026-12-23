@@ -27,7 +27,7 @@ export function ClassBody(node, context) {
 	const child_state = { ...context.state, state_fields };
 
 	for (const field of state_fields.private.values()) {
-		if (field.getter) {
+		if (field?.getter) {
 			body.push(
 				b.method('get', field.getter, [], [b.return(b.call('$.get', b.member(b.this, field.key)))])
 			);

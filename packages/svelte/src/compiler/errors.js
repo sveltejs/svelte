@@ -1812,6 +1812,16 @@ export function tag_invalid_placement(node, values) {
 }
 
 /**
+ * Template nesting exceeds the maximum depth of %limit% levels
+ * @param {null | number | NodeLike} node
+ * @param {{ "limit": string }} values
+ * @returns {never}
+ */
+export function template_too_deep(node, values) {
+	e(node, 'template_too_deep', `${`Template nesting exceeds the maximum depth of ${values.limit} levels`}\nhttps://svelte.dev/e/${'template_too_deep'}`);
+}
+
+/**
  * A `<textarea>` can have either a value attribute or (equivalently) child content, but not both
  * @param {null | number | NodeLike} node
  * @param {void} values
