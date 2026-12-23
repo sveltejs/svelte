@@ -158,6 +158,7 @@ function get_comments(ast) {
  */
 export function print(ast, options = undefined) {
 	const comments = ast.type === 'Root' ? get_comments(ast) : [];
+	const tag_comments = get_tag_comments(ast, comments);
 	const state = {
 		preserve_whitespace: ast.type === 'Root' && ast.options?.preserveWhitespace ? 1 : 0
 	};
@@ -169,17 +170,105 @@ export function print(ast, options = undefined) {
 		ast,
 		/** @type {Visitors<AST.SvelteNode>} */ ({
 			...ts({
-				comments,
+				// comments between attributes are printed by `attributes`, so esrap mustn't see them
+				comments: comments.filter((comment) => !tag_comments.printed.has(comment)),
 				getLeadingComments: options?.getLeadingComments,
 				getTrailingComments: options?.getTrailingComments
 			}),
-			...svelte_visitors(comments, state),
-			...css_visitors(css_comments, comments)
+			...svelte_visitors(tag_comments.by_tag, state),
+			...css_visitors(css_comments)
 		}),
 		{
 			indent: options?.indent
 		}
 	);
+}
+
+/**
+ * Collects the comments that are inside a tag but not inside one of its attributes,
+ * like `// a` in `<div // a\n class="x">`. They are printed by `attributes`, and
+ * must not be passed to esrap, which would print them again before the next node
+ * @param {AST.SvelteNode} ast
+ * @param {AST.JSComment[]} comments
+ */
+function get_tag_comments(ast, comments) {
+	/** @type {Map<{ start: number }, AST.JSComment[]>} */
+	const by_tag = new Map();
+	/** @type {Set<AST.JSComment>} */
+	const printed = new Set();
+
+	if (comments.length === 0 || ast.type !== 'Root') {
+		return { by_tag, printed };
+	}
+
+	/**
+	 * @param {{ start: number }} node
+	 * @param {AST.BaseElement['attributes']} attributes
+	 * @param {number} end the end of the opening tag
+	 * @param {any} [expression] the `this` of `<svelte:element>` and `<svelte:component>`
+	 */
+	function add(node, attributes, end, expression) {
+		// `this={/* a */ x /* b */}` — the comments are attached to `x`, but outside of it
+		const expression_comments = [
+			...(expression?.leadingComments ?? []),
+			...(expression?.trailingComments ?? [])
+		].map((comment) => comment.start);
+
+		const own = comments.filter(
+			(comment) =>
+				comment.start > node.start &&
+				comment.end <= end &&
+				!expression_comments.includes(comment.start) &&
+				!(expression && within(comment, expression)) &&
+				!attributes.some((attribute) => within(comment, attribute))
+		);
+
+		if (own.length > 0) {
+			by_tag.set(node, own);
+			for (const comment of own) printed.add(comment);
+		}
+	}
+
+	if (ast.options) {
+		add(ast.options, ast.options.attributes, ast.options.end);
+	}
+
+	walk(/** @type {AST.SvelteNode} */ (ast.fragment), null, {
+		_(node, { next }) {
+			if ('attributes' in node && 'fragment' in node) {
+				add(
+					node,
+					node.attributes,
+					node.fragment.nodes[0]?.start ?? node.end,
+					node.type === 'SvelteElement'
+						? node.tag
+						: node.type === 'SvelteComponent'
+							? node.expression
+							: undefined
+				);
+			}
+
+			next();
+		}
+	});
+
+	return { by_tag, printed };
+}
+
+/**
+ * @param {AST.JSComment} comment
+ * @param {{ start: number, end: number }} node
+ */
+function within(comment, node) {
+	return comment.start >= node.start && comment.end <= node.end;
+}
+
+/**
+ * @param {Context} context
+ * @param {AST.JSComment} comment
+ */
+function write_comment(context, comment) {
+	context.write(comment.type === 'Line' ? '//' + comment.value : '/*' + comment.value + '*/');
 }
 
 /**
@@ -214,65 +303,41 @@ function block(context, node, preserve_whitespace = false, allow_inline = false)
 }
 
 /**
- * @param {AST.BaseNode} node
  * @param {AST.BaseElement['attributes']} attributes
  * @param {Context} context
- * @param {AST.JSComment[]} comments
+ * @param {AST.JSComment[]} comments the comments between the attributes
  * @returns {boolean} true if attributes were formatted on multiple lines
  */
-function attributes(node, attributes, context, comments) {
-	if (attributes.length === 0) {
+function attributes(attributes, context, comments = []) {
+	const items = [...comments, ...attributes].sort((a, b) => a.start - b.start);
+
+	if (items.length === 0) {
 		return false;
 	}
 
 	let length = -1;
 
-	let comment_index = comments.findIndex((comment) => comment.start > node.start);
-
-	if (comment_index === -1) {
-		comment_index = comments.length;
-	}
-
-	const separator = context.new();
-	let previous_attribute_end = node.start;
-
-	const children = attributes.map((attribute) => {
+	const children = items.map((item) => {
 		const child_context = context.new();
 
-		while (comment_index < comments.length) {
-			const comment = comments[comment_index];
-
-			if (comment.start < attribute.start) {
-				// Inside a previous attribute's value can be comments which don't
-				// advance comment_index, therefore this additional check
-				if (comment.start >= previous_attribute_end) {
-					if (comment.type === 'Line') {
-						child_context.write('//' + comment.value);
-						child_context.newline();
-					} else {
-						child_context.write('/*' + comment.value + '*/'); // TODO match indentation?
-						child_context.append(separator);
-					}
-				}
-
-				comment_index += 1;
-			} else {
-				break;
-			}
+		if (item.type === 'Line' || item.type === 'Block') {
+			write_comment(child_context, item);
+		} else {
+			child_context.visit(item);
 		}
-
-		child_context.visit(attribute);
-		previous_attribute_end = attribute.end;
 
 		length += child_context.measure() + 1;
 
 		return child_context;
 	});
 
-	let multiline = context.multiline || length > LINE_BREAK_THRESHOLD;
+	// a line comment needs a line break after it
+	const multiline =
+		context.multiline ||
+		length > LINE_BREAK_THRESHOLD ||
+		comments.some((comment) => comment.type === 'Line');
 
 	if (multiline) {
-		separator.newline();
 		context.indent();
 		for (const child of children) {
 			context.newline();
@@ -281,7 +346,6 @@ function attributes(node, attributes, context, comments) {
 		context.dedent();
 		context.newline();
 	} else {
-		separator.write(' ');
 		for (const child of children) {
 			context.write(' ');
 			context.append(child);
@@ -294,10 +358,10 @@ function attributes(node, attributes, context, comments) {
 /**
  * @param {AST.BaseElement} node
  * @param {Context} context
- * @param {AST.JSComment[]} comments
+ * @param {Map<{ start: number }, AST.JSComment[]>} tag_comments
  * @param {{ preserve_whitespace: number }} state
  */
-function base_element(node, context, comments, state) {
+function base_element(node, context, tag_comments, state) {
 	const child_context = context.new();
 
 	child_context.write('<' + node.name);
@@ -313,7 +377,7 @@ function base_element(node, context, comments, state) {
 		child_context.write('}');
 	}
 
-	const multiline_attributes = attributes(node, node.attributes, child_context, comments);
+	const multiline_attributes = attributes(node.attributes, child_context, tag_comments.get(node));
 	const is_doctype_node = node.name.toLowerCase() === '!doctype';
 	const is_self_closing =
 		is_void(node.name) || (node.type === 'Component' && node.fragment.nodes.length === 0);
@@ -333,10 +397,10 @@ function base_element(node, context, comments, state) {
 /**
  * @param {AST.BaseElement} node
  * @param {Context} context
- * @param {AST.JSComment[]} comments
+ * @param {Map<{ start: number }, AST.JSComment[]>} tag_comments
  * @param {{ preserve_whitespace: number }} state
  */
-function print_element(node, context, comments, state) {
+function print_element(node, context, tag_comments, state) {
 	const name = node.name.toLowerCase();
 	const preserve =
 		(node.type === 'RegularElement' || node.type === 'TitleElement') &&
@@ -347,16 +411,15 @@ function print_element(node, context, comments, state) {
 			name === 'style');
 
 	if (preserve) state.preserve_whitespace += 1;
-	base_element(node, context, comments, state);
+	base_element(node, context, tag_comments, state);
 	if (preserve) state.preserve_whitespace -= 1;
 }
 
 /**
  * @param {AST.CSS.CSSComment[]} comments
- * @param {AST.JSComment[]} js_comments
  * @returns {Visitors<AST.SvelteNode>}
  */
-function css_visitors(comments, js_comments) {
+function css_visitors(comments) {
 	let comment_index = 0;
 
 	/** @param {number} end */
@@ -589,7 +652,7 @@ function css_visitors(comments, js_comments) {
 
 		StyleSheet(node, context) {
 			context.write('<style');
-			attributes(node, node.attributes, context, js_comments);
+			attributes(node.attributes, context);
 			context.write('>');
 
 			if (node.children.length > 0 || node.comments.length > 0) {
@@ -625,20 +688,28 @@ function escape_attribute_text(node) {
 }
 
 /**
- * @param {AST.JSComment[]} comments
+ * @param {Map<{ start: number }, AST.JSComment[]>} tag_comments
  * @param {{ preserve_whitespace: number }} state
  * @returns {Visitors<AST.SvelteNode>}
  */
-const svelte_visitors = (comments, state) => ({
+const svelte_visitors = (tag_comments, state) => ({
 	Root(node, context) {
 		let started = false;
 
 		if (node.options) {
 			context.write('<svelte:options');
 
-			for (const attribute of node.options.attributes) {
+			const items = [...(tag_comments.get(node.options) ?? []), ...node.options.attributes];
+
+			for (const item of items.sort((a, b) => a.start - b.start)) {
 				context.write(' ');
-				context.visit(attribute);
+
+				if (item.type === 'Line' || item.type === 'Block') {
+					write_comment(context, item);
+					if (item.type === 'Line') context.newline();
+				} else {
+					context.visit(item);
+				}
 			}
 
 			context.write(' />');
@@ -662,7 +733,7 @@ const svelte_visitors = (comments, state) => ({
 
 	Script(node, context) {
 		context.write('<script');
-		attributes(node, node.attributes, context, comments);
+		attributes(node.attributes, context);
 		context.write('>');
 		block(context, node.content);
 		context.write('</script>');
@@ -894,7 +965,7 @@ const svelte_visitors = (comments, state) => ({
 	},
 
 	Component(node, context) {
-		print_element(node, context, comments, state);
+		print_element(node, context, tag_comments, state);
 	},
 
 	ConstTag(node, context) {
@@ -1072,7 +1143,7 @@ const svelte_visitors = (comments, state) => ({
 	},
 
 	RegularElement(node, context) {
-		print_element(node, context, comments, state);
+		print_element(node, context, tag_comments, state);
 	},
 
 	RenderTag(node, context) {
@@ -1082,7 +1153,7 @@ const svelte_visitors = (comments, state) => ({
 	},
 
 	SlotElement(node, context) {
-		print_element(node, context, comments, state);
+		print_element(node, context, tag_comments, state);
 	},
 
 	SnippetBlock(node, context) {
@@ -1137,11 +1208,11 @@ const svelte_visitors = (comments, state) => ({
 	},
 
 	SvelteBody(node, context) {
-		print_element(node, context, comments, state);
+		print_element(node, context, tag_comments, state);
 	},
 
 	SvelteBoundary(node, context) {
-		print_element(node, context, comments, state);
+		print_element(node, context, tag_comments, state);
 	},
 
 	SvelteComponent(node, context) {
@@ -1150,7 +1221,7 @@ const svelte_visitors = (comments, state) => ({
 		context.write(' this={');
 		context.visit(node.expression);
 		context.write('}');
-		attributes(node, node.attributes, context, comments);
+		attributes(node.attributes, context, tag_comments.get(node));
 		if (node.fragment && node.fragment.nodes.length > 0) {
 			context.write('>');
 			block(context, node.fragment, state.preserve_whitespace > 0, true);
@@ -1161,7 +1232,7 @@ const svelte_visitors = (comments, state) => ({
 	},
 
 	SvelteDocument(node, context) {
-		print_element(node, context, comments, state);
+		print_element(node, context, tag_comments, state);
 	},
 
 	SvelteElement(node, context) {
@@ -1170,7 +1241,7 @@ const svelte_visitors = (comments, state) => ({
 		context.write('this={');
 		context.visit(node.tag);
 		context.write('}');
-		attributes(node, node.attributes, context, comments);
+		attributes(node.attributes, context, tag_comments.get(node));
 
 		if (node.fragment && node.fragment.nodes.length > 0) {
 			context.write('>');
@@ -1182,19 +1253,19 @@ const svelte_visitors = (comments, state) => ({
 	},
 
 	SvelteFragment(node, context) {
-		print_element(node, context, comments, state);
+		print_element(node, context, tag_comments, state);
 	},
 
 	SvelteHead(node, context) {
-		print_element(node, context, comments, state);
+		print_element(node, context, tag_comments, state);
 	},
 
 	SvelteSelf(node, context) {
-		print_element(node, context, comments, state);
+		print_element(node, context, tag_comments, state);
 	},
 
 	SvelteWindow(node, context) {
-		print_element(node, context, comments, state);
+		print_element(node, context, tag_comments, state);
 	},
 
 	Text(node, context) {
@@ -1203,7 +1274,7 @@ const svelte_visitors = (comments, state) => ({
 	},
 
 	TitleElement(node, context) {
-		print_element(node, context, comments, state);
+		print_element(node, context, tag_comments, state);
 	},
 
 	TransitionDirective(node, context) {
