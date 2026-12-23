@@ -169,6 +169,9 @@ const DOM_BOOLEAN_ATTRIBUTES = [
 	'reversed',
 	'seamless',
 	'selected',
+	'shadowrootclonable',
+	'shadowrootdelegatesfocus',
+	'shadowrootserializable',
 	'webkitdirectory',
 	'defer',
 	'disablepictureinpicture',
@@ -202,7 +205,10 @@ const ATTRIBUTE_ALIASES = {
 	novalidate: 'noValidate',
 	allowfullscreen: 'allowFullscreen',
 	disablepictureinpicture: 'disablePictureInPicture',
-	disableremoteplayback: 'disableRemotePlayback'
+	disableremoteplayback: 'disableRemotePlayback',
+	shadowrootclonable: 'shadowRootClonable',
+	shadowrootdelegatesfocus: 'shadowRootDelegatesFocus',
+	shadowrootserializable: 'shadowRootSerializable'
 };
 
 /**
@@ -228,7 +234,10 @@ const DOM_PROPERTIES = [
 	'noValidate',
 	'allowFullscreen',
 	'disablePictureInPicture',
-	'disableRemotePlayback'
+	'disableRemotePlayback',
+	'shadowRootClonable',
+	'shadowRootDelegatesFocus',
+	'shadowRootSerializable'
 ];
 
 /**
