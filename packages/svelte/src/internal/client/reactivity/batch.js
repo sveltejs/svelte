@@ -389,6 +389,13 @@ export class Batch {
 	is_fork = false;
 
 	/**
+	 * Pending work of this fork, per boundary, that `$effect.pending()` doesn't include yet.
+	 * It's added when the fork is committed (see `increment_pending`)
+	 * @type {Map<Boundary, number> | null}
+	 */
+	uncommitted_pending = null;
+
+	/**
 	 * The batch that this one was merged into, if any (see `#merge`). Its async work that is still in flight
 	 * continues as part of that one
 	 * @type {Batch | null}
@@ -2393,6 +2400,14 @@ export function fork(fn) {
 
 			committed = true;
 			batch.is_fork = false;
+
+			if (batch.uncommitted_pending !== null) {
+				for (const [boundary, count] of batch.uncommitted_pending) {
+					boundary.update_effect_pending(count);
+				}
+
+				batch.uncommitted_pending = null;
+			}
 
 			// Apply the changes to the real world. They keep the versions they had in the fork,
 			// so that everything the fork computed remains valid (processing the batch
