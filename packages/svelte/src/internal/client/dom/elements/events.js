@@ -18,6 +18,7 @@ import {
 	remove_event_listener
 } from '../operations.js';
 import { current_renderer } from '../../custom-renderer/state.js';
+import { handle_event } from '../../reactivity/batch.js';
 
 /**
  * Used on elements, as a map of event type -> event handler,
@@ -91,7 +92,7 @@ export function create_event(event_name, dom, handler, options = {}) {
 		// @ts-expect-error
 		if (options.capture || event[propagation_stopped_at] !== dom) {
 			return without_reactive_context(() => {
-				return handler?.call(this, event);
+				return handle_event(() => handler?.call(this, event));
 			});
 		}
 	}
@@ -400,7 +401,7 @@ export function handle_event_propagation(event) {
 						// -> the target could not have been disabled because it emits the event in the first place
 						event.target === current_target)
 				) {
-					delegated.call(current_target, event);
+					handle_event(() => delegated.call(current_target, event));
 				}
 			} catch (error) {
 				if (throw_error) {
