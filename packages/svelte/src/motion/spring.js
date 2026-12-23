@@ -267,7 +267,6 @@ export class Spring {
 	#update(value) {
 		set(this.#target, value);
 
-		this.#current.v ??= value;
 		this.#last_value ??= this.#current.v;
 
 		if (!this.#task) {
@@ -323,7 +322,7 @@ export class Spring {
 	set(value, options) {
 		this.#deferred?.reject(new Error('Aborted'));
 
-		if (options?.instant || this.#current.v === undefined) {
+		if (options?.instant || this.#current.v == null) {
 			this.#task?.abort();
 			this.#task = null;
 			set(this.#current, set(this.#target, value));
