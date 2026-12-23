@@ -318,6 +318,7 @@ export function set_custom_element_data(node, prop, value) {
  * @param {string} [css_hash]
  * @param {boolean} [should_remove_defaults]
  * @param {boolean} [skip_warning]
+ * @param {string} [literal_muted]
  * @returns {Record<string, any>}
  */
 function set_attributes(
@@ -326,7 +327,8 @@ function set_attributes(
 	next,
 	css_hash,
 	should_remove_defaults = false,
-	skip_warning = false
+	skip_warning = false,
+	literal_muted
 ) {
 	if (hydrating && should_remove_defaults && node_name(element) === INPUT_TAG) {
 		if (!('defaultValue' in next || 'defaultChecked' in next)) {
@@ -349,8 +351,42 @@ function set_attributes(
 	var current = prev || {};
 	var is_option_element = node_name(element) === OPTION_TAG;
 	var is_select_element = node_name(element) === SELECT_TAG;
+	var muted =
+		literal_muted !== undefined &&
+		!preserve_attribute_case &&
+		(element.localName === 'audio' || element.localName === 'video')
+			? literal_muted
+			: undefined;
 
 	try {
+		if (muted !== undefined) {
+			// The literal is part of `next`, so a trailing spread that supplies
+			// `muted` wins the merged value, and one that omits it does not.
+			var muted_value;
+
+			for (var muted_key in next) {
+				if (muted_key.toLowerCase() === 'muted') muted_value = next[muted_key];
+			}
+
+			if (muted_value === true || typeof muted_value === 'string') {
+				if (prev === undefined || !has_attribute(element, 'muted')) {
+					set_attribute(
+						element,
+						'muted',
+						typeof muted_value === 'string' ? muted_value : muted
+					);
+					/** @type {HTMLMediaElement} */ (element).muted = true;
+				}
+			} else {
+				muted = undefined;
+
+				if (prev === undefined || has_attribute(element, 'muted')) {
+					remove_attribute(element, 'muted');
+					/** @type {HTMLMediaElement} */ (element).muted = false;
+				}
+			}
+		}
+
 		for (var key in prev) {
 			// don't null our internal $$onX listeners
 			if (!(key in next) && key[0] + key[1] !== '$$') {
@@ -389,6 +425,8 @@ function set_attributes(
 
 		// since key is captured we use const
 		for (const key in next) {
+			if (muted !== undefined && key.toLowerCase() === 'muted') continue;
+
 			// let instead of var because referenced in a closure
 			let value = next[key];
 
@@ -601,6 +639,7 @@ function set_attributes(
  * @param {string} [css_hash]
  * @param {boolean} [should_remove_defaults]
  * @param {boolean} [skip_warning]
+ * @param {string} [literal_muted]
  */
 export function attribute_effect(
 	element,
@@ -610,7 +649,8 @@ export function attribute_effect(
 	blockers = [],
 	css_hash,
 	should_remove_defaults = false,
-	skip_warning = false
+	skip_warning = false,
+	literal_muted
 ) {
 	flatten(blockers, sync, async, (values) => {
 		/** @type {Record<string | symbol, any> | undefined} */
@@ -631,7 +671,8 @@ export function attribute_effect(
 				next,
 				css_hash,
 				should_remove_defaults,
-				skip_warning
+				skip_warning,
+				literal_muted
 			);
 
 			if (inited && is_select) {

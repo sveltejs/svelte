@@ -4,10 +4,11 @@
 /** @import { ExpressionMetadata } from '../../../../nodes.js' */
 import { normalize_attribute } from '../../../../../../utils.js';
 import { is_ignored, custom_renderer } from '../../../../../state.js';
-import { is_event_attribute } from '../../../../../utils/ast.js';
+import { is_event_attribute, is_text_attribute } from '../../../../../utils/ast.js';
 import * as b from '#compiler/builders';
 import { build_class_directives_object, build_style_directives_object } from '../RegularElement.js';
 import { build_expression, build_template_chunk, Memoizer } from './utils.js';
+import { is_custom_element_node } from '../../../../nodes.js';
 
 /**
  * @param {Array<AST.Attribute | AST.SpreadAttribute>} attributes
@@ -34,8 +35,23 @@ export function build_attribute_effect(
 
 	const memoizer = new Memoizer();
 
+	let literal_muted;
+
 	for (const attribute of attributes) {
 		if (attribute.type === 'Attribute') {
+			if (
+				!custom_renderer &&
+				!is_custom_element_node(element) &&
+				get_attribute_name(element, attribute) === 'muted'
+			) {
+				literal_muted =
+					attribute.value === true
+						? ''
+						: is_text_attribute(attribute)
+							? attribute.value[0].data
+							: undefined;
+			}
+
 			const { value } = build_attribute_value(attribute.value, context, (value, metadata) =>
 				memoizer.add(value, metadata)
 			);
@@ -99,7 +115,8 @@ export function build_attribute_effect(
 					context.state.analysis.css.hash !== '' &&
 					b.literal(context.state.analysis.css.hash),
 				should_remove_defaults && b.true,
-				is_ignored(element, 'hydration_attribute_changed') && b.true
+				is_ignored(element, 'hydration_attribute_changed') && b.true,
+				literal_muted !== undefined && b.literal(literal_muted)
 			)
 		)
 	);

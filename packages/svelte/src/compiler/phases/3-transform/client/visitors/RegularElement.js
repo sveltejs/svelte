@@ -46,6 +46,7 @@ export function RegularElement(node, context) {
 	const is_html =
 		context.state.metadata.namespace === 'html' && node.name !== 'svg' && !custom_renderer;
 	const name = is_html ? node.name.toLowerCase() : node.name;
+	const is_media_element = is_html && (name === 'audio' || name === 'video');
 	context.state.template.push_element(name, node.start, is_html);
 
 	if (name === 'noscript') {
@@ -250,6 +251,17 @@ export function RegularElement(node, context) {
 			const name = get_attribute_name(node, attribute);
 
 			if (
+				is_media_element &&
+				!is_custom_element &&
+				name === 'muted' &&
+				(attribute.value === true || is_text_attribute(attribute))
+			) {
+				context.state.template.set_prop(
+					'muted',
+					is_text_attribute(attribute) ? attribute.value[0].data : ''
+				);
+				context.state.init.push(b.stmt(b.assignment('=', b.member(node_id, 'muted'), b.true)));
+			} else if (
 				!is_custom_element &&
 				!cannot_be_set_statically(attribute.name) &&
 				(name !== 'value' || node.name !== 'textarea') &&
