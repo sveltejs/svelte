@@ -26,7 +26,8 @@ import {
 	active_reaction,
 	get,
 	set_active_effect,
-	set_active_reaction
+	set_active_reaction,
+	untrack
 } from '../../runtime.js';
 import {
 	hydrate_next,
@@ -200,7 +201,8 @@ export class Boundary {
 				this.#render();
 			}
 
-			if (async_mode_flag && props.pending) {
+			// avoid reading the value of `pending` so that state in the expression isn't treated as a dependency
+			if (async_mode_flag && 'pending' in props) {
 				return () => {
 					pending_boundaries.delete(this);
 				};
@@ -300,7 +302,7 @@ export class Boundary {
 	}
 
 	#hydrate_pending_content() {
-		const pending = this.#props.pending;
+		const pending = untrack(() => this.#props.pending);
 		if (!async_mode_flag || !pending) return;
 
 		this.is_pending = true;
@@ -345,7 +347,8 @@ export class Boundary {
 				this.#children(this.#anchor);
 			});
 
-			const pending = async_mode_flag ? this.#props.pending : undefined;
+			// avoid tracking `pending`, otherwise the children are appended whenever state in `pending` changes
+			const pending = async_mode_flag ? untrack(() => this.#props.pending) : undefined;
 
 			// We use `Batch.ensure()` rather than `current_batch` because a Cartesian demon
 			// might have called `flushSync()` while we created `#main_effect`, in which case
