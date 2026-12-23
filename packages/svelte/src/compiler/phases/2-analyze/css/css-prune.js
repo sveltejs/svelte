@@ -11,6 +11,7 @@ import { get_attribute_chunks, is_text_attribute } from '../../../utils/ast.js';
 
 /** @typedef {typeof NODE_PROBABLY_EXISTS | typeof NODE_DEFINITELY_EXISTS} NodeExistsValue */
 /** @typedef {typeof FORWARD | typeof BACKWARD} Direction */
+/** @typedef {Map<Compiler.AST.RegularElement | Compiler.AST.SvelteElement, boolean>[]} NotMatches */
 
 const NODE_PROBABLY_EXISTS = 0;
 const NODE_DEFINITELY_EXISTS = 1;
@@ -241,6 +242,7 @@ function truncate(node) {
  * @param {Direction} direction
  * @param {number} [from]
  * @param {number} [to]
+ * @param {NotMatches} [not_matches]
  * @returns {boolean}
  */
 function apply_selector(
@@ -249,7 +251,8 @@ function apply_selector(
 	element,
 	direction,
 	from = 0,
-	to = relative_selectors.length
+	to = relative_selectors.length,
+	not_matches
 ) {
 	if (from >= to) return false;
 
@@ -258,8 +261,17 @@ function apply_selector(
 	const rest_from = direction === FORWARD ? from + 1 : from;
 	const rest_to = direction === FORWARD ? to : to - 1;
 
+	// Different paths through a chain of `~` or descendant combinators can reach
+	// the same element at the same position in a :not(...) argument.
+	const matches = not_matches?.[selector_index];
+	const cached = matches?.get(element);
+	if (cached !== undefined) return cached;
+
+	// A global affects which elements are adjacent but needs no scope class.
+	const global = matches && is_global(relative_selector, rule);
 	const matched =
-		relative_selector_might_apply_to_node(relative_selector, rule, element, direction) &&
+		(global ||
+			relative_selector_might_apply_to_node(relative_selector, rule, element, direction)) &&
 		apply_combinator(
 			relative_selector,
 			relative_selectors,
@@ -267,10 +279,13 @@ function apply_selector(
 			rest_to,
 			rule,
 			element,
-			direction
+			direction,
+			not_matches
 		);
 
-	if (matched) {
+	matches?.set(element, matched);
+
+	if (matched && !global) {
 		if (!is_outer_global(relative_selector)) {
 			relative_selector.metadata.scoped = true;
 		}
@@ -289,9 +304,19 @@ function apply_selector(
  * @param {Compiler.AST.CSS.Rule} rule
  * @param {Compiler.AST.RegularElement | Compiler.AST.SvelteElement | Compiler.AST.RenderTag | Compiler.AST.Component | Compiler.AST.SvelteComponent | Compiler.AST.SvelteSelf} node
  * @param {Direction} direction
+ * @param {NotMatches | undefined} not_matches
  * @returns {boolean}
  */
-function apply_combinator(relative_selector, relative_selectors, from, to, rule, node, direction) {
+function apply_combinator(
+	relative_selector,
+	relative_selectors,
+	from,
+	to,
+	rule,
+	node,
+	direction,
+	not_matches
+) {
 	const combinator =
 		direction == FORWARD
 			? from < to
@@ -311,7 +336,7 @@ function apply_combinator(relative_selector, relative_selectors, from, to, rule,
 			let parent_matched = false;
 
 			for (const parent of parents) {
-				if (apply_selector(relative_selectors, rule, parent, direction, from, to)) {
+				if (apply_selector(relative_selectors, rule, parent, direction, from, to, not_matches)) {
 					parent_matched = true;
 				}
 			}
@@ -341,7 +366,15 @@ function apply_combinator(relative_selector, relative_selectors, from, to, rule,
 						sibling_matched = true;
 					}
 				} else if (
-					apply_selector(relative_selectors, rule, possible_sibling, direction, from, to)
+					apply_selector(
+						relative_selectors,
+						rule,
+						possible_sibling,
+						direction,
+						from,
+						to,
+						not_matches
+					)
 				) {
 					sibling_matched = true;
 				}
@@ -558,6 +591,18 @@ function relative_selector_might_apply_to_node(relative_selector, rule, element,
 							while (el) {
 								el.metadata.scoped = true;
 								el = get_element_parent(el);
+							}
+
+							// The parent walk misses siblings and ancestors across `{@render ...}`.
+							const selectors = complex_selector.children;
+							if (
+								relative.length > 0 &&
+								(selectors.some((s) => s.combinator?.name === '+' || s.combinator?.name === '~') ||
+									element.metadata.path.some((n) => n.type === 'SnippetBlock'))
+							) {
+								// Keep trailing globals so the match starts at the current element.
+								const matches = selectors.map(() => new Map());
+								apply_selector(selectors, rule, element, BACKWARD, 0, selectors.length, matches);
 							}
 						}
 					}
