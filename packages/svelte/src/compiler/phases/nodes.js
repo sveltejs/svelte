@@ -1,4 +1,5 @@
-/** @import { Expression, PrivateIdentifier, SourceLocation } from 'estree' */
+/** @import { Expression, MemberExpression, PrivateIdentifier, PropertyDefinition, SourceLocation } from 'estree' */
+/** @import { StateFields } from './types.js' */
 /** @import { AST, Binding } from '#compiler' */
 import * as b from '#compiler/builders';
 import * as e from '../errors.js';
@@ -71,7 +72,7 @@ export function disallow_children(node) {
 		const first = nodes[0];
 		const last = nodes[nodes.length - 1];
 
-		e.svelte_meta_invalid_content({ start: first.start, end: last.end }, node.name);
+		e.svelte_meta_invalid_content({ start: first.start, end: last.end }, { name: node.name });
 	}
 }
 
@@ -106,9 +107,6 @@ export class ExpressionMetadata {
 
 	/** True if the expression contains `await` */
 	has_await = false;
-
-	/** True if an `await` restores the reaction context afterwards, so the thunk must end it */
-	has_pickled_await = false;
 
 	/** True if the expression includes a member expression */
 	has_member_expression = false;
@@ -175,7 +173,6 @@ export class ExpressionMetadata {
 		this.has_state ||= source.has_state;
 		this.has_call ||= source.has_call;
 		this.has_await ||= source.has_await;
-		this.has_pickled_await ||= source.has_pickled_await;
 		this.has_member_expression ||= source.has_member_expression;
 		this.has_assignment ||= source.has_assignment;
 		this.#blockers = null; // so that blockers are recalculated
@@ -194,6 +191,27 @@ export function get_name(node) {
 	if (node.type === 'Identifier') return node.name;
 
 	return null;
+}
+
+/**
+ * @param {StateFields | null} fields
+ * @param {PropertyDefinition | MemberExpression} node
+ */
+export function get_state_field(fields, node) {
+	if (!fields || (node.type === 'PropertyDefinition' && node.static)) return;
+	const key = node.type === 'PropertyDefinition' ? node.key : node.property;
+	if (key.type === 'PrivateIdentifier') {
+		// Private names are lexically scoped, even when the receiver isn't `this`.
+		while (fields && !fields.private.has(key.name)) fields = fields.parent;
+		return fields?.private.get(key.name) ?? undefined;
+	}
+	if (node.type === 'PropertyDefinition' && node.computed) {
+		const field = fields.public.get(node);
+		if (field || key.type !== 'Literal') return field;
+	}
+	if (node.computed && key.type !== 'Literal') return;
+	const name = get_name(key);
+	return name === null ? undefined : fields.public.get(name);
 }
 
 /**

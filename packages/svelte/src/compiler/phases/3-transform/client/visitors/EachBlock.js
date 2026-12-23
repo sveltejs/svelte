@@ -9,12 +9,11 @@ import {
 	EACH_ITEM_IMMUTABLE,
 	EACH_ITEM_REACTIVE
 } from '../../../../../constants.js';
-import { dev } from '../../../../state.js';
-import { extract_paths, object } from '../../../../utils/ast.js';
+import { extract_paths_in_order } from '../../../../utils/ast.js';
 import * as b from '#compiler/builders';
-import { async_thunk } from '../utils.js';
-import { get_value } from './shared/declarations.js';
+import { build_block_binding, get_value } from './shared/declarations.js';
 import { build_expression, add_svelte_meta } from './shared/utils.js';
+import { async_arrow } from '../../shared/transform-async.js';
 
 /**
  * @param {AST.EachBlock} node
@@ -248,42 +247,19 @@ export function EachBlock(node, context) {
 	} else if (node.context) {
 		const unwrapped = (flags & EACH_ITEM_REACTIVE) !== 0 ? b.call('$.get', item) : item;
 
-		const { inserts, paths } = extract_paths(node.context, unwrapped);
-
-		for (const { id, value } of inserts) {
-			id.name = context.state.scope.generate('$$array');
-			child_state.transform[id.name] = { read: get_value };
-
-			const expression = /** @type {Expression} */ (context.visit(b.thunk(value), child_state));
-			declarations.push(b.var(id, b.call('$.derived', expression)));
-		}
+		const paths = extract_paths_in_order(node.context, unwrapped, context.state.scope);
 
 		for (const path of paths) {
+			build_block_binding(path, context, child_state, declarations);
+			if (path.is_intermediate) continue;
+
 			const name = /** @type {Identifier} */ (path.node).name;
-			const needs_derived = path.has_default_value; // to ensure that default value is only called once
-
-			const fn = b.thunk(/** @type {Expression} */ (context.visit(path.expression, child_state)));
-
-			declarations.push(b.let(path.node, needs_derived ? b.call('$.derived_safe_equal', fn) : fn));
-
-			const read = needs_derived ? get_value : b.call;
-
-			child_state.transform[name] = {
-				read,
-				assign: (_, value) => {
-					const left = /** @type {Pattern} */ (path.update_expression);
-					return b.sequence([b.assignment('=', left, value), ...sequence]);
-				},
-				mutate: (_, mutation) => {
-					return b.sequence([mutation, ...sequence]);
-				}
+			const transform = child_state.transform[name];
+			transform.assign = (_, value) => {
+				const left = /** @type {Pattern} */ (context.visit(path.update_expression, child_state));
+				return b.sequence([b.assignment('=', left, value), ...sequence]);
 			};
-
-			// we need to eagerly evaluate the expression in order to hit any
-			// 'Cannot access x before initialization' errors
-			if (dev) {
-				declarations.push(b.stmt(read(b.id(name))));
-			}
+			transform.mutate = (_, mutation) => b.sequence([mutation, ...sequence]);
 
 			delete key_state.transform[name];
 		}
@@ -314,9 +290,7 @@ export function EachBlock(node, context) {
 
 	const has_await = node.metadata.expression.has_await;
 
-	const get_collection = has_await
-		? async_thunk(collection, node.metadata.expression)
-		: b.thunk(collection);
+	const get_collection = has_await ? async_arrow(collection) : b.thunk(collection);
 	const thunk = has_await ? b.thunk(b.call('$.get', b.id('$$collection'))) : get_collection;
 
 	const render_args = [b.id('$$anchor'), item];
@@ -333,9 +307,12 @@ export function EachBlock(node, context) {
 	];
 
 	if (node.fallback) {
-		args.push(
-			b.arrow([b.id('$$anchor')], /** @type {BlockStatement} */ (context.visit(node.fallback)))
-		);
+		const fallback = /** @type {BlockStatement} */ (context.visit(node.fallback));
+
+		// An empty callback would create a fallback effect without any DOM nodes.
+		if (fallback.body.length > 0) {
+			args.push(b.arrow([b.id('$$anchor')], fallback));
+		}
 	}
 
 	const statements = [add_svelte_meta(b.call('$.each', ...args), node, 'each')];

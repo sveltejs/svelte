@@ -6,11 +6,10 @@ import { walk } from 'zimmerframe';
 import { set_scope } from '../../scope.js';
 import { extract_identifiers } from '../../../utils/ast.js';
 import * as b from '#compiler/builders';
-import { component_name, dev, filename } from '../../../state.js';
+import { component_name, custom_renderer, dev, filename } from '../../../state.js';
 import { render_stylesheet } from '../css/index.js';
 import { AssignmentExpression } from './visitors/AssignmentExpression.js';
 import { AwaitBlock } from './visitors/AwaitBlock.js';
-import { AwaitExpression } from './visitors/AwaitExpression.js';
 import { CallExpression } from './visitors/CallExpression.js';
 import { ClassBody } from './visitors/ClassBody.js';
 import { Component } from './visitors/Component.js';
@@ -19,6 +18,8 @@ import { DeclarationTag } from './visitors/DeclarationTag.js';
 import { DebugTag } from './visitors/DebugTag.js';
 import { EachBlock } from './visitors/EachBlock.js';
 import { ExpressionStatement } from './visitors/ExpressionStatement.js';
+import { ExpressionTag } from './visitors/ExpressionTag.js';
+import { ForOfStatement } from './visitors/ForOfStatement.js';
 import { Fragment } from './visitors/Fragment.js';
 import { HtmlTag } from './visitors/HtmlTag.js';
 import { Identifier } from './visitors/Identifier.js';
@@ -47,10 +48,10 @@ import { SvelteBoundary } from './visitors/SvelteBoundary.js';
 const global_visitors = {
 	_: set_scope,
 	AssignmentExpression,
-	AwaitExpression,
 	CallExpression,
 	ClassBody,
 	ExpressionStatement,
+	ForOfStatement,
 	Identifier,
 	LabeledStatement,
 	MemberExpression,
@@ -68,6 +69,7 @@ const template_visitors = {
 	DeclarationTag,
 	DebugTag,
 	EachBlock,
+	ExpressionTag,
 	Fragment,
 	HtmlTag,
 	IfBlock,
@@ -77,13 +79,16 @@ const template_visitors = {
 	SlotElement,
 	SnippetBlock,
 	SpreadAttribute,
+	SvelteBody: () => {},
+	SvelteBoundary,
 	SvelteComponent,
+	SvelteDocument: () => {},
 	SvelteElement,
 	SvelteFragment,
 	SvelteHead,
 	SvelteSelf,
-	TitleElement,
-	SvelteBoundary
+	SvelteWindow: () => {},
+	TitleElement
 };
 
 /**
@@ -92,12 +97,26 @@ const template_visitors = {
  * @returns {ESTree.Program}
  */
 export function server_component(analysis, options) {
+	// Components compiled with a custom renderer have no meaningful server
+	// representation — they only render on the client through the custom
+	// renderer — so we compile them down to a no-op.
+	if (custom_renderer) {
+		const component_function = b.function_declaration(b.id(analysis.name), [], b.block([]));
+
+		return {
+			type: 'Program',
+			sourceType: 'module',
+			body: [b.export_default(component_function)]
+		};
+	}
+
 	/** @type {ComponentServerTransformState} */
 	const state = {
 		analysis,
 		options,
 		scope: analysis.module.scope,
 		scopes: analysis.module.scopes,
+		shared: {},
 		hoisted: [b.import_all('$', 'svelte/internal/server'), ...analysis.instance_body.hoisted],
 		legacy_reactive_statements: new Map(),
 		// these are set inside the `Fragment` visitor, and cannot be used until then
@@ -105,7 +124,7 @@ export function server_component(analysis, options) {
 		template: /** @type {any} */ (null),
 		namespace: options.namespace,
 		preserve_whitespace: options.preserveWhitespace,
-		state_fields: new Map(),
+		state_fields: null,
 		is_standalone: false,
 		is_instance: false
 	};
@@ -425,7 +444,9 @@ export function server_module(analysis, options) {
 		// to be present for `javascript_visitors_legacy` and so is included in module
 		// transform state as well as component transform state
 		legacy_reactive_statements: new Map(),
-		state_fields: new Map(),
+		state_fields: null,
+		shared: {},
+		hoisted: [b.import_all('$', 'svelte/internal/server')],
 		is_instance: false
 	};
 
@@ -436,6 +457,6 @@ export function server_module(analysis, options) {
 	return {
 		type: 'Program',
 		sourceType: 'module',
-		body: [b.import_all('$', 'svelte/internal/server'), ...module.body]
+		body: [...state.hoisted, ...module.body]
 	};
 }
