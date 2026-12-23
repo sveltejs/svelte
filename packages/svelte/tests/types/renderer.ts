@@ -2,8 +2,11 @@ import {
 	createRenderer,
 	type NodeType,
 	type Renderer,
-	type RendererConnection
+	type RendererConnection,
+	type RendererTag,
+	type RendererTagsOf
 } from 'svelte/renderer';
+import type { Attachment } from 'svelte/attachments';
 
 type MyFragment = { kind: 'fragment' };
 type MyElement = { kind: 'element'; name: string };
@@ -121,3 +124,115 @@ const missing_container: RendererConnection<MyElement, MyFragment> = {
 };
 
 annotated.embed = () => ({ container: { kind: 'fragment' } });
+
+// an existing renderer can be passed to `createRenderer`, with or without the node types
+createRenderer(annotated);
+createRenderer<MyNodes>(annotated);
+createRenderer(null as unknown as Renderer);
+const recreated: Renderer<MyNodes> = createRenderer(inferred);
+
+// renderers without tag typings have none
+const no_tags: undefined = null as unknown as RendererTagsOf<typeof renderer>;
+const no_inferred_tags: undefined = null as unknown as RendererTagsOf<typeof inferred>;
+const no_default_tags: undefined = null as unknown as RendererTagsOf<Renderer>;
+const no_any_tags: undefined = null as unknown as RendererTagsOf<Renderer<any>>;
+
+// tag typings can be passed along with the node types...
+type MyBox = MyElement & { size: number };
+
+interface MyTags {
+	box: { attributes: { size?: number }; node: MyBox };
+	label: { attributes: { content?: string } };
+}
+
+// (an interface without an index signature satisfies `RendererTag` for each entry)
+const entry: RendererTag = null as unknown as MyTags['box'];
+
+const with_tags = createRenderer<MyNodes & { tags: MyTags }>({
+	...rest,
+	createFragment: () => ({ kind: 'fragment' }),
+	createElement: (name) => ({ kind: 'element', name }),
+	createText: (value) => ({ kind: 'text', value }),
+	createComment: () => ({ kind: 'comment' }),
+	getAttribute: () => null,
+	setText() {}
+});
+
+// ...and read back from the renderer, without `| undefined`
+type Tags = RendererTagsOf<typeof with_tags>;
+const tags_match: MyTags = null as unknown as Tags;
+const tags_match_reverse: Tags = null as unknown as MyTags;
+// @ts-expect-error not `undefined`
+const tags_not_undefined: Tags = undefined;
+const box_node: MyBox = null as unknown as Tags['box']['node'];
+
+// ...also from a value annotated with `Renderer`
+type AnnotatedTags = RendererTagsOf<Renderer<MyNodes & { tags: MyTags }>>;
+const annotated_tags: MyTags = null as unknown as AnnotatedTags;
+
+// ...including when `tags` is optional in the record
+const optional_tags: MyTags = null as unknown as RendererTagsOf<
+	ReturnType<typeof createRenderer<MyNodes & { tags?: MyTags }>>
+>;
+
+// ...and kept when a renderer with tag typings is passed to `createRenderer` again, with or without the node types
+const rewrapped_tags: MyTags = null as unknown as RendererTagsOf<
+	ReturnType<typeof createRenderer<MyNodes & { tags: MyTags }>>
+>;
+const rewrapped_renderer = createRenderer(with_tags);
+const rewrapped_inferred_tags: MyTags = null as unknown as RendererTagsOf<
+	typeof rewrapped_renderer
+>;
+
+// a renderer with tag typings can be annotated with the same record it was created with
+const annotated_with_tags: Renderer<MyNodes & { tags: MyTags }> = with_tags;
+
+// ...or from the default export of a module, which is how tooling reads them
+declare const renderer_module: { default: typeof with_tags };
+const module_tags: MyTags = null as unknown as RendererTagsOf<(typeof renderer_module)['default']>;
+
+// tooling can read the typings structurally, through the type-only `'~nodes'` property,
+// without importing anything from `svelte/renderer`
+type ShimTags<R> = R extends { readonly '~nodes'?: infer N }
+	? N extends { tags?: infer T }
+		? unknown extends T
+			? undefined
+			: [Exclude<T, undefined>] extends [never]
+				? undefined
+				: Exclude<T, undefined>
+		: undefined
+	: undefined;
+
+const shim_tags: MyTags = null as unknown as ShimTags<typeof with_tags>;
+const shim_tags_reverse: ShimTags<typeof with_tags> = null as unknown as MyTags;
+const shim_no_tags: undefined = null as unknown as ShimTags<typeof renderer>;
+// e.g. a renderer typed by hand, or built against a version of Svelte without tag typings
+const shim_plain_object: undefined = null as unknown as ShimTags<{
+	createElement(name: string): MyElement;
+}>;
+
+// the property only exists in the types, so it's never required
+const without_nodes_property: Renderer<MyNodes> = { ...renderer };
+
+// a renderer with tag typings is still a renderer, and has the same node types
+const as_any: Renderer<any> = with_tags;
+const as_nodes: Renderer<MyNodes> = with_tags;
+wrap(with_tags);
+const created: MyElement = with_tags.createElement('box');
+
+// tag typings can be extended with interface merging
+interface MyTags {
+	circle: { attributes: { radius?: number } };
+}
+
+const merged: RendererTagsOf<typeof with_tags>['circle']['attributes'] = { radius: 1 };
+
+// `Attachment` can be used with renderer nodes, which aren't `EventTarget`s...
+const box_attachment: Attachment<MyBox> = (node) => {
+	const size: number = node.size;
+};
+
+// ...and still defaults to `Element`
+const dom_attachment: Attachment = (node) => {
+	const tag: string = node.tagName;
+};
