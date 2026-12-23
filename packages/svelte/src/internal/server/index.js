@@ -25,6 +25,20 @@ import { Renderer } from './renderer.js';
 import * as e from './errors.js';
 import { ssr_context, with_ssr_context } from './context.js';
 
+/**
+ * @param {Renderer} renderer
+ * @param {string} name
+ * @returns {string}
+ */
+export function event_capture(renderer, name) {
+	const csp = renderer.global.csp;
+	if (csp.nonce || csp.hash) {
+		renderer.global.needs_event_replay_script = true;
+		return '';
+	}
+	return ` ${name}="this.__e=event"`;
+}
+
 // https://html.spec.whatwg.org/multipage/syntax.html#attributes-2
 // https://infra.spec.whatwg.org/#noncharacter
 const INVALID_ATTR_NAME_CHAR_REGEX =
