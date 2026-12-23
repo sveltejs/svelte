@@ -1,0 +1,8 @@
+[
+	{
+		"code": "await_block_deprecated",
+		"message": "`{#await ...}` blocks are deprecated when `experimental.async` is enabled. Use `await` expressions instead",
+		"start": { "line": 1, "column": 0 },
+		"end": { "line": 3, "column": 8 }
+	}
+]

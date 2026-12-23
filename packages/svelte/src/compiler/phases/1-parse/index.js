@@ -17,6 +17,10 @@ import { has_lf_line_breaks_only } from './acorn.js';
 const regex_lang_attribute =
 	/<!--[^]*?-->|<script\s+(?:[^>]*|(?:[^=>'"/]+=(?:"[^"]*"|'[^']*'|[^>\s]+)\s+)*)lang=(["'])?([^"' >]+)\1[^>]*>/g;
 
+// Parsing is iterative, but later AST walks are recursive. In particular, printing
+// the generated JS for nested components in dev mode uses many frames per level.
+const MAX_TEMPLATE_DEPTH = 64;
+
 export class Parser {
 	/**
 	 * @readonly
@@ -124,6 +128,11 @@ export class Parser {
 		try {
 			while (this.index < this.template.length) {
 				next = next(this) || fragment;
+
+				// Exclude the root from the nesting depth.
+				if (this.stack.length - 1 > MAX_TEMPLATE_DEPTH) {
+					e.template_too_deep(this.current().start, String(MAX_TEMPLATE_DEPTH));
+				}
 			}
 		} catch (error) {
 			const err = /** @type {CompileError} */ (error);
@@ -156,10 +165,9 @@ export class Parser {
 
 				const message =
 					err.code === 'js_parse_error' ? err.message.split('\n')[0] : 'Unexpected token';
-				e.js_parse_error(
-					err.position?.[0] ?? null,
-					`${message} (did you forget to add \`lang="ts"\`?)`
-				);
+				e.js_parse_error(err.position?.[0] ?? null, {
+					message: `${message} (did you forget to add \`lang="ts"\`?)`
+				});
 			}
 
 			throw error;
@@ -172,7 +180,7 @@ export class Parser {
 				current.end = this.template.length;
 			} else if (current.type === 'RegularElement') {
 				current.end = current.start + 1;
-				e.element_unclosed(current, current.name);
+				e.element_unclosed(current, { name: current.name });
 			} else {
 				current.end = current.start + 1;
 				e.block_unclosed(current);
@@ -221,7 +229,7 @@ export class Parser {
 		}
 
 		if (required && (!this.loose || required_in_loose)) {
-			e.expected_token(this.index, str);
+			e.expected_token(this.index, { token: str });
 		}
 
 		return false;
@@ -293,7 +301,7 @@ export class Parser {
 			this.index = end;
 
 			if (is_reserved(name)) {
-				e.unexpected_reserved_word(start, name);
+				e.unexpected_reserved_word(start, { word: name });
 			}
 		}
 

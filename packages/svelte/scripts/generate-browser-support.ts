@@ -215,10 +215,12 @@ async function enumerate_subpackage_exports(): Promise<Record<string, string[]>>
 
 const rune_fixtures: Record<(typeof RUNES)[number], string> = {
 	$state: `<script>let v = $state(0); console.log(v);</script>`,
+	'$state.deep': `<script>let v = $state.deep({}); console.log(v);</script>`,
 	'$state.raw': `<script>let v = $state.raw({}); console.log(v);</script>`,
 	'$state.eager': `<script>let v = $state.eager(0); console.log(v);</script>`,
 	'$state.snapshot': `<script>const v = $state({}); const snap = $state.snapshot(v); console.log(snap);</script>`,
 	$derived: `<script>let a = $state(0); let d = $derived(a + 1); console.log(d);</script>`,
+	'$derived.deep': `<script>let a = $state(0); let d = $derived.deep({ a }); console.log(d);</script>`,
 	'$derived.by': `<script>let a = $state(0); let d = $derived.by(() => a + 1); console.log(d);</script>`,
 	$props: `<script>let { x } = $props(); console.log(x);</script>`,
 	'$props.id': `<script>const id = $props.id(); console.log(id);</script>`,

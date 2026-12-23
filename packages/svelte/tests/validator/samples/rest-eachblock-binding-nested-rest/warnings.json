@@ -22,5 +22,11 @@
 			"column": 44,
 			"line": 5
 		}
+	},
+	{
+		"code": "legacy_mode_deprecated",
+		"message": "Legacy mode is deprecated. Assign or bind to the array by index (e.g. `items[i]`) instead of the each block argument",
+		"start": { "line": 7, "column": 8 },
+		"end": { "line": 7, "column": 26 }
 	}
 ]

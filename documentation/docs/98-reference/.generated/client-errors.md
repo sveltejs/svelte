@@ -12,6 +12,12 @@ Because of this, effects can only be created inside other effects (or [effect ro
 
 Some sleight of hand occurs when a derived contains an `await` expression: Since waiting until we read `$derived(await getPromise())` to call `getPromise` would be too late, we use an effect to instead call it proactively, notifying Svelte when the value is available. But since we're using an effect, this can only happen during component initialization or in a [declaration tag](/docs/svelte/declaration-tags).
 
+### bind_device_pixel_content_box_unsupported
+
+```
+`bind:devicePixelContentBoxSize` is not supported by this browser. Use `bind:contentBoxSize` if CSS pixel sizes are sufficient
+```
+
 ### bind_invalid_checkbox_value
 
 ```
@@ -41,7 +47,7 @@ See the [migration guide](/docs/svelte/v5-migration-guide#Components-are-no-long
 ### component_api_invalid_new
 
 ```
-Attempted to instantiate %component% with `new %name%`, which is no longer valid in Svelte 5. If this component is not under your control, set the `compatibility.componentApi` compiler option to `4` to keep it working.
+Attempted to instantiate %component% with `new %name%`, which is no longer valid in Svelte 5. Use `mount` or `hydrate` (imported from `svelte`) instead.
 ```
 
 See the [migration guide](/docs/svelte/v5-migration-guide#Components-are-no-longer-classes) for more information.
@@ -171,7 +177,7 @@ Cannot commit a fork that was already discarded
 ### fork_timing
 
 ```
-Cannot create a fork inside an effect or when state changes are pending
+Cannot create or commit a fork inside an effect or when state changes are pending
 ```
 
 ### get_abort_signal_after_await

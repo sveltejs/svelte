@@ -38,9 +38,8 @@ type Properties<Props, Slots> = Props &
 		: {});
 
 /**
- * This was the base class for Svelte components in Svelte 4. Svelte 5+ components
- * are completely different under the hood. For typing, use `Component` instead.
- * To instantiate components, use `mount` instead.
+ * @deprecated This was the base class for Svelte components in Svelte 4. Use `Component` for typing
+ * and `mount` or `hydrate` to instantiate components.
  * See [migration guide](https://svelte.dev/docs/svelte/v5-migration-guide#Components-are-no-longer-classes) for more info.
  */
 export class SvelteComponent<
@@ -146,7 +145,8 @@ export type ComponentInternals = Branded<{}, 'ComponentInternals'>;
 export interface Component<
 	Props extends Record<string, any> = {},
 	Exports extends Record<string, any> = {},
-	Bindings extends keyof Props | '' = string
+	// Deliberately not keyof Props because it could produce giant unions and then TS throws, see https://github.com/sveltejs/language-tools/pull/3267 for more info
+	Bindings extends PropertyKey = string
 > {
 	/**
 	 * @param internal An internal object used by Svelte. Do not use or modify.
@@ -304,6 +304,7 @@ interface DispatchOptions {
 	cancelable?: boolean;
 }
 
+/** @deprecated Use callback props or `$host()` instead. */
 export interface EventDispatcher<EventMap extends Record<string, any>> {
 	// Implementation notes:
 	// - undefined extends X instead of X extends undefined makes this work better with both strict and nonstrict mode
