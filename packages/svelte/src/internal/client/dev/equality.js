@@ -1,6 +1,25 @@
 import * as w from '../warnings.js';
 import { get_proxied_value } from '../proxy.js';
 
+/**
+ * The index `Array.prototype.indexOf`/`includes` start from, per the spec
+ * (`from_index` is clamped to `0..length`; negative counts from the end).
+ * @param {number | undefined} from_index
+ * @param {number} length
+ * @returns {number}
+ */
+function start_index(from_index, length) {
+	if (from_index === undefined) return 0;
+
+	let index = Number(from_index);
+
+	if (Number.isNaN(index)) return 0;
+
+	index = Math.trunc(index);
+
+	return index < 0 ? Math.max(length + index, 0) : Math.min(index, length);
+}
+
 export function init_array_prototype_warnings() {
 	const array_prototype = Array.prototype;
 	// The REPL ends up here over and over, and this prevents it from adding more and more patches
@@ -17,7 +36,11 @@ export function init_array_prototype_warnings() {
 		const index = indexOf.call(this, item, from_index);
 
 		if (index === -1) {
-			for (let i = from_index ?? 0; i < this.length; i += 1) {
+			// `indexOf` skips holes, so only elements the search could reach
+			// count: a hole reads as `undefined` but is not an element.
+			for (let i = start_index(from_index, this.length); i < this.length; i += 1) {
+				if (!(i in this)) continue;
+
 				if (get_proxied_value(this[i]) === item) {
 					w.state_proxy_equality_mismatch({ operator: 'array.indexOf(...)' });
 					break;
@@ -34,7 +57,13 @@ export function init_array_prototype_warnings() {
 		const index = lastIndexOf.call(this, item, from_index ?? this.length - 1);
 
 		if (index === -1) {
-			for (let i = 0; i <= (from_index ?? this.length - 1); i += 1) {
+			// `lastIndexOf` searches backwards from `from_index`, and skips holes
+			const start =
+				from_index === undefined ? this.length - 1 : start_index(from_index, this.length);
+
+			for (let i = Math.min(start, this.length - 1); i >= 0; i -= 1) {
+				if (!(i in this)) continue;
+
 				if (get_proxied_value(this[i]) === item) {
 					w.state_proxy_equality_mismatch({ operator: 'array.lastIndexOf(...)' });
 					break;
@@ -49,7 +78,11 @@ export function init_array_prototype_warnings() {
 		const has = includes.call(this, item, from_index);
 
 		if (!has) {
-			for (let i = 0; i < this.length; i += 1) {
+			// Only elements at or after `from_index` were searched: an element
+			// before it, or a hole, is not a proxy/raw mismatch (#19702)
+			for (let i = start_index(from_index, this.length); i < this.length; i += 1) {
+				if (!(i in this)) continue;
+
 				if (get_proxied_value(this[i]) === item) {
 					w.state_proxy_equality_mismatch({ operator: 'array.includes(...)' });
 					break;
