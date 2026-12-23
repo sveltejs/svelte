@@ -12,3 +12,6 @@
 
 <!-- svelte-ignore a11y_something_something, a11y_something_something2 -->
 <div></div>
+
+<!-- svelte-ignore reactive_declaration_module_script_dependency -->
+<div></div>
