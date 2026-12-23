@@ -1,3 +1,4 @@
+/** @import * as ESTree from 'estree'; */
 /** @import { AST } from '#compiler'; */
 /** @import { Context, Visitors } from 'esrap' */
 import * as esrap from 'esrap';
@@ -165,21 +166,333 @@ export function print(ast, options = undefined) {
 		(ast.type === 'Root' ? ast.css?.comments : ast.type === 'StyleSheet' ? ast.comments : null) ||
 		[];
 
+	const javascript = javascript_visitors(ast, comments, options);
+
 	return esrap.print(
 		ast,
 		/** @type {Visitors<AST.SvelteNode>} */ ({
-			...ts({
-				comments,
-				getLeadingComments: options?.getLeadingComments,
-				getTrailingComments: options?.getTrailingComments
-			}),
-			...svelte_visitors(comments, state),
-			...css_visitors(css_comments, comments)
+			...javascript.visitors,
+			...svelte_visitors(javascript.comments, state, javascript.snippet_comments),
+			...css_visitors(css_comments, javascript.comments)
 		}),
 		{
 			indent: options?.indent
 		}
 	);
+}
+
+/**
+ * @param {AST.SvelteNode} ast
+ * @param {AST.JSComment[]} comments
+ * @param {import('./types.js').Options | undefined} options
+ * @returns {{ visitors: Visitors<AST.SvelteNode>, comments: AST.JSComment[], snippet_comments: Map<AST.SnippetBlock, AST.JSComment[]> }}
+ */
+function javascript_visitors(ast, comments, options) {
+	// esrap still owns interior JS comments; trailing comments at Svelte boundaries
+	// are printed separately so they cannot leak into the next tag.
+	/** @type {AST.JSComment[]} */
+	const js_comments = [];
+	const js_visitors = ts({
+		comments: js_comments,
+		getLeadingComments: options?.getLeadingComments,
+		getTrailingComments: options?.getTrailingComments
+	});
+	/** @type {Map<ESTree.Node, ESTree.Comment[]>} */
+	const boundary_comments = new Map();
+	/** @type {Set<number>} */
+	const owned_comments = new Set();
+	const parenthesized = new Set();
+	/** @type {Map<AST.SnippetBlock, AST.JSComment[]>} */
+	const snippet_comments = new Map();
+
+	/**
+	 * @param {ESTree.Node} node
+	 * @param {ESTree.Comment[] | undefined} trailing
+	 */
+	function own_comments(node, trailing) {
+		// a comment is printed only once
+		const fresh = trailing?.filter(
+			(comment) => !owned_comments.has(/** @type {AST.JSComment} */ (comment).start)
+		);
+		if (!fresh?.length) return;
+		boundary_comments.set(node, [...(boundary_comments.get(node) ?? []), ...fresh]);
+		for (const comment of fresh) owned_comments.add(/** @type {AST.JSComment} */ (comment).start);
+	}
+
+	/**
+	 * @param {ESTree.Node} node
+	 * @param {number} end
+	 */
+	function own_comments_in_range(node, end) {
+		own_comments(
+			node,
+			comments.filter(
+				(comment) =>
+					comment.start >= /** @type {AST.BaseNode} */ (node).end &&
+					comment.end <= end &&
+					!owned_comments.has(comment.start)
+			)
+		);
+	}
+
+	/**
+	 * esrap prints a comment before the next node it visits, so a comment after the start
+	 * of the last node in a tag could end up in the next tag. Print those after `node` if
+	 * they are outside of it, or else after the outermost node that ends before them.
+	 * @param {ESTree.Node} node
+	 * @param {number} [tag_end] the end of the tag, if `node` ends it
+	 */
+	function own_boundary_comments(node, tag_end) {
+		let last_start = /** @type {AST.BaseNode} */ (node).start;
+		// a type annotation can end after its node
+		let end = /** @type {AST.BaseNode} */ (node).end;
+		/** @type {Array<[ESTree.Node, ESTree.Node[], AST.JSComment]>} */
+		const trailing = [];
+		/** @type {Array<ESTree.CallExpression | ESTree.NewExpression>} */
+		const calls = [];
+
+		walk(node, null, {
+			_(child, { next, path }) {
+				// the walker also visits the comments attached to nodes
+				const type = /** @type {string} */ (child.type);
+				if (type === 'Line' || type === 'Block') return;
+				// esrap writes template strings as they are, so no comment is printed before them
+				if (child.type !== 'TemplateElement') {
+					last_start = Math.max(last_start, /** @type {AST.BaseNode} */ (child).start);
+				}
+				end = Math.max(end, /** @type {AST.BaseNode} */ (child).end);
+				for (const comment of child.trailingComments ?? []) {
+					trailing.push([child, [...path], /** @type {AST.JSComment} */ (comment)]);
+				}
+				if (
+					(child.type === 'CallExpression' || child.type === 'NewExpression') &&
+					child.arguments.length === 0
+				) {
+					if (!path.some((node) => LISTS.has(node.type))) calls.push(child);
+				}
+				next();
+			}
+		});
+
+		/**
+		 * Acorn attaches only the first of a line and a block comment, so take the rest too
+		 * @param {ESTree.Node} anchor
+		 * @param {number} start
+		 * @param {number | undefined} bound
+		 */
+		function own_following(anchor, start, bound) {
+			if (bound !== undefined) own_comments(anchor, comments_between(comments, start, bound));
+		}
+
+		for (const [child, path, comment] of trailing) {
+			if (comment.start >= end) {
+				own_comments(node, [comment]);
+				continue;
+			}
+
+			if (comment.start <= last_start) continue;
+
+			let anchor = child;
+			let i = path.length - 1;
+			while (i >= 0 && /** @type {AST.BaseNode} */ (path[i]).end <= comment.start) {
+				anchor = path[i--];
+			}
+			if (LISTS.has(path[i]?.type)) continue;
+
+			own_comments(anchor, [comment]);
+			own_following(anchor, comment.end, /** @type {AST.BaseNode | undefined} */ (path[i])?.end);
+		}
+
+		// Acorn does not attach a comment inside `foo( /* c */)` to any node
+		for (const call of calls) {
+			own_comments(
+				call,
+				comments_between(
+					comments,
+					/** @type {AST.BaseNode} */ (call.callee).end,
+					/** @type {AST.BaseNode} */ (call).end
+				).filter((comment) => comment.start > last_start)
+			);
+		}
+
+		own_following(node, end, tag_end);
+	}
+
+	walk(/** @type {AST.SvelteNode | ESTree.Node} */ (ast), null, {
+		Root(node, { next, visit }) {
+			// Options have no `type`, so the walker does not traverse them automatically.
+			for (const attribute of node.options?.attributes ?? []) visit(attribute);
+			next();
+		},
+		SnippetBlock(node, { next }) {
+			next();
+			const parameter = node.parameters.at(-1);
+			if (parameter) {
+				// Pattern parsing may leave comments after the last parameter unattached.
+				// Keep them in the header, rather than flushing them inside the body.
+				own_comments_in_range(parameter, node.body.nodes[0]?.start ?? node.end);
+			} else {
+				// Without parameters, the snippet visitor prints them between the parentheses
+				const inner = comments_between(
+					comments,
+					/** @type {AST.BaseNode} */ (node.expression).end,
+					node.body.nodes[0]?.start ?? node.end
+				);
+				for (const comment of inner) owned_comments.add(comment.start);
+				if (inner.length > 0) snippet_comments.set(node, inner);
+			}
+		},
+		DebugTag(node, { next }) {
+			next();
+			const identifier = node.identifiers.at(-1);
+			// Comments after the last identifier are not attached to it
+			if (identifier) own_comments_in_range(identifier, node.end);
+		},
+		_(node, { next, path }) {
+			if (node.type in js_visitors) {
+				const js = /** @type {ESTree.Node} */ (node);
+				if (js.type === 'VariableDeclaration') {
+					// The tag visitors print declarators without visiting their declaration.
+					for (const declaration of js.declarations) {
+						if (declaration.init) {
+							own_boundary_comments(
+								declaration.init,
+								path.at(-1)?.type === 'ConstTag'
+									? /** @type {AST.ConstTag} */ (path.at(-1)).end
+									: undefined
+							);
+							if (path.at(-1)?.type === 'DeclarationTag') {
+								// Statement parsing does not preserve parentheses, and may only
+								// attach the first comment after an initializer. Collect the rest
+								// from its declarator's span, without taking comments between declarators.
+								own_comments_in_range(
+									declaration.init,
+									/** @type {AST.BaseNode} */ (declaration).end
+								);
+								// Declaration tags only accept initializer comments inside parentheses.
+								if (boundary_comments.has(declaration.init)) parenthesized.add(declaration.init);
+							}
+						}
+					}
+				} else if (js.type === 'SequenceExpression' && path.at(-1)?.type === 'BindDirective') {
+					// Function bindings likewise omit the SequenceExpression wrapper.
+					// Comments after the getter stay with the setter, as esrap prints them before it.
+					const set = js.expressions[1];
+					own_comments(set, js.trailingComments);
+					own_boundary_comments(set, /** @type {AST.BindDirective} */ (path.at(-1)).end);
+				} else if (js.type !== 'Program') {
+					const parent = path.at(-1);
+					const list =
+						parent?.type === 'SnippetBlock'
+							? parent.parameters
+							: parent?.type === 'DebugTag'
+								? parent.identifiers
+								: null;
+					// Likewise, comments after an item of a list stay with the next item.
+					if (list && js !== list.at(-1)) return;
+					own_boundary_comments(
+						js,
+						parent && TAGS.has(parent.type) ? /** @type {AST.BaseNode} */ (parent).end : undefined
+					);
+				}
+				return;
+			}
+			next();
+		}
+	});
+
+	for (const trailing of boundary_comments.values()) {
+		trailing.sort(
+			(a, b) => /** @type {AST.JSComment} */ (a).start - /** @type {AST.JSComment} */ (b).start
+		);
+	}
+
+	for (const comment of comments) {
+		if (!owned_comments.has(comment.start)) js_comments.push(comment);
+	}
+	const visit_js = /** @type {NonNullable<Visitors<AST.SvelteNode>['_']>} */ (js_visitors._);
+
+	return {
+		comments: js_comments,
+		snippet_comments,
+		visitors: {
+			...js_visitors,
+			_(node, context, visit) {
+				if (parenthesized.has(node)) context.write('(');
+				visit_js(node, context, visit);
+				// JavaScript cannot carry these comments across a Svelte syntax boundary.
+				write_comments(context, boundary_comments.get(/** @type {ESTree.Node} */ (node)));
+				if (parenthesized.has(node)) context.write(')');
+			}
+		}
+	};
+}
+
+/** esrap prints the comments before the closing bracket of these itself */
+const LISTS = new Set(['ArrayExpression', 'BlockStatement', 'ObjectExpression']);
+
+/** Tags that end right after their expression */
+const TAGS = new Set([
+	'AnimateDirective',
+	'AttachTag',
+	'BindDirective',
+	'ClassDirective',
+	'ExpressionTag',
+	'HtmlTag',
+	'LetDirective',
+	'OnDirective',
+	'RenderTag',
+	'SpreadAttribute',
+	'TransitionDirective',
+	'UseDirective'
+]);
+
+/**
+ * The comments that start between `start` and `end`
+ * @param {AST.JSComment[]} comments
+ * @param {number} start
+ * @param {number} end
+ */
+function comments_between(comments, start, end) {
+	let low = 0;
+	let high = comments.length;
+
+	while (low < high) {
+		const middle = (low + high) >> 1;
+		if (comments[middle].start < start) low = middle + 1;
+		else high = middle;
+	}
+
+	let i = low;
+	while (i < comments.length && comments[i].start < end) i += 1;
+
+	return comments.slice(low, i);
+}
+
+/**
+ * @param {Context} context
+ * @param {ESTree.Comment[] | undefined} comments
+ */
+function write_comments(context, comments = []) {
+	for (let i = 0; i < comments.length; i += 1) {
+		const comment = comments[i];
+
+		// a line comment already ends with a newline
+		if (comments[i - 1]?.type !== 'Line') context.write(' ');
+
+		if (comment.type === 'Line') {
+			context.write('//' + comment.value);
+			context.newline();
+		} else {
+			const lines = comment.value.split('\n');
+			context.write('/*');
+			for (let j = 0; j < lines.length; j++) {
+				if (j > 0) context.newline();
+				context.write(lines[j]);
+			}
+			context.write('*/');
+		}
+	}
 }
 
 /**
@@ -614,6 +927,18 @@ function css_visitors(comments, js_comments) {
 }
 
 /**
+ * @param {AST.BindDirective | AST.ClassDirective | AST.LetDirective} node
+ */
+function is_shorthand(node) {
+	return (
+		node.expression?.type === 'Identifier' &&
+		node.expression.name === node.name &&
+		!node.expression.leadingComments?.length &&
+		!node.expression.trailingComments?.length
+	);
+}
+
+/**
  * Attribute values are printed inside double quotes, but the raw text is
  * preserved as written — and can contain `"` if the source used single quotes.
  * @param {AST.Text} node
@@ -627,9 +952,10 @@ function escape_attribute_text(node) {
 /**
  * @param {AST.JSComment[]} comments
  * @param {{ preserve_whitespace: number }} state
+ * @param {Map<AST.SnippetBlock, AST.JSComment[]>} snippet_comments
  * @returns {Visitors<AST.SvelteNode>}
  */
-const svelte_visitors = (comments, state) => ({
+const svelte_visitors = (comments, state, snippet_comments) => ({
 	Root(node, context) {
 		let started = false;
 
@@ -859,7 +1185,7 @@ const svelte_visitors = (comments, state) => ({
 	BindDirective(node, context) {
 		context.write(`bind:${node.name}`);
 
-		if (node.expression.type === 'Identifier' && node.expression.name === node.name) {
+		if (is_shorthand(node)) {
 			// shorthand
 			return;
 		}
@@ -879,10 +1205,7 @@ const svelte_visitors = (comments, state) => ({
 
 	ClassDirective(node, context) {
 		context.write(`class:${node.name}`);
-		if (
-			node.expression !== null &&
-			!(node.expression.type === 'Identifier' && node.expression.name === node.name)
-		) {
+		if (node.expression !== null && !is_shorthand(node)) {
 			context.write('={');
 			context.visit(node.expression);
 			context.write('}');
@@ -1049,10 +1372,7 @@ const svelte_visitors = (comments, state) => ({
 
 	LetDirective(node, context) {
 		context.write(`let:${node.name}`);
-		if (
-			node.expression !== null &&
-			!(node.expression.type === 'Identifier' && node.expression.name === node.name)
-		) {
+		if (node.expression !== null && !is_shorthand(node)) {
 			context.write('={');
 			context.visit(node.expression);
 			context.write('}');
@@ -1100,6 +1420,7 @@ const svelte_visitors = (comments, state) => ({
 			context.visit(node.parameters[i]);
 		}
 
+		write_comments(context, snippet_comments.get(node));
 		context.write(')}');
 		block(context, node.body, state.preserve_whitespace > 0);
 		context.write('{/snippet}');
