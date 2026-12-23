@@ -4,6 +4,7 @@ import type {
 	CallExpression,
 	ClassBody,
 	ClassDeclaration,
+	ForInStatement,
 	ForOfStatement,
 	FunctionDeclaration,
 	Identifier,
@@ -33,6 +34,8 @@ export interface Js {
 	scope: Scope;
 	scopes: Map<AST.SvelteNode, Scope>;
 	has_await: boolean;
+	/** Marks `for...of` and `for...in` loop targets as written, in runes mode */
+	apply_loop_updates: () => void;
 }
 
 export interface Template {
@@ -114,6 +117,7 @@ export interface ComponentAnalysis extends Analysis {
 	legacy_each_assignment?:
 		| AssignmentExpression
 		| UpdateExpression
+		| ForInStatement
 		| ForOfStatement
 		| AST.BindDirective;
 	reactive_statements: Map<LabeledStatement, ReactiveStatement>;

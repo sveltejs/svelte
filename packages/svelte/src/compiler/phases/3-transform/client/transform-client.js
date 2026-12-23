@@ -29,6 +29,7 @@ import { ExportNamedDeclaration } from './visitors/ExportNamedDeclaration.js';
 import { ExpressionStatement } from './visitors/ExpressionStatement.js';
 import { ExpressionTag } from './visitors/ExpressionTag.js';
 import { ForOfStatement } from './visitors/ForOfStatement.js';
+import { visit_for_of_statement } from '../shared/assignments.js';
 import { Fragment } from './visitors/Fragment.js';
 import { FunctionDeclaration } from './visitors/FunctionDeclaration.js';
 import { FunctionExpression } from './visitors/FunctionExpression.js';
@@ -95,6 +96,7 @@ const visitors = {
 	ExportNamedDeclaration,
 	ExpressionStatement,
 	ExpressionTag,
+	ForInStatement: visit_for_of_statement,
 	ForOfStatement,
 	Fragment,
 	FunctionDeclaration,

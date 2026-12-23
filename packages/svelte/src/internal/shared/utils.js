@@ -148,13 +148,24 @@ export function exclude_from_object(obj, keys) {
 
 	for (var key in obj) {
 		if (!keys.includes(key) && has_own_property.call(obj, key)) {
-			result[key] = obj[key];
+			// Object rest creates own data properties without invoking inherited setters.
+			define_property(result, key, {
+				value: obj[key],
+				enumerable: true,
+				configurable: true,
+				writable: true
+			});
 		}
 	}
 
 	for (var symbol of Object.getOwnPropertySymbols(obj)) {
 		if (Object.propertyIsEnumerable.call(obj, symbol) && !keys.includes(symbol)) {
-			result[symbol] = obj[symbol];
+			define_property(result, symbol, {
+				value: obj[symbol],
+				enumerable: true,
+				configurable: true,
+				writable: true
+			});
 		}
 	}
 

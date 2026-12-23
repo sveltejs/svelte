@@ -21,6 +21,38 @@ export function object(expression) {
 }
 
 /**
+ * Whether `node` is written by a `for...of` or `for...in` loop, either as the target itself
+ * or inside its destructuring pattern (but not in a default value or computed key)
+ * @param {ESTree.Node} node
+ * @param {ESTree.Node[]} path
+ */
+export function is_loop_target(node, path) {
+	let child = node;
+
+	for (let i = path.length - 1; i >= 0; i--) {
+		const parent = path[i];
+
+		if (parent.type === 'ForOfStatement' || parent.type === 'ForInStatement') {
+			return parent.left === child;
+		}
+
+		if (
+			parent.type === 'ArrayPattern' ||
+			parent.type === 'ObjectPattern' ||
+			parent.type === 'RestElement' ||
+			(parent.type === 'Property' && parent.value === child) ||
+			(parent.type === 'AssignmentPattern' && parent.left === child)
+		) {
+			child = parent;
+		} else {
+			return false;
+		}
+	}
+
+	return false;
+}
+
+/**
  * Returns true if the attribute contains a single static text node.
  * @param {AST.Attribute} attribute
  * @returns {attribute is AST.Attribute & { value: [AST.Text] }}

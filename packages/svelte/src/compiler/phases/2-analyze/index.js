@@ -1,6 +1,6 @@
 /** @import * as ESTree from 'estree' */
 /** @import { Binding, AST, ValidatedCompileOptions, ValidatedModuleCompileOptions } from '#compiler' */
-/** @import { AnalysisState, Visitors } from './types' */
+/** @import { AnalysisState, Context, Visitors } from './types' */
 /** @import { Analysis, ComponentAnalysis, Js, ReactiveStatement, Template } from '../types' */
 /** @import { Scope } from '../scope.js' */
 /** @import { RuneName } from '../../../utils.js' */
@@ -120,6 +120,20 @@ function get_template_ignores(nodes, index, runes, start) {
 }
 
 /**
+ * In runes mode, validate a loop target that isn't a declaration like the left side of an assignment.
+ * @param {ESTree.ForInStatement | ESTree.ForOfStatement} node
+ * @param {Context} context
+ */
+function visit_loop_target(node, context) {
+	// legacy components don't track loop targets
+	if (node.left.type === 'VariableDeclaration' || !context.state.analysis.runes) return;
+
+	for (const target of unwrap_pattern(node.left)) {
+		validate_assignment(node, target, context);
+	}
+}
+
+/**
  * @type {Visitors}
  */
 const visitors = {
@@ -187,19 +201,13 @@ const visitors = {
 	ExportNamedDeclaration,
 	ExportSpecifier,
 	ExpressionTag,
+	ForInStatement(node, context) {
+		visit_loop_target(node, context);
+		context.next();
+	},
 	ForOfStatement(node, context) {
-		if (node.await) {
-			if (
-				context.state.ast_type === 'instance' &&
-				context.state.function_depth === 1 &&
-				node.left.type !== 'VariableDeclaration'
-			) {
-				for (const target of unwrap_pattern(node.left)) {
-					validate_assignment(node, target, context);
-				}
-			}
-			return AwaitExpression(node, context);
-		}
+		visit_loop_target(node, context);
+		if (node.await) return AwaitExpression(node, context);
 		context.next();
 	},
 	Fragment,
@@ -260,14 +268,14 @@ function js(script, root, allow_reactive_declarations, parent) {
 		body: []
 	};
 
-	const { scope, scopes, has_await } = create_scopes(
+	const { scope, scopes, has_await, apply_loop_updates } = create_scopes(
 		ast,
 		root,
 		allow_reactive_declarations,
 		parent
 	);
 
-	return { ast, scope, scopes, has_await };
+	return { ast, scope, scopes, has_await, apply_loop_updates };
 }
 
 /**
@@ -298,7 +306,13 @@ export function analyze_module(source, options) {
 	state.set_source(source);
 	const ast = parse(source, comments, false, false);
 
-	const { scope, scopes, has_await } = create_scopes(ast, new ScopeRoot(), false, null);
+	const { scope, scopes, has_await, apply_loop_updates } = create_scopes(
+		ast,
+		new ScopeRoot(),
+		false,
+		null
+	);
+	apply_loop_updates();
 
 	for (const [name, references] of scope.references) {
 		if (name[0] !== '$' || RESERVED.includes(name)) continue;
@@ -315,7 +329,7 @@ export function analyze_module(source, options) {
 
 	/** @type {Analysis} */
 	const analysis = {
-		module: { ast, scope, scopes, has_await },
+		module: { ast, scope, scopes, has_await, apply_loop_updates },
 		name: options.filename,
 		accessors: false,
 		runes: true,
@@ -371,7 +385,7 @@ export function analyze_component(root, source, options) {
 	const module = js(root.module, scope_root, false, null);
 	const instance = js(root.instance, scope_root, true, module.scope);
 
-	const { scope, scopes, has_await } = create_scopes(
+	const { scope, scopes, has_await, apply_loop_updates } = create_scopes(
 		root.fragment,
 		scope_root,
 		false,
@@ -505,6 +519,12 @@ export function analyze_component(root, source, options) {
 	const runes =
 		runes_option ??
 		(has_await || instance.has_await || Array.from(module.scope.references.keys()).some(is_rune));
+
+	if (runes) {
+		module.apply_loop_updates();
+		instance.apply_loop_updates();
+		apply_loop_updates();
+	}
 
 	if (!runes) {
 		for (let check of synthetic_stores_legacy_check) {
@@ -1197,10 +1217,10 @@ function calculate_blockers(instance, analysis) {
 		function update(node, scope) {
 			for (const pattern of unwrap_pattern(node)) {
 				const node = object(pattern);
-				if (!node) return;
+				if (!node) continue;
 
 				const binding = scope.get(node.name);
-				if (!binding) return;
+				if (!binding) continue;
 
 				writes.add(binding);
 			}
@@ -1228,16 +1248,26 @@ function calculate_blockers(instance, analysis) {
 				AssignmentExpression(node, context) {
 					update(node.left, context.state.scope);
 				},
+				ForInStatement(node, context) {
+					// legacy components don't track loop targets
+					if (node.left.type !== 'VariableDeclaration' && analysis.runes) {
+						update(node.left, context.state.scope);
+					}
+					context.next();
+				},
 				ForOfStatement(node, context) {
-					if (node.await) {
-						if (node.left.type !== 'VariableDeclaration') {
-							update(node.left, context.state.scope);
-						} else if (node.left.kind === 'var' && context.state.scope.function_depth === 1) {
-							// `var` escapes the async thunk, unlike `let` and `const`.
-							const pattern = node.left.declarations[0].id;
-							analysis.instance_body.declarations.push(...extract_identifiers(pattern));
-							update(pattern, context.state.scope);
-						}
+					if (node.left.type !== 'VariableDeclaration' && (node.await || analysis.runes)) {
+						update(node.left, context.state.scope);
+					} else if (
+						node.await &&
+						node.left.type === 'VariableDeclaration' &&
+						node.left.kind === 'var' &&
+						context.state.scope.function_depth === 1
+					) {
+						// `var` escapes the async thunk, unlike `let` and `const`.
+						const pattern = node.left.declarations[0].id;
+						analysis.instance_body.declarations.push(...extract_identifiers(pattern));
+						update(pattern, context.state.scope);
 					}
 					context.next();
 				},
