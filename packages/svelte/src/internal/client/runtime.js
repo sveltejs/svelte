@@ -57,6 +57,7 @@ import {
 	next_mark_version,
 	speculating,
 	push_teardown_context,
+	get_reverted_values,
 	teardown_context,
 	view_batch,
 	view_cache
@@ -1712,7 +1713,9 @@ function store_teardown_run(deps, length, flags, value, error) {
  */
 function teardown_view(signal) {
 	var written =
-		signal.wv > teardown_version ? undefined : teardown_context?.reverted_values.get(signal);
+		signal.wv > teardown_version || teardown_context === null
+			? undefined
+			: get_reverted_values(teardown_context).get(signal);
 
 	if ((signal.f & DERIVED) === 0) return written;
 

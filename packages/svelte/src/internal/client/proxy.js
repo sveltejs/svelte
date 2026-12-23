@@ -38,6 +38,7 @@ import {
 	batch_values,
 	is_eager,
 	teardown_context,
+	get_reverted_values,
 	teardown_write
 } from './reactivity/batch.js';
 
@@ -52,8 +53,8 @@ const regex_is_valid_identifier = /^[a-zA-Z_$][a-zA-Z_$0-9]*$/;
  */
 function observed_value(source) {
 	var entry =
-		is_destroying_effect && !is_eager && source.wv <= teardown_version
-			? teardown_context?.reverted_values.get(source)
+		is_destroying_effect && !is_eager && source.wv <= teardown_version && teardown_context !== null
+			? get_reverted_values(teardown_context).get(source)
 			: undefined;
 
 	return (entry ?? batch_values?.get(source) ?? source).v;
