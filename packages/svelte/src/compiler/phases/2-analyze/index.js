@@ -430,6 +430,7 @@ export function analyze_component(root, source, options) {
 			if (store_references.length !== references.length) {
 				const module_references = references.filter(({ path }) => path[0] === module.ast);
 				for (const { node, path } of module_references) {
+					/** @type {ESTree.Expression} */
 					let callee = node;
 					let ancestor_index = -1;
 					let call = path.at(ancestor_index);
