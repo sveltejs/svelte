@@ -357,6 +357,8 @@ function set_attributes(
 		}
 
 		var setters = get_setters(element);
+		// customized built-ins (`<button is="...">`) can have custom setters too
+		var has_custom_setters = is_custom_element || get_attribute(element, 'is') !== null;
 
 		if (
 			// the following logic only makes sense in a DOM environment
@@ -509,7 +511,8 @@ function set_attributes(
 				set_selected(/** @type {HTMLOptionElement} */ (element), value);
 			} else {
 				var name = key;
-				if (!preserve_attribute_case && !(is_custom_element && setters.has(name))) {
+				var is_custom_setter = has_custom_setters && is_own_custom_setter(element, setters, key);
+				if (!preserve_attribute_case && !is_custom_setter) {
 					name = normalize_attribute(name);
 				}
 
@@ -518,7 +521,7 @@ function set_attributes(
 				// A select's default value is represented by selected options, not a property.
 				if (is_select_element && name === 'defaultValue') continue;
 
-				if (value == null && !is_custom_element && !is_default) {
+				if (value == null && !is_custom_element && !is_default && !is_custom_setter) {
 					attributes[key] = null;
 					if ((name === 'value' || name === 'checked') && current_renderer == null) {
 						// removing value/checked also removes defaultValue/defaultChecked — preserve
@@ -551,6 +554,10 @@ function set_attributes(
 					} else {
 						set_element_default_checked(element, value);
 					}
+					// remove it from attributes's cache
+					if (name in attributes) attributes[name] = UNINITIALIZED;
+				} else if (is_custom_setter) {
+					set_custom_property(element, name, value);
 					// remove it from attributes's cache
 					if (name in attributes) attributes[name] = UNINITIALIZED;
 				} else if (
@@ -682,6 +689,57 @@ function get_attributes(element) {
 			[IS_HTML]: current_renderer == null && element.namespaceURI === NAMESPACE_HTML
 		}
 	);
+}
+
+/**
+ * Like `set_custom_element_data`, runs the setter outside the current reaction and effect,
+ * so that state read inside it doesn't become a dependency of the spread
+ * @param {Element} element
+ * @param {string} name
+ * @param {any} value
+ */
+function set_custom_property(element, name, value) {
+	var previous_reaction = active_reaction;
+	var previous_effect = active_effect;
+	set_active_reaction(null);
+	set_active_effect(null);
+
+	try {
+		// @ts-ignore
+		element[name] = value;
+	} finally {
+		set_active_reaction(previous_reaction);
+		set_active_effect(previous_effect);
+	}
+}
+
+/** @type {Map<string, object>} */
+var native_prototypes = new Map();
+
+/**
+ * Whether `key` is a setter defined by the custom element itself, rather than one
+ * inherited from `HTMLElement` or from the built-in element it extends
+ * @param {Element} element
+ * @param {Set<string>} setters
+ * @param {string} key
+ */
+function is_own_custom_setter(element, setters, key) {
+	if (!setters.has(key)) return false;
+
+	/** @type {object} */
+	var native = HTMLElement.prototype;
+
+	if (get_attribute(element, 'is') !== null) {
+		var tag = node_name(element);
+		var proto = native_prototypes.get(tag);
+		if (!proto) {
+			proto = get_prototype_of(element.ownerDocument.createElement(tag));
+			native_prototypes.set(tag, /** @type {object} */ (proto));
+		}
+		native = /** @type {object} */ (proto);
+	}
+
+	return !(key in native);
 }
 
 /** @type {Map<string, Set<string>>} */
