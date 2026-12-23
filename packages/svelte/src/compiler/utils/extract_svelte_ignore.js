@@ -7,7 +7,7 @@ const regex_svelte_ignore = /^\s*svelte-ignore\s/;
 /** @type {Record<string, string>} Map of legacy code -> new code */
 const replacements = {
 	'non-top-level-reactive-declaration': 'reactive_declaration_invalid_placement',
-	'module-script-reactive-declaration': 'reactive_declaration_module_script',
+	'module-script-reactive-declaration': 'reactive_declaration_module_script_dependency',
 	'empty-block': 'block_empty',
 	'avoid-is': 'attribute_avoid_is',
 	'invalid-html-attribute': 'attribute_invalid_property_name',
