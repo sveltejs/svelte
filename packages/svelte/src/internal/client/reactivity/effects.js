@@ -34,6 +34,7 @@ import {
 	CONNECTED,
 	MANAGED_EFFECT,
 	DESTROYING,
+	COMMENT_NODE,
 	PAUSED,
 	BOUNDARY_EFFECT
 } from '#client/constants';
@@ -617,6 +618,38 @@ export function destroy_effect(effect, remove_dom = true) {
  * @param {TemplateNode} end
  */
 export function remove_effect_dom(node, end) {
+	if (node === null) return;
+
+	var parent = current_renderer ? null : node.parentNode;
+
+	if (parent !== null && end.parentNode === parent) {
+		/** @type {Node[]} */
+		var preserved = [];
+		var sibling = parent.firstChild;
+
+		while (sibling !== node && sibling?.nodeType === COMMENT_NODE) {
+			preserved.push(sibling);
+			sibling = sibling.nextSibling;
+		}
+
+		if (sibling === node) {
+			sibling = end.nextSibling;
+
+			while (sibling?.nodeType === COMMENT_NODE) {
+				preserved.push(sibling);
+				sibling = sibling.nextSibling;
+			}
+
+			if (sibling === null) {
+				// Chromium can fail to invalidate the layout of a container when an effect is removed
+				// one node at a time. If the effect fills its parent, remove it in a single operation.
+				// This should also be more performant.
+				/** @type {ParentNode} */ (parent).replaceChildren(...preserved);
+				return;
+			}
+		}
+	}
+
 	while (node !== null) {
 		/** @type {TemplateNode | null} */
 		var next = node === end ? null : get_next_sibling(node);
