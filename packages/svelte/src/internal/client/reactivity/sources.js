@@ -294,6 +294,10 @@ export function flush_eager_effects() {
 
 function run_eager_effects() {
 	for (const effect of eager_effects) {
+		// Remove it first, so that a flush caused by what it does itself (e.g. writing
+		// to state it just created) doesn't run it again
+		eager_effects.delete(effect);
+
 		// Mark clean inspect-effects as maybe dirty and then check their dirtiness
 		// instead of just updating the effects - this way we avoid overfiring.
 		if ((effect.f & (DIRTY | MAYBE_DIRTY)) === 0) {
@@ -315,8 +319,6 @@ function run_eager_effects() {
 			update_effect(effect);
 		}
 	}
-
-	eager_effects.clear();
 }
 
 /**
