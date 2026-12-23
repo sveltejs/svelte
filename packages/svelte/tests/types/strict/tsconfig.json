@@ -1,0 +1,7 @@
+{
+	"extends": "../tsconfig.json",
+	"compilerOptions": {
+		"customConditions": ["svelte-strict"]
+	},
+	"include": ["./imports.ts"]
+}

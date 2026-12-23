@@ -8,7 +8,8 @@
 		"!tests/**/_output",
 		"!tests/runtime-browser/driver.js",
 		"!tests/runtime-browser/driver-ssr.js",
-		"!tests/types/component.ts"
+		"!tests/types/component.ts",
+		"!tests/types/strict/imports.ts"
 	],
 	"project": ["src/**"]
 }

@@ -75,6 +75,13 @@ fs.appendFileSync(`${dir}/types/index.d.ts`, '\n');
 const types = fs.readFileSync(`${dir}/types/index.d.ts`, 'utf-8').replace(/[ \t]+$/gm, '');
 fs.writeFileSync(`${dir}/types/index.d.ts`, types);
 
+// Keep the default bundle intact for tools that parse types/index.d.ts directly.
+// Preserve line numbers so both variants can use the same declaration map.
+const strict_types = types.replace(/^declare module '\*\.svelte' \{[^]*?^\}/m, (block) =>
+	block.replace(/[^\n]/g, '')
+);
+fs.writeFileSync(`${dir}/types/strict.d.ts`, strict_types);
+
 const bad_links = [...types.matchAll(/\]\((\/[^)]+)\)/g)];
 if (bad_links.length > 0) {
 	// eslint-disable-next-line no-console
