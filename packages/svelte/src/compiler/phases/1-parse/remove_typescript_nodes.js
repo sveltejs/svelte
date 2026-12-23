@@ -117,6 +117,7 @@ const visitors = {
 		return context.visit(node.expression);
 	},
 	TSEnumDeclaration(node) {
+		if (node.declare) return b.empty;
 		e.typescript_invalid_feature(node, { feature: 'enums' });
 	},
 	TSParameterProperty(node, context) {
@@ -173,11 +174,22 @@ const visitors = {
 		}
 		return context.next();
 	},
+	TSImportEqualsDeclaration(node) {
+		if (node.importKind === 'type') return b.empty;
+		e.typescript_invalid_feature(node, { feature: '`import ... = ...` declarations' });
+	},
+	TSExportAssignment(node) {
+		e.typescript_invalid_feature(node, { feature: '`export = ...` assignments' });
+	},
 	TSModuleDeclaration(node, context) {
-		if (!node.body) return b.empty;
+		// ambient declarations (including `declare global {...}`) never emit code, whatever they contain
+		if (!node.body || node.declare) return b.empty;
+
+		// `namespace A.B {...}` is a namespace whose body is another namespace
+		const entries = node.body.type === 'TSModuleDeclaration' ? [node.body] : node.body.body;
 
 		// namespaces can contain non-type nodes
-		const cleaned = /** @type {any[]} */ (node.body.body).map((entry) => context.visit(entry));
+		const cleaned = /** @type {any[]} */ (entries).map((entry) => context.visit(entry));
 		if (cleaned.some((entry) => entry !== b.empty)) {
 			e.typescript_invalid_feature(node, { feature: 'namespaces with non-type nodes' });
 		}

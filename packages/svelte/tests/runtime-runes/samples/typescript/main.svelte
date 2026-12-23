@@ -49,9 +49,33 @@
 	}
 
 	declare module 'foobar' {}
+	declare module 'foobaz' {
+		const value: string;
+		export default value;
+	}
+	declare global {
+		var declared_global: string;
+		interface Window {
+			foo: string;
+		}
+	}
+	declare namespace DeclaredNamespace {
+		const foo: string;
+		class Bar {}
+	}
+	declare namespace Declared.Nested {
+		let foo: string;
+	}
+	declare enum DeclaredEnum {
+		A
+	}
 	namespace SomeNamespace {
 		export type Foo = true;
 	}
+	namespace Some.Nested.Namespace {
+		export type Foo = true;
+	}
+	import type fs = require('fs');
 
 	export function overload(a: boolean): boolean;
 	export function overload(b: string): number;
