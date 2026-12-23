@@ -119,6 +119,36 @@ it('limits template nesting, not the total number of elements', () => {
 	compile('<div></div>'.repeat(2000), {});
 });
 
+it('counts an else-if chain as one level of template nesting', () => {
+	const chain = '{#if ok}a' + '{:else if ok}b'.repeat(299);
+	compile(chain + '<Foo><Bar /></Foo>{/if}', {});
+
+	const open = '{#if ok}a{:else if other}b{:else}' + '<div>'.repeat(63);
+	expect(() => parse(open + '{#if ok}{/if}' + '</div>'.repeat(63) + '{/if}')).toThrowError(
+		expect.objectContaining({ code: 'template_too_deep', position: [open.length, open.length] })
+	);
+});
+
+it('bounds recursive AST walks and unflattened async branches', () => {
+	const error = expect.objectContaining({ code: 'template_too_deep' });
+	expect(() => parse('{#if ok}a' + '{:else if ok}b'.repeat(2000) + '{/if}')).toThrowError(error);
+	expect(() =>
+		compile('{#if ok}a' + '{:else if await ok}b'.repeat(64) + '{/if}', {
+			experimental: { async: true }
+		})
+	).toThrowError(error);
+});
+
+it('counts unflattened else-if branches together with enclosing and nested elements', () => {
+	const options = { experimental: { async: true } };
+	const open = '<div>'.repeat(62) + '{#if ok}a{:else if ok}b{:else if await ok}';
+	const close = '{/if}' + '</div>'.repeat(62);
+	compile(open + '<Foo /><textarea>content</textarea>' + close, options);
+	expect(() => compile(open + '<Foo></Foo>' + close, options)).toThrowError(
+		expect.objectContaining({ code: 'template_too_deep', position: [open.length, open.length] })
+	);
+});
+
 it('compiles nested components at the limit and reports the first excess block', () => {
 	const open = '<svelte:component this={Component}>'.repeat(64);
 	const close = '</svelte:component>'.repeat(64);

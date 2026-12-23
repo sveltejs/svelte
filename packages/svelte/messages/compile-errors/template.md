@@ -495,7 +495,7 @@ See https://html.spec.whatwg.org/multipage/custom-elements.html#valid-custom-ele
 
 > Template nesting exceeds the maximum depth of %limit% levels
 
-Each open element, component or block adds one level of nesting. Each `{:else if}` counts as a nested `{#if}` block. Reduce the nesting or split the template into smaller components.
+Each open element, component or block adds one level of nesting. Branches of an `{#if}` share a level, unless an asynchronous condition requires a nested block. Very long `{:else if}` chains are also limited because the compiler represents them as nested blocks. Reduce the nesting or split the template into smaller components.
 
 ## textarea_invalid_content
 

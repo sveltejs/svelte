@@ -39,6 +39,8 @@ export namespace AST {
 		nodes: Array<Text | Tag | ElementLike | Block | Comment>;
 		/** @internal */
 		metadata: {
+			/** Self-closing and text-only elements don't push a fragment onto the parser stack. */
+			is_leaf?: boolean;
 			/**
 			 * Fragments declare their own scopes. A transparent fragment is one whose scope
 			 * is not represented by a scope in the resulting JavaScript (e.g. an element scope),

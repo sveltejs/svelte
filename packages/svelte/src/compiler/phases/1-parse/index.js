@@ -7,7 +7,7 @@ import fragment from './state/fragment.js';
 import * as e from '../../errors.js';
 import * as w from '../../warnings.js';
 import { walk } from 'zimmerframe';
-import { create_fragment, disallow_children } from '../nodes.js';
+import { create_fragment, disallow_children, MAX_TEMPLATE_DEPTH } from '../nodes.js';
 import read_options from './read/options.js';
 import { is_reserved } from '../../../utils.js';
 import * as state from '../../state.js';
@@ -17,9 +17,9 @@ import { has_lf_line_breaks_only } from './acorn.js';
 const regex_lang_attribute =
 	/<!--[^]*?-->|<script\s+(?:[^>]*|(?:[^=>'"/]+=(?:"[^"]*"|'[^']*'|[^>\s]+)\s+)*)lang=(["'])?([^"' >]+)\1[^>]*>/g;
 
-// Parsing is iterative, but later AST walks are recursive. In particular, printing
-// the generated JS for nested components in dev mode uses many frames per level.
-const MAX_TEMPLATE_DEPTH = 64;
+// Even flat else-if chains are nested in the AST. Bound recursive walks that
+// happen before flattening, including conversion to the public AST in parse().
+const MAX_TEMPLATE_AST_DEPTH = 320;
 
 export class Parser {
 	/**
@@ -129,9 +129,14 @@ export class Parser {
 			while (this.index < this.template.length) {
 				next = next(this) || fragment;
 
-				// Exclude the root from the nesting depth.
-				if (this.stack.length - 1 > MAX_TEMPLATE_DEPTH) {
+				// Each {:else if} pushes an IfBlock but replaces the active fragment.
+				// Exclude the root from both depths.
+				if (this.fragments.length - 1 > MAX_TEMPLATE_DEPTH) {
 					e.template_too_deep(this.current().start, { limit: String(MAX_TEMPLATE_DEPTH) });
+				}
+
+				if (this.stack.length - 1 > MAX_TEMPLATE_AST_DEPTH) {
+					e.template_too_deep(this.current().start, { limit: String(MAX_TEMPLATE_AST_DEPTH) });
 				}
 			}
 		} catch (error) {
