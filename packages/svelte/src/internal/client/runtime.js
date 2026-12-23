@@ -125,6 +125,13 @@ export function set_active_effect(effect) {
  */
 export let current_sources = null;
 
+/**
+ * Subset of `current_sources` created while `untracking` was true, so reading them
+ * outside `untrack()` still tracks them while mutating them in the same reaction stays allowed.
+ * @type {null | Set<Value>}
+ */
+let untracked_sources = null;
+
 /** @param {Value} value */
 export function push_reaction_value(value) {
 	if (
@@ -133,6 +140,9 @@ export function push_reaction_value(value) {
 			(active_reaction.f & DERIVED) !== 0)
 	) {
 		(current_sources ??= new Set()).add(value);
+		if (untracking) {
+			(untracked_sources ??= new Set()).add(value);
+		}
 	}
 }
 
@@ -679,6 +689,7 @@ export function update_reaction(reaction) {
 	var previous_reaction = active_reaction;
 	var previous_updating_reaction = updating_reaction;
 	var previous_sources = current_sources;
+	var previous_untracked_sources = untracked_sources;
 	var previous_component_context = component_context;
 	var previous_untracking = untracking;
 	var previous_update_version = update_version;
@@ -693,6 +704,7 @@ export function update_reaction(reaction) {
 	active_reaction = (flags & (BRANCH_EFFECT | ROOT_EFFECT)) === 0 ? reaction : null;
 
 	current_sources = null;
+	untracked_sources = null;
 	updating_reaction = reaction;
 	set_component_context(reaction.ctx);
 	untracking = false;
@@ -792,6 +804,7 @@ export function update_reaction(reaction) {
 		active_reaction = previous_reaction;
 		updating_reaction = previous_updating_reaction;
 		current_sources = previous_sources;
+		untracked_sources = previous_untracked_sources;
 		set_component_context(previous_component_context);
 		untracking = previous_untracking;
 		update_version = previous_update_version;
@@ -1441,7 +1454,10 @@ export function get(signal) {
 		// we don't add the dependency, because that would create a memory leak
 		var destroyed = active_effect !== null && (active_effect.f & DESTROYED) !== 0;
 
-		if (!destroyed && (current_sources === null || !current_sources.has(signal))) {
+		if (
+			!destroyed &&
+			(current_sources === null || !current_sources.has(signal) || untracked_sources?.has(signal))
+		) {
 			// Only connect deriveds when this read is recorded by a connected reaction.
 			should_connect =
 				is_derived && (signal.f & CONNECTED) === 0 && (active_reaction.f & CONNECTED) !== 0;

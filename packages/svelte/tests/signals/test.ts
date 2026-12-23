@@ -3867,4 +3867,113 @@ describe('signals', () => {
 			flushSync();
 		}
 	});
+
+	for (const async of [false, true]) {
+		test(`tracks signals created inside untrack when read outside untrack (async: ${async})`, () => {
+			if (async) enable_async_mode_flag();
+
+			let cached_state: Source<number> | undefined;
+			let cached_derived: Derived<number> | undefined;
+			const multiplier = state(1);
+
+			const derived_from_state = derived(() => {
+				$.untrack(() => {
+					cached_state ??= state(10);
+				});
+				return $.get(cached_state!);
+			});
+
+			const derived_from_derived = derived(() => {
+				$.untrack(() => {
+					cached_derived ??= user_derived(() => $.get(multiplier) * 2);
+				});
+				return $.get(cached_derived!);
+			});
+
+			let effect_state: Source<number> | undefined;
+			const state_log: number[] = [];
+			const derived_log: number[] = [];
+			const effect_log: number[] = [];
+
+			render_effect(() => {
+				state_log.push($.get(derived_from_state));
+			});
+
+			render_effect(() => {
+				derived_log.push($.get(derived_from_derived));
+			});
+
+			render_effect(() => {
+				$.untrack(() => {
+					effect_state ??= state(100);
+				});
+				effect_log.push($.get(effect_state!));
+			});
+
+			return () => {
+				try {
+					flushSync();
+					assert.deepEqual(state_log, [10]);
+					assert.deepEqual(derived_log, [2]);
+					assert.deepEqual(effect_log, [100]);
+
+					flushSync(() => {
+						set(cached_state!, 20);
+						set(multiplier, 3);
+						set(effect_state!, 200);
+					});
+
+					assert.deepEqual(state_log, [10, 20]);
+					assert.deepEqual(derived_log, [2, 6]);
+					assert.deepEqual(effect_log, [100, 200]);
+				} finally {
+					if (async) disable_async_mode_flag();
+				}
+			};
+		});
+
+		test(`allows mutating local state created inside untrack within the same reaction (async: ${async})`, () => {
+			if (async) enable_async_mode_flag();
+
+			let effect_runs = 0;
+			const local_derived = derived(() => {
+				let local: Source<number>;
+				$.untrack(() => {
+					local = state(1);
+				});
+				set(local!, 2);
+				return $.get(local!);
+			});
+
+			const derived_log: number[] = [];
+
+			render_effect(() => {
+				derived_log.push($.get(local_derived));
+			});
+
+			if (!async) {
+				render_effect(() => {
+					effect_runs++;
+					let local: Source<number>;
+					$.untrack(() => {
+						local = state(10);
+					});
+					$.get(local!);
+					set(local!, 20);
+				});
+			}
+
+			return () => {
+				try {
+					flushSync();
+					assert.deepEqual(derived_log, [2]);
+					if (!async) {
+						assert.equal(effect_runs, 1);
+					}
+				} finally {
+					if (async) disable_async_mode_flag();
+				}
+			};
+		});
+	}
 });
