@@ -1,9 +1,11 @@
 // @vitest-environment jsdom
 import '../helpers.js'; // for the matchMedia polyfill
-import { describe, it, assert } from 'vitest';
+import { describe, it, assert, vi } from 'vitest';
 import { get } from 'svelte/store';
 import { spring, tweened, Spring, Tween, type TweenOptions } from 'svelte/motion';
 import { raf } from '../animation-helpers.js';
+
+vi.mock('esm-env', async (importEnv) => ({ ...(await importEnv()), BROWSER: true }));
 
 describe('motion', () => {
 	describe('spring', () => {
@@ -238,6 +240,60 @@ describe('motion', () => {
 			const size = tweened(0);
 
 			size.set(100, { duration: 0 });
+			assert.equal(get(size), 100);
+		});
+
+		it('respects the delay when duration is 0', async () => {
+			raf.reset();
+			const size = tweened(0, { duration: 0, delay: 100 });
+			let completed = false;
+			const done = size.set(100).then(() => {
+				completed = true;
+			});
+
+			raf.tick(99);
+			await Promise.resolve();
+			assert.equal(get(size), 0);
+			assert.isFalse(completed);
+
+			raf.tick(100);
+			await done;
+			assert.equal(get(size), 100);
+		});
+
+		it.each([0, 50])(
+			'cancels all older tweens when a snap takes effect after %ims',
+			async (delay) => {
+				raf.reset();
+				const size = tweened(0, { duration: 0 });
+				size.set(1, { delay: 100 });
+				size.set(2, { delay: 200 });
+				const done = size.set(3, { delay });
+
+				raf.tick(delay);
+				await done;
+				raf.tick(200);
+				assert.equal(get(size), 3);
+			}
+		);
+
+		it('does not interpolate a delayed zero-duration tween', async () => {
+			raf.reset();
+			const size = tweened(0);
+			size.set(400, { duration: 400 });
+			const done = size.set(100, {
+				duration: 0,
+				delay: 100,
+				interpolate: () => {
+					throw new Error('zero-duration tweens should not interpolate');
+				}
+			});
+
+			raf.tick(50);
+			assert.equal(get(size), 50);
+			raf.tick(100);
+			await done;
+			raf.tick(200);
 			assert.equal(get(size), 100);
 		});
 
