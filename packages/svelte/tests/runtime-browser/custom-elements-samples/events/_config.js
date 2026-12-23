@@ -3,9 +3,8 @@ const tick = () => Promise.resolve();
 
 export default test({
 	async test({ assert, target }) {
-		target.innerHTML = '<custom-element></custom-element>';
 		/** @type {any} */
-		const el = target.querySelector('custom-element');
+		const el = document.createElement('custom-element');
 
 		/** @type {string[]} */
 		const events = [];
@@ -15,7 +14,14 @@ export default test({
 		const click_before = () => {
 			events.push('click_before');
 		};
+		const removed = () => events.push('removed');
+
 		el.addEventListener('custom', custom_before);
+		el.addEventListener('custom', removed);
+		el.removeEventListener('custom', removed);
+		el.removeEventListener('custom', custom_before, true); // different capture flag
+
+		target.appendChild(el);
 		el.addEventListener('click', click_before);
 
 		await tick();
