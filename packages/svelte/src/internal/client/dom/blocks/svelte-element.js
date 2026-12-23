@@ -25,6 +25,7 @@ import { DEV } from 'esm-env';
 import { EFFECT_TRANSPARENT, ELEMENT_NODE } from '#client/constants';
 import { assign_nodes } from '../template.js';
 import { is_raw_text_element } from '../../../../utils.js';
+import { remove_textarea_child } from '../elements/misc.js';
 import { BranchManager } from './branches.js';
 import { set_animation_effect_override } from '../elements/transitions.js';
 import { set_dev_metadata } from '../../dev/elements.js';
@@ -39,9 +40,18 @@ import * as w from '../../warnings.js';
  * @param {undefined | ((element: Element, anchor: Node | null) => void)} render_fn,
  * @param {undefined | (() => string)} get_namespace
  * @param {undefined | [number, number]} location
+ * @param {boolean} [rebuild_textarea]
  * @returns {void}
  */
-export function element(node, get_tag, is_svg, render_fn, get_namespace, location) {
+export function element(
+	node,
+	get_tag,
+	is_svg,
+	render_fn,
+	get_namespace,
+	location,
+	rebuild_textarea = false
+) {
 	let was_hydrating = hydrating;
 
 	if (hydrating) {
@@ -113,7 +123,18 @@ export function element(node, get_tag, is_svg, render_fn, get_namespace, locatio
 				if (render_fn) {
 					var tmp_comment = null;
 
-					if (hydrating && is_raw_text_element(next_tag)) {
+					if (
+						hydrating &&
+						rebuild_textarea &&
+						next_tag === 'textarea' &&
+						!current_renderer &&
+						element.namespaceURI === NAMESPACE_HTML
+					) {
+						// The SSR text can be a temporary current value rather than the
+						// default. Rebuild the contents as on mount, keeping the element.
+						remove_textarea_child(/** @type {HTMLTextAreaElement} */ (element));
+						set_hydrating(false);
+					} else if (hydrating && is_raw_text_element(next_tag)) {
 						// prevent hydration glitches (code just below expects an anchor)
 						append_child(element, (tmp_comment = create_comment('')));
 					}

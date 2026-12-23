@@ -5,7 +5,6 @@
 import { is_event_attribute, is_text_attribute } from '../../../../../utils/ast.js';
 import { binding_properties } from '../../../../bindings.js';
 import { is_custom_element_node } from '../../../../nodes.js';
-import { regex_starts_with_newline } from '../../../../patterns.js';
 import * as b from '#compiler/builders';
 import {
 	ELEMENT_IS_INPUT,
@@ -28,13 +27,13 @@ const WHITESPACE_INSENSITIVE_ATTRIBUTES = ['class', 'style'];
  */
 
 /**
- * Writes the output to the template output. Some elements may have attributes on them that require the
- * their output to be the child content instead. In this case, an object is returned.
+ * Write attributes to the template and return any expression that should replace the children.
  * @param {AST.RegularElement | AST.SvelteElement} node
  * @param {import('zimmerframe').Context<AST.SvelteNode, ComponentServerTransformState>} context
  * @param {(expression: Expression, metadata: ExpressionMetadata) => Expression} transform
+ * @param {Expression} [tag]
  */
-export function build_element_attributes(node, context, transform) {
+export function build_element_attributes(node, context, transform, tag) {
 	/** @type {Array<AST.Attribute | AST.SpreadAttribute | TransformedAttribute>} */
 	const attributes = [];
 
@@ -47,27 +46,36 @@ export function build_element_attributes(node, context, transform) {
 	/** @type {Expression | null} */
 	let content = null;
 
-	let has_spread = false;
+	const is_html = !node.metadata.svg && !node.metadata.mathml;
+	const is_textarea = is_html && node.type === 'RegularElement' && node.name === 'textarea';
+	const is_spread_input =
+		is_html &&
+		node.type === 'RegularElement' &&
+		node.name === 'input' &&
+		node.metadata.has_spread &&
+		!is_custom_element_node(node);
+
+	/** @type {Expression | undefined} */
+	let bound_value;
+	/** @type {Expression | undefined} */
+	let bound_checked;
+	/** @type {Expression | undefined} */
+	let textarea_default;
+
+	let has_spread = node.type === 'RegularElement' && node.metadata.has_spread;
 	let events_to_capture = new Set();
 
 	for (const attribute of node.attributes) {
 		if (attribute.type === 'Attribute') {
-			if (attribute.name === 'value') {
-				if (node.name === 'textarea') {
-					if (
-						attribute.value !== true &&
-						Array.isArray(attribute.value) &&
-						attribute.value[0].type === 'Text' &&
-						regex_starts_with_newline.test(attribute.value[0].data)
-					) {
-						// Two or more leading newlines are required to restore the leading newline immediately after `<textarea>`.
-						// see https://html.spec.whatwg.org/multipage/syntax.html#element-restrictions
-						// also see related code in analysis phase
-						attribute.value[0].data = '\n' + attribute.value[0].data;
-					}
-
-					content = b.call('$.escape', build_attribute_value(attribute.value, context, transform));
-				} else if (node.name !== 'select') {
+			const lower = attribute.name.toLowerCase();
+			if (is_textarea && !has_spread && attribute.name === 'defaultValue') {
+				// Keep unrelated static attributes on the normal serialization path.
+				textarea_default = build_attribute_value(attribute.value, context, transform, false, true);
+			} else if (is_textarea && !has_spread && lower === 'value') {
+				bound_value = build_attribute_value(attribute.value, context, transform, false, true);
+			} else if (attribute.name === 'value') {
+				if (node.name !== 'select') {
+					if (tag && is_html) has_spread = true;
 					// omit value attribute for select elements, it's irrelevant for the initially selected value and has no
 					// effect on the selected value after the user interacts with the select element (the value _property_ does, but not the attribute)
 					attributes.push(attribute);
@@ -82,14 +90,16 @@ export function build_element_attributes(node, context, transform) {
 					events_to_capture.add(attribute.name);
 				}
 			} else if (
-				node.type === 'RegularElement' &&
-				node.name === 'input' &&
-				(attribute.name === 'defaultValue' || attribute.name === 'defaultChecked')
+				is_html &&
+				(tag
+					? lower === 'defaultvalue' || lower === 'defaultchecked'
+					: (attribute.name === 'defaultValue' && (node.name === 'input' || is_textarea)) ||
+						(attribute.name === 'defaultChecked' && node.name === 'input'))
 			) {
+				// Defaults are properties, not attributes. Resolve them with the current
+				// value/checked at runtime, when a dynamic tag is also known.
 				attributes.push(attribute);
-				// deopt to spread at runtime, where we can handle interaction of value/defaultValue etc
 				has_spread = true;
-				// the defaultValue/defaultChecked properties don't exist as attributes
 			} else if (attribute.name !== 'defaultValue' && attribute.name !== 'defaultChecked') {
 				if (attribute.name === 'class') {
 					if (attribute.metadata.needs_clsx) {
@@ -140,6 +150,10 @@ export function build_element_attributes(node, context, transform) {
 			if (attribute.name === 'innerHTML') {
 				// innerHTML is the only binding we don't escape
 				content = expression;
+			} else if (attribute.name === 'value' && (is_textarea || is_spread_input)) {
+				bound_value = expression;
+			} else if (attribute.name === 'checked' && is_spread_input) {
+				bound_checked = expression;
 			} else if (
 				is_content_editable_binding(attribute.name) ||
 				(attribute.name === 'value' && node.name === 'textarea')
@@ -204,7 +218,7 @@ export function build_element_attributes(node, context, transform) {
 	}
 
 	if (has_spread) {
-		build_element_spread_attributes(
+		const [object, ...args] = prepare_element_spread(
 			node,
 			attributes,
 			style_directives,
@@ -212,7 +226,31 @@ export function build_element_attributes(node, context, transform) {
 			context,
 			transform
 		);
+		const template = context.state.template;
+		if (is_textarea || (tag && is_html)) {
+			// The attributes and the textarea content need the same merged props.
+			const attrs = b.id(context.state.scope.generate('$$attributes'));
+			template.push(
+				b.const(attrs, object),
+				b.call('$.attributes', attrs, ...args, tag ?? b.literal('textarea'))
+			);
+			if (tag) {
+				// $.element knows the actual tag.
+				template.push(b.return(attrs));
+			} else {
+				content = b.call('$.textarea_value', attrs, bound_value);
+			}
+		} else {
+			template.push(b.call('$.attributes', object, ...args, undefined, bound_value, bound_checked));
+		}
 	} else {
+		if (is_textarea) {
+			// Static children supply the current value when there's no spread.
+			if (node.fragment.nodes.length > 0) textarea_default = undefined;
+			if (bound_value || textarea_default) {
+				content = b.call('$.textarea_content', bound_value, textarea_default);
+			}
+		}
 		const css_hash = node.metadata.scoped ? context.state.analysis.css.hash : null;
 
 		for (const attribute of /** @type {Array<AST.Attribute | TransformedAttribute>} */ (
@@ -276,7 +314,13 @@ export function build_element_attributes(node, context, transform) {
 					build_attr_class(class_directives, value, context, css_hash, transform)
 				);
 			} else if (name === 'style') {
-				context.state.template.push(build_attr_style(style_directives, value, context, transform));
+				context.state.template.push(
+					b.call(
+						'$.attr_style',
+						value,
+						build_style_directives(style_directives, context, transform)
+					)
+				);
 			} else {
 				context.state.template.push(
 					b.call('$.attr', b.literal(name), value, is_boolean_attribute(name) && b.true)
@@ -291,7 +335,7 @@ export function build_element_attributes(node, context, transform) {
 		}
 	}
 
-	return content;
+	return { content, has_spread };
 }
 
 /**
@@ -315,6 +359,10 @@ function get_attribute_name(element, attribute) {
  * @param {(expression: Expression, metadata: ExpressionMetadata) => Expression} transform
  */
 export function build_spread_object(element, attributes, context, transform) {
+	const is_form =
+		!element.metadata.svg &&
+		!element.metadata.mathml &&
+		(element.type === 'SvelteElement' || element.name === 'input' || element.name === 'textarea');
 	const is_select = element.type === 'RegularElement' && element.name === 'select';
 	const object = b.object(
 		attributes.map((attribute) => {
@@ -323,11 +371,24 @@ export function build_spread_object(element, attributes, context, transform) {
 			} else if (attribute.type === 'Attribute') {
 				let name = get_attribute_name(element, attribute);
 				if (is_select && name === 'defaultvalue') name = 'defaultValue';
+				// Use the same keys as the client so later props overwrite earlier ones.
+				if (
+					is_form &&
+					(element.type === 'SvelteElement' || element.metadata.has_spread) &&
+					(name === 'defaultvalue' ||
+						name === 'defaultchecked' ||
+						name === 'value' ||
+						name === 'checked')
+				) {
+					name = attribute.name;
+				}
 				const value = build_attribute_value(
 					attribute.value,
 					context,
 					transform,
-					WHITESPACE_INSENSITIVE_ATTRIBUTES.includes(name)
+					WHITESPACE_INSENSITIVE_ATTRIBUTES.includes(name),
+					// The runtime escapes both attributes and textarea content.
+					is_form
 				);
 
 				return b.prop('init', b.key(name), value);
@@ -353,42 +414,11 @@ export function build_spread_object(element, attributes, context, transform) {
 }
 
 /**
- *
- * @param {AST.RegularElement | AST.SvelteElement} element
- * @param {Array<AST.Attribute | AST.SpreadAttribute | TransformedAttribute>} attributes
- * @param {AST.StyleDirective[]} style_directives
- * @param {AST.ClassDirective[]} class_directives
- * @param {ComponentContext} context
- * @param {(expression: Expression, metadata: ExpressionMetadata) => Expression} transform
- */
-function build_element_spread_attributes(
-	element,
-	attributes,
-	style_directives,
-	class_directives,
-	context,
-	transform
-) {
-	const args = prepare_element_spread(
-		element,
-		attributes,
-		style_directives,
-		class_directives,
-		context,
-		transform
-	);
-
-	let call = b.call('$.attributes', ...args);
-
-	context.state.template.push(call);
-}
-
-/**
  * Prepare args for $.attributes(...): compute object, css_hash, classes, styles and flags.
  * @param {AST.RegularElement | AST.SvelteElement} element
  * @param {ComponentContext} context
  * @param {(expression: Expression, metadata: ExpressionMetadata) => Expression} transform
- * @returns {[ObjectExpression,Literal | undefined, ObjectExpression | undefined, ObjectExpression | undefined, Literal | undefined]}
+ * @returns {[ObjectExpression,Literal | undefined, ObjectExpression | undefined, ObjectExpression | ArrayExpression | undefined, Literal | undefined]}
  */
 export function prepare_element_spread_object(element, context, transform) {
 	/** @type {Array<AST.Attribute | AST.SpreadAttribute | AST.BindDirective>} */
@@ -430,7 +460,7 @@ export function prepare_element_spread_object(element, context, transform) {
  * @param {AST.ClassDirective[]} class_directives
  * @param {ComponentContext} context
  * @param {(expression: Expression, metadata: ExpressionMetadata) => Expression} transform
- * @returns {[ObjectExpression,Literal | undefined, ObjectExpression | undefined, ObjectExpression | undefined, Literal | undefined]}
+ * @returns {[ObjectExpression,Literal | undefined, ObjectExpression | undefined, ObjectExpression | ArrayExpression | undefined, Literal | undefined]}
  */
 export function prepare_element_spread(
 	element,
@@ -442,8 +472,6 @@ export function prepare_element_spread(
 ) {
 	/** @type {ObjectExpression | undefined} */
 	let classes;
-	/** @type {ObjectExpression | undefined} */
-	let styles;
 	let flags = 0;
 
 	if (class_directives.length) {
@@ -460,12 +488,7 @@ export function prepare_element_spread(
 		classes = b.object(properties);
 	}
 
-	if (style_directives.length > 0) {
-		const properties = style_directives.map((directive) =>
-			b.init(directive.name, build_style_directive_value(directive, context, transform))
-		);
-		styles = b.object(properties);
-	}
+	const styles = build_style_directives(style_directives, context, transform);
 
 	if (element.metadata.svg || element.metadata.mathml) {
 		flags |= ELEMENT_IS_NAMESPACED | ELEMENT_PRESERVE_ATTRIBUTE_CASE;
@@ -537,11 +560,10 @@ function build_style_directive_value(directive, context, transform) {
 
 /**
  * @param {AST.StyleDirective[]} style_directives
- * @param {Expression} expression
  * @param {ComponentContext} context
  * @param {(expression: Expression, metadata: ExpressionMetadata) => Expression} transform
  */
-function build_attr_style(style_directives, expression, context, transform) {
+function build_style_directives(style_directives, context, transform) {
 	/** @type {ArrayExpression | ObjectExpression | undefined} */
 	let directives;
 
@@ -572,5 +594,5 @@ function build_attr_style(style_directives, expression, context, transform) {
 		}
 	}
 
-	return b.call('$.attr_style', expression, directives);
+	return directives;
 }
