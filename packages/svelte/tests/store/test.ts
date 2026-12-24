@@ -420,6 +420,28 @@ describe('derived', () => {
 		unsubscribe();
 	});
 
+	it('prevents glitches with more than 32 derived stores', () => {
+		const count = writable(0);
+		const stores = Array.from({ length: 33 }, (_, i) =>
+			derived(count, ($count) => `${i}:${$count}`)
+		);
+		const combined = derived(stores, ($stores) => [...$stores]);
+		const values: string[][] = [];
+
+		const unsubscribe = combined.subscribe((value) => {
+			values.push(value);
+		});
+
+		count.set(1);
+
+		assert.deepEqual(values, [
+			Array.from({ length: 33 }, (_, i) => `${i}:0`),
+			Array.from({ length: 33 }, (_, i) => `${i}:1`)
+		]);
+
+		unsubscribe();
+	});
+
 	it('derived dependency does not update and shared ancestor updates', () => {
 		const root = writable({ a: 0, b: 0 });
 
