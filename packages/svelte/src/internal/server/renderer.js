@@ -434,7 +434,14 @@ export class Renderer {
 	 * @param {boolean | undefined} [is_rich]
 	 */
 	option(attrs, body, css_hash, classes, styles, flags, is_rich) {
-		this.#out.push(`<option${attributes(attrs, css_hash, classes, styles, flags)}`);
+		// Without a `value` attribute the value of an <option> is its text content. As on
+		// the client, render nullish values as an empty string to prevent that
+		const option_attrs =
+			has_own_property.call(attrs, 'value') && attrs.value == null
+				? { ...attrs, value: '' }
+				: attrs;
+
+		this.#out.push(`<option${attributes(option_attrs, css_hash, classes, styles, flags)}`);
 
 		/**
 		 * @param {Renderer} renderer
