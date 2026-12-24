@@ -120,9 +120,16 @@ export function bind_value(input, get, set = get) {
 /** @type {Set<HTMLInputElement[]>} */
 const pending = new Set();
 
-// Remember which selected values had a checkbox, even after it's removed.
-/** @type {WeakMap<unknown[], Set<unknown>>} */
-const rendered_values = new WeakMap();
+// Different checkbox groups can start with the same selection array.
+/** @type {WeakMap<HTMLInputElement[], WeakMap<unknown[], Set<unknown>>>} */
+const group_history = new WeakMap();
+
+/** @param {HTMLInputElement[]} group */
+function get_group_history(group) {
+	var history = group_history.get(group);
+	if (!history) group_history.set(group, (history = new WeakMap()));
+	return history;
+}
 
 /**
  * @param {HTMLInputElement[]} inputs
@@ -182,8 +189,10 @@ export function bind_group(inputs, group_index, input, get, set = get) {
 			input.checked = is_selected(values, option);
 
 			if (input.checked && is_array(values)) {
-				var seen = rendered_values.get(values);
-				if (!seen) rendered_values.set(values, (seen = new Set()));
+				var history = get_group_history(binding_group);
+				var key = get_proxied_value(values);
+				var seen = history.get(key);
+				if (!seen) history.set(key, (seen = new Set()));
 				seen.add(get_proxied_value(option));
 			}
 		} else {
@@ -266,10 +275,11 @@ export function bind_checked(input, get, set = get) {
 function get_binding_group_value(group, __value, checked, previous) {
 	/** @type {Set<V>} */
 	var value = new Set();
+	var history = get_group_history(group);
 
 	// Keep preselected options that haven't loaded yet.
 	if (is_array(previous)) {
-		var seen = rendered_values.get(previous);
+		var seen = history.get(get_proxied_value(previous));
 		var current;
 		for (var item of previous) {
 			var key = get_proxied_value(item);
@@ -282,10 +292,14 @@ function get_binding_group_value(group, __value, checked, previous) {
 		}
 	}
 
+	// A change can remove a checked input before it renders the new selection.
+	var rendered = new Set();
 	for (var i = 0; i < group.length; i += 1) {
 		if (group[i].checked) {
 			// @ts-ignore
-			value.add(group[i].__value);
+			var option = group[i].__value;
+			value.add(option);
+			rendered.add(get_proxied_value(option));
 		}
 	}
 
@@ -293,7 +307,9 @@ function get_binding_group_value(group, __value, checked, previous) {
 		value.delete(__value);
 	}
 
-	return Array.from(value);
+	var result = Array.from(value);
+	history.set(result, rendered);
+	return result;
 }
 
 /**
