@@ -3,7 +3,8 @@ import { DEV } from 'esm-env';
 import { render_effect, teardown } from '../../../reactivity/effects.js';
 import { is_selected, listen_to_event_and_reset_event } from './shared.js';
 import * as e from '../../../errors.js';
-import { is } from '../../../proxy.js';
+import { get_proxied_value, is } from '../../../proxy.js';
+import { is_array } from '../../../../shared/utils.js';
 import { queue_micro_task } from '../../task.js';
 import { hydrating } from '../../hydration.js';
 import { tick, untrack } from '../../../runtime.js';
@@ -119,6 +120,17 @@ export function bind_value(input, get, set = get) {
 /** @type {Set<HTMLInputElement[]>} */
 const pending = new Set();
 
+// Different checkbox groups can start with the same selection array.
+/** @type {WeakMap<HTMLInputElement[], WeakMap<unknown[], Set<unknown>>>} */
+const group_history = new WeakMap();
+
+/** @param {HTMLInputElement[]} group */
+function get_group_history(group) {
+	var history = group_history.get(group);
+	if (!history) group_history.set(group, (history = new WeakMap()));
+	return history;
+}
+
 /**
  * @param {HTMLInputElement[]} inputs
  * @param {null | [number]} group_index
@@ -151,7 +163,7 @@ export function bind_group(inputs, group_index, input, get, set = get) {
 			var value = input.__value;
 
 			if (is_checkbox) {
-				value = get_binding_group_value(binding_group, value, input.checked);
+				value = get_binding_group_value(binding_group, value, input.checked, untrack(get));
 			}
 
 			set(value);
@@ -171,9 +183,18 @@ export function bind_group(inputs, group_index, input, get, set = get) {
 		}
 
 		if (is_checkbox) {
-			value = value || [];
+			var values = /** @type {any[]} */ (value || []);
 			// @ts-ignore
-			input.checked = is_selected(value, input.__value);
+			var option = input.__value;
+			input.checked = is_selected(values, option);
+
+			if (input.checked && is_array(values)) {
+				var history = get_group_history(binding_group);
+				var key = get_proxied_value(values);
+				var seen = history.get(key);
+				if (!seen) history.set(key, (seen = new Set()));
+				seen.add(get_proxied_value(option));
+			}
 		} else {
 			// @ts-ignore
 			input.checked = is(input.__value, value);
@@ -203,7 +224,7 @@ export function bind_group(inputs, group_index, input, get, set = get) {
 			var value;
 
 			if (is_checkbox) {
-				value = get_binding_group_value(binding_group, value, input.checked);
+				value = get_binding_group_value(binding_group, value, input.checked, untrack(get));
 			} else {
 				var hydration_input = binding_group.find((input) => input.checked);
 				// @ts-ignore
@@ -248,16 +269,37 @@ export function bind_checked(input, get, set = get) {
  * @param {Array<HTMLInputElement>} group
  * @param {V} __value
  * @param {boolean} checked
+ * @param {unknown} previous
  * @returns {V[]}
  */
-function get_binding_group_value(group, __value, checked) {
+function get_binding_group_value(group, __value, checked, previous) {
 	/** @type {Set<V>} */
 	var value = new Set();
+	var history = get_group_history(group);
 
+	// Keep preselected options that haven't loaded yet.
+	if (is_array(previous)) {
+		var seen = history.get(get_proxied_value(previous));
+		var current;
+		for (var item of previous) {
+			var key = get_proxied_value(item);
+			if (seen?.has(key)) continue;
+
+			// A second change can fire before the first one is rendered.
+			// @ts-ignore
+			current ??= new Set(group.map((input) => get_proxied_value(input.__value)));
+			if (!current.has(key)) value.add(item);
+		}
+	}
+
+	// A change can remove a checked input before it renders the new selection.
+	var rendered = new Set();
 	for (var i = 0; i < group.length; i += 1) {
 		if (group[i].checked) {
 			// @ts-ignore
-			value.add(group[i].__value);
+			var option = group[i].__value;
+			value.add(option);
+			rendered.add(get_proxied_value(option));
 		}
 	}
 
@@ -265,7 +307,9 @@ function get_binding_group_value(group, __value, checked) {
 		value.delete(__value);
 	}
 
-	return Array.from(value);
+	var result = Array.from(value);
+	history.set(result, rendered);
+	return result;
 }
 
 /**
