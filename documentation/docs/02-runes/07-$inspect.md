@@ -24,6 +24,8 @@ The `$inspect` rune is roughly equivalent to `console.log`, with the exception t
 
 On updates, a stack trace will be printed, making it easy to find the origin of a state change (unless you're in the playground, due to technical limitations).
 
+When inspecting a class instance, pass its `$state` fields directly to `$inspect`. For example, with the [`Todo` class]($state#Classes), `$inspect(todo)` logs an empty object because the fields are non-enumerable. Use `$inspect(todo.done, todo.text)` to log their values whenever either one changes.
+
 ## $inspect(...).with
 
 `$inspect(...)` returns an object with a `with` method, which you can invoke with a callback that will then be invoked instead of `console.log`. The first argument to the callback is either `"init"` or `"update"`; subsequent arguments are the values passed to `$inspect`:
