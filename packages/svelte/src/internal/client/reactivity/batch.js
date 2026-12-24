@@ -280,7 +280,7 @@ export class Batch {
 	/** @type {Batch | null} */
 	next = null;
 
-	/** @type {Map<Effect, ReturnType<typeof deferred<any>>> | null} */
+	/** @type {Map<Effect, ReturnType<typeof deferred<any>> & { signal: Source }> | null} */
 	async_deriveds = null;
 
 	/**
@@ -1138,6 +1138,34 @@ export class Batch {
 		this.ondiscard(discard);
 		batch.merged = this;
 		batch.#unlink();
+	}
+
+	/**
+	 * Retry a block if it read an async value that is still pending in this batch.
+	 * The result can be unchanged, in which case the write alone would not rerun it.
+	 * @param {Effect} effect
+	 * @param {Derived} derived
+	 */
+	retry_if_pending(effect, derived) {
+		if (!this.#pending?.size || !this.async_deriveds) return false;
+
+		/** @type {Set<Value>} */
+		const inputs = new Set([derived]);
+		for (const input of inputs) {
+			if ((input.f & DERIVED) !== 0) {
+				const d = /** @type {Derived} */ (input);
+				for (const dep of (this.get_record(d) ?? d).deps ?? []) inputs.add(dep);
+			}
+		}
+
+		for (const [producer, { signal }] of this.async_deriveds) {
+			if (inputs.has(signal) && this.#pending.has(producer) && this.is_blocked_by(producer)) {
+				this.#add_dirty_effect(effect, DIRTY);
+				return true;
+			}
+		}
+
+		return false;
 	}
 
 	/**
