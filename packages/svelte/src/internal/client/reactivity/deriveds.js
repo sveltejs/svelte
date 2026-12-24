@@ -163,8 +163,8 @@ export function async_expression(fn, label, location, onready) {
 			reactivity_loss_tracker = { effect, effect_deps: new Set(), warned: false };
 		}
 
-		/** @type {ReturnType<typeof deferred<V>>} */
-		var d = deferred();
+		var d = /** @type {ReturnType<typeof deferred<V>> & { signal: Source<V> }} */ (deferred());
+		d.signal = signal;
 
 		try {
 			var result = fn();

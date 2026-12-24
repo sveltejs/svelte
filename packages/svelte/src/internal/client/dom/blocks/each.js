@@ -483,6 +483,12 @@ export function each(node, flags, get_collection, get_key, render_fn, fallback_f
 		}
 
 		if (length > keys.size) {
+			// A new synchronous value and the previous async result can temporarily share a key.
+			if (async_mode_flag && !first_run && batch?.retry_if_pending(state.effect, each_array)) {
+				batch.ondiscard(discard);
+				return;
+			}
+
 			if (DEV) {
 				validate_each_keys(array, get_key);
 			} else {
