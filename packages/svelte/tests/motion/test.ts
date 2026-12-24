@@ -105,6 +105,24 @@ describe('motion', () => {
 				{ value: 20, completed_value: 20 }
 			);
 		});
+
+		it('resets soft momentum after a hard set', () => {
+			raf.reset();
+			const baseline = spring(0);
+			const size = spring(0);
+
+			size.set(100, { soft: 1 });
+			raf.tick(16);
+
+			size.set(0, { hard: true });
+			assert.equal(get(size), 0);
+
+			size.set(100);
+			baseline.set(100);
+			raf.tick(32);
+
+			assert.equal(get(size), get(baseline));
+		});
 	});
 
 	describe('Spring', () => {
@@ -223,6 +241,24 @@ describe('motion', () => {
 			size.set(-100, { preserveMomentum: 1000 });
 			raf.tick(64);
 			assert.isAbove(size.current, current);
+		});
+
+		it('resets momentum after an instant set', () => {
+			raf.reset();
+			const baseline = new Spring(0);
+			const size = new Spring(0);
+
+			size.set(100, { preserveMomentum: 1000 });
+			raf.tick(16);
+
+			size.set(0, { instant: true });
+			assert.equal(size.current, 0);
+
+			size.set(100);
+			baseline.set(100);
+			raf.tick(32);
+
+			assert.equal(size.current, baseline.current);
 		});
 	});
 
