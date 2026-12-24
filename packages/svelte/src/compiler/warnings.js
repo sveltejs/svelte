@@ -83,6 +83,7 @@ export const codes = [
 	'a11y_role_has_required_aria_props',
 	'a11y_role_supports_aria_props',
 	'a11y_role_supports_aria_props_implicit',
+	'a11y_svg_img_missing_name',
 	'a11y_unknown_aria_attribute',
 	'a11y_unknown_role',
 	'bidirectional_control_characters',
@@ -504,6 +505,15 @@ export function a11y_role_supports_aria_props(node, values) {
  */
 export function a11y_role_supports_aria_props_implicit(node, values) {
 	w(node, 'a11y_role_supports_aria_props_implicit', `${`The attribute '${values.attribute}' is not supported by the role '${values.role}'. This role is implicit on the element \`<${values.name}>\``}\nhttps://svelte.dev/e/${'a11y_role_supports_aria_props_implicit'}`);
+}
+
+/**
+ * `<svg role="img">` element should have a `<title>` child or an `aria-label`, `aria-labelledby` or `title` attribute
+ * @param {null | NodeLike} node
+ * @param {void} values
+ */
+export function a11y_svg_img_missing_name(node, values) {
+	w(node, 'a11y_svg_img_missing_name', `${`\`<svg role="img">\` element should have a \`<title>\` child or an \`aria-label\`, \`aria-labelledby\` or \`title\` attribute`}\nhttps://svelte.dev/e/${'a11y_svg_img_missing_name'}`);
 }
 
 /**
