@@ -548,6 +548,29 @@ export function check_element(node, context) {
 			}
 			break;
 		}
+		case 'svg': {
+			if (
+				role_static_value !== 'img' ||
+				has_spread ||
+				is_labelled ||
+				is_hidden_from_screen_reader(node.name, attribute_map)
+			) {
+				break;
+			}
+
+			const has_title = node.fragment.nodes.some(
+				(child) =>
+					(child.type === 'RegularElement' && child.name === 'title') ||
+					(child.type !== 'RegularElement' &&
+						child.type !== 'Text' &&
+						child.type !== 'Comment' &&
+						child.type !== 'ExpressionTag')
+			);
+			if (!has_title) {
+				w.a11y_svg_img_missing_name(node);
+			}
+			break;
+		}
 		case 'figcaption': {
 			if (!is_parent(context.path, ['figure'])) {
 				w.a11y_figcaption_parent(node);

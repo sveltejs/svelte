@@ -1,0 +1,26 @@
+[
+	{
+		"code": "a11y_svg_img_missing_name",
+		"message": "`<svg role=\"img\">` element should have a `<title>` child or an `aria-label`, `aria-labelledby` or `title` attribute",
+		"start": {
+			"line": 8,
+			"column": 0
+		},
+		"end": {
+			"line": 8,
+			"column": 62
+		}
+	},
+	{
+		"code": "a11y_svg_img_missing_name",
+		"message": "`<svg role=\"img\">` element should have a `<title>` child or an `aria-label`, `aria-labelledby` or `title` attribute",
+		"start": {
+			"line": 9,
+			"column": 0
+		},
+		"end": {
+			"line": 9,
+			"column": 68
+		}
+	}
+]
