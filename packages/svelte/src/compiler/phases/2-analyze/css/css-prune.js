@@ -854,6 +854,9 @@ function get_ancestor_elements(node, adjacent_only, seen = new Set()) {
 				for (const site of parent.metadata.sites) {
 					ancestors.push(...get_ancestor_elements(site, adjacent_only, seen));
 				}
+
+				// Places that render the same snippet share ancestors: list each one once
+				if (parent.metadata.sites.size > 1) return [...new Set(ancestors)];
 			}
 
 			break;
