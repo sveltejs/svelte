@@ -921,10 +921,28 @@ const instance_script = {
 				start = /** @type {number} */ (parent.start);
 				end = /** @type {number} */ (parent.end);
 			}
-			// remove the declaration's whole line, or what there is of it inside the script
+
+			// Remove the declaration's whole line when it contains nothing else. If another
+			// statement shares the line, remove only the declaration and one separator.
 			const script = /** @type {{ start: number; end: number }} */ (state.analysis.instance.ast);
-			while (start > script.start && state.str.original[start] !== '\n') start--;
-			while (end < script.end && state.str.original[end] !== '\n') end++;
+			let line_start = start;
+			let line_end = end;
+			while (line_start > script.start && state.str.original[line_start] !== '\n') line_start--;
+			while (line_end < script.end && state.str.original[line_end] !== '\n') line_end++;
+
+			const before = state.str.snip(line_start, start).toString();
+			const after = state.str.snip(end, line_end).toString();
+			if (/^\s*$/.test(before) && /^\s*$/.test(after)) {
+				start = line_start;
+				end = line_end;
+			} else if (/^\s*$/.test(before)) {
+				while (end < line_end && /[ \t]/.test(state.str.original[end])) end++;
+				if (state.props_insertion_point >= start && state.props_insertion_point < end) {
+					state.props_insertion_point = line_start;
+				}
+			} else {
+				while (start > line_start && /[ \t]/.test(state.str.original[start - 1])) start--;
+			}
 			state.str.update(start, end, '');
 		}
 	},
