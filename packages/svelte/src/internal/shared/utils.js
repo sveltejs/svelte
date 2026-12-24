@@ -148,7 +148,17 @@ export function exclude_from_object(obj, keys) {
 
 	for (var key in obj) {
 		if (!keys.includes(key) && has_own_property.call(obj, key)) {
-			result[key] = obj[key];
+			if (key === '__proto__') {
+				// Define an own data property so `__proto__` cannot invoke an inherited setter.
+				define_property(result, key, {
+					value: obj[key],
+					writable: true,
+					enumerable: true,
+					configurable: true
+				});
+			} else {
+				result[key] = obj[key];
+			}
 		}
 	}
 

@@ -3,6 +3,7 @@
 	const settings = Object.create(defaults);
 	settings.id = 1;
 	settings.size = 12;
+	Object.defineProperty(settings, '__proto__', { value: 'own', enumerable: true, writable: true, configurable: true });
 	Object.defineProperty(settings, 'hidden', { value: 'hidden' });
 	Object.defineProperty(settings, 'hasOwnProperty', { value: null });
 
