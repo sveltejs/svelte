@@ -123,7 +123,9 @@ export function Identifier(node, context) {
 						binding.initial.arguments[0].type !== 'SpreadElement' &&
 						!should_proxy(binding.initial.arguments[0], context.state.scope)))) ||
 				binding.kind === 'raw_state' ||
-				binding.kind === 'derived' ||
+				// A derived declared inside a function is a signal whose current value is read
+				// directly in that function, so it does not capture a stale initial value
+				(binding.kind === 'derived' && binding.scope.function_depth <= 1) ||
 				binding.kind === 'prop' ||
 				binding.kind === 'rest_prop' ||
 				// items can change in place unless the item itself is the key
