@@ -102,6 +102,21 @@ test('class with toJSON', () => {
 	assert.deepEqual(copy, { x: 1, y: 2 });
 });
 
+test('plain object with toJSON', () => {
+	const warnings = capture_warnings();
+	const object = {
+		x: 1,
+		toJSON() {
+			return { y: this.x * 2 };
+		}
+	};
+
+	const copy = snapshot(object);
+
+	assert.deepEqual(copy, { y: 2 });
+	assert.deepEqual(warnings(), []);
+});
+
 test('reactive class', () => {
 	class SvelteMap<T, U> extends Map<T, U> {
 		constructor(init?: Iterable<[T, U]>) {

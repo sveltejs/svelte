@@ -80,6 +80,24 @@ function clone(value, cloned, path, paths, original = null, no_tojson = false) {
 			return copy;
 		}
 
+		if (value instanceof Date) {
+			// Ensure SvelteDate snapshots are tracked
+			value.getTime();
+			return /** @type {Snapshot<T>} */ (structuredClone(value));
+		}
+
+		if (typeof (/** @type {T & { toJSON?: any } } */ (value).toJSON) === 'function' && !no_tojson) {
+			return clone(
+				/** @type {T & { toJSON(): any } } */ (value).toJSON(),
+				cloned,
+				DEV ? `${path}.toJSON()` : path,
+				paths,
+				// Associate the instance with the toJSON clone
+				value,
+				no_tojson
+			);
+		}
+
 		if (get_prototype_of(value) === object_prototype) {
 			/** @type {Snapshot<any>} */
 			copy = {};
@@ -108,23 +126,6 @@ function clone(value, cloned, path, paths, original = null, no_tojson = false) {
 			}
 
 			return copy;
-		}
-
-		if (value instanceof Date) {
-			// Ensure SvelteDate snapshots are tracked
-			value.getTime();
-			return /** @type {Snapshot<T>} */ (structuredClone(value));
-		}
-
-		if (typeof (/** @type {T & { toJSON?: any } } */ (value).toJSON) === 'function' && !no_tojson) {
-			return clone(
-				/** @type {T & { toJSON(): any } } */ (value).toJSON(),
-				cloned,
-				DEV ? `${path}.toJSON()` : path,
-				paths,
-				// Associate the instance with the toJSON clone
-				value
-			);
 		}
 	}
 
