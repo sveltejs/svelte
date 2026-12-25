@@ -1,4 +1,7 @@
+/** @import { Effect } from '#client' */
 import { render_effect, teardown } from '../../../reactivity/effects.js';
+import { INERT } from '#client/constants';
+import { untrack } from '../../../runtime.js';
 import { is_focused, listen } from './shared.js';
 
 /**
@@ -61,6 +64,62 @@ export function bind_property(property, event_name, element, set, get) {
 			element.removeEventListener(event_name, handler);
 		});
 	}
+}
+
+/**
+ * Uses `show()` and `close()` to update the dialog, so that it is opened and closed
+ * the same way as when calling those methods directly
+ * @param {HTMLDialogElement} dialog
+ * @param {() => unknown} get
+ * @param {(value: unknown) => void} set
+ * @returns {void}
+ */
+export function bind_dialog_open(dialog, get, set = get) {
+	// The last state that the binding and the dialog agreed on
+	var open = dialog.open;
+
+	/** @type {Effect} */
+	var effect;
+
+	var update = () => {
+		// An outgoing dialog's queued events must not reach the binding, which may already
+		// point at the dialog that replaced it
+		if ((effect.f & INERT) !== 0) return;
+
+		if (open !== dialog.open) {
+			set((open = dialog.open));
+		}
+	};
+
+	// browsers without the toggle event for dialogs still fire close
+	listen(dialog, ['toggle', 'close'], update, false);
+
+	var initial = true;
+
+	// Like `<details bind:open>`, the bound value decides the initial state, also when hydrating
+	effect = render_effect(() => {
+		var value = !!get();
+
+		if (value !== dialog.open) {
+			if (!value) {
+				dialog.close();
+			} else if (initial) {
+				// The first value is applied like SSR's `open` attribute. `show()` would run before the
+				// dialog is in the document and fire a `toggle` event that hydration doesn't
+				dialog.open = true;
+			} else {
+				dialog.show();
+			}
+		}
+
+		initial = false;
+		open = dialog.open;
+
+		// `show()` does nothing if a `beforetoggle` listener cancels it
+		if (value !== open) {
+			untrack(() => set(open));
+		}
+	});
 }
 
 /**
