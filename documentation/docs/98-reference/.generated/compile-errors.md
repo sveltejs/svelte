@@ -429,6 +429,14 @@ Cannot use `await` in the destructuring pattern of a derived declaration. Move t
 Cannot export derived state from a module. To expose the current derived value, export a function returning its value
 ```
 
+### directive_invalid_shorthand
+
+```
+Directive shorthand requires a JavaScript identifier. Use an explicit value instead
+```
+
+The `class:name` and `style:name` shorthands reference a variable with the same name. For names that are not JavaScript identifiers, specify the value explicitly (for example, `class:some-class={enabled}` or `style:--color={color}`).
+
 ### directive_invalid_value
 
 ```

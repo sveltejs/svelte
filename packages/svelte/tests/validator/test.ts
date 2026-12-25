@@ -1,6 +1,6 @@
 import * as fs from 'node:fs';
-import { it, assert, vi } from 'vitest';
-import { compile, compileModule } from 'svelte/compiler';
+import { it, assert, expect, vi } from 'vitest';
+import { compile, compileModule, parse } from 'svelte/compiler';
 import { try_load_json } from '../helpers.js';
 import { suite, type BaseTest } from '../suite.js';
 import type { CompileError } from '#compiler';
@@ -485,5 +485,83 @@ it.each([4, 5] as const)(
 		assert.deepEqual(warnings(componentApi), ['options_deprecated_component_api']);
 		assert.deepEqual(warnings(4), []);
 		assert.deepEqual(warnings(5), []);
+	}
+);
+
+it.each(['class', 'style'] as const)(
+	'rejects invalid %s directive shorthand names',
+	(directive) => {
+		for (const name of [
+			'foo-bar',
+			'--accent',
+			'foo.bar',
+			'foo:bar',
+			'123',
+			'1abc',
+			'if',
+			'await',
+			'yield',
+			'true'
+		]) {
+			const source = `<div ${directive}:${name}></div>`;
+			const start = source.indexOf(':') + 1;
+			const error = expect.objectContaining({
+				code: 'directive_invalid_shorthand',
+				message: expect.stringContaining('Directive shorthand requires a JavaScript identifier'),
+				position: [start, start + name.length]
+			});
+
+			for (const generate of [false, 'client', 'server'] as const) {
+				expect(() => compile(source, { generate }), source).toThrowError(error);
+			}
+			expect(() => parse(source), source).toThrowError(error);
+			expect(parse(source, { modern: true, loose: true }).fragment.nodes[0]).toMatchObject({
+				attributes: [{ name }]
+			});
+		}
+	}
+);
+
+it('validates only the shorthand name, excluding the modifier', () => {
+	const source = '<div style:font-size|important></div>';
+	expect(() => compile(source, { generate: false })).toThrowError(
+		expect.objectContaining({
+			code: 'directive_invalid_shorthand',
+			position: [11, 20]
+		})
+	);
+});
+
+it.each(['client', 'server', false] as const)(
+	'accepts Unicode shorthand and explicit directive values with generate: %s',
+	(generate) => {
+		compile(
+			`<script>
+				let café = 'red';
+				let 𐊧 = 'blue';
+				let a\u200c = true;
+				let _2 = true;
+				let color = 'red';
+				const actions = { nested() {} };
+			</script>
+			<div
+				class:café class:𐊧 class:a\u200c class:_2
+				style:café style:𐊧 style:color|important
+				class:foo-bar={true} class:foo.bar={true} class:if={true}
+				style:font-size="12px" style:--accent={color} style:if="red"
+				use:actions.nested
+			></div>`,
+			{ generate }
+		);
+	}
+);
+
+it.each(['client', 'server', false] as const)(
+	'preserves existing eval and arguments shorthand semantics with generate: %s',
+	(generate) => {
+		compile('<div class:eval style:eval style:arguments></div>', { generate });
+		expect(() => compile('<div class:arguments></div>', { generate })).toThrowError(
+			expect.objectContaining({ code: 'invalid_arguments_usage' })
+		);
 	}
 );
