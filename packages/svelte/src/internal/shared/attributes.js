@@ -194,6 +194,32 @@ function append_styles(styles, important = false) {
 }
 
 /**
+ * Convert a style attribute value (string | object | array | falsy) into a CSS
+ * declaration string. Arrays are flattened, falsy entries are dropped, and object
+ * keys are emitted verbatim (no camelCase ↔ kebab-case transform).
+ * @param {any} value
+ * @returns {string}
+ */
+function style_value_to_string(value) {
+	if (value == null || value === false) return '';
+	if (typeof value === 'string') return value;
+	if (is_array(value)) {
+		var array_result = '';
+		for (var i = 0; i < value.length; i++) {
+			// Strip trailing `;` so concatenating user-authored strings (which often end
+			// with one) doesn't produce `;;` which can confuse strict CSS parsers.
+			var part = style_value_to_string(value[i]).replace(/\s*;\s*$/, '');
+			if (part) array_result += (array_result ? '; ' : '') + part;
+		}
+		return array_result;
+	}
+	if (typeof value === 'object') {
+		return append_styles(value).trim();
+	}
+	return String(value);
+}
+
+/**
  * @param {string} name
  * @returns {string}
  */
@@ -210,6 +236,10 @@ function to_css_name(name) {
  * @returns {string | null}
  */
 export function to_style(value, styles) {
+	if (value != null && typeof value !== 'string') {
+		value = style_value_to_string(value);
+	}
+
 	if (styles) {
 		var new_style = '';
 
@@ -297,5 +327,5 @@ export function to_style(value, styles) {
 		return new_style === '' ? null : new_style;
 	}
 
-	return value == null ? null : String(value);
+	return value == null || value === '' ? null : value;
 }
