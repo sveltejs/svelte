@@ -163,7 +163,9 @@ export function exclude_from_object(obj, keys) {
 
 /** @param {any} value */
 export function to_property_key(value) {
+	if (typeof value === 'string' || typeof value === 'symbol') return value;
+
 	return typeof value === 'object' || typeof value === 'function'
 		? Reflect.ownKeys({ [value]: 0 })[0]
-		: value;
+		: String(value);
 }
