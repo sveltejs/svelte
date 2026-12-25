@@ -384,11 +384,24 @@ export function infer_namespace(namespace, parent, nodes) {
 		return 'html';
 	}
 
-	if (parent.type === 'RegularElement' || parent.type === 'SvelteElement') {
+	if (parent.type === 'RegularElement') {
 		if (parent.metadata.svg) {
 			return 'svg';
 		}
 		return parent.metadata.mathml ? 'mathml' : 'html';
+	}
+
+	if (parent.type === 'SvelteElement') {
+		if (parent.metadata.svg) {
+			return 'svg';
+		}
+		if (parent.metadata.mathml) {
+			return 'mathml';
+		}
+		if (parent.attributes.some((a) => a.type === 'Attribute' && a.name === 'xmlns')) {
+			return 'html';
+		}
+		return infer_svelte_element_namespace(nodes);
 	}
 
 	// Re-evaluate the namespace inside slot nodes that reset the namespace
@@ -481,6 +494,98 @@ function check_nodes_for_namespace(nodes, namespace) {
 	}
 
 	return namespace;
+}
+
+/**
+ * Infers the namespace for the children of a `<svelte:element>` when its own namespace
+ * is unknown. Only non-root SVG/MathML child elements (e.g. `<circle>`, `<mrow>`) can
+ * establish `'svg'`/`'mathml'`, since `<svg>` and `<math>` roots are valid inside HTML.
+ * @param {AST.SvelteNode[]} nodes
+ * @returns {Namespace}
+ */
+function infer_svelte_element_namespace(nodes) {
+	/** @type {Namespace | null} */
+	let inferred = null;
+	let has_ambiguous_title = false;
+
+	for (const node of nodes) {
+		walk(
+			node,
+			{},
+			{
+				_(node, { next }) {
+					if (
+						node.type === 'EachBlock' ||
+						node.type === 'IfBlock' ||
+						node.type === 'AwaitBlock' ||
+						node.type === 'Fragment' ||
+						node.type === 'KeyBlock' ||
+						node.type === 'RegularElement' ||
+						node.type === 'SvelteElement' ||
+						node.type === 'Text' ||
+						node.type === 'ExpressionTag'
+					) {
+						next();
+					}
+				},
+				SvelteElement(node, { stop }) {
+					if (!node.metadata.svg && !node.metadata.mathml) {
+						inferred = 'html';
+						stop();
+					} else {
+						const ns = node.metadata.svg ? 'svg' : 'mathml';
+						if (
+							(inferred !== null && inferred !== ns) ||
+							(ns === 'mathml' && has_ambiguous_title)
+						) {
+							inferred = 'html';
+							stop();
+						}
+					}
+				},
+				RegularElement(node, { stop }) {
+					if (node.metadata.svg) {
+						if (inferred === 'mathml') {
+							inferred = 'html';
+							stop();
+						} else if (node.name !== 'svg') {
+							inferred = 'svg';
+						}
+					} else if (node.metadata.mathml) {
+						if (inferred === 'svg' || has_ambiguous_title) {
+							inferred = 'html';
+							stop();
+						} else if (node.name !== 'math') {
+							inferred = 'mathml';
+						}
+					} else if (node.name === 'title') {
+						if (inferred === 'mathml') {
+							inferred = 'html';
+							stop();
+						}
+						has_ambiguous_title = true;
+					} else {
+						inferred = 'html';
+						stop();
+					}
+				},
+				Text(node, { stop }) {
+					if (node.data.trim() !== '') {
+						inferred = 'html';
+						stop();
+					}
+				},
+				ExpressionTag(_, { stop }) {
+					inferred = 'html';
+					stop();
+				}
+			}
+		);
+
+		if (inferred === 'html') return 'html';
+	}
+
+	return inferred ?? 'html';
 }
 
 /**
