@@ -470,7 +470,14 @@ function animate(element, options, counterpart, t2, on_begin, on_finish) {
 	}
 
 	if (!duration && !delay) {
-		start();
+		// wait a microtask before applying the final styles and running `tick`,
+		// so that transitions created in the same batch (e.g. on sibling or nested
+		// elements) all measure the DOM first (#19442). this still happens before
+		// the next paint, and `flushSync`/`flush_tasks` runs it synchronously
+		queue_micro_task(() => {
+			if (aborted) return;
+			start();
+		});
 	} else {
 		// wait a microtask before applying the initial styles and creating the dummy animation,
 		// so that transitions created in the same batch (e.g. on nested elements) all measure
