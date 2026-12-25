@@ -1,11 +1,21 @@
 import { derived } from '../internal/client/reactivity/deriveds.js';
-import { eager_effect, render_effect, effect_root } from '../internal/client/reactivity/effects.js';
+import { increment_pending } from '../internal/client/reactivity/async.js';
+import {
+	eager_effect,
+	render_effect,
+	effect_root,
+	block,
+	effect
+} from '../internal/client/reactivity/effects.js';
 import { get } from '../internal/client/runtime.js';
-import { proxy } from '../internal/client/proxy.js';
+import { disable_async_mode_flag, enable_async_mode_flag } from '../internal/flags/index.js';
 import {
 	defer_eager_effects,
-	flush_deferred_eager_effects
+	flush_deferred_eager_effects,
+	set,
+	state
 } from '../internal/client/reactivity/sources.js';
+import { proxy } from '../internal/client/proxy.js';
 import { flushSync, untrack } from '../index-client.js';
 import { SvelteMap } from './map.js';
 import { assert, test } from 'vitest';
@@ -802,4 +812,51 @@ test('eager_effect iterating entries fires once per SvelteMap mutation', () => {
 	]);
 
 	cleanup();
+});
+
+test('async batch isolation hides pending batch SvelteMap writes from later batches', () => {
+	enable_async_mode_flag();
+
+	const map = new SvelteMap([['a', 'A']]);
+	const other = state(0);
+	const trigger = state(false);
+	let finish = () => {};
+	const log: string[] = [];
+
+	const from_map = derived(
+		() => `${get(other)}: ${[...map.values()].join(',')} (size ${map.size})`
+	);
+
+	const cleanup = effect_root(() => {
+		block(() => {
+			if (get(trigger)) finish = increment_pending();
+		});
+
+		effect(() => {
+			log.push(get(from_map));
+		});
+	});
+
+	try {
+		flushSync();
+		assert.equal(log.at(-1), '0: A (size 1)');
+
+		flushSync(() => {
+			set(trigger, true);
+			map.set('a', 'A2');
+			map.set('b', 'B');
+		});
+
+		// Unrelated update in a later batch while the first is still pending.
+		set(other, 1);
+		flushSync();
+		assert.equal(log.at(-1), '1: A (size 1)');
+
+		finish();
+		flushSync();
+		assert.equal(log.at(-1), '1: A2,B (size 2)');
+	} finally {
+		cleanup();
+		disable_async_mode_flag();
+	}
 });

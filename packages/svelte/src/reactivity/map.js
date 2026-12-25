@@ -12,6 +12,7 @@ import {
 import { eager_effects_used } from '../internal/client/reactivity/effects.js';
 import { label, tag } from '../internal/client/dev/tracing.js';
 import { get, update_version } from '../internal/client/runtime.js';
+import { mutate_map, read_map } from '../internal/client/reactivity/collections.js';
 
 /**
  * A reactive version of the built-in [`Map`](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Map) object.
@@ -103,11 +104,12 @@ export class SvelteMap extends Map {
 
 	/** @param {K} key */
 	has(key) {
+		var view = read_map(this);
 		var sources = this.#sources;
 		var s = sources.get(key);
 
 		if (s === undefined) {
-			if (super.has(key)) {
+			if (view ? view.has(key) : Map.prototype.has.call(this, key)) {
 				s = this.#source(0);
 
 				if (DEV) {
@@ -133,16 +135,19 @@ export class SvelteMap extends Map {
 	 */
 	forEach(callbackfn, this_arg) {
 		get(this.#version);
-		super.forEach(callbackfn, this_arg);
+		var view = read_map(this);
+		if (view) view.forEach(callbackfn, this_arg);
+		else Map.prototype.forEach.call(this, callbackfn, this_arg);
 	}
 
 	/** @param {K} key */
 	get(key) {
+		var view = read_map(this);
 		var sources = this.#sources;
 		var s = sources.get(key);
 
 		if (s === undefined) {
-			if (super.has(key)) {
+			if (view ? view.has(key) : Map.prototype.has.call(this, key)) {
 				s = this.#source(0);
 
 				if (DEV) {
@@ -159,7 +164,7 @@ export class SvelteMap extends Map {
 		}
 
 		get(s);
-		return super.get(key);
+		return view ? view.get(key) : Map.prototype.get.call(this, key);
 	}
 
 	/**
@@ -167,7 +172,8 @@ export class SvelteMap extends Map {
 	 * @param {V} value
 	 * */
 	getOrInsert(key, value) {
-		if (!super.has(key)) {
+		var view = read_map(this);
+		if (!(view ? view.has(key) : Map.prototype.has.call(this, key))) {
 			this.set(key, value);
 		}
 		return /** @type {V} */ (this.get(key));
@@ -182,7 +188,8 @@ export class SvelteMap extends Map {
 			throw new TypeError('callback must be a function');
 		}
 
-		if (!super.has(key)) {
+		var view = read_map(this);
+		if (!(view ? view.has(key) : Map.prototype.has.call(this, key))) {
 			check_mutation(this.#version);
 			this.set(key, callback(key));
 		}
@@ -201,7 +208,11 @@ export class SvelteMap extends Map {
 
 		check_mutation(this.#version);
 
-		var res = super.set(key, value);
+		var res = this;
+
+		mutate_map(this, () => {
+			res = super.set(key, value);
+		});
 
 		if (!existed || prev_res !== value) {
 			// Eager effects must observe all of the map's sources changing together.
@@ -226,7 +237,11 @@ export class SvelteMap extends Map {
 
 		check_mutation(this.#version);
 
-		var res = super.delete(key);
+		var res = false;
+
+		mutate_map(this, () => {
+			res = super.delete(key);
+		});
 
 		if (res) {
 			if (eager_effects_used) defer_eager_effects();
@@ -251,7 +266,9 @@ export class SvelteMap extends Map {
 			return;
 		}
 		// Clear first, so we get nice console.log outputs with $inspect
-		super.clear();
+		mutate_map(this, () => {
+			super.clear();
+		});
 		var sources = this.#sources;
 		if (eager_effects_used) defer_eager_effects();
 
@@ -266,17 +283,23 @@ export class SvelteMap extends Map {
 
 	keys() {
 		get(this.#size);
-		return super.keys();
+		var view = read_map(this);
+		if (view) return view.keys();
+		return Map.prototype.keys.call(this);
 	}
 
 	values() {
 		get(this.#version);
-		return super.values();
+		var view = read_map(this);
+		if (view) return view.values();
+		return Map.prototype.values.call(this);
 	}
 
 	entries() {
 		get(this.#version);
-		return super.entries();
+		var view = read_map(this);
+		if (view) return view.entries();
+		return Map.prototype.entries.call(this);
 	}
 
 	[Symbol.iterator]() {
@@ -285,6 +308,8 @@ export class SvelteMap extends Map {
 
 	get size() {
 		get(this.#size);
+		var view = read_map(this);
+		if (view) return view.size;
 		return super.size;
 	}
 }
