@@ -171,9 +171,13 @@ export class SvelteURLSearchParams extends URLSearchParams {
 
 	sort() {
 		check_mutation(this.#version);
+
+		var previous = super.toString();
 		super.sort();
-		this.#update_url();
-		unchecked_increment(this.#version);
+		if (super.toString() !== previous) {
+			this.#update_url();
+			unchecked_increment(this.#version);
+		}
 	}
 
 	toString() {

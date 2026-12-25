@@ -265,3 +265,38 @@ test('params.forEach is reactive', () => {
 
 	cleanup();
 });
+
+test('sort only notifies readers when the order changes', () => {
+	const params = new SvelteURLSearchParams('a=1&b=2');
+	const log: string[] = [];
+
+	const cleanup = effect_root(() => {
+		render_effect(() => {
+			log.push(params.toString());
+		});
+	});
+
+	flushSync(() => {
+		// already sorted — should be a no-op
+		params.sort();
+	});
+	assert.deepEqual(log, ['a=1&b=2']);
+
+	flushSync(() => {
+		params.append('a', '0');
+	});
+	assert.deepEqual(log, ['a=1&b=2', 'a=1&b=2&a=0']);
+
+	flushSync(() => {
+		params.sort();
+	});
+	assert.deepEqual(log, ['a=1&b=2', 'a=1&b=2&a=0', 'a=1&a=0&b=2']);
+
+	flushSync(() => {
+		// sorted again — should be a no-op
+		params.sort();
+	});
+	assert.deepEqual(log, ['a=1&b=2', 'a=1&b=2&a=0', 'a=1&a=0&b=2']);
+
+	cleanup();
+});
