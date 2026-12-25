@@ -1065,6 +1065,22 @@ Since these mismatches are extremely rare, Svelte 5 assumes that the values are 
 
 Svelte 5 makes use of comments during server-side rendering which are used for more robust and efficient hydration on the client. You therefore should not remove comments from your HTML output if you intend to hydrate it, and if you manually authored HTML to be hydrated by a Svelte component, you need to adjust that HTML to include said comments at the correct positions.
 
+The tag in `<svelte:element this={tag}>` should also be the same on the server and client during hydration. If it differs, Svelte may keep the server-rendered element rather than replace it with the client-side tag. If you need a different tag in the browser, start with the same tag on both the server and client and update it after mounting:
+
+```svelte
+<script>
+	import { onMount } from 'svelte';
+
+	let tag = $state('div');
+
+	onMount(() => {
+		tag = 'button';
+	});
+</script>
+
+<svelte:element this={tag}>{tag}</svelte:element>
+```
+
 ### `onevent` attributes are delegated
 
 Event attributes replace event directives: Instead of `on:click={handler}` you write `onclick={handler}`. For backwards compatibility the `on:event` syntax is still supported and behaves the same as in Svelte 4. Some of the `onevent` attributes however are delegated, which means you need to take care to not stop event propagation on those manually, as they then might never reach the listener for this event type at the root.
