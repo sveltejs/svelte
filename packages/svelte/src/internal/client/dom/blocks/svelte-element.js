@@ -1,5 +1,10 @@
 /** @import { Effect, EffectNodes, TemplateNode } from '#client' */
-import { FILENAME, NAMESPACE_HTML, NAMESPACE_SVG } from '../../../../constants.js';
+import {
+	FILENAME,
+	NAMESPACE_HTML,
+	NAMESPACE_MATHML,
+	NAMESPACE_SVG
+} from '../../../../constants.js';
 import {
 	hydrate_next,
 	hydrate_node,
@@ -74,7 +79,9 @@ export function element(node, get_tag, is_svg, render_fn, get_namespace, locatio
 			? get_namespace()
 			: is_svg || next_tag === 'svg'
 				? NAMESPACE_SVG
-				: undefined;
+				: next_tag === 'math'
+					? NAMESPACE_MATHML
+					: undefined;
 
 		if (next_tag === null) {
 			branches.ensure(null, null);
