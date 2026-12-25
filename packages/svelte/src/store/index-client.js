@@ -5,6 +5,7 @@ import {
 	render_effect
 } from '../internal/client/reactivity/effects.js';
 import { get, writable } from './shared/index.js';
+import { subscribe_to_store } from './utils.js';
 import { createSubscriber } from '../reactivity/create-subscriber.js';
 import {
 	active_effect,
@@ -165,7 +166,7 @@ export function fromStore(store) {
 	const subscribe = createSubscriber((update) => {
 		let ran = false;
 
-		const unsubscribe = store.subscribe((v) => {
+		const unsubscribe = subscribe_to_store(store, (v) => {
 			value = v;
 			if (ran) update();
 		});
