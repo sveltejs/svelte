@@ -1,5 +1,15 @@
 export type EasingFunction = (t: number) => number;
 
+/**
+ * A custom transition used with `transition:`, `in:` or `out:`.
+ * Return a configuration directly or defer it until the direction is known.
+ */
+export type TransitionFn<Params = unknown, Node extends Element = Element> = (
+	node: Node,
+	params: Params,
+	options: { direction: 'in' | 'out' | 'both' }
+) => TransitionConfig | ((options?: { direction: 'in' | 'out' }) => TransitionConfig);
+
 export interface TransitionConfig {
 	delay?: number;
 	duration?: number;
