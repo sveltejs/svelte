@@ -82,8 +82,7 @@ export function writable(value, start = noop) {
 		if (subscribers.size === 1) {
 			stop = start(set, update) || noop;
 		}
-		run(/** @type {T} */ (value));
-		return () => {
+		const unsubscribe = () => {
 			subscribers.delete(subscriber);
 			if (subscribers.size === 0 && stop) {
 				// Cleanup can start a new subscription with its own stop function.
@@ -92,6 +91,18 @@ export function writable(value, start = noop) {
 				cleanup();
 			}
 		};
+		try {
+			run(/** @type {T} */ (value));
+		} catch (error) {
+			// The caller never receives the unsubscribe function, so roll back
+			// the subscription instead of leaking it. Preserve the original
+			// error if cleanup throws as well.
+			try {
+				unsubscribe();
+			} catch {}
+			throw error;
+		}
+		return unsubscribe;
 	}
 	return { set, update, subscribe };
 }
