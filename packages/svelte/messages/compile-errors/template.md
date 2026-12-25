@@ -100,6 +100,20 @@ Note that this will evaluate to `color`, ignoring `size`.
 
 > Can only bind to state or props
 
+This error can also occur when binding directly to an undeclared identifier, for example because the name of a state variable was misspelled or the variable was renamed or removed. The compiler treats an undeclared identifier as a global variable rather than component state.
+
+Make sure the binding refers to the intended state variable. For example, in runes mode:
+
+```svelte
+<script>
+	let value = $state('');
+</script>
+
+<input bind:value={value} />
+```
+
+If you intentionally want to bind to an existing writable property of the global object, you can use `bind:value={globalThis.value}` instead. This does not make the property reactive; in runes mode, a non-reactive property binding can produce a `binding_property_non_reactive` warning during development.
+
 ## block_duplicate_clause
 
 > %name% cannot appear more than once within a block
