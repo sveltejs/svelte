@@ -1,7 +1,8 @@
-/** @import { AnimateFn, Animation, AnimationConfig, EachItem, Effect, EffectNodes, TransitionFn, TransitionManager } from '#client' */
+/** @import { AnimateFn, Animation, AnimationConfig, Derived, EachItem, Effect, EffectNodes, TransitionFn, TransitionManager } from '#client' */
 import { noop, is_function } from '../../../shared/utils.js';
 import { effect } from '../../reactivity/effects.js';
-import { active_effect, untrack } from '../../runtime.js';
+import { derived } from '../../reactivity/deriveds.js';
+import { active_effect, deep_read_state, get, untrack } from '../../runtime.js';
 import { loop } from '../../loop.js';
 import { should_intro } from '../../render.js';
 import { TRANSITION_GLOBAL, TRANSITION_IN, TRANSITION_OUT } from '../../../../constants.js';
@@ -223,6 +224,12 @@ export function transition(flags, element, get_fn, get_params) {
 	/** @type {AnimationConfig | ((opts: { direction: 'in' | 'out' }) => AnimationConfig) | undefined} */
 	var current_options;
 
+	/** @type {Derived<{ value: P | undefined; version: number }> | undefined} */
+	var params_signal;
+
+	var current_params_version = -1;
+	var params_version = 0;
+
 	var inert = element.inert;
 
 	/**
@@ -238,14 +245,32 @@ export function transition(flags, element, get_fn, get_params) {
 	/** @type {Animation | undefined} */
 	var outro;
 
+	function create_params_signal() {
+		return derived(() => {
+			var value = get_params?.();
+			deep_read_state(value);
+			return { value, version: ++params_version };
+		});
+	}
+
 	function get_options() {
 		return without_reactive_context(() => {
-			// If a transition is still ongoing, we use the existing options rather than generating
-			// new ones. This ensures that reversible transitions reverse smoothly, rather than
-			// jumping to a new spot because (for example) a different `duration` was used
-			return (current_options ??= get_fn()(element, get_params?.() ?? /** @type {P} */ ({}), {
-				direction
-			}));
+			// If a transition is still ongoing, reuse its options unless the parameters changed.
+			// This keeps reversible transitions smooth without ignoring new parameters
+			if (current_options == null && get_params) {
+				params_signal = create_params_signal();
+			}
+
+			var params = params_signal && get(params_signal);
+
+			if (current_options == null || (params && params.version !== current_params_version)) {
+				current_params_version = params?.version ?? -1;
+				current_options = get_fn()(element, params?.value ?? /** @type {P} */ ({}), {
+					direction
+				});
+			}
+
+			return current_options;
 		});
 	}
 
