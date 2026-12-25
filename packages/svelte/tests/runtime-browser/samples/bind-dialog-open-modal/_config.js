@@ -10,15 +10,20 @@ export default test({
 		ok(dialog);
 		ok(p);
 
-		// An action that runs before the binding can open the dialog as a modal
-		assert.equal(dialog.open, true);
-		assert.equal(dialog.matches(':modal'), true);
+		// An action that runs before the binding opens the dialog as a modal. The bound value
+		// closes it with `close()`, which also ends the modal state
+		assert.equal(dialog.open, false);
+		assert.equal(dialog.matches(':modal'), false, 'the page is not left inert');
+		assert.equal(p.textContent, 'false');
+
+		dialog.showModal();
+		await tick();
 		assert.equal(p.textContent, 'true');
 
 		dialog.querySelector('button')?.click();
 		await tick();
 		assert.equal(dialog.open, false);
-		assert.equal(dialog.matches(':modal'), false, 'the page is no longer inert');
+		assert.equal(dialog.matches(':modal'), false);
 		assert.equal(p.textContent, 'false');
 	}
 });

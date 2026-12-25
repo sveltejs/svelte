@@ -2,7 +2,6 @@
 import { render_effect, teardown } from '../../../reactivity/effects.js';
 import { INERT } from '#client/constants';
 import { untrack } from '../../../runtime.js';
-import { hydrating } from '../../hydration.js';
 import { is_focused, listen } from './shared.js';
 
 /**
@@ -95,14 +94,9 @@ export function bind_dialog_open(dialog, get, set = get) {
 	// browsers without the toggle event for dialogs still fire close
 	listen(dialog, ['toggle', 'close'], update, false);
 
-	// If the dialog was already opened (by an action, for example), or if it was
-	// opened or closed before hydration, keep it that way and update the binding
-	if ((hydrating || open) && open !== !!untrack(get)) {
-		set(open);
-	}
-
 	var initial = true;
 
+	// Like `<details bind:open>`, the bound value decides the initial state, also when hydrating
 	effect = render_effect(() => {
 		var value = !!get();
 

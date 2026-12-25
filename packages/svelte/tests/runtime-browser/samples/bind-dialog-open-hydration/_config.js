@@ -24,9 +24,10 @@ export default test({
 		ok(p);
 
 		await tick();
-		assert.equal(a.open, false, 'stays closed');
-		assert.equal(b.open, true, 'stays open');
-		assert.equal(b.matches(':modal'), true);
-		assert.equal(p.textContent, 'false true');
+		// Like `<details bind:open>`, the bound value wins over changes made before hydration
+		assert.equal(a.open, true, 'reopened');
+		assert.equal(b.open, false, 'closed');
+		assert.equal(b.matches(':modal'), false);
+		assert.equal(p.textContent, 'true false');
 	}
 });
