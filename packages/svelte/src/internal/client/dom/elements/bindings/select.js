@@ -35,6 +35,9 @@ export function set_selected(option, selected) {
 	}
 }
 
+/** @type {WeakMap<HTMLSelectElement, any[]>} */
+const default_select_values = new WeakMap();
+
 /**
  * Sets the options a form reset should restore. The first call selects
  * them if nothing has set a value, later calls leave the current selection alone.
@@ -43,8 +46,27 @@ export function set_selected(option, selected) {
  */
 export function set_default_select_value(select, value) {
 	var mounting = !('__defaultValue' in select);
+	var changed = false;
+
+	if (select.multiple && is_array(value)) {
+		var previous = default_select_values.get(select);
+		var current = new Array(value.length);
+		changed = !previous || previous.length !== current.length;
+
+		// Read the entries even when the array identity is unchanged, so
+		// in-place reactive mutations invalidate the default selection.
+		for (var i = 0; i < current.length; i++) {
+			current[i] = value[i];
+			if (!previous || !Object.is(previous[i], current[i])) changed = true;
+		}
+
+		if (changed) default_select_values.set(select, current);
+	} else {
+		default_select_values.delete(select);
+	}
+
 	// @ts-expect-error
-	if (!mounting && select.__defaultValue === value) return;
+	if (!mounting && select.__defaultValue === value && !changed) return;
 	// @ts-expect-error
 	select.__defaultValue = value;
 	apply_default_select_value(select, !mounting || '__value' in select);
