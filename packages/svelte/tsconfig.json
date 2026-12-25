@@ -27,6 +27,7 @@
 			"svelte/renderer": ["./src/renderer/public.d.ts"],
 			"svelte/server": ["./src/server/index.d.ts"],
 			"svelte/store": ["./src/store/public.d.ts"],
+			"svelte/transition": ["./src/transition/public.d.ts"],
 			"svelte/reactivity": ["./src/reactivity/index-client.js"]
 		}
 	},
