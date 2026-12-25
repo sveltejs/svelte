@@ -110,6 +110,10 @@ export function Identifier(node, context) {
 			context.state.function_depth === declaration_tag_depth &&
 			binding.scope.function_depth <= declaration_tag_depth;
 
+		// A reactive binding declared inside a function is recreated whenever that function runs,
+		// so a direct read in the same function reads its current value rather than a stale initial one
+		const is_function_local = is_declared_in_function(binding);
+
 		if (
 			context.state.analysis.runes &&
 			node !== binding.node &&
@@ -117,12 +121,13 @@ export function Identifier(node, context) {
 			// If we have $state that can be proxied or frozen and isn't re-assigned, then that means
 			// it's likely not using a primitive value and thus this warning isn't that helpful.
 			((binding.kind === 'state' &&
+				!is_function_local &&
 				(binding.reassigned ||
 					(binding.initial?.type === 'CallExpression' &&
 						binding.initial.arguments.length === 1 &&
 						binding.initial.arguments[0].type !== 'SpreadElement' &&
 						!should_proxy(binding.initial.arguments[0], context.state.scope)))) ||
-				binding.kind === 'raw_state' ||
+				(binding.kind === 'raw_state' && !is_function_local) ||
 				binding.kind === 'derived' ||
 				binding.kind === 'prop' ||
 				binding.kind === 'rest_prop' ||
@@ -200,6 +205,27 @@ export function Identifier(node, context) {
 			}
 		}
 	}
+}
+
+/**
+ * Whether the given binding is declared inside a function body, meaning it is recreated
+ * whenever that function runs
+ * @param {Binding} binding
+ */
+function is_declared_in_function(binding) {
+	let scope = binding.scope;
+
+	while (scope) {
+		if (scope.is_function_body) return true;
+
+		// porous scopes (such as block statements) share their parent's function depth —
+		// any other scope is a boundary (a fragment or declaration tag, for example)
+		if (scope.function_depth !== scope.parent?.function_depth) return false;
+
+		scope = scope.parent;
+	}
+
+	return false;
 }
 
 /**

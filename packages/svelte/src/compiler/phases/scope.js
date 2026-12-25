@@ -672,6 +672,12 @@ export class Scope {
 	function_depth = 0;
 
 	/**
+	 * Whether this scope is the body of a function, meaning declarations inside it are
+	 * recreated every time the function runs
+	 */
+	is_function_body = false;
+
+	/**
 	 * If tracing of reactive dependencies is enabled for this scope
 	 * @type {null | Expression}
 	 */
@@ -1224,6 +1230,7 @@ export function create_scopes(ast, root, allow_reactive_declarations, parent) {
 				// The scopes created for the function nodes above handle the function identifier and
 				// parameters, but the block statement itself holds the non-porous function scope
 				const scope = context.state.scope.child();
+				scope.is_function_body = true;
 				scopes.set(node, scope);
 				context.next({ scope });
 			} else {
