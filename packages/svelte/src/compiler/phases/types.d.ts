@@ -11,6 +11,7 @@ import type {
 	ModuleDeclaration,
 	Pattern,
 	Program,
+	PropertyDefinition,
 	Statement,
 	UpdateExpression,
 	VariableDeclaration,
@@ -18,6 +19,14 @@ import type {
 } from 'estree';
 import type { Scope, ScopeRoot } from './scope.js';
 import type { ExpressionMetadata } from './nodes.js';
+
+export interface StateFields {
+	public: Map<string | PropertyDefinition, StateField>;
+	/** A non-reactive private member shadows an enclosing field of the same name. */
+	private: Map<string, StateField | null>;
+	parent: StateFields | null;
+	has_computed_declaration: boolean;
+}
 
 export interface Js {
 	ast: Program;
@@ -59,7 +68,7 @@ export interface Analysis {
 	tracing: boolean;
 	comments: AST.JSComment[];
 
-	classes: Map<ClassBody, Map<string, StateField>>;
+	classes: Map<ClassBody, StateFields>;
 
 	// TODO figure out if we can move this to ComponentAnalysis
 	accessors: boolean;

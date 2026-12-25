@@ -9,8 +9,28 @@ import { set, state } from '../internal/client/reactivity/sources.js';
 import { render_effect } from '../internal/client/reactivity/effects.js';
 import { tag } from '../internal/client/dev/tracing.js';
 import { get } from '../internal/client/runtime.js';
-import { deferred, noop } from '../internal/shared/utils.js';
+import { deferred, has_own_property, noop } from '../internal/shared/utils.js';
 import { DEV } from 'esm-env';
+
+/**
+ * @template T
+ * @param {T} value
+ * @returns {T}
+ */
+function snap(value) {
+	if (Array.isArray(value)) {
+		return /** @type {T} */ (value.map(snap));
+	} else if (value !== null && typeof value === 'object' && !is_date(value)) {
+		const copy = { ...value };
+		for (const key of Object.keys(copy)) {
+			// @ts-ignore
+			copy[key] = snap(copy[key]);
+		}
+		return /** @type {T} */ (copy);
+	}
+
+	return value;
+}
 
 /**
  * @template T
@@ -21,6 +41,9 @@ import { DEV } from 'esm-env';
  * @returns {T}
  */
 function tick_spring(ctx, last_value, current_value, target_value) {
+	if (current_value == null) return snap(target_value);
+	last_value ??= current_value;
+
 	if (typeof current_value === 'number' || is_date(current_value)) {
 		// @ts-ignore
 		const delta = target_value - current_value;
@@ -39,15 +62,18 @@ function tick_spring(ctx, last_value, current_value, target_value) {
 		}
 	} else if (Array.isArray(current_value)) {
 		// @ts-ignore
-		return current_value.map((_, i) =>
+		return target_value.map((target, i) =>
 			// @ts-ignore
-			tick_spring(ctx, last_value[i], current_value[i], target_value[i])
+			tick_spring(ctx, last_value[i], current_value[i], target)
 		);
 	} else if (typeof current_value === 'object') {
-		const next_value = {};
-		for (const k in current_value) {
+		const next_value = { .../** @type {Record<string, any>} */ (target_value) };
+		for (const k of Object.keys(next_value)) {
 			// @ts-ignore
-			next_value[k] = tick_spring(ctx, last_value[k], current_value[k], target_value[k]);
+			const last = has_own_property.call(last_value, k) ? last_value[k] : undefined;
+			// @ts-ignore
+			const current = has_own_property.call(current_value, k) ? current_value[k] : undefined;
+			next_value[k] = tick_spring(ctx, last, current, next_value[k]);
 		}
 		// @ts-ignore
 		return next_value;
@@ -241,7 +267,6 @@ export class Spring {
 	#update(value) {
 		set(this.#target, value);
 
-		this.#current.v ??= value;
 		this.#last_value ??= this.#current.v;
 
 		if (!this.#task) {
@@ -297,7 +322,7 @@ export class Spring {
 	set(value, options) {
 		this.#deferred?.reject(new Error('Aborted'));
 
-		if (options?.instant || this.#current.v === undefined) {
+		if (options?.instant || this.#current.v == null) {
 			this.#task?.abort();
 			this.#task = null;
 			set(this.#current, set(this.#target, value));

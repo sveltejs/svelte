@@ -1,5 +1,5 @@
 /** @import { AssignmentExpression, CallExpression, ClassBody, PropertyDefinition, Expression, PrivateIdentifier, MethodDefinition } from 'estree' */
-/** @import { StateField } from '#compiler' */
+/** @import { StateFields } from '../../types' */
 /** @import { Context } from '../types' */
 import * as b from '#compiler/builders';
 import { get_rune } from '../../scope.js';
@@ -18,115 +18,133 @@ export function ClassBody(node, context) {
 		return;
 	}
 
-	/** @type {string[]} */
-	const private_ids = [];
+	/** @type {StateFields} */
+	const state_fields = {
+		parent: context.state.state_fields,
+		public: new Map(),
+		private: new Map(),
+		has_computed_declaration: false
+	};
+	context.state.analysis.classes.set(node, state_fields);
 
-	for (const prop of node.body) {
-		if (
-			(prop.type === 'MethodDefinition' || prop.type === 'PropertyDefinition') &&
-			prop.key.type === 'PrivateIdentifier'
-		) {
-			private_ids.push(prop.key.name);
-		}
+	// Generated getters can be referenced from nested classes, so reserve their names too.
+	const private_names = context.state.private_names ?? new Map();
+	/** @type {Map<string, PropertyDefinition | MethodDefinition>} */
+	const private_ids = new Map();
+	for (const member of node.body) {
+		if (member.type === 'StaticBlock' || member.key.type !== 'PrivateIdentifier') continue;
+		const name = member.key.name;
+		private_ids.set(name, member);
+		if (!private_names.has(name)) private_names.set(name, 0);
+		state_fields.private.set(name, null);
 	}
 
-	/** @type {Map<string, StateField>} */
-	const state_fields = new Map();
+	/** @param {string} id */
+	function unique(id) {
+		const base = id;
+		let n = private_names.get(base) ?? 0;
+		// Cache the suffix so sibling classes do not repeat an ever-growing collision search.
+		while (private_names.has(id)) id = `${base}_${++n}`;
+		private_names.set(base, n);
+		private_names.set(id, 0);
+		return id;
+	}
 
-	/** @type {Map<string, Array<MethodDefinition['kind'] | 'prop' | 'assigned_prop'>>} */
+	/** @type {Map<string, string>} */
 	const fields = new Map();
-
-	context.state.analysis.classes.set(node, state_fields);
+	/** @type {typeof fields} */
+	const statics = new Map();
 
 	/** @type {MethodDefinition | null} */
 	let constructor = null;
+	let index = 0;
 
 	/**
 	 * @param {PropertyDefinition | AssignmentExpression} node
 	 * @param {Expression | PrivateIdentifier} key
 	 * @param {Expression | null | undefined} value
+	 * @param {import('../../scope.js').Scope} [scope]
 	 */
-	function handle(node, key, value) {
-		const name = get_name(key);
-		if (name === null) return;
+	function handle(node, key, value, scope = context.state.scope) {
+		const rune = get_rune(value, scope);
+		if (!rune || !is_state_creation_rune(rune)) return;
 
-		const rune = get_rune(value, context.state.scope);
-
-		if (rune && is_state_creation_rune(rune)) {
-			if (state_fields.has(name)) {
-				e.state_field_duplicate(node, { name });
+		const call = /** @type {CallExpression} */ (value);
+		const proxy = rune === '$state' || rune === '$state.deep' || rune === '$derived.deep';
+		if (key.type === 'PrivateIdentifier') {
+			if (state_fields.private.get(key.name)) {
+				e.state_field_duplicate(node, { name: '#' + key.name });
 			}
-
-			const _key = (node.type === 'AssignmentExpression' || !node.static ? '' : '@') + name;
-			const field = fields.get(_key);
-
-			// if there's already a method or assigned field, error
-			if (field && !(field.length === 1 && field[0] === 'prop')) {
-				e.duplicate_class_field(node, { name: _key });
+			const declaration = private_ids.get(key.name);
+			if (
+				node.type === 'AssignmentExpression' &&
+				declaration &&
+				(declaration.type === 'MethodDefinition' || declaration.value)
+			) {
+				e.duplicate_class_field(node, { name: '#' + key.name });
 			}
-
-			state_fields.set(name, {
-				node,
-				type: rune,
-				// @ts-expect-error for public state this is filled out in a moment
-				key: key.type === 'PrivateIdentifier' ? key : null,
-				value: /** @type {CallExpression} */ (value)
-			});
+			state_fields.private.set(key.name, { node, type: rune, proxy, key, value: call });
+			return;
 		}
+
+		const name = node.type === 'PropertyDefinition' && node.computed ? node : get_name(key);
+		if (name === null) return;
+		if (typeof name === 'string') {
+			if (state_fields.public.has(name)) e.state_field_duplicate(node, { name });
+			if (node.type === 'AssignmentExpression' && fields.has(name) && fields.get(name) !== 'prop') {
+				e.duplicate_class_field(node, { name });
+			}
+		}
+
+		const id =
+			typeof name === 'string' && name && name !== 'constructor'
+				? name.replace(regex_invalid_identifier_chars, '_')
+				: `_${index++}`;
+		state_fields.public.set(name, {
+			node,
+			type: rune,
+			proxy,
+			key: b.private_id(unique(id)),
+			value: call
+		});
 	}
 
 	for (const child of node.body) {
-		if (child.type === 'PropertyDefinition' && !child.computed && !child.static) {
+		if (child.type === 'StaticBlock') continue;
+		if (child.type === 'PropertyDefinition') {
+			if (child.static) continue;
+			if (child.computed && !child.value) state_fields.has_computed_declaration = true;
 			handle(child, child.key, child.value);
-			const key = /** @type {string} */ (get_name(child.key));
-			const field = fields.get(key);
-			if (!field) {
-				fields.set(key, [child.value ? 'assigned_prop' : 'prop']);
-				continue;
-			}
-			e.duplicate_class_field(child, { name: key });
+		} else if (child.kind === 'constructor') {
+			constructor = child;
+			continue;
 		}
 
-		if (child.type === 'MethodDefinition') {
-			if (child.kind === 'constructor') {
-				constructor = child;
-			} else if (!child.computed) {
-				const key = (child.static ? '@' : '') + get_name(child.key);
-				const field = fields.get(key);
-				if (!field) {
-					fields.set(key, [child.kind]);
-					continue;
-				}
-				if (
-					field.includes(child.kind) ||
-					field.includes('prop') ||
-					field.includes('assigned_prop')
-				) {
-					e.duplicate_class_field(child, { name: key });
-				}
-				if (child.kind === 'get') {
-					if (field.length === 1 && field[0] === 'set') {
-						field.push('get');
-						continue;
-					}
-				} else if (child.kind === 'set') {
-					if (field.length === 1 && field[0] === 'get') {
-						field.push('set');
-						continue;
-					}
-				} else {
-					field.push(child.kind);
-					continue;
-				}
-				e.duplicate_class_field(child, { name: key });
-			}
+		if (child.computed || child.key.type === 'PrivateIdentifier') continue;
+
+		const name = /** @type {string} */ (get_name(child.key));
+		const members = child.static ? statics : fields;
+		const kind =
+			child.type === 'MethodDefinition' ? child.kind : child.value ? 'assigned_prop' : 'prop';
+		const previous = members.get(name);
+		if (
+			!previous ||
+			(kind === 'method' && (previous === 'get' || previous === 'set' || previous === 'accessor'))
+		) {
+			members.set(name, kind);
+		} else if ((previous === 'get' && kind === 'set') || (previous === 'set' && kind === 'get')) {
+			members.set(name, 'accessor');
+		} else {
+			e.duplicate_class_field(child, { name });
 		}
 	}
 
 	if (constructor) {
+		const scope = context.state.scopes.get(constructor.value);
 		for (const statement of constructor.value.body.body) {
 			if (statement.type !== 'ExpressionStatement') continue;
 			if (statement.expression.type !== 'AssignmentExpression') continue;
+			if (statement.expression.operator !== '=') continue;
 
 			const { left, right } = statement.expression;
 
@@ -134,23 +152,14 @@ export function ClassBody(node, context) {
 			if (left.object.type !== 'ThisExpression') continue;
 			if (left.computed && left.property.type !== 'Literal') continue;
 
-			handle(statement.expression, left.property, right);
+			handle(statement.expression, left.property, right, scope);
 		}
 	}
 
-	for (const [name, field] of state_fields) {
-		if (name[0] === '#') {
-			continue;
-		}
+	context.next({ ...context.state, state_fields, private_names });
 
-		let deconflicted = name.replace(regex_invalid_identifier_chars, '_');
-		while (private_ids.includes(deconflicted)) {
-			deconflicted = '_' + deconflicted;
-		}
-
-		private_ids.push(deconflicted);
-		field.key = b.private_id(deconflicted);
+	// Optional chains need a getter so that reading a signal doesn't break the chain.
+	for (const field of state_fields.private.values()) {
+		if (field?.getter) field.getter.name = unique('_' + field.key.name);
 	}
-
-	context.next({ ...context.state, state_fields });
 }

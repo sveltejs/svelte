@@ -12,7 +12,26 @@ import {
 import * as w from '../../../../warnings.js';
 import * as b from '#compiler/builders';
 import { get_rune } from '../../../scope.js';
-import { get_name } from '../../../nodes.js';
+import { ExpressionMetadata, get_state_field } from '../../../nodes.js';
+
+/**
+ * Binding patterns are evaluated synchronously. Their references can block the
+ * render, but are not dependencies of the collection or promise expression.
+ * @param {Pattern} pattern
+ * @param {ExpressionMetadata} metadata
+ * @param {Context} context
+ */
+export function visit_block_pattern(pattern, metadata, context) {
+	// In legacy mode the collection's references also determine its reactive reads.
+	if (pattern.type === 'Identifier' || !context.state.analysis.runes) {
+		context.visit(pattern);
+		return;
+	}
+
+	const expression = new ExpressionMetadata();
+	context.visit(pattern, { ...context.state, expression });
+	for (const binding of expression.references) metadata.references.add(binding);
+}
 
 /**
  * @param {AssignmentExpression | UpdateExpression | ForOfStatement | AST.BindDirective} node
@@ -46,14 +65,13 @@ export function validate_assignment(node, argument, context) {
 	}
 
 	if (argument.type === 'MemberExpression' && argument.object.type === 'ThisExpression') {
-		const name =
-			argument.computed && argument.property.type !== 'Literal'
-				? null
-				: get_name(argument.property);
+		// Check declaration order only within this constructor, not against an enclosing class.
+		const fields = context.state.state_fields;
+		const field =
+			argument.property.type === 'PrivateIdentifier'
+				? fields?.private.get(argument.property.name)
+				: get_state_field(fields, argument);
 
-		const field = name !== null && context.state.state_fields?.get(name);
-
-		// check we're not assigning to a state field before its declaration in the constructor
 		if (field && field.node.type === 'AssignmentExpression' && node !== field.node) {
 			let i = context.path.length;
 			while (i--) {
@@ -228,7 +246,9 @@ export function is_pure(node, context) {
 		return false;
 	}
 
-	if (get_rune(b.call(node), context.state.scope) === '$effect.tracking') {
+	// A fresh proxy must be memoized even when its input is a literal.
+	const rune = get_rune(b.call(node), context.state.scope);
+	if (rune === '$effect.tracking' || rune === '$state.deep') {
 		return false;
 	}
 

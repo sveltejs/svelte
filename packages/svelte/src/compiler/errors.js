@@ -132,6 +132,16 @@ export function declaration_duplicate_module_import(node, values) {
 }
 
 /**
+ * Cannot use `await` in the destructuring pattern of a derived declaration. Move the `await` into the derived expression instead
+ * @param {null | number | NodeLike} node
+ * @param {void} values
+ * @returns {never}
+ */
+export function derived_invalid_await(node, values) {
+	e(node, 'derived_invalid_await', `${`Cannot use \`await\` in the destructuring pattern of a derived declaration. Move the \`await\` into the derived expression instead`}\nhttps://svelte.dev/e/${'derived_invalid_await'}`);
+}
+
+/**
  * Cannot export derived state from a module. To expose the current derived value, export a function returning its value
  * @param {null | number | NodeLike} node
  * @param {void} values
@@ -962,6 +972,16 @@ export function block_duplicate_clause(node, values) {
 }
 
 /**
+ * Cannot use `await` in a block binding pattern
+ * @param {null | number | NodeLike} node
+ * @param {void} values
+ * @returns {never}
+ */
+export function block_invalid_await(node, values) {
+	e(node, 'block_invalid_await', `${`Cannot use \`await\` in a block binding pattern`}\nhttps://svelte.dev/e/${'block_invalid_await'}`);
+}
+
+/**
  * {:...} block is invalid at this position (did you forget to close the preceding element or block?)
  * @param {null | number | NodeLike} node
  * @param {void} values
@@ -1789,6 +1809,16 @@ export function tag_invalid_name(node, values) {
  */
 export function tag_invalid_placement(node, values) {
 	e(node, 'tag_invalid_placement', `${`{@${values.name} ...} tag cannot be ${values.location}`}\nhttps://svelte.dev/e/${'tag_invalid_placement'}`);
+}
+
+/**
+ * Template nesting exceeds the maximum depth of %limit% levels
+ * @param {null | number | NodeLike} node
+ * @param {{ "limit": string }} values
+ * @returns {never}
+ */
+export function template_too_deep(node, values) {
+	e(node, 'template_too_deep', `${`Template nesting exceeds the maximum depth of ${values.limit} levels`}\nhttps://svelte.dev/e/${'template_too_deep'}`);
 }
 
 /**

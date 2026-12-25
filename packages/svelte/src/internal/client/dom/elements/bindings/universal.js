@@ -1,7 +1,7 @@
 import { render_effect, teardown } from '../../../reactivity/effects.js';
 import { untrack } from '../../../runtime.js';
 import { hydrating } from '../../hydration.js';
-import { listen } from './shared.js';
+import { is_focused, listen } from './shared.js';
 
 /**
  * @param {'innerHTML' | 'textContent' | 'innerText'} property
@@ -126,6 +126,6 @@ export function bind_dialog_open(dialog, get, set = get) {
  */
 export function bind_focused(element, set) {
 	listen(element, ['focus', 'blur'], () => {
-		set(element === document.activeElement);
+		set(is_focused(element));
 	});
 }

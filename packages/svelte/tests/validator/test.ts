@@ -85,6 +85,45 @@ export { test };
 
 await run(__dirname);
 
+it.each(['client', 'server', false] as const)(
+	'checks media autoplay with generate: %s',
+	(generate) => {
+		const server = generate === 'server';
+		const cases = [
+			['autoplay={disabled}', false],
+			["autoplay={options && 'autoplay' in options}", false],
+			['autoplay muted={undefined}', true],
+			['autoPlay', true],
+			['autoplay MUTED', false],
+			['autoplay={dynamic}', true],
+			['autoplay muted={dynamic}', false],
+			['autoplay bind:muted', server],
+			["autoplay={''}", server],
+			["autoplay muted={''}", !server],
+			['autoplay=""', true],
+			['autoplay muted=""', !server]
+		] as const;
+
+		for (const [attributes, warn] of cases) {
+			const { warnings } = compile(
+				`<script>
+					const disabled = false;
+					const options = null;
+					let muted = $state(true);
+					let { dynamic } = $props();
+				</script>
+				<video ${attributes}></video>`,
+				{ generate }
+			);
+			assert.deepEqual(
+				warnings.map((w) => w.code),
+				warn ? ['a11y_autoplay'] : [],
+				attributes
+			);
+		}
+	}
+);
+
 it.each([
 	[
 		'<script>let x = 0; export let y; $: z = y;</script><button onclick={() => x++}>{x}{z}</button>',
@@ -205,6 +244,219 @@ it('does not warn if options.name begins with non-alphabetic character', () => {
 		generate: false
 	});
 
+	assert.deepEqual(warnings, []);
+});
+
+it.each([undefined, true])('warns about legacy syntax with runes: %s', (runes) => {
+	const cases = [
+		['<script context="module"></script>', 'script_context_deprecated'],
+		['<svelte:options accessors />', 'options_deprecated_accessors'],
+		['<svelte:options immutable />', 'options_deprecated_immutable'],
+		['<button on:click={fn}>click</button>', 'event_directive_deprecated'],
+		['<Widget on:change={fn} />', 'event_directive_deprecated'],
+		['<svelte:element this={tag} on:input={fn} />', 'event_directive_deprecated'],
+		['<svelte:window on:resize={fn} />', 'event_directive_deprecated'],
+		['<svelte:document on:click={fn} />', 'event_directive_deprecated'],
+		['<svelte:body on:mouseenter={fn} />', 'event_directive_deprecated'],
+		['<svelte:component this={Widget} />', 'svelte_component_deprecated'],
+		['{#if ok}<svelte:self />{/if}', 'svelte_self_deprecated'],
+		['<slot />', 'slot_element_deprecated'],
+		['{$$slots.header}', 'slots_deprecated'],
+		['<Widget let:x let:y>{x}{y}</Widget>', 'let_directive_deprecated'],
+		['<Widget><h1 slot="title">Title</h1></Widget>', 'slot_attribute_deprecated'],
+		[
+			'<Widget><svelte:fragment slot="item" let:x>{x}</svelte:fragment></Widget>',
+			'svelte_fragment_deprecated'
+		],
+		['{@debug value}', 'debug_tag_deprecated']
+	];
+
+	for (const [source, code] of cases) {
+		const { warnings } = compile(source, { generate: false, runes });
+		assert.deepEqual(
+			warnings.map((w) => w.code),
+			[code],
+			source
+		);
+	}
+});
+
+it.each([undefined, true])('suggests a capturing event attribute with runes: %s', (runes) => {
+	const { warnings } = compile('<svelte:window on:click|capture={fn} />', {
+		generate: false,
+		runes
+	});
+	assert.include(warnings[0].message, '`onclickcapture`');
+});
+
+it.each([undefined, true])('suggests explicit listener options with runes: %s', (runes) => {
+	const { warnings } = compile(
+		`<svelte:window on:touchmove|nonpassive={fn} on:wheel|capture|passive={fn} />
+		<button on:touchmove|preventDefault={fn} on:touchstart|capture|preventDefault={fn}>Drag</button>`,
+		{ generate: false, runes }
+	);
+	assert.lengthOf(warnings, 4);
+	for (const warning of warnings) {
+		assert.equal(warning.code, 'event_directive_deprecated');
+		assert.include(warning.message, '`on` from `svelte/events`');
+	}
+	assert.include(warnings[0].message, '`{ passive: false }`');
+	assert.include(warnings[1].message, '`{ passive: true, capture: true }`');
+	assert.include(warnings[2].message, '`{ passive: false }`');
+	assert.include(warnings[3].message, '`{ passive: false, capture: true }`');
+});
+
+it.each([undefined, true])(
+	'suggests callback props for forwarded events with runes: %s',
+	(runes) => {
+		const { warnings } = compile(
+			`<button on:click|capture on:touchmove|preventDefault>Drag</button>
+		<Widget on:change />`,
+			{ generate: false, runes }
+		);
+		assert.lengthOf(warnings, 3);
+		for (const warning of warnings) {
+			assert.equal(warning.code, 'event_directive_deprecated');
+			assert.include(warning.message, 'callback prop');
+		}
+		assert.include(warnings[0].message, '`onclickcapture`');
+		assert.include(warnings[1].message, '`{ passive: false }`');
+		assert.include(warnings[2].message, '`onchange`');
+	}
+);
+
+it.each([undefined, true])('ignores root attribute deprecations with runes: %s', (runes) => {
+	const { warnings } = compile(
+		`<!-- svelte-ignore script_context_deprecated -->
+			<!-- prettier-ignore -->
+			<script context="module"></script>
+			<!-- svelte-ignore options_deprecated_accessors, options_deprecated_immutable -->
+			<svelte:options accessors immutable />`,
+		{ generate: false, runes }
+	);
+	assert.deepEqual(warnings, []);
+});
+
+it.each([undefined, true])(
+	'scopes root attribute ignores to the next tag with runes: %s',
+	(runes) => {
+		const { warnings } = compile(
+			`<!-- svelte-ignore script_context_deprecated, options_deprecated_accessors -->
+			<script context="module"></script>
+			<!-- svelte-ignore options_deprecated_immutable, event_directive_deprecated -->
+			<svelte:options accessors immutable />
+			<button on:click={fn}>click</button>`,
+			{ generate: false, runes }
+		);
+		assert.deepEqual(
+			warnings.map((w) => w.code),
+			['options_deprecated_accessors', 'event_directive_deprecated']
+		);
+	}
+);
+
+it('applies stacked ignores to both the module script and its contents', () => {
+	const { warnings } = compile(
+		`<!-- svelte-ignore script_context_deprecated -->
+			<!-- svelte-ignore state_referenced_locally -->
+			<script context="module">
+				let x = $state(0);
+				let y = x;
+				x++;
+			</script>`,
+		{ generate: false }
+	);
+	assert.deepEqual(warnings, []);
+});
+
+it('locates unknown codes in stacked script ignores', () => {
+	const source = `<!-- svelte-ignore invalid_code -->
+		<!-- svelte-ignore script_context_deprecated -->
+		<script context="module"></script>`;
+	const { warnings } = compile(source, { generate: false, runes: true });
+	assert.lengthOf(warnings, 1);
+	assert.equal(warnings[0].code, 'unknown_code');
+	assert.equal(warnings[0].start?.character, source.indexOf('invalid_code'));
+});
+
+it.each([undefined, true])('does not carry ignores across scripts with runes: %s', (runes) => {
+	const { warnings } = compile(
+		`<!-- svelte-ignore script_context_deprecated -->
+			<script></script>
+			<script context="module"></script>`,
+		{ generate: false, runes }
+	);
+	assert.deepEqual(
+		warnings.map((w) => w.code),
+		['script_context_deprecated']
+	);
+});
+
+it.each([undefined, true])(
+	'warns when forwarding a native slot to a component with runes: %s',
+	(runes) => {
+		const { warnings } = compile('<Widget><slot name="title" slot="header" /></Widget>', {
+			generate: false,
+			runes,
+			customElement: true
+		});
+		assert.deepEqual(
+			warnings.map((w) => w.code),
+			['slot_attribute_deprecated']
+		);
+	}
+);
+
+it.each([undefined, true])('scopes ignores to the next slot child with runes: %s', (runes) => {
+	const { warnings } = compile(
+		`<Widget>
+			<!-- svelte-ignore svelte_fragment_deprecated -->
+			<svelte:fragment>Default</svelte:fragment>
+			<svelte:fragment slot="header">Title</svelte:fragment>
+			<!-- svelte-ignore svelte_fragment_deprecated -->
+			<svelte:fragment slot="footer">Footer</svelte:fragment>
+			<svelte:fragment>More</svelte:fragment>
+		</Widget>`,
+		{ generate: false, runes }
+	);
+	assert.sameDeepMembers(
+		warnings.map((w) => [w.code, w.start?.line]),
+		[
+			['svelte_fragment_deprecated', 4],
+			['svelte_fragment_deprecated', 7]
+		]
+	);
+});
+
+it.each([undefined, true])('ignores warnings on explicit default slots with runes: %s', (runes) => {
+	const { warnings } = compile(
+		`<Widget>
+			<!-- svelte-ignore slot_attribute_deprecated -->
+			<span slot="default">Hello</span>
+		</Widget>
+		<Widget>
+			<!-- svelte-ignore svelte_fragment_deprecated -->
+			<svelte:fragment slot="default">Hello</svelte:fragment>
+		</Widget>`,
+		{ generate: false, runes }
+	);
+	assert.deepEqual(warnings, []);
+});
+
+it.each([undefined, true])('preserves native slot interop with runes: %s', (runes) => {
+	const { warnings } = compile(
+		`<Widget slot="prop" />
+			<custom-element><p slot="title">Title</p><slot name="title" slot="header" /></custom-element>
+			{#if $$slots.item}<slot name="item" />{/if}`,
+		{ generate: false, runes, customElement: true }
+	);
+	assert.deepEqual(warnings, []);
+});
+
+it('only warns about references to the implicit $$slots object', () => {
+	const { warnings } = compile('<script>function get($$slots) { return $$slots; }</script>', {
+		generate: false
+	});
 	assert.deepEqual(warnings, []);
 });
 

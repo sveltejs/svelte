@@ -80,12 +80,6 @@ importers:
       acorn:
         specifier: ^8.18.0
         version: 8.19.0
-      aria-query:
-        specifier: 5.3.1
-        version: 5.3.1
-      axobject-query:
-        specifier: ^4.1.0
-        version: 4.1.0
       devalue:
         specifier: ^6.0.4
         version: 6.0.4
@@ -138,6 +132,9 @@ importers:
       '@types/trusted-types':
         specifier: ^2.0.7
         version: 2.0.7
+      aria-query:
+        specifier: 5.3.1
+        version: 5.3.1
       baseline-browser-mapping:
         specifier: ^2.11.0
         version: 2.11.0
@@ -1317,10 +1314,6 @@ packages:
 
   asynckit@0.4.0:
     resolution: {integrity: sha512-Oei9OH4tRh0YqU3GxhX79dM/mwVgvbZJaSNaRk+bshkj0S5cfHcgYakreBjrHwatXKbz+IoIdYLxrKim2MjW0Q==}
-
-  axobject-query@4.1.0:
-    resolution: {integrity: sha512-qIj0G9wZbMGNLjLmg1PT6v2mE9AH2zlnADJD/2tC6E00hgmhUOfEB6greHPAfLRSufHqROIUTkw6E+M3lH0PTQ==}
-    engines: {node: '>= 0.4'}
 
   balanced-match@4.0.4:
     resolution: {integrity: sha512-BLrgEcRTwX2o6gGxGOCNyMvGSp35YofuYzw9h1IMTRmKqttAZZVU67bdb9Pr2vUHA8+j3i2tJfjO6C6+4myGTA==}
@@ -3417,8 +3410,6 @@ snapshots:
       js-tokens: 10.0.0
 
   asynckit@0.4.0: {}
-
-  axobject-query@4.1.0: {}
 
   balanced-match@4.0.4: {}
 

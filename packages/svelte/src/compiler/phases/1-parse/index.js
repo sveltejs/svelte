@@ -17,6 +17,10 @@ import { has_lf_line_breaks_only } from './acorn.js';
 const regex_lang_attribute =
 	/<!--[^]*?-->|<script\s+(?:[^>]*|(?:[^=>'"/]+=(?:"[^"]*"|'[^']*'|[^>\s]+)\s+)*)lang=(["'])?([^"' >]+)\1[^>]*>/g;
 
+// Parsing is iterative, but later AST walks are recursive. In particular, printing
+// the generated JS for nested components in dev mode uses many frames per level.
+const MAX_TEMPLATE_DEPTH = 64;
+
 export class Parser {
 	/**
 	 * @readonly
@@ -124,6 +128,11 @@ export class Parser {
 		try {
 			while (this.index < this.template.length) {
 				next = next(this) || fragment;
+
+				// Exclude the root from the nesting depth.
+				if (this.stack.length - 1 > MAX_TEMPLATE_DEPTH) {
+					e.template_too_deep(this.current().start, { limit: String(MAX_TEMPLATE_DEPTH) });
+				}
 			}
 		} catch (error) {
 			const err = /** @type {CompileError} */ (error);
