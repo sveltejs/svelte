@@ -203,6 +203,12 @@ The same applies to components:
 
 > Declaration tags cannot be used in legacy mode
 
+## directive_invalid_shorthand
+
+> Directive shorthand requires a JavaScript identifier. Use an explicit value instead
+
+The `class:name` and `style:name` shorthands reference a variable with the same name. For names that are not JavaScript identifiers, specify the value explicitly (for example, `class:some-class={enabled}` or `style:--color={color}`).
+
 ## directive_invalid_value
 
 > Directive value must be a JavaScript expression enclosed in curly braces
