@@ -102,7 +102,7 @@ export function bind_played(media, set) {
  * @param {(seeking: boolean) => void} set
  */
 export function bind_seeking(media, set) {
-	listen(media, ['seeking', 'seeked'], () => set(media.seeking));
+	listen(media, ['seeking', 'seeked', 'emptied'], () => set(media.seeking));
 }
 
 /**
