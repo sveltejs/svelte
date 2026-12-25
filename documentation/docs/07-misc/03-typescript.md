@@ -140,6 +140,23 @@ In case you're writing a component that wraps a native element, you may want to 
 </button>
 ```
 
+If your wrapper only exposes some of an element's attributes, use `Pick` to reuse their types instead of declaring them separately. For example, a component can forward just the dialog's `oncancel` and `onclose` event handlers and its children:
+
+```svelte
+<script lang="ts">
+	import type { HTMLDialogAttributes } from 'svelte/elements';
+
+	type Props = Pick<HTMLDialogAttributes, 'children' | 'oncancel' | 'onclose'>;
+	let { children, oncancel, onclose }: Props = $props();
+</script>
+
+<dialog {oncancel} {onclose}>
+	{@render children?.()}
+</dialog>
+```
+
+This preserves the original event types, including the type of `event.currentTarget`.
+
 Not all elements have a dedicated type definition. For those without one, use `SvelteHTMLElements`:
 
 ```svelte
