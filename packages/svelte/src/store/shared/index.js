@@ -10,8 +10,22 @@ import { subscribe_to_store } from '../utils.js';
 const subscriber_queue = [];
 
 /**
+ * Creates a `Readable` store with an initial value of `undefined`.
+ *
+ * @template T
+ * @overload
+ * @returns {Readable<T | undefined>}
+ */
+/**
  * Creates a `Readable` store that allows reading by subscription.
  *
+ * @template T
+ * @overload
+ * @param {T} [value] initial value
+ * @param {StartStopNotifier<T>} [start]
+ * @returns {Readable<T>}
+ */
+/**
  * @template T
  * @param {T} [value] initial value
  * @param {StartStopNotifier<T>} [start]
@@ -24,8 +38,22 @@ export function readable(value, start) {
 }
 
 /**
+ * Creates a `Writable` store with an initial value of `undefined`.
+ *
+ * @template T
+ * @overload
+ * @returns {Writable<T | undefined>}
+ */
+/**
  * Create a `Writable` store that allows both updating and reading by subscription.
  *
+ * @template T
+ * @overload
+ * @param {T} [value] initial value
+ * @param {StartStopNotifier<T>} [start]
+ * @returns {Writable<T>}
+ */
+/**
  * @template T
  * @param {T} [value] initial value
  * @param {StartStopNotifier<T>} [start]

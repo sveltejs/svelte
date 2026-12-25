@@ -3100,17 +3100,25 @@ declare module 'svelte/store' {
 		readonly current: V;
 	};
 	/**
+	 * Creates a `Readable` store with an initial value of `undefined`.
+	 *
+	 * */
+	export function readable<T>(): Readable<T | undefined>;
+	/**
 	 * Creates a `Readable` store that allows reading by subscription.
 	 *
-	 * @param value initial value
 	 * */
-	export function readable<T>(value?: T, start?: StartStopNotifier<T>): Readable<T>;
+	export function readable<T>(value?: T | undefined, start?: StartStopNotifier<T> | undefined): Readable<T>;
+	/**
+	 * Creates a `Writable` store with an initial value of `undefined`.
+	 *
+	 * */
+	export function writable<T>(): Writable<T | undefined>;
 	/**
 	 * Create a `Writable` store that allows both updating and reading by subscription.
 	 *
-	 * @param value initial value
 	 * */
-	export function writable<T>(value?: T, start?: StartStopNotifier<T>): Writable<T>;
+	export function writable<T>(value?: T | undefined, start?: StartStopNotifier<T> | undefined): Writable<T>;
 	/**
 	 * Derived value store by synchronizing one or more readable stores and
 	 * applying an aggregation function over its input values.
