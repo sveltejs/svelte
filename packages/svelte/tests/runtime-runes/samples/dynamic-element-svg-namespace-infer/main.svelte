@@ -27,3 +27,7 @@
 <svelte:element this={'div'} id="html-with-svgs">
 	<svg><circle cx="5" cy="5" r="5" /></svg> <svg><rect width="10" height="10" /></svg>
 </svelte:element>
+
+<svelte:element this={'div'} id="html-with-dynamic-svgs">
+	<svelte:element this={'svg'} xmlns="http://www.w3.org/2000/svg"><circle cx="5" cy="5" r="5" /></svelte:element> <svelte:element this={'svg'} xmlns="http://www.w3.org/2000/svg"><rect width="10" height="10" /></svelte:element>
+</svelte:element>

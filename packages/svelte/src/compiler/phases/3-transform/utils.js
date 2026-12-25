@@ -540,8 +540,6 @@ function infer_svelte_element_namespace(nodes) {
 						) {
 							inferred = 'html';
 							stop();
-						} else {
-							inferred = ns;
 						}
 					}
 				},

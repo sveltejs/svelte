@@ -47,5 +47,16 @@ export default test({
 		for (const inline_svg of wrapper.querySelectorAll('svg')) {
 			assert.equal(inline_svg.namespaceURI, 'http://www.w3.org/2000/svg');
 		}
+
+		const dynamic_wrapper = target.querySelector('#html-with-dynamic-svgs');
+		ok(dynamic_wrapper);
+		assert.equal(dynamic_wrapper.namespaceURI, 'http://www.w3.org/1999/xhtml');
+		assert.equal(
+			dynamic_wrapper.innerHTML.replace(/<!--.*?-->/g, ''),
+			'<svg xmlns="http://www.w3.org/2000/svg"><circle cx="5" cy="5" r="5"></circle></svg> <svg xmlns="http://www.w3.org/2000/svg"><rect width="10" height="10"></rect></svg>'
+		);
+		for (const inline_svg of dynamic_wrapper.querySelectorAll('svg')) {
+			assert.equal(inline_svg.namespaceURI, 'http://www.w3.org/2000/svg');
+		}
 	}
 });
