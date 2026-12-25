@@ -101,6 +101,11 @@ export function Identifier(node, context) {
 				!context.state.scope.evaluate(node).is_known;
 		}
 
+		// Function locals are recreated on each call. Only the instance script starts at depth 1.
+		const is_top_level_read =
+			context.state.function_depth === (context.state.ast_type === 'instance' ? 1 : 0) &&
+			context.state.function_depth === binding.scope.function_depth;
+
 		const declaration_tag_depth = context.state.declaration_tag_function_depth;
 
 		// `{let/const ...}` declarations run once when their fragment is created, so non-closure reads
@@ -113,7 +118,7 @@ export function Identifier(node, context) {
 		if (
 			context.state.analysis.runes &&
 			node !== binding.node &&
-			(context.state.function_depth === binding.scope.function_depth || is_declaration_tag_read) &&
+			(is_top_level_read || is_declaration_tag_read) &&
 			// If we have $state that can be proxied or frozen and isn't re-assigned, then that means
 			// it's likely not using a primitive value and thus this warning isn't that helpful.
 			((binding.kind === 'state' &&
