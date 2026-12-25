@@ -1,4 +1,6 @@
+/** @import { Effect } from '#client' */
 import { render_effect, teardown } from '../../../reactivity/effects.js';
+import { INERT } from '#client/constants';
 import { untrack } from '../../../runtime.js';
 import { hydrating } from '../../hydration.js';
 import { is_focused, listen } from './shared.js';
@@ -77,7 +79,14 @@ export function bind_dialog_open(dialog, get, set = get) {
 	// The last state that the binding and the dialog agreed on
 	var open = dialog.open;
 
+	/** @type {Effect} */
+	var effect;
+
 	var update = () => {
+		// An outgoing dialog's queued events must not reach the binding, which may already
+		// point at the dialog that replaced it
+		if ((effect.f & INERT) !== 0) return;
+
 		if (open !== dialog.open) {
 			set((open = dialog.open));
 		}
@@ -94,7 +103,7 @@ export function bind_dialog_open(dialog, get, set = get) {
 
 	var initial = true;
 
-	render_effect(() => {
+	effect = render_effect(() => {
 		var value = !!get();
 
 		if (value !== dialog.open) {
