@@ -154,6 +154,13 @@ test('map.getOrInsertComputed(...) rejects non-function callbacks', () => {
 	assert.deepEqual(Array.from(map), [['present', 1]]);
 });
 
+test('map.getOrInsertComputed(...) passes +0 to the callback for a -0 key', () => {
+	const map = new SvelteMap<number, number>();
+	const value = map.getOrInsertComputed(-0, (key) => 1 / key);
+
+	assert.equal(value, Infinity);
+});
+
 test('map.getOrInsertComputed(...) does not call callbacks for existing keys', () => {
 	const map = new SvelteMap<string, number | undefined>([
 		['present', 1],
