@@ -126,6 +126,95 @@ describe('writable', () => {
 		unsubscribe();
 	});
 
+	it('rolls back a subscription whose initial run throws', () => {
+		let starts = 0;
+		let stops = 0;
+		let calls = 0;
+
+		const store = writable(0, () => {
+			starts += 1;
+			return () => {
+				stops += 1;
+			};
+		});
+
+		assert.throws(
+			() =>
+				store.subscribe(() => {
+					calls += 1;
+					throw new Error('boom');
+				}),
+			'boom'
+		);
+		assert.equal(starts, 1);
+		assert.equal(stops, 1);
+
+		// the leaked subscriber must not be called again
+		store.set(1);
+		assert.equal(calls, 1);
+
+		const values: number[] = [];
+		const unsubscribe = store.subscribe((value) => values.push(value));
+		assert.equal(starts, 2);
+		assert.deepEqual(values, [1]);
+
+		unsubscribe();
+		assert.equal(stops, 2);
+	});
+
+	it('keeps other subscribers when an initial run throws', () => {
+		let stops = 0;
+		const values: number[] = [];
+
+		const store = writable(0, () => {
+			return () => {
+				stops += 1;
+			};
+		});
+
+		const unsubscribe = store.subscribe((value) => values.push(value));
+
+		assert.throws(
+			() =>
+				store.subscribe(() => {
+					throw new Error('boom');
+				}),
+			'boom'
+		);
+		assert.equal(stops, 0);
+
+		store.set(1);
+		assert.deepEqual(values, [0, 1]);
+
+		unsubscribe();
+		assert.equal(stops, 1);
+	});
+
+	it('preserves the initial error if cleanup also throws', () => {
+		let starts = 0;
+
+		const store = writable(0, () => {
+			starts += 1;
+			return () => {
+				throw new Error('cleanup failed');
+			};
+		});
+
+		assert.throws(
+			() =>
+				store.subscribe(() => {
+					throw new Error('boom');
+				}),
+			'boom'
+		);
+
+		// the store can be started again afterwards
+		const values: number[] = [];
+		store.subscribe((value) => values.push(value));
+		assert.equal(starts, 2);
+		assert.deepEqual(values, [0]);
+	});
+
 	it('no error even if unsubscribe calls twice', () => {
 		let num = 0;
 		const store = writable(num, (set) => set((num += 1)));
