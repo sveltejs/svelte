@@ -338,7 +338,7 @@ function _extract_paths(paths, insert, param, expression, update_expression, has
 							} else if (p.key.type === 'Literal') {
 								props.push(b.literal(String(p.key.value)));
 							} else {
-								props.push(b.call('String', p.key));
+								props.push(b.call('$.to_property_key', p.key));
 							}
 						}
 					}
