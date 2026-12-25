@@ -9,6 +9,7 @@ import {
 } from '../internal/client/reactivity/sources.js';
 import { label, tag } from '../internal/client/dev/tracing.js';
 import { get, update_version } from '../internal/client/runtime.js';
+import { mutate_set, read_set } from '../internal/client/reactivity/collections.js';
 
 var read_methods = ['forEach', 'isDisjointFrom', 'isSubsetOf', 'isSupersetOf'];
 var set_like_methods = ['difference', 'intersection', 'symmetricDifference', 'union'];
@@ -105,6 +106,9 @@ export class SvelteSet extends Set {
 			// @ts-ignore
 			proto[method] = function (...v) {
 				get(this.#version);
+				var view = read_set(this);
+				// @ts-ignore
+				if (view) return set_proto[method].apply(view, v);
 				// @ts-ignore
 				return set_proto[method].apply(this, v);
 			};
@@ -123,7 +127,8 @@ export class SvelteSet extends Set {
 
 	/** @param {T} value */
 	has(value) {
-		var has = super.has(value);
+		var view = read_set(this);
+		var has = view ? view.has(value) : Set.prototype.has.call(this, value);
 		var sources = this.#sources;
 		var s = sources.get(value);
 
@@ -153,7 +158,9 @@ export class SvelteSet extends Set {
 		check_mutation(this.#version);
 
 		if (!super.has(value)) {
-			super.add(value);
+			mutate_set(this, () => {
+				super.add(value);
+			});
 			unchecked_set(this.#size, super.size);
 			unchecked_increment(this.#version);
 		}
@@ -168,7 +175,11 @@ export class SvelteSet extends Set {
 
 		check_mutation(this.#version);
 
-		var deleted = super.delete(value);
+		var deleted = false;
+
+		mutate_set(this, () => {
+			deleted = super.delete(value);
+		});
 
 		if (s !== undefined) {
 			sources.delete(value);
@@ -190,7 +201,9 @@ export class SvelteSet extends Set {
 			return;
 		}
 		// Clear first, so we get nice console.log outputs with $inspect
-		super.clear();
+		mutate_set(this, () => {
+			super.clear();
+		});
 		var sources = this.#sources;
 
 		for (var s of sources.values()) {
@@ -208,12 +221,16 @@ export class SvelteSet extends Set {
 
 	values() {
 		get(this.#version);
-		return super.values();
+		var view = read_set(this);
+		if (view) return view.values();
+		return Set.prototype.values.call(this);
 	}
 
 	entries() {
 		get(this.#version);
-		return super.entries();
+		var view = read_set(this);
+		if (view) return view.entries();
+		return Set.prototype.entries.call(this);
 	}
 
 	[Symbol.iterator]() {

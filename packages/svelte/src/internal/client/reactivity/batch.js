@@ -1556,6 +1556,25 @@ export class Batch {
 	}
 
 	/**
+	 * Batches whose uncommitted writes are invisible in this batch's view (see `activate`).
+	 * @returns {Batch[]}
+	 */
+	undone_batches() {
+		/** @type {Batch[]} */
+		var batches = [];
+
+		for (let batch = first_batch; batch !== null; batch = batch.next) {
+			if (batch === this || batch.is_fork) continue;
+
+			if (batch.id < this.id && this.#intersects(batch)) continue;
+
+			batches.push(batch);
+		}
+
+		return batches;
+	}
+
+	/**
 	 * Run in this batch's view without changing the caller's read context.
 	 * The current batch is left intact, just as with `ensure()` — writes and newly
 	 * created effects still need to be flushed after returning to the caller.
