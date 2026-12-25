@@ -1,7 +1,13 @@
 /** @import { Snapshot } from './types' */
 import { DEV } from 'esm-env';
 import * as w from './warnings.js';
-import { define_property, get_prototype_of, is_array, object_prototype } from './utils.js';
+import {
+	define_property,
+	get_prototype_of,
+	has_own_property,
+	is_array,
+	object_prototype
+} from './utils.js';
 
 /**
  * In dev, we keep track of which properties could not be cloned. In prod
@@ -80,7 +86,30 @@ function clone(value, cloned, path, paths, original = null, no_tojson = false) {
 			return copy;
 		}
 
-		if (get_prototype_of(value) === object_prototype) {
+		if (value instanceof Date) {
+			// Ensure SvelteDate snapshots are tracked
+			value.getTime();
+			return /** @type {Snapshot<T>} */ (structuredClone(value));
+		}
+
+		var plain = get_prototype_of(value) === object_prototype;
+		// Don't call toJSON again on its own plain result (e.g. `return { ...this }`).
+		var check_tojson =
+			!no_tojson && (!plain || (original === null && has_own_property.call(value, 'toJSON')));
+		var to_json = check_tojson ? /** @type {T & { toJSON?: any }} */ (value).toJSON : undefined;
+
+		if (typeof to_json === 'function') {
+			return clone(
+				Reflect.apply(to_json, value, []),
+				cloned,
+				DEV ? `${path}.toJSON()` : path,
+				paths,
+				// Associate the original object with the toJSON clone
+				value
+			);
+		}
+
+		if (plain) {
 			/** @type {Snapshot<any>} */
 			copy = {};
 			cloned.set(value, copy);
@@ -94,7 +123,7 @@ function clone(value, cloned, path, paths, original = null, no_tojson = false) {
 				define_property(copy, key, {
 					value: clone(
 						// @ts-expect-error
-						value[key],
+						key === 'toJSON' && check_tojson ? to_json : value[key],
 						cloned,
 						DEV ? `${path}.${key}` : path,
 						paths,
@@ -108,23 +137,6 @@ function clone(value, cloned, path, paths, original = null, no_tojson = false) {
 			}
 
 			return copy;
-		}
-
-		if (value instanceof Date) {
-			// Ensure SvelteDate snapshots are tracked
-			value.getTime();
-			return /** @type {Snapshot<T>} */ (structuredClone(value));
-		}
-
-		if (typeof (/** @type {T & { toJSON?: any } } */ (value).toJSON) === 'function' && !no_tojson) {
-			return clone(
-				/** @type {T & { toJSON(): any } } */ (value).toJSON(),
-				cloned,
-				DEV ? `${path}.toJSON()` : path,
-				paths,
-				// Associate the instance with the toJSON clone
-				value
-			);
 		}
 	}
 
