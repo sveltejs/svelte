@@ -45,13 +45,13 @@ export function store_get(store, store_name, stores) {
 	}
 
 	// if the component that setup this is already unmounted we don't want to register a subscription
-	if (entry.store !== store && !(IS_UNMOUNTED in stores)) {
-		entry.unsubscribe();
+	if ((entry.store !== store || entry.unsubscribe === null) && !(IS_UNMOUNTED in stores)) {
+		entry.unsubscribe?.();
+		entry.unsubscribe = noop;
 		entry.store = store ?? null;
 
 		if (store == null) {
 			entry.source.v = undefined; // see synchronous callback comment below
-			entry.unsubscribe = noop;
 		} else {
 			var is_synchronous_callback = true;
 
@@ -92,9 +92,10 @@ export function store_unsub(store, store_name, stores) {
 	let entry = stores[store_name];
 
 	if (entry && entry.store !== store) {
-		// Don't reset store yet, so that store_get above can resubscribe to new store if necessary
-		entry.unsubscribe();
-		entry.unsubscribe = noop;
+		// Don't reset store yet, but mark it as unsubscribed, so that store_get above can
+		// resubscribe if necessary, even if the variable is set back to the same store
+		entry.unsubscribe?.();
+		entry.unsubscribe = null;
 	}
 
 	return store;
@@ -135,7 +136,7 @@ export function setup_stores() {
 		teardown(() => {
 			for (var store_name in stores) {
 				const ref = stores[store_name];
-				ref.unsubscribe();
+				ref.unsubscribe?.();
 			}
 			define_property(stores, IS_UNMOUNTED, {
 				enumerable: false,
