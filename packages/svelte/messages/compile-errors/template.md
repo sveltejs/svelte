@@ -104,6 +104,10 @@ Note that this will evaluate to `color`, ignoring `size`.
 
 > %name% cannot appear more than once within a block
 
+## block_invalid_await
+
+> Cannot use `await` in a block binding pattern
+
 ## block_invalid_continuation_placement
 
 > {:...} block is invalid at this position (did you forget to close the preceding element or block?)
@@ -486,6 +490,12 @@ See https://html.spec.whatwg.org/multipage/custom-elements.html#valid-custom-ele
 ## tag_invalid_placement
 
 > {@%name% ...} tag cannot be %location%
+
+## template_too_deep
+
+> Template nesting exceeds the maximum depth of %limit% levels
+
+Each open element, component or block adds one level of nesting. Each `{:else if}` counts as a nested `{#if}` block. Reduce the nesting or split the template into smaller components.
 
 ## textarea_invalid_content
 

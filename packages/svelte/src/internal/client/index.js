@@ -33,9 +33,10 @@ export { attach } from './dom/elements/attachments.js';
 export {
 	remove_input_defaults,
 	set_attribute,
+	set_property,
+	set_multiple,
 	attribute_effect,
 	set_custom_element_data,
-	set_xlink_attribute,
 	set_value,
 	set_checked,
 	set_default_checked,
@@ -49,7 +50,11 @@ export { autofocus, remove_textarea_child } from './dom/elements/misc.js';
 export { customizable_select, selectedcontent } from './dom/elements/customizable-select.js';
 export { set_style } from './dom/elements/style.js';
 export { animation, transition } from './dom/elements/transitions.js';
-export { bind_active_element } from './dom/elements/bindings/document.js';
+export {
+	bind_active_element,
+	bind_body_focused,
+	bind_document_focused
+} from './dom/elements/bindings/document.js';
 export { bind_checked, bind_files, bind_group, bind_value } from './dom/elements/bindings/input.js';
 export {
 	bind_buffered,
@@ -73,6 +78,7 @@ export {
 	set_selected,
 	set_default_select_value
 } from './dom/elements/bindings/select.js';
+export { proxy_selection } from './dom/elements/bindings/shared.js';
 export { bind_element_size, bind_resize_observer } from './dom/elements/bindings/size.js';
 export { bind_this } from './dom/elements/bindings/this.js';
 export {
@@ -80,7 +86,11 @@ export {
 	bind_property,
 	bind_focused
 } from './dom/elements/bindings/universal.js';
-export { bind_window_scroll, bind_window_size } from './dom/elements/bindings/window.js';
+export {
+	bind_window_focused,
+	bind_window_scroll,
+	bind_window_size
+} from './dom/elements/bindings/window.js';
 export { hydrate_template, next, reset } from './dom/hydration.js';
 export {
 	once,
@@ -108,10 +118,12 @@ export {
 	props_id,
 	with_script
 } from './dom/template.js';
+export { for_await } from '../shared/context.js';
 export {
 	for_await_track_reactivity_loss,
 	run,
 	save,
+	save_context,
 	track_reactivity_loss,
 	unsave,
 	run_after_blockers,
@@ -182,7 +194,7 @@ export {
 } from './dom/operations.js';
 export { attr, clsx } from '../shared/attributes.js';
 export { snapshot } from '../shared/clone.js';
-export { noop, fallback, to_array, exclude_from_object } from '../shared/utils.js';
+export { noop, fallback, to_array, exclude_from_object, to_property_key } from '../shared/utils.js';
 export {
 	invalid_default_snippet,
 	validate_dynamic_element_tag,

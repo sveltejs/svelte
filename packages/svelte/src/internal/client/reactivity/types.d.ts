@@ -24,7 +24,7 @@ export interface Value<V = unknown> extends Signal {
 	equals: Equals;
 	/** Signals that read from this signal */
 	reactions: null | Reaction[];
-	/** Read version */
+	/** Slot in the read stack, or 0 if no running reaction has read this value */
 	rv: number;
 	/** The latest value for this signal */
 	v: V;
@@ -116,6 +116,8 @@ export interface DerivedRecord extends BatchRecord {
 }
 
 export interface Derived<V = unknown> extends Value<V>, Reaction {
+	/** The last walk that visited this derived (see `next_mark_version`) */
+	mv: number;
 	/** The derived function */
 	fn: () => V;
 	/** Effects created inside this signal. Used to destroy those effects when the derived reruns or is cleaned up */

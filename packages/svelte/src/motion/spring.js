@@ -9,8 +9,38 @@ import { set, state } from '../internal/client/reactivity/sources.js';
 import { render_effect } from '../internal/client/reactivity/effects.js';
 import { tag } from '../internal/client/dev/tracing.js';
 import { get, untrack } from '../internal/client/runtime.js';
-import { deferred, noop } from '../internal/shared/utils.js';
+import { deferred, has_own_property, noop } from '../internal/shared/utils.js';
 import { DEV } from 'esm-env';
+
+/**
+ * @param {any} value
+ * @param {string} key
+ */
+function own(value, key) {
+	return value != null && has_own_property.call(value, key) ? value[key] : undefined;
+}
+
+/**
+ * Copy the target's shape, keeping existing positions when a step is still in progress.
+ * @template T
+ * @param {T} value
+ * @param {any} [current]
+ * @returns {T}
+ */
+function snap(value, current) {
+	if (Array.isArray(value)) {
+		return /** @type {T} */ (value.map((v, i) => snap(v, current?.[i])));
+	} else if (value !== null && typeof value === 'object' && !is_date(value)) {
+		const copy = { ...value };
+		for (const key of Object.keys(copy)) {
+			// @ts-ignore
+			copy[key] = snap(copy[key], own(current, key));
+		}
+		return /** @type {T} */ (copy);
+	}
+
+	return current ?? value;
+}
 
 /**
  * @template T
@@ -22,6 +52,9 @@ import { DEV } from 'esm-env';
  * @returns {any}
  */
 function tick_spring(ctx, last_value, current_value, target_value, pending) {
+	if (current_value == null) return ctx.complete ? snap(target_value) : undefined;
+	last_value ??= current_value;
+
 	if (typeof current_value === 'number' || is_date(current_value)) {
 		// @ts-ignore
 		const delta = target_value - current_value;
@@ -32,7 +65,10 @@ function tick_spring(ctx, last_value, current_value, target_value, pending) {
 		const acceleration = (spring - damper) * ctx.inv_mass;
 		// Integrate each target's force for only the part of the step for which it applied.
 		const d = (pending ?? velocity) + acceleration * ctx.dt;
-		if (!ctx.complete) return d;
+		if (!ctx.complete) {
+			if (delta || velocity || d) ctx.settled = false;
+			return d;
+		}
 		const next = +current_value + d;
 		const date = typeof target_value !== 'number' && is_date(target_value);
 		if (date) {
@@ -49,16 +85,20 @@ function tick_spring(ctx, last_value, current_value, target_value, pending) {
 		}
 	} else if (Array.isArray(current_value)) {
 		// @ts-ignore
-		return current_value.map((_, i) =>
+		return target_value.map((target, i) =>
 			// @ts-ignore
-			tick_spring(ctx, last_value[i], current_value[i], target_value[i], pending?.[i])
+			tick_spring(ctx, last_value[i], current_value[i], target, pending?.[i])
 		);
 	} else if (typeof current_value === 'object') {
-		const next_value = {};
-		for (const k in current_value) {
-			const speed = pending?.[k];
-			// @ts-ignore
-			next_value[k] = tick_spring(ctx, last_value[k], current_value[k], target_value[k], speed);
+		const next_value = { .../** @type {Record<string, any>} */ (target_value) };
+		for (const k of Object.keys(next_value)) {
+			next_value[k] = tick_spring(
+				ctx,
+				own(last_value, k),
+				own(current_value, k),
+				next_value[k],
+				own(pending, k)
+			);
 		}
 		// @ts-ignore
 		return next_value;
@@ -76,6 +116,7 @@ function tick_spring(ctx, last_value, current_value, target_value, pending) {
  * @returns {any}
  */
 function sample(previous, value, velocity, elapsed, shape) {
+	if (value == null) return snap(shape);
 	if (typeof value === 'number' || is_date(value)) {
 		const d = velocity ?? 0;
 		// Interpolate the 60 Hz response without moving against the accumulated velocity.
@@ -85,14 +126,30 @@ function sample(previous, value, velocity, elapsed, shape) {
 		if (shape === undefined) return position - elapsed * d;
 		return typeof shape !== 'number' && is_date(shape) ? new Date(position) : position;
 	}
-	if (Array.isArray(value)) {
-		return value.map((v, i) => sample(previous?.[i], v, velocity?.[i], elapsed, shape?.[i]));
+	const target = shape ?? value;
+	if (Array.isArray(target)) {
+		return target.map((v, i) =>
+			sample(
+				previous == null ? null : (previous[i] ?? value[i]),
+				value[i],
+				velocity?.[i],
+				elapsed,
+				shape === undefined ? undefined : v
+			)
+		);
 	}
 
-	/** @type {Record<string, any>} */
-	const result = {};
-	for (const key in value) {
-		result[key] = sample(previous?.[key], value[key], velocity?.[key], elapsed, shape?.[key]);
+	const result = { ...target };
+	for (const key of Object.keys(result)) {
+		const current = own(value, key);
+		const last = previous == null ? null : (own(previous, key) ?? current);
+		result[key] = sample(
+			last,
+			current,
+			own(velocity, key),
+			elapsed,
+			shape === undefined ? undefined : result[key]
+		);
 	}
 	return result;
 }
@@ -201,9 +258,16 @@ class SpringMotion {
 				has_dates: false
 			};
 			const next = tick_spring(ctx, this.previous, this.current, target, this.velocity);
-			// A display sample must not introduce rounding errors into the next step.
-			if (!complete && rendering) return next;
 			if (!complete) {
+				// Shape-only changes settle immediately, even if the next input precedes a frame.
+				if (ctx.settled) {
+					this.reset(snap(target));
+					break;
+				}
+				// A display sample must not introduce rounding errors into the next step.
+				if (rendering) return next;
+				// Keep new entries as the starting positions if the target changes mid-step.
+				if (typeof target === 'object') this.current = snap(target, this.current);
 				this.velocity = next;
 				this.elapsed = elapsed;
 				break;
@@ -235,7 +299,7 @@ class SpringMotion {
 		const velocity = this.advance(now, target, true);
 		this.budget = 2;
 		const elapsed = Math.max(0, this.time - this.origin);
-		if (!elapsed && (!this.has_dates || this.settled)) return this.current;
+		if (this.settled || (!elapsed && !this.has_dates)) return this.current;
 		const previous = this.coasting ? null : this.previous;
 		return sample(previous, this.current, velocity, elapsed, target);
 	}
@@ -421,8 +485,6 @@ export class Spring {
 	#update(value) {
 		set(this.#target, value);
 
-		this.#current.v ??= value;
-		if (this.#motion.current == null) this.#motion.reset(this.#current.v);
 		this.#motion.settled = false;
 
 		if (!this.#task) {
@@ -451,7 +513,7 @@ export class Spring {
 	set(value, options) {
 		this.#deferred?.reject(new Error('Aborted'));
 
-		if (options?.instant || this.#current.v === undefined) {
+		if (options?.instant || this.#current.v == null) {
 			this.#task?.abort();
 			this.#task = null;
 			set(this.#current, set(this.#target, value));

@@ -50,14 +50,15 @@ export function cross(renderer, anchor, render) {
 	} else if (host?.host) {
 		connection = host.host({ guest: renderer, parent, anchor });
 	} else {
-		e.renderer_cannot_cross(
-			renderer === null ? 'the DOM' : 'a custom renderer',
-			host === null
-				? 'the DOM'
-				: render !== null
-					? 'a different custom renderer'
-					: 'a custom renderer'
-		);
+		e.renderer_cannot_cross({
+			guest: renderer === null ? 'the DOM' : 'a custom renderer',
+			host:
+				host === null
+					? 'the DOM'
+					: render !== null
+						? 'a different custom renderer'
+						: 'a custom renderer'
+		});
 	}
 
 	// the host side of the crossing: a single node, inserted using the host renderer

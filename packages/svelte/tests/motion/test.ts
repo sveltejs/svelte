@@ -3,7 +3,7 @@ import '../helpers.js'; // for the matchMedia polyfill
 import { describe, it, assert } from 'vitest';
 import { effect_root, proxy, render_effect } from 'svelte/internal/client';
 import { get } from 'svelte/store';
-import { spring, tweened, Spring, Tween } from 'svelte/motion';
+import { spring, tweened, Spring, Tween, type TweenOptions } from 'svelte/motion';
 import { raf } from '../animation-helpers.js';
 
 describe('motion', () => {
@@ -43,6 +43,34 @@ describe('motion', () => {
 			raf.tick(1000 / 60);
 			assert.closeTo(motion.read(), midpoint, 1e-10);
 		});
+
+		it.each([0, 100])(
+			`${api} retargets an inserted entry mid-step when the first entry targets %s`,
+			(x) => {
+				const positions = [];
+				for (const render of [false, true]) {
+					raf.reset();
+					const s = legacy ? spring([0]) : new Spring([0]);
+					const read = () => (legacy ? get(s) : s.current);
+					s.set([x, 10]);
+					if (render) {
+						raf.tick(1000 / 120);
+						assert.equal(read()[1], 10);
+					} else {
+						raf.time = 1000 / 120;
+					}
+
+					s.set([x, 110]);
+					raf.tick(1000 / 80);
+					assert.closeTo(read()[1], 13.75, 1e-10);
+					raf.tick(1000 / 60);
+					assert.closeTo(read()[1], 17.5, 1e-10);
+					raf.tick(25);
+					positions.push(read()[1]);
+				}
+				assert.closeTo(positions[0], positions[1], 1e-10);
+			}
+		);
 
 		it(`${api} preserves position and velocity on a fractional momentum reset`, () => {
 			const reference = create();
@@ -327,6 +355,73 @@ describe('motion', () => {
 			assert.equal(get(s).x, 20);
 		});
 
+		it('handles new array entries', async () => {
+			raf.reset();
+			const values = spring([1]);
+			const done = values.set([2, 3]);
+
+			raf.tick(16);
+			assert.equal(get(values)[1], 3);
+
+			for (let time = 32; time <= 10000; time += 16) {
+				raf.tick(time);
+				await Promise.resolve();
+			}
+
+			await done;
+			assert.deepEqual(get(values), [2, 3]);
+		});
+
+		it('animates a new array entry after it has settled', async () => {
+			raf.reset();
+			const values = spring<number[]>([]);
+
+			const inserted = values.set([1]);
+			raf.tick(16);
+			await inserted;
+
+			const done = values.set([100]);
+			raf.tick(32);
+			assert.isAbove(get(values)[0], 1);
+			assert.isBelow(get(values)[0], 100);
+
+			for (let time = 48; time <= 10000; time += 16) {
+				raf.tick(time);
+				await Promise.resolve();
+			}
+
+			await done;
+			assert.deepEqual(get(values), [100]);
+		});
+
+		it('animates nested array entries after inserting them', async () => {
+			raf.reset();
+			const values = spring([{ y: 1 }]);
+			const target = [{ y: 1 }, { y: 1 }];
+
+			const inserted = values.set(target);
+			raf.tick(16);
+			await inserted;
+
+			const done = values.update((target) => {
+				for (const point of target) point.y = 100;
+				return [...target];
+			});
+			raf.tick(32);
+
+			const [first, second] = get(values);
+			assert.equal(first.y, second.y);
+			assert.isAbove(first.y, 1);
+			assert.isBelow(first.y, 100);
+
+			for (let time = 48; time <= 10000; time += 16) {
+				raf.tick(time);
+				await Promise.resolve();
+			}
+
+			await done;
+		});
+
 		it('handles initially undefined values', () => {
 			const size = spring();
 
@@ -361,6 +456,108 @@ describe('motion', () => {
 	});
 
 	describe('Spring', () => {
+		it.each([
+			{ from: [1], to: [2, 3], snapped: { 1: 3 } },
+			{ from: [1, 2], to: [2], snapped: {} },
+			{ from: { x: 1 }, to: { x: 2, y: 3 }, snapped: { y: 3 } }
+		])('snaps missing values when springing from $from to $to', async ({ from, to, snapped }) => {
+			raf.reset();
+			const spring = new Spring<any>(from);
+			const done = spring.set(to);
+
+			raf.tick(16);
+			for (const [key, value] of Object.entries(snapped)) {
+				assert.equal(spring.current[key], value);
+			}
+			assert.deepEqual(Object.keys(spring.current), Object.keys(to));
+			assert.notDeepEqual(spring.current, to);
+
+			for (let time = 32; time <= 10000; time += 16) {
+				raf.tick(time);
+				await Promise.resolve();
+			}
+
+			await done;
+			assert.deepEqual(spring.current, to);
+		});
+
+		it('animates a new array entry after it has settled', async () => {
+			raf.reset();
+			const spring = new Spring<number[]>([]);
+
+			const inserted = spring.set([1]);
+			raf.tick(16);
+			await inserted;
+
+			const done = spring.set([100]);
+			raf.tick(32);
+			assert.isAbove(spring.current[0], 1);
+			assert.isBelow(spring.current[0], 100);
+
+			for (let time = 48; time <= 10000; time += 16) {
+				raf.tick(time);
+				await Promise.resolve();
+			}
+
+			await done;
+			assert.deepEqual(spring.current, [100]);
+		});
+
+		it('animates nested array entries after inserting them', async () => {
+			raf.reset();
+			const spring = new Spring([{ y: 1 }]);
+			const target = [{ y: 1 }, { y: 1 }];
+
+			const inserted = spring.set(target);
+			raf.tick(16);
+			await inserted;
+
+			for (const point of target) point.y = 100;
+			const done = spring.set([...target]);
+			raf.tick(32);
+
+			const [first, second] = spring.current;
+			assert.equal(first.y, second.y);
+			assert.isAbove(first.y, 1);
+			assert.isBelow(first.y, 100);
+
+			for (let time = 48; time <= 10000; time += 16) {
+				raf.tick(time);
+				await Promise.resolve();
+			}
+
+			await done;
+		});
+
+		it.each(['constructor', 'toString', '__proto__'])(
+			'handles a new own %s property',
+			async (key) => {
+				raf.reset();
+				const spring = new Spring<Record<string, number>>({});
+				const unrelated = new Spring(0);
+				const target = { [key]: 1 };
+
+				const done = spring.set(target);
+				const unrelated_done = unrelated.set(100);
+				raf.tick(16);
+
+				assert.isTrue(Object.hasOwn(spring.current, key));
+				assert.equal(spring.current[key], 1);
+				assert.isAbove(unrelated.current, 0);
+				assert.isBelow(unrelated.current, 100);
+
+				for (let time = 32; time <= 10000; time += 16) {
+					raf.tick(time);
+					await Promise.resolve();
+				}
+
+				await Promise.all([done, unrelated_done]);
+				assert.deepEqual(spring.current, target);
+				assert.isTrue(Object.hasOwn(spring.current, key));
+				assert.equal(unrelated.current, 100);
+			}
+		);
+
 		it('preserves momentum when set while moving', () => {
 			raf.reset();
 			const size = new Spring(0);
@@ -414,6 +611,23 @@ describe('motion', () => {
 	});
 
 	describe('Tween', () => {
+		it.each([
+			{ from: [40, 80], to: [40, 80, 60], halfway: [40, 80, 60] },
+			{ from: { x: 0 }, to: { x: 10, y: 20 }, halfway: { x: 5, y: 20 } },
+			{ from: [null], to: [10], halfway: [10] }
+		])('snaps missing values when tweening from $from to $to', async ({ from, to, halfway }) => {
+			raf.reset();
+			const tween = new Tween(from, { duration: 100 });
+			const done = tween.set(to);
+
+			raf.tick(50);
+			assert.deepEqual(tween.current, halfway);
+
+			raf.tick(101);
+			await done;
+			assert.deepEqual(tween.current, to);
+		});
+
 		it('sets immediately when duration is 0', () => {
 			const size = new Tween(0);
 
@@ -430,6 +644,49 @@ describe('motion', () => {
 			raf.tick(1);
 			assert.equal(boolean.current, true);
 		});
+
+		it.each([null, undefined])('sets immediately from %s by default', (initial) => {
+			raf.reset();
+			const size = new Tween<number | null | undefined>(initial);
+
+			size.set(10);
+			assert.equal(size.current, 10);
+
+			raf.tick(1);
+			assert.equal(size.current, 10);
+		});
+
+		it('cancels all pending custom tweens when setting immediately from null', () => {
+			raf.reset();
+			const size = new Tween<number | null>(null);
+			const options: TweenOptions<number | null> = {
+				interpolate: (_, b) => () => b
+			};
+
+			size.set(10, options);
+			size.set(20, options);
+			size.set(30);
+			assert.equal(size.current, 30);
+
+			raf.tick(1);
+			assert.equal(size.current, 30);
+		});
+
+		it.each(['constructor', 'set'])(
+			'interpolates from null with a custom interpolator passed to %s',
+			(method) => {
+				raf.reset();
+				const options: TweenOptions<number | null> = {
+					duration: 100,
+					interpolate: (a, b) => (t) => (a ?? 0) * (1 - t) + (b ?? 0) * t
+				};
+				const size = new Tween<number | null>(null, method === 'constructor' ? options : undefined);
+
+				size.set(100, method === 'set' ? options : undefined);
+				raf.tick(50);
+				assert.equal(size.current, 50);
+			}
+		);
 	});
 
 	it('updates correctly when initialized with a `null`-ish value', () => {

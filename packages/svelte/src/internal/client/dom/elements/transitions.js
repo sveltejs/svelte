@@ -414,7 +414,7 @@ function animate(element, options, counterpart, t2, on_begin, on_finish) {
 		if (!d) {
 			if (css && !is_intro) {
 				var keyframe = css_to_keyframe(css(t2, 1 - t2));
-				animation = element.animate([keyframe], { duration: 0, fill: 'forwards' });
+				animation = element.animate([keyframe, keyframe], { duration: 0, fill: 'forwards' });
 			}
 
 			finish();

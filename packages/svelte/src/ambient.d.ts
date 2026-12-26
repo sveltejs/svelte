@@ -24,7 +24,7 @@ declare function $state<T>(initial: T): T;
 declare function $state<T>(): T | undefined;
 
 declare namespace $state {
-	type Primitive = string | number | bigint | boolean | null | undefined;
+	type Primitive = string | number | bigint | boolean | symbol | null | undefined;
 
 	type TypedArray =
 		| Int8Array
@@ -79,7 +79,7 @@ declare namespace $state {
 				? Set<K>
 				: T;
 
-	type Snapshot<T> = T extends Primitive
+	type Snapshot<T> = T extends Primitive | Function
 		? T
 		: T extends Cloneable
 			? NonReactive<T>
@@ -95,11 +95,21 @@ declare namespace $state {
 									? ReadonlyArray<Snapshot<U>>
 									: never
 						: { [K in keyof T]: Snapshot<T[K]> }
-					: T extends object
-						? T extends { [key: string]: any }
+					: T extends Promise<any> | EventTarget
+						? T
+						: T extends { [key: string]: any }
 							? { [K in keyof T]: Snapshot<T[K]> }
-							: never
-						: never;
+							: never;
+
+	/**
+	 * Like `$state`, but can also be used in any expression to create a deeply reactive
+	 * proxy of an array or simple object.
+	 *
+	 * @see {@link https://svelte.dev/docs/svelte/$state#$state.deep Documentation}
+	 * @since 5.63
+	 */
+	export function deep<T>(initial: T): T;
+	export function deep<T>(): T | undefined;
 
 	/**
 	 * Returns the latest `value`, even if the rest of the UI is suspending
@@ -220,6 +230,15 @@ declare namespace $derived {
 	 * @see {@link https://svelte.dev/docs/svelte/$derived#$derived.by Documentation}
 	 */
 	export function by<T>(fn: () => T): T;
+
+	/**
+	 * Like `$derived`, but turns arrays and simple objects into deeply reactive proxies
+	 * on evaluation and reassignment. Only valid in declarations.
+	 *
+	 * @see {@link https://svelte.dev/docs/svelte/$derived#$derived.deep Documentation}
+	 * @since 5.63
+	 */
+	export function deep<T>(expression: T): T;
 
 	// prevent intellisense from being unhelpful
 	/** @deprecated */

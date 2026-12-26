@@ -160,3 +160,10 @@ export function exclude_from_object(obj, keys) {
 
 	return result;
 }
+
+/** @param {any} value */
+export function to_property_key(value) {
+	return typeof value === 'object' || typeof value === 'function'
+		? Reflect.ownKeys({ [value]: 0 })[0]
+		: value;
+}
