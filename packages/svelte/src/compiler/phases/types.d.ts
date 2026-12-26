@@ -129,10 +129,10 @@ export interface ComponentAnalysis extends Analysis {
 	/** @deprecated use `source` from `state.js` instead */
 	source: string;
 	/**
-	 * Every render tag/component, and whether it could be definitively resolved or not
+	 * Every snippet renderer, and whether it could be definitively resolved or not
 	 */
 	snippet_renderers: Map<
-		AST.RenderTag | AST.Component | AST.SvelteComponent | AST.SvelteSelf,
+		AST.RenderTag | AST.Component | AST.SvelteComponent | AST.SvelteSelf | AST.SvelteBoundary,
 		boolean
 	>;
 	/**
