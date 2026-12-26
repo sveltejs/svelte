@@ -548,9 +548,6 @@ export class Batch {
 		(this.#unskipped_branches ??= new Set()).add(effect);
 	}
 
-	/**
-	 * Sync mode only (remove once non-async mode is removed)
-	 */
 	get has_skipped_branches() {
 		return this.#skipped_branches !== null && this.#skipped_branches.size > 0;
 	}
@@ -865,8 +862,20 @@ export class Batch {
 		// The results of this batch are about to become the real-world state
 		this.#release_records(true);
 
-		// append/remove/resume branches
-		this.#run_callbacks(this.#commit_callbacks);
+		// A teardown can deselect a branch elsewhere in the tree. Find out which
+		// effects to skip before running them, just like after a user effect writes.
+		if (async_mode_flag && this.has_skipped_branches && (render_effects.length || effects.length)) {
+			var previous_eager_block_effects = eager_block_effects;
+			eager_block_effects = new Set();
+			try {
+				this.#run_callbacks(this.#commit_callbacks);
+				if (eager_block_effects?.size > 0) flush_eager_block_effects(eager_block_effects);
+			} finally {
+				eager_block_effects = previous_eager_block_effects;
+			}
+		} else {
+			this.#run_callbacks(this.#commit_callbacks);
+		}
 
 		var was_flushing_effects = is_flushing_effects;
 		var previous_captured_writes = captured_writes;
@@ -1985,6 +1994,34 @@ function defer_if_pending(effect) {
 	return false;
 }
 
+/** @param {Set<Effect>} blocks */
+function flush_eager_block_effects(blocks) {
+	for (const e of blocks) {
+		// Skip eager effects that have already been unmounted, or that are inside a
+		// branch that an earlier eager run (e.g. of an ancestor block) skips
+		if ((e.f & (DESTROYED | INERT)) !== 0 || current_batch?.is_skipped(e)) continue;
+
+		// Run effects in order from ancestor to descendant, else we could run into nullpointers
+		/** @type {Effect[]} */
+		const ordered_effects = [e];
+		let ancestor = e.parent;
+		while (ancestor !== null) {
+			if (blocks.has(ancestor)) {
+				blocks.delete(ancestor);
+				ordered_effects.push(ancestor);
+			}
+			ancestor = ancestor.parent;
+		}
+
+		for (let j = ordered_effects.length - 1; j >= 0; j--) {
+			const e = ordered_effects[j];
+			// a block run may have skipped/destroyed the branch that a later one is in
+			if ((e.f & (DESTROYED | INERT)) !== 0 || current_batch?.is_skipped(e)) continue;
+			update_effect(e);
+		}
+	}
+}
+
 /**
  * `earlier_writes` includes writes from the pre-effect phase. Eager block teardowns
  * revert the running effect's writes, but not these earlier writes.
@@ -2046,30 +2083,7 @@ function flush_queued_effects(effects, earlier_writes = null) {
 				eager_block_writes = new Map(earlier_writes);
 
 				try {
-					for (const e of eager_block_effects) {
-						// Skip eager effects that have already been unmounted, or that are inside a
-						// branch that an earlier eager run (e.g. of an ancestor block) skips
-						if ((e.f & (DESTROYED | INERT)) !== 0 || current_batch?.is_skipped(e)) continue;
-
-						// Run effects in order from ancestor to descendant, else we could run into nullpointers
-						/** @type {Effect[]} */
-						const ordered_effects = [e];
-						let ancestor = e.parent;
-						while (ancestor !== null) {
-							if (eager_block_effects.has(ancestor)) {
-								eager_block_effects.delete(ancestor);
-								ordered_effects.push(ancestor);
-							}
-							ancestor = ancestor.parent;
-						}
-
-						for (let j = ordered_effects.length - 1; j >= 0; j--) {
-							const e = ordered_effects[j];
-							// a block run may have skipped/destroyed the branch that a later one is in
-							if ((e.f & (DESTROYED | INERT)) !== 0 || current_batch?.is_skipped(e)) continue;
-							update_effect(e);
-						}
-					}
+					flush_eager_block_effects(eager_block_effects);
 				} finally {
 					eager_block_writes = previous_eager_block_writes;
 					eager_block_effects?.clear();
