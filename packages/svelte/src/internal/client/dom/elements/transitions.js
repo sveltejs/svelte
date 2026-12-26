@@ -253,14 +253,12 @@ export function transition(flags, element, get_fn, get_params) {
 		});
 	}
 
+	var params_signal = get_params ? create_params_signal() : undefined;
+
 	function get_options() {
 		return without_reactive_context(() => {
 			// If a transition is still ongoing, reuse its options unless the parameters changed.
 			// This keeps reversible transitions smooth without ignoring new parameters
-			if (current_options == null && get_params) {
-				params_signal = create_params_signal();
-			}
-
 			var params = params_signal && get(params_signal);
 
 			if (current_options == null || (params && params.version !== current_params_version)) {
