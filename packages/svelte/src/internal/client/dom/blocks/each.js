@@ -41,7 +41,15 @@ import {
 } from '../../reactivity/effects.js';
 import { source, mutable_source, internal_set } from '../../reactivity/sources.js';
 import { array_from, is_array } from '../../../shared/utils.js';
-import { BRANCH_EFFECT, COMMENT_NODE, DESTROYED, EFFECT_OFFSCREEN, INERT } from '#client/constants';
+import {
+	BRANCH_EFFECT,
+	COMMENT_NODE,
+	DESTROYED,
+	DIRTY,
+	EFFECT_OFFSCREEN,
+	INERT
+} from '#client/constants';
+import { set_signal_status } from '../../reactivity/status.js';
 import { queue_micro_task } from '../task.js';
 import { get } from '../../runtime.js';
 import { DEV } from 'esm-env';
@@ -294,7 +302,18 @@ export function each(node, flags, get_collection, get_key, render_fn, fallback_f
 	 * @param {Batch} batch
 	 */
 	function commit(batch) {
-		if ((state.effect.f & DESTROYED) !== 0) {
+		if ((state.effect.f & DESTROYED) !== 0 || !state.pending.has(batch)) {
+			return;
+		}
+
+		// A later eager block run may have deselected an ancestor before we commit.
+		if (
+			(batch !== null && batch.is_skipped(state.effect)) ||
+			(!async_mode_flag && (state.effect.f & INERT) !== 0)
+		) {
+			// If the outro reverses, rerun the block even if its inputs haven't changed.
+			set_signal_status(state.effect, DIRTY);
+			discard(batch);
 			return;
 		}
 
@@ -377,6 +396,22 @@ export function each(node, flags, get_collection, get_key, render_fn, fallback_f
 			}
 
 			effect = prev;
+		}
+
+		if (fallback !== null && (fallback.f & (EFFECT_OFFSCREEN | INERT)) === EFFECT_OFFSCREEN) {
+			var keep = false;
+
+			for (const keys of state.pending.values()) {
+				if (keys.size === 0) {
+					keep = true;
+					break;
+				}
+			}
+
+			if (!keep) {
+				destroy_effect(fallback);
+				fallback = null;
+			}
 		}
 	}
 
