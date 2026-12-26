@@ -70,6 +70,29 @@ describe('writable', () => {
 		assert.equal(called, 0);
 	});
 
+	it('keeps a subscription started during cleanup', () => {
+		const values: number[] = [];
+		let cleanups = 0;
+		let unsubscribe: () => void;
+
+		const store = writable(0, () => {
+			return () => {
+				cleanups += 1;
+				if (cleanups === 1) {
+					unsubscribe = store.subscribe((value) => values.push(value));
+				}
+			};
+		});
+
+		unsubscribe = store.subscribe(() => {});
+		unsubscribe();
+		store.set(1);
+		unsubscribe();
+
+		assert.deepEqual(values, [0, 1]);
+		assert.equal(cleanups, 2);
+	});
+
 	it('does not assume immutable data', () => {
 		const obj = {};
 		let called = 0;

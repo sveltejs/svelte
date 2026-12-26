@@ -12,7 +12,7 @@ import { check_global_event_reference } from './shared/utils.js';
  */
 export function SvelteWindow(node, context) {
 	if (custom_renderer) {
-		e.incompatible_with_custom_renderer(node, '`<svelte:window>`');
+		e.incompatible_with_custom_renderer(node, { message: '`<svelte:window>`' });
 	}
 
 	disallow_children(node);
@@ -21,7 +21,7 @@ export function SvelteWindow(node, context) {
 		if (attribute.type === 'Attribute' && is_event_attribute(attribute)) {
 			check_global_event_reference(attribute, context);
 		} else if (attribute.type === 'SpreadAttribute' || attribute.type === 'Attribute') {
-			e.illegal_element_attribute(attribute, 'svelte:window');
+			e.illegal_element_attribute(attribute, { name: 'svelte:window' });
 		}
 	}
 

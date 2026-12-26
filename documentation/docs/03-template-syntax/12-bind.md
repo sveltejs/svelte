@@ -398,6 +398,22 @@ To get a reference to a DOM node, use `bind:this`. The value will be `undefined`
 <canvas bind:this={canvas}></canvas>
 ```
 
+If a [`$derived`]($derived) expression reads the reference before the element mounts, declare the reference with [`$state`]($state). In this example, `context` is initially `undefined`. When Svelte assigns the element to `canvas`, `context` updates and the button becomes enabled.
+
+<!-- codeblock:start {"title":"Using bind:this with $derived"} -->
+```svelte
+<!--- file: App.svelte --->
+<script>
+	/** @type {HTMLCanvasElement | undefined} */
+	let canvas = $state();
+	const context = $derived(canvas?.getContext('2d'));
+</script>
+
+<canvas bind:this={canvas}></canvas>
+<button disabled={!context} onclick={() => context?.fillRect(0, 0, 50, 50)}>Draw</button>
+```
+<!-- codeblock:end -->
+
 Components also support `bind:this`, allowing you to interact with component instances programmatically.
 
 ```svelte
