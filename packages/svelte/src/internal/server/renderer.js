@@ -16,6 +16,9 @@ import * as devalue from 'devalue';
 import { has_own_property, is_array, noop, push_array } from '../shared/utils.js';
 import { escape_html } from '../../escaping.js';
 
+/** `select_value` when nothing should be matched against it, unlike an explicit `value={undefined}` */
+const NO_SELECT_VALUE = Symbol();
+
 /** @typedef {'head' | 'body'} RendererType */
 /** @typedef {{ [key in RendererType]: string }} AccumulatedContent */
 
@@ -185,7 +188,7 @@ export class Renderer {
 		this.#parent = parent;
 
 		this.global = global;
-		this.local = parent ? { ...parent.local } : { select_value: undefined, multiple: false };
+		this.local = parent ? { ...parent.local } : { select_value: NO_SELECT_VALUE, multiple: false };
 		this.type = parent ? parent.type : 'body';
 	}
 
@@ -417,8 +420,19 @@ export class Renderer {
 
 		this.push(`<select${attributes(select_attrs, css_hash, classes, styles, flags)}>`);
 		this.child((renderer) => {
-			renderer.local.select_value = value === undefined ? defaultValue : value;
-			renderer.local.multiple = !!select_attrs.multiple;
+			const multiple = !!select_attrs.multiple;
+			let select_value = value === undefined ? defaultValue : value;
+
+			// without a `value` or `defaultValue` the browser picks the option itself; `multiple` selects nothing for `undefined`
+			if (
+				select_value === undefined &&
+				(multiple || !('value' in attrs || 'defaultValue' in attrs))
+			) {
+				select_value = NO_SELECT_VALUE;
+			}
+
+			renderer.local.select_value = select_value;
+			renderer.local.multiple = multiple;
 			fn(renderer);
 		});
 		this.push(`${is_rich ? EMPTY_COMMENT : ''}</select>`);
