@@ -5,6 +5,7 @@ export const counts = { subscribes: 0, unsubscribes: 0 };
 const inner = writable(0);
 
 export const store = {
+	/** @param {import('svelte/store').Subscriber<number>} fn */
 	subscribe(fn) {
 		counts.subscribes += 1;
 		const unsubscribe = inner.subscribe(fn);

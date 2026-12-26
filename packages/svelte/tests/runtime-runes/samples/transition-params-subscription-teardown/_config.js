@@ -9,7 +9,8 @@ export default test({
 	},
 
 	test({ assert, target }) {
-		const button = target.querySelector('button');
+		const [button] = target.querySelectorAll('button');
+		assert.ok(button);
 
 		flushSync(() => button.click());
 		assert.deepEqual(counts, { subscribes: 1, unsubscribes: 0 });
