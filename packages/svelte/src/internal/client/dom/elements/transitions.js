@@ -1,8 +1,8 @@
 /** @import { AnimateFn, Animation, AnimationConfig, Derived, EachItem, Effect, EffectNodes, TransitionFn, TransitionManager } from '#client' */
 import { noop, is_function } from '../../../shared/utils.js';
-import { effect } from '../../reactivity/effects.js';
-import { derived } from '../../reactivity/deriveds.js';
-import { active_effect, deep_read_state, get, untrack } from '../../runtime.js';
+import { effect, teardown } from '../../reactivity/effects.js';
+import { derived, destroy_derived_effects } from '../../reactivity/deriveds.js';
+import { active_effect, deep_read_state, get, remove_reactions, untrack } from '../../runtime.js';
 import { loop } from '../../loop.js';
 import { should_intro } from '../../render.js';
 import { TRANSITION_GLOBAL, TRANSITION_IN, TRANSITION_OUT } from '../../../../constants.js';
@@ -246,14 +246,25 @@ export function transition(flags, element, get_fn, get_params) {
 	var outro;
 
 	function create_params_signal() {
-		return derived(() => {
-			var value = get_params?.();
-			deep_read_state(value);
-			return { value, version: ++params_version };
+		var signal = without_reactive_context(() =>
+			derived(() => {
+				var value = get_params?.();
+				deep_read_state(value);
+				return { value, version: ++params_version };
+			})
+		);
+
+		// Keep the signal live while the block is in an outro, but release its
+		// subscriptions when the transition's owning effect is destroyed.
+		teardown(() => {
+			destroy_derived_effects(signal);
+			remove_reactions(signal);
 		});
+
+		return signal;
 	}
 
-	var params_signal = get_params ? create_params_signal() : undefined;
+	params_signal = get_params ? create_params_signal() : undefined;
 
 	function get_options() {
 		return without_reactive_context(() => {
