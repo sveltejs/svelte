@@ -17,10 +17,10 @@ import { async_arrow } from '../../../shared/transform-async.js';
  * from templates and replacing them with `$0`, `$1` etc
  */
 export class Memoizer {
-	/** @type {Array<{ id: Identifier, expression: Expression }>} */
+	/** @type {Array<{ id: Identifier, expression: Expression, metadata: ExpressionMetadata }>} */
 	#sync = [];
 
-	/** @type {Array<{ id: Identifier, expression: Expression }>} */
+	/** @type {Array<{ id: Identifier, expression: Expression, metadata: ExpressionMetadata }>} */
 	#async = [];
 
 	/** @type {Set<Expression>} */
@@ -44,9 +44,19 @@ export class Memoizer {
 
 		const id = b.id('#'); // filled in later
 
-		(metadata.has_await ? this.#async : this.#sync).push({ id, expression });
+		(metadata.has_await ? this.#async : this.#sync).push({ id, expression, metadata });
 
 		return id;
+	}
+
+	/**
+	 * Returns the id of an expression that was already memoized, so that a template expression
+	 * that is used in two places is only evaluated once
+	 * @param {ExpressionMetadata} metadata
+	 */
+	find(metadata) {
+		const memos = metadata.has_await ? this.#async : this.#sync;
+		return memos.find((memo) => memo.metadata === metadata)?.id;
 	}
 
 	/**

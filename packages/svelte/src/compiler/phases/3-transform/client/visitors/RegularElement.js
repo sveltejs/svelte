@@ -765,8 +765,13 @@ function build_element_special_value_attribute(
 		// the inner options could still change, so we need to always treat it as reactive
 		element === 'select' && attribute.value !== true && !is_text_attribute(attribute);
 
-	const { value, has_state } = build_attribute_value(attribute.value, context, (value, metadata) =>
-		state.memoizer.add(value, metadata)
+	const { value, has_state } = build_attribute_value(
+		attribute.value,
+		context,
+		(value, metadata) =>
+			// a synthetic value is also the text of the `<option>`, so reuse that rather than
+			// evaluating the expression (and repeating any async work) a second time
+			(synthetic && state.memoizer.find(metadata)) || state.memoizer.add(value, metadata)
 	);
 
 	const evaluated = context.state.scope.evaluate(value);
