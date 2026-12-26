@@ -1,0 +1,53 @@
+import { flushSync } from 'svelte';
+import { assert_ok, test } from '../../assert';
+
+export default test({
+	async test({ assert, target }) {
+		const [button] = target.querySelectorAll('button');
+		const [item] = target.querySelectorAll('[data-item="1"]');
+
+		/**
+		 * @param {number} actual
+		 * @param {number} expected
+		 */
+		function close(actual, expected) {
+			assert_ok(Math.abs(actual - expected) < 0.01);
+		}
+
+		for (let i = 0; i < 2; i++) {
+			const before = item.getBoundingClientRect();
+			button.click();
+			flushSync();
+			await new Promise(requestAnimationFrame);
+			await new Promise(requestAnimationFrame);
+
+			assert.equal(target.querySelector('[data-item="1"]'), item);
+			const animation = item.getAnimations().find((a) => {
+				const duration = a.effect?.getTiming().duration;
+				return typeof duration === 'number' && Number.isFinite(duration) && duration > 0;
+			});
+			assert_ok(animation);
+			const duration = animation.effect?.getTiming().duration;
+			assert_ok(typeof duration === 'number' && Number.isFinite(duration) && duration > 0);
+			animation.pause();
+			animation.currentTime = 0;
+			const start = item.getBoundingClientRect();
+			close(start.left, before.left);
+			close(start.top, before.top);
+			close(start.width, before.width);
+			close(start.height, before.height);
+
+			animation.currentTime = duration / 2;
+			const middle = item.getBoundingClientRect();
+			animation.currentTime = duration;
+			const end = item.getBoundingClientRect();
+			assert_ok(Math.abs(end.top - before.top) > 1);
+			assert_ok(middle.top > Math.min(before.top, end.top));
+			assert_ok(middle.top < Math.max(before.top, end.top));
+			animation.cancel();
+			const final = item.getBoundingClientRect();
+			close(end.left, final.left);
+			close(end.top, final.top);
+		}
+	}
+});
