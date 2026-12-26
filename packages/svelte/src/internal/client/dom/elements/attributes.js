@@ -8,7 +8,12 @@ import { add_form_reset_listener, autofocus } from './misc.js';
 import * as w from '../../warnings.js';
 import { ATTRIBUTES_CACHE, FORM_RESET_HANDLER, IS_XHTML } from '#client/constants';
 import { queue_micro_task } from '../task.js';
-import { is_capture_event, can_delegate_event, normalize_attribute } from '../../../../utils.js';
+import {
+	is_capture_event,
+	can_delegate_event,
+	is_unreflected_property,
+	normalize_attribute
+} from '../../../../utils.js';
 import {
 	active_effect,
 	active_reaction,
@@ -550,6 +555,11 @@ function set_attributes(
 						}
 					} else {
 						remove_attribute(element, key);
+						if (prev_value != null && is_unreflected_property(name) && setters.has(name)) {
+							// removing the attribute doesn't reset these
+							// @ts-ignore
+							element[name] = null;
+						}
 						if (name === 'value') {
 							// @ts-ignore
 							element.__value = null;

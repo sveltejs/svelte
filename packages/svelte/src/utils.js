@@ -238,6 +238,17 @@ export function is_dom_property(name) {
 	return DOM_PROPERTIES.includes(name);
 }
 
+const UNREFLECTED_PROPERTIES = ['indeterminate', 'muted', 'srcObject'];
+
+/**
+ * Returns `true` if the given DOM property has no attribute that stays in sync with it,
+ * i.e. removing the attribute does not reset the property.
+ * @param {string} name
+ */
+export function is_unreflected_property(name) {
+	return UNREFLECTED_PROPERTIES.includes(name);
+}
+
 const NON_STATIC_PROPERTIES = ['autofocus', 'muted', 'defaultValue', 'defaultChecked'];
 
 /**
