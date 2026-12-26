@@ -213,6 +213,7 @@ export let collected_effects = null;
 export let legacy_updates = null;
 
 var flush_count = 0;
+var did_recover = false;
 
 /** Sources whose DEV update counts and stack traces need resetting after the flush. @type {Set<Value>} */
 export const source_stacks = new Set();
@@ -1291,6 +1292,7 @@ export class Batch {
 			}
 		} finally {
 			flush_count = 0;
+			did_recover = false;
 			last_scheduled_effect = null;
 			collected_effects = null;
 			legacy_updates = null;
@@ -1937,7 +1939,12 @@ function infinite_loop_guard() {
 
 		// Best effort: invoke the boundary nearest the most recent
 		// effect and hope that it's relevant to the infinite loop
-		invoke_error_boundary(error, last_scheduled_effect);
+		if (invoke_error_boundary(error, last_scheduled_effect) && !did_recover) {
+			// Teardown can schedule unrelated work in this flush. Only reset once,
+			// since that work could also remount the looping boundary indefinitely.
+			flush_count = 0;
+			did_recover = true;
+		}
 	}
 }
 
