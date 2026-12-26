@@ -42,6 +42,7 @@ export function handle_error(error) {
 /**
  * @param {unknown} error
  * @param {Effect | null} effect
+ * @returns {boolean} Whether a boundary handled the error
  */
 export function invoke_error_boundary(error, effect) {
 	if (error === HYDRATION_ERROR) {
@@ -49,7 +50,7 @@ export function invoke_error_boundary(error, effect) {
 	}
 
 	if (effect !== null && (effect.f & DESTROYED) !== 0) {
-		return;
+		return false;
 	}
 
 	while (effect !== null) {
@@ -62,7 +63,7 @@ export function invoke_error_boundary(error, effect) {
 
 			try {
 				/** @type {Boundary} */ (effect.b).error(error);
-				return;
+				return true;
 			} catch (e) {
 				error = e;
 			}
