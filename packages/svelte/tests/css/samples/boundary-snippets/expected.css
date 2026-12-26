@@ -1,0 +1,19 @@
+
+	div.svelte-xyz p:where(.svelte-xyz) { color: green; }
+	div.svelte-xyz > p:where(.svelte-xyz) { color: green; }
+	div.svelte-xyz > i:where(.svelte-xyz) { color: green; }
+	div.svelte-xyz:has(p:where(.svelte-xyz)) { color: green; }
+	h1.svelte-xyz + p:where(.svelte-xyz) { color: green; }
+	h1.svelte-xyz + i:where(.svelte-xyz) { color: green; }
+	p.svelte-xyz + p:where(.svelte-xyz) { color: green; }
+	p.svelte-xyz + em:where(.svelte-xyz) { color: green; }
+	section.svelte-xyz s:where(.svelte-xyz) { color: green; }
+	section.svelte-xyz q:where(.svelte-xyz) { color: green; }
+	.x + u.svelte-xyz { color: green; }
+
+	/* no match */
+	/* (unused) h2 + p { color: red; }*/
+	/* (unused) h2 ~ i { color: red; }*/
+	/* (unused) i + p { color: red; }*/
+	/* (unused) b + p { color: red; }*/
+	/* (unused) article p { color: red; }*/

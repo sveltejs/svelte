@@ -1,0 +1,19 @@
+
+	.a.svelte-xyz + .b:where(.svelte-xyz) { color: green; }
+	.a.svelte-xyz + .d:where(.svelte-xyz) { color: green; }
+	.a.svelte-xyz + .e:where(.svelte-xyz) { color: green; }
+	.a.svelte-xyz ~ .c:where(.svelte-xyz) { color: green; }
+	.c.svelte-xyz + .f:where(.svelte-xyz) { color: green; }
+	.d.svelte-xyz + .f:where(.svelte-xyz) { color: green; }
+	.e.svelte-xyz + .f:where(.svelte-xyz) { color: green; }
+	.b.svelte-xyz ~ .f:where(.svelte-xyz) { color: green; }
+	.a.svelte-xyz + .f:where(.svelte-xyz) { color: green; } /* a boundary can be empty after an error */
+	.a.svelte-xyz:has(+ .b:where(.svelte-xyz)) { color: green; }
+	.a.svelte-xyz:has(~ .e:where(.svelte-xyz)) { color: green; }
+
+	/* no match */
+	/* (unused) .a + .c { color: red; }*/
+	/* (unused) .b + .f { color: red; }*/
+	/* (unused) .c ~ .d { color: red; }*/
+	/* (unused) .c ~ .e { color: red; }*/
+	/* (unused) .d ~ .e { color: red; }*/
