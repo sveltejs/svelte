@@ -18,23 +18,33 @@ import { capture_store_binding } from './store.js';
 import { legacy_mode_flag } from '../../flags/index.js';
 
 /**
- * @param {((value?: number) => number)} fn
+ * @template {number | bigint} T
+ * @param {((value?: T) => T)} fn
  * @param {1 | -1} [d]
- * @returns {number}
+ * @returns {T}
  */
 export function update_prop(fn, d = 1) {
-	const value = fn();
-	fn(value + d);
-	return value;
+	var value = fn();
+	var result = d === 1 ? value++ : value--;
+
+	fn(value);
+
+	// @ts-expect-error
+	return result;
 }
 
 /**
- * @param {((value?: number) => number)} fn
+ * @template {number | bigint} T
+ * @param {((value?: T) => T)} fn
  * @param {1 | -1} [d]
- * @returns {number}
+ * @returns {T}
  */
 export function update_pre_prop(fn, d = 1) {
-	const value = fn() + d;
+	var value = fn();
+
+	if (d === 1) value++;
+	else value--;
+
 	fn(value);
 	return value;
 }
