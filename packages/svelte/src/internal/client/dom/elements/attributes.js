@@ -6,7 +6,13 @@ import { get_descriptors, get_prototype_of } from '../../../shared/utils.js';
 import { create_event, delegate, delegated } from './events.js';
 import { add_form_reset_listener, autofocus } from './misc.js';
 import * as w from '../../warnings.js';
-import { ATTRIBUTES_CACHE, FORM_RESET_HANDLER, IS_XHTML } from '#client/constants';
+import {
+	ATTRIBUTES_CACHE,
+	FORM_RESET_HANDLER,
+	IS_XHTML,
+	TEXT_CACHE,
+	TEXT_NODE
+} from '#client/constants';
 import { queue_micro_task } from '../task.js';
 import { is_capture_event, can_delegate_event, normalize_attribute } from '../../../../utils.js';
 import {
@@ -30,6 +36,7 @@ import {
 } from './bindings/select.js';
 import { flatten } from '../../reactivity/async.js';
 import {
+	create_text,
 	has_attribute,
 	get_attribute,
 	remove_attribute,
@@ -114,6 +121,36 @@ export function set_property(element, property, value) {
 
 	// @ts-expect-error
 	element[property] = value;
+}
+
+/**
+ * @param {HTMLOutputElement} output
+ * @param {unknown} value
+ */
+export function set_output_text(output, value) {
+	var attributes = get_attributes(output);
+	var text = value == null ? '' : `${value}`;
+	var cache = /** @type {{ node: ChildNode | null, text: string }} */ (
+		attributes[TEXT_CACHE] ??= { node: output.firstChild, text: output.textContent }
+	);
+
+	// Unrelated updates must not undo a native reset.
+	if (cache.text === text) return;
+	cache.text = text;
+
+	if (!cache.node || !output.contains(cache.node)) {
+		var node = output.firstChild;
+		// A reset leaves one text node or none. Don't take over user-edited content.
+		if ((cache.node || node) && output.isContentEditable) return;
+		if (node && (node.nodeType !== TEXT_NODE || node.nextSibling)) return;
+		cache.node = node;
+	}
+
+	if (cache.node) {
+		cache.node.nodeValue = text;
+	} else {
+		cache.node = output.appendChild(create_text(text));
+	}
 }
 
 /**
