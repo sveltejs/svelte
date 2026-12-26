@@ -10,3 +10,8 @@
 <select multiple>
 	<option value={nothing}>a</option>
 </select>
+
+<select defaultValue={nothing}>
+	<option>a</option>
+	<option value={nothing}>b</option>
+</select>

@@ -423,8 +423,8 @@ export class Renderer {
 			const multiple = !!select_attrs.multiple;
 			let select_value = value === undefined ? defaultValue : value;
 
-			// without a `value` the browser picks the option itself; `multiple` selects nothing for `undefined`
-			if (select_value === undefined && (multiple || !('value' in attrs))) {
+			// without a `value` or `defaultValue` the browser picks the option itself; `multiple` selects nothing for `undefined`
+			if (select_value === undefined && (multiple || !('value' in attrs || 'defaultValue' in attrs))) {
 				select_value = NO_SELECT_VALUE;
 			}
 

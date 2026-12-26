@@ -16,3 +16,8 @@
 	<option>a</option>
 	<option value={nothing}>b</option>
 </select>
+
+<select defaultValue={nothing}>
+	<option>a</option>
+	<option value={nothing}>b</option>
+</select>
