@@ -2,6 +2,7 @@
 /** @import { Context } from '../types' */
 import * as e from '../../../errors.js';
 import { mark_subtree_dynamic } from './shared/fragment.js';
+import { link_snippets } from './shared/snippets.js';
 
 const valid = ['onerror', 'failed', 'pending'];
 
@@ -24,6 +25,7 @@ export function SvelteBoundary(node, context) {
 		}
 	}
 
+	link_snippets(node, context);
 	mark_subtree_dynamic(context.path);
 
 	context.next();

@@ -833,7 +833,7 @@ function unquote(str) {
 }
 
 /**
- * @param {Compiler.AST.RegularElement | Compiler.AST.SvelteElement | Compiler.AST.RenderTag | Compiler.AST.Component | Compiler.AST.SvelteComponent | Compiler.AST.SvelteSelf} node
+ * @param {Compiler.AST.RegularElement | Compiler.AST.SvelteElement | Compiler.AST.RenderTag | Compiler.AST.Component | Compiler.AST.SvelteComponent | Compiler.AST.SvelteSelf | Compiler.AST.SvelteBoundary} node
  * @param {boolean} adjacent_only
  * @param {Set<Compiler.AST.SnippetBlock>} seen
  */
@@ -923,7 +923,19 @@ function get_descendant_elements(node, adjacent_only, seen = new Set()) {
 					if (!adjacent_only) {
 						context.next();
 					}
-				} else if (node.type === 'RenderTag') {
+				} else if (node.type === 'RenderTag' || node.type === 'SvelteBoundary') {
+					if (node.type === 'SvelteBoundary') {
+						for (const child of node.fragment.nodes) {
+							// A non-fallback snippet can also be passed to a component inside the boundary.
+							if (child.type === 'SnippetBlock') {
+								if (!child.metadata.sites.size || seen.has(child)) continue;
+								seen.add(child);
+							}
+
+							walk_children(child);
+						}
+					}
+
 					for (const snippet of node.metadata.snippets) {
 						if (seen.has(snippet)) continue;
 
@@ -990,7 +1002,7 @@ function get_element_parent(node) {
 }
 
 /**
- * @param {Compiler.AST.RegularElement | Compiler.AST.SvelteElement | Compiler.AST.RenderTag | Compiler.AST.Component | Compiler.AST.SvelteComponent | Compiler.AST.SvelteSelf} node
+ * @param {Compiler.AST.RegularElement | Compiler.AST.SvelteElement | Compiler.AST.RenderTag | Compiler.AST.Component | Compiler.AST.SvelteComponent | Compiler.AST.SvelteSelf | Compiler.AST.SvelteBoundary} node
  * @param {Direction} direction
  * @param {boolean} adjacent_only
  * @param {Set<Compiler.AST.SnippetBlock>} seen
@@ -1091,7 +1103,7 @@ function get_possible_element_siblings(node, direction, adjacent_only, seen = ne
 }
 
 /**
- * @param {Compiler.AST.EachBlock | Compiler.AST.IfBlock | Compiler.AST.AwaitBlock | Compiler.AST.KeyBlock | Compiler.AST.SlotElement | Compiler.AST.SnippetBlock | Compiler.AST.Component} node
+ * @param {Compiler.AST.EachBlock | Compiler.AST.IfBlock | Compiler.AST.AwaitBlock | Compiler.AST.KeyBlock | Compiler.AST.SvelteBoundary | Compiler.AST.SlotElement | Compiler.AST.SnippetBlock | Compiler.AST.Component} node
  * @param {Direction} direction
  * @param {boolean} adjacent_only
  * @param {Set<Compiler.AST.SnippetBlock>} seen
@@ -1126,6 +1138,21 @@ function get_possible_nested_siblings(node, direction, adjacent_only, seen = new
 			seen.add(node);
 			fragments.push(node.body);
 			break;
+
+		case 'SvelteBoundary': {
+			// An onerror handler or external fallback can leave the boundary empty.
+			// Even an inline failed snippet waits for a potentially async transformError.
+			let can_be_empty = node.attributes.length > 0;
+			fragments.push(node.fragment);
+			for (const snippet of node.metadata.snippets) {
+				can_be_empty ||= snippet.expression.name === 'failed';
+				// A previously visited fallback isn't guaranteed to contain an element.
+				fragments.push(seen.has(snippet) ? null : snippet.body);
+				seen.add(snippet);
+			}
+			if (can_be_empty) fragments.push(null);
+			break;
+		}
 
 		case 'Component':
 			fragments.push(node.fragment, ...[...node.metadata.snippets].map((s) => s.body));
@@ -1237,7 +1264,7 @@ function loop_child(children, direction, adjacent_only, seen) {
 
 /**
  * @param {Compiler.AST.SvelteNode} node
- * @returns {node is Compiler.AST.IfBlock | Compiler.AST.EachBlock | Compiler.AST.AwaitBlock | Compiler.AST.KeyBlock | Compiler.AST.SlotElement}
+ * @returns {node is Compiler.AST.IfBlock | Compiler.AST.EachBlock | Compiler.AST.AwaitBlock | Compiler.AST.KeyBlock | Compiler.AST.SvelteBoundary | Compiler.AST.SlotElement}
  */
 function is_block(node) {
 	return (
@@ -1245,6 +1272,7 @@ function is_block(node) {
 		node.type === 'EachBlock' ||
 		node.type === 'AwaitBlock' ||
 		node.type === 'KeyBlock' ||
+		node.type === 'SvelteBoundary' ||
 		node.type === 'SlotElement'
 	);
 }
