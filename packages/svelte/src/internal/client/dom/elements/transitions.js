@@ -6,7 +6,7 @@ import { active_effect, deep_read_state, get, remove_reactions, untrack } from '
 import { loop } from '../../loop.js';
 import { should_intro } from '../../render.js';
 import { TRANSITION_GLOBAL, TRANSITION_IN, TRANSITION_OUT } from '../../../../constants.js';
-import { BLOCK_EFFECT, REACTION_RAN, EFFECT_TRANSPARENT } from '#client/constants';
+import { BLOCK_EFFECT, REACTION_RAN, EFFECT_TRANSPARENT, DIRTY } from '#client/constants';
 import { queue_micro_task } from '../task.js';
 import { without_reactive_context } from './bindings/shared.js';
 
@@ -268,6 +268,11 @@ export function transition(flags, element, get_fn, get_params) {
 
 	function get_options() {
 		return without_reactive_context(() => {
+			// Refresh non-reactive reads when a completed transition starts again.
+			if (current_options == null && params_signal) {
+				params_signal.f |= DIRTY;
+			}
+
 			// If a transition is still ongoing, reuse its options unless the parameters changed.
 			// This keeps reversible transitions smooth without ignoring new parameters
 			var params = params_signal && get(params_signal);
