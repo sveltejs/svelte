@@ -2,6 +2,7 @@
 /** @import { AST } from '#compiler' */
 /** @import { ComponentContext, ComponentServerTransformState } from '../../types.js' */
 /** @import { ExpressionMetadata } from '../../../../nodes.js' */
+import { get_element_attributes, get_inline_animation } from '../../../css/inline.js';
 import { is_event_attribute, is_text_attribute } from '../../../../../utils/ast.js';
 import { binding_properties } from '../../../../bindings.js';
 import { is_custom_element_node } from '../../../../nodes.js';
@@ -20,7 +21,31 @@ import {
 } from '../../../../../../utils.js';
 import { escape_html } from '../../../../../../escaping.js';
 
-const WHITESPACE_INSENSITIVE_ATTRIBUTES = ['class', 'style'];
+/**
+ * Spaces in quoted animation names or after CSS escapes can be significant.
+ * Escape literal styles once, here or at runtime in $.attributes / $.attr_style.
+ * @param {string} name
+ * @param {AST.Attribute | AST.StyleDirective} attribute
+ * @param {ComponentContext} context
+ * @param {(expression: Expression, metadata: ExpressionMetadata) => Expression} transform
+ * @param {boolean} inline
+ */
+function build_element_attribute_value(name, attribute, context, transform, inline = false) {
+	if (name === 'style' && context.state.analysis.css.keyframes.length) {
+		const style = get_inline_animation(attribute);
+		if (style) {
+			const data = style.text.data;
+			return b.literal(inline ? escape_html(data, true) : data);
+		}
+	}
+
+	return build_attribute_value(
+		attribute.value,
+		context,
+		transform,
+		name === 'class' || name === 'style'
+	);
+}
 
 /**
  * @typedef {{ type: 'transformed', name: string, expression: Expression }} TransformedAttribute
@@ -50,7 +75,7 @@ export function build_element_attributes(node, context, transform) {
 	let has_spread = false;
 	let events_to_capture = new Set();
 
-	for (const attribute of node.attributes) {
+	for (const attribute of get_element_attributes(node, context.state.analysis.css)) {
 		if (attribute.type === 'Attribute') {
 			if (attribute.name === 'value') {
 				if (node.name === 'textarea') {
@@ -237,12 +262,7 @@ export function build_element_attributes(node, context, transform) {
 
 			if (can_use_literal && (attribute.value === true || is_text_attribute(attribute))) {
 				let literal_value = /** @type {Literal} */ (
-					build_attribute_value(
-						attribute.value,
-						context,
-						transform,
-						WHITESPACE_INSENSITIVE_ATTRIBUTES.includes(name)
-					)
+					build_element_attribute_value(name, attribute, context, transform, true)
 				).value;
 
 				if (name === 'class' && css_hash) {
@@ -258,12 +278,7 @@ export function build_element_attributes(node, context, transform) {
 				continue;
 			}
 
-			const value = build_attribute_value(
-				attribute.value,
-				context,
-				transform,
-				WHITESPACE_INSENSITIVE_ATTRIBUTES.includes(name)
-			);
+			const value = build_element_attribute_value(name, attribute, context, transform);
 
 			// pre-escape and inline literal attributes :
 			if (can_use_literal && value.type === 'Literal' && typeof value.value === 'string') {
@@ -323,12 +338,7 @@ export function build_spread_object(element, attributes, context, transform) {
 			} else if (attribute.type === 'Attribute') {
 				let name = get_attribute_name(element, attribute);
 				if (is_select && name === 'defaultvalue') name = 'defaultValue';
-				const value = build_attribute_value(
-					attribute.value,
-					context,
-					transform,
-					WHITESPACE_INSENSITIVE_ATTRIBUTES.includes(name)
-				);
+				const value = build_element_attribute_value(name, attribute, context, transform);
 
 				return b.prop('init', b.key(name), value);
 			} else if (attribute.type === 'BindDirective') {
@@ -398,7 +408,7 @@ export function prepare_element_spread_object(element, context, transform) {
 	/** @type {AST.StyleDirective[]} */
 	const style_directives = [];
 
-	for (const attribute of element.attributes) {
+	for (const attribute of get_element_attributes(element, context.state.analysis.css)) {
 		if (
 			attribute.type === 'Attribute' ||
 			attribute.type === 'BindDirective' ||
@@ -532,7 +542,7 @@ function build_attr_class(class_directives, expression, context, hash, transform
 function build_style_directive_value(directive, context, transform) {
 	return directive.value === true
 		? transform(build_getter(b.id(directive.name), context.state), directive.metadata.expression)
-		: build_attribute_value(directive.value, context, transform, true);
+		: build_element_attribute_value('style', directive, context, transform);
 }
 
 /**

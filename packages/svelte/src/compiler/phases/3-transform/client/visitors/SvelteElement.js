@@ -1,6 +1,7 @@
 /** @import { BlockStatement, Expression, ExpressionStatement, Statement } from 'estree' */
 /** @import { AST } from '#compiler' */
 /** @import { ComponentContext } from '../types' */
+import { get_element_attributes } from '../../css/inline.js';
 import { dev, locator } from '../../../../state.js';
 import { is_text_attribute } from '../../../../utils/ast.js';
 import * as b from '#compiler/builders';
@@ -60,7 +61,7 @@ export function SvelteElement(node, context) {
 		}
 	}
 
-	for (const attribute of node.attributes) {
+	for (const attribute of get_element_attributes(node, context.state.analysis.css)) {
 		if (attribute.type === 'Attribute') {
 			if (attribute.name === 'xmlns' && !is_text_attribute(attribute)) {
 				dynamic_namespace = attribute.value;

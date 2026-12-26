@@ -2,6 +2,7 @@
 /** @import { AST } from '#compiler' */
 /** @import { ComponentClientTransformState, ComponentContext } from '../types' */
 /** @import { Scope } from '../../../scope' */
+import { get_element_attributes } from '../../css/inline.js';
 import {
 	cannot_be_set_statically,
 	is_dom_property,
@@ -84,7 +85,7 @@ export function RegularElement(node, context) {
 	let async_multiple = false;
 	let should_remove_defaults = false;
 
-	for (const attribute of node.attributes) {
+	for (const attribute of get_element_attributes(node, context.state.analysis.css)) {
 		switch (attribute.type) {
 			case 'AnimateDirective':
 				other_directives.push(attribute);
