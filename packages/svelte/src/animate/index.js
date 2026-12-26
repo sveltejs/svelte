@@ -1,5 +1,6 @@
 /** @import { FlipParams, AnimationConfig } from './public.js' */
 import { cubicOut } from '../easing/index.js';
+import { NAMESPACE_SVG } from '../constants.js';
 
 /**
  * The flip function calculates the start and end position of an element and animates between them, translating the x and y values.
@@ -42,6 +43,39 @@ export function flip(node, { from, to }, params = {}) {
 	var dsx = from.width / to.width;
 	var dsy = from.height / to.height;
 
+	// SVG graphics without a CSS layout box still have a screen-space bounding rect.
+	// For translation-only animations, convert the viewport delta into the local
+	// coordinate system instead of dividing by zero-sized client dimensions.
+	var graphics = /** @type {SVGGraphicsElement} */ (node);
+	if (
+		node.namespaceURI === NAMESPACE_SVG &&
+		node.localName !== 'svg' &&
+		node.clientWidth === 0 &&
+		node.clientHeight === 0 &&
+		typeof graphics.getScreenCTM === 'function' &&
+		same_extent(from.left, from.right, from.width, to.left, to.right, to.width) &&
+		same_extent(from.top, from.bottom, from.height, to.top, to.bottom, to.height) &&
+		!has_projective_transform(node, style)
+	) {
+		var matrix = graphics.getScreenCTM();
+		if (matrix && matrix.is2D !== false) {
+			var ad = matrix.a * matrix.d;
+			var bc = matrix.b * matrix.c;
+			var det = ad - bc;
+			if (Number.isFinite(det) && Math.abs(det) > Number.EPSILON * (Math.abs(ad) + Math.abs(bc))) {
+				var x = from.left - to.left;
+				var y = from.top - to.top;
+				var svg_dx = (matrix.d * x - matrix.c * y) / det;
+				var svg_dy = (matrix.a * y - matrix.b * x) / det;
+				if (Number.isFinite(svg_dx) && Number.isFinite(svg_dy)) {
+					dx = svg_dx;
+					dy = svg_dy;
+					dsx = dsy = 1;
+				}
+			}
+		}
+	}
+
 	return {
 		delay,
 		duration: typeof duration === 'function' ? duration(Math.sqrt(dx * dx + dy * dy)) : duration,
@@ -55,6 +89,63 @@ export function flip(node, { from, to }, params = {}) {
 			return `transform: ${transform} translate(${x}px, ${y}px) scale(${sx}, ${sy});`;
 		}
 	};
+}
+
+/**
+ * @param {number} a_start
+ * @param {number} a_end
+ * @param {number} a_size
+ * @param {number} b_start
+ * @param {number} b_end
+ * @param {number} b_size
+ */
+function same_extent(a_start, a_end, a_size, b_start, b_end, b_size) {
+	if (!(a_size > 0 && b_size > 0 && Number.isFinite(a_size) && Number.isFinite(b_size))) {
+		return false;
+	}
+
+	// Bounding rects may be derived from single-precision edge coordinates.
+	// Cap that allowance so large coordinates cannot disguise a genuine resize.
+	var tolerance = Math.min(
+		Math.max(
+			Math.abs(a_start),
+			Math.abs(a_end),
+			Math.abs(b_start),
+			Math.abs(b_end),
+			a_size,
+			b_size
+		) *
+			2 ** -22,
+		0.25,
+		Math.min(a_size, b_size) / 1024
+	);
+
+	return Math.abs(a_size - b_size) <= tolerance;
+}
+
+/**
+ * A screen CTM may flatten a projected 3D transform to an SVG affine matrix.
+ * Do not use that approximation for FLIP's translation.
+ * @param {Element} node
+ * @param {CSSStyleDeclaration} style
+ */
+function has_projective_transform(node, style) {
+	/** @type {Element | null} */
+	var current = node;
+
+	while (current !== null) {
+		if (style.perspective && style.perspective !== 'none') return true;
+		if (style.transform.startsWith('matrix3d(')) return true;
+
+		current =
+			current.assignedSlot ??
+			current.parentElement ??
+			/** @type {ShadowRoot} */ (current.getRootNode()).host ??
+			null;
+		if (current !== null) style = getComputedStyle(current);
+	}
+
+	return false;
 }
 
 /**
