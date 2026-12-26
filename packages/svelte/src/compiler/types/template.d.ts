@@ -432,6 +432,13 @@ export namespace AST {
 	export interface SvelteBoundary extends BaseElement {
 		type: 'SvelteBoundary';
 		name: 'svelte:boundary';
+		/** @internal */
+		metadata: {
+			/** The set of locally-defined snippets that this boundary could render,
+			 * used for CSS pruning purposes */
+			snippets: Set<SnippetBlock>;
+			path: SvelteNode[];
+		};
 	}
 
 	export interface SvelteHead extends BaseElement {
@@ -547,9 +554,9 @@ export namespace AST {
 		metadata: {
 			can_hoist: boolean;
 			parameters: ExpressionMetadata;
-			/** The set of components/render tags that could render this snippet,
+			/** The set of components/render tags/boundaries that could render this snippet,
 			 * used for CSS pruning */
-			sites: Set<Component | SvelteComponent | SvelteSelf | RenderTag>;
+			sites: Set<Component | SvelteComponent | SvelteSelf | RenderTag | SvelteBoundary>;
 		};
 	}
 

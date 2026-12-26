@@ -334,7 +334,8 @@ function apply_combinator(relative_selector, relative_selectors, from, to, rule,
 				if (
 					possible_sibling.type === 'RenderTag' ||
 					possible_sibling.type === 'SlotElement' ||
-					possible_sibling.type === 'Component'
+					possible_sibling.type === 'Component' ||
+					possible_sibling.type === 'SvelteBoundary'
 				) {
 					// `{@render foo()}<p>foo</p>` with `:global(.x) + p` is a match
 					if (to - from === 1 && relative_selectors[from].metadata.is_global) {
@@ -833,7 +834,7 @@ function unquote(str) {
 }
 
 /**
- * @param {Compiler.AST.RegularElement | Compiler.AST.SvelteElement | Compiler.AST.RenderTag | Compiler.AST.Component | Compiler.AST.SvelteComponent | Compiler.AST.SvelteSelf} node
+ * @param {Compiler.AST.RegularElement | Compiler.AST.SvelteElement | Compiler.AST.RenderTag | Compiler.AST.Component | Compiler.AST.SvelteComponent | Compiler.AST.SvelteSelf | Compiler.AST.SvelteBoundary} node
  * @param {boolean} adjacent_only
  * @param {Set<Compiler.AST.SnippetBlock>} seen
  */
@@ -923,15 +924,19 @@ function get_descendant_elements(node, adjacent_only, seen = new Set()) {
 					if (!adjacent_only) {
 						context.next();
 					}
-				} else if (node.type === 'RenderTag') {
-					for (const snippet of node.metadata.snippets) {
-						if (seen.has(snippet)) continue;
-
-						seen.add(snippet);
-						walk_children(snippet.body);
-					}
 				} else {
-					context.next();
+					if (node.type === 'RenderTag' || node.type === 'SvelteBoundary') {
+						for (const snippet of node.metadata.snippets) {
+							if (seen.has(snippet)) continue;
+
+							seen.add(snippet);
+							walk_children(snippet.body);
+						}
+					}
+
+					if (node.type !== 'RenderTag') {
+						context.next();
+					}
 				}
 			}
 		});
@@ -990,14 +995,14 @@ function get_element_parent(node) {
 }
 
 /**
- * @param {Compiler.AST.RegularElement | Compiler.AST.SvelteElement | Compiler.AST.RenderTag | Compiler.AST.Component | Compiler.AST.SvelteComponent | Compiler.AST.SvelteSelf} node
+ * @param {Compiler.AST.RegularElement | Compiler.AST.SvelteElement | Compiler.AST.RenderTag | Compiler.AST.Component | Compiler.AST.SvelteComponent | Compiler.AST.SvelteSelf | Compiler.AST.SvelteBoundary} node
  * @param {Direction} direction
  * @param {boolean} adjacent_only
  * @param {Set<Compiler.AST.SnippetBlock>} seen
- * @returns {Map<Compiler.AST.RegularElement | Compiler.AST.SvelteElement | Compiler.AST.SlotElement | Compiler.AST.RenderTag | Compiler.AST.Component, NodeExistsValue>}
+ * @returns {Map<Compiler.AST.RegularElement | Compiler.AST.SvelteElement | Compiler.AST.SlotElement | Compiler.AST.RenderTag | Compiler.AST.Component | Compiler.AST.SvelteBoundary, NodeExistsValue>}
  */
 function get_possible_element_siblings(node, direction, adjacent_only, seen = new Set()) {
-	/** @type {Map<Compiler.AST.RegularElement | Compiler.AST.SvelteElement | Compiler.AST.SlotElement | Compiler.AST.RenderTag | Compiler.AST.Component, NodeExistsValue>} */
+	/** @type {Map<Compiler.AST.RegularElement | Compiler.AST.SvelteElement | Compiler.AST.SlotElement | Compiler.AST.RenderTag | Compiler.AST.Component | Compiler.AST.SvelteBoundary, NodeExistsValue>} */
 	const result = new Map();
 	const path = node.metadata.path;
 
@@ -1028,7 +1033,13 @@ function get_possible_element_siblings(node, direction, adjacent_only, seen = ne
 				// Special case: slots, render tags and svelte:element tags could resolve to no siblings,
 				// so we want to continue until we find a definite sibling even with the adjacent-only combinator
 			} else if (is_block(node) || node.type === 'Component') {
-				if (node.type === 'SlotElement' || node.type === 'Component') {
+				if (
+					node.type === 'SlotElement' ||
+					node.type === 'Component' ||
+					// `failed={...}` and `pending={...}` could be snippets from outside this component
+					(node.type === 'SvelteBoundary' &&
+						node.attributes.some((a) => a.type === 'Attribute' && a.name !== 'onerror'))
+				) {
 					result.set(node, NODE_PROBABLY_EXISTS);
 				}
 
@@ -1091,7 +1102,7 @@ function get_possible_element_siblings(node, direction, adjacent_only, seen = ne
 }
 
 /**
- * @param {Compiler.AST.EachBlock | Compiler.AST.IfBlock | Compiler.AST.AwaitBlock | Compiler.AST.KeyBlock | Compiler.AST.SlotElement | Compiler.AST.SnippetBlock | Compiler.AST.Component} node
+ * @param {Compiler.AST.EachBlock | Compiler.AST.IfBlock | Compiler.AST.AwaitBlock | Compiler.AST.KeyBlock | Compiler.AST.SlotElement | Compiler.AST.SnippetBlock | Compiler.AST.Component | Compiler.AST.SvelteBoundary} node
  * @param {Direction} direction
  * @param {boolean} adjacent_only
  * @param {Set<Compiler.AST.SnippetBlock>} seen
@@ -1127,6 +1138,15 @@ function get_possible_nested_siblings(node, direction, adjacent_only, seen = new
 			fragments.push(node.body);
 			break;
 
+		case 'SvelteBoundary':
+			fragments.push(node.fragment);
+			for (const snippet of node.metadata.snippets) {
+				if (seen.has(snippet)) continue;
+				seen.add(snippet);
+				fragments.push(snippet.body);
+			}
+			break;
+
 		case 'Component':
 			fragments.push(node.fragment, ...[...node.metadata.snippets].map((s) => s.body));
 			break;
@@ -1135,7 +1155,9 @@ function get_possible_nested_siblings(node, direction, adjacent_only, seen = new
 	/** @type {Map<Compiler.AST.RegularElement | Compiler.AST.SvelteElement, NodeExistsValue>} NodeMap */
 	const result = new Map();
 
-	let exhaustive = node.type !== 'SlotElement' && node.type !== 'SnippetBlock';
+	// a boundary without a `failed` snippet renders nothing after an error
+	let exhaustive =
+		node.type !== 'SlotElement' && node.type !== 'SnippetBlock' && node.type !== 'SvelteBoundary';
 
 	for (const fragment of fragments) {
 		if (fragment == null) {
@@ -1237,7 +1259,7 @@ function loop_child(children, direction, adjacent_only, seen) {
 
 /**
  * @param {Compiler.AST.SvelteNode} node
- * @returns {node is Compiler.AST.IfBlock | Compiler.AST.EachBlock | Compiler.AST.AwaitBlock | Compiler.AST.KeyBlock | Compiler.AST.SlotElement}
+ * @returns {node is Compiler.AST.IfBlock | Compiler.AST.EachBlock | Compiler.AST.AwaitBlock | Compiler.AST.KeyBlock | Compiler.AST.SlotElement | Compiler.AST.SvelteBoundary}
  */
 function is_block(node) {
 	return (
@@ -1245,6 +1267,7 @@ function is_block(node) {
 		node.type === 'EachBlock' ||
 		node.type === 'AwaitBlock' ||
 		node.type === 'KeyBlock' ||
-		node.type === 'SlotElement'
+		node.type === 'SlotElement' ||
+		node.type === 'SvelteBoundary'
 	);
 }
