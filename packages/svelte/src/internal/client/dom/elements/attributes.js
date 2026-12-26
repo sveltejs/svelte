@@ -215,6 +215,12 @@ export function set_default_value(element, value) {
 export function set_attribute(element, attribute, value, skip_warning) {
 	var attributes = get_attributes(element);
 
+	// `itemscope` is a boolean attribute, but browsers have no matching property that would
+	// handle `false` for us. Keep in sync with `attr` in `internal/shared/attributes.js`
+	if (attribute === 'itemscope' && current_renderer == null) {
+		value = value || value === '' ? '' : null;
+	}
+
 	if (hydrating) {
 		attributes[attribute] = get_attribute(element, attribute);
 

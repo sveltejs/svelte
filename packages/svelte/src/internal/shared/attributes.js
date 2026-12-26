@@ -22,8 +22,10 @@ const replacements = {
  * @returns {string}
  */
 export function attr(name, value, is_boolean = false) {
-	// attribute hidden for values other than "until-found" behaves like a boolean attribute
-	if (name === 'hidden' && value !== 'until-found') {
+	// attribute hidden for values other than "until-found" behaves like a boolean attribute.
+	// `itemscope` is a boolean attribute that can't be in `DOM_BOOLEAN_ATTRIBUTES`,
+	// because browsers don't have a matching property
+	if ((name === 'hidden' && value !== 'until-found') || name === 'itemscope') {
 		is_boolean = true;
 	}
 	// `''` is a present boolean attribute, as it is in markup and on the client
