@@ -784,14 +784,6 @@ export class Batch {
 		// any writes should take effect in a subsequent batch
 		current_batch = null;
 
-		if (updates.length > 0) {
-			var batch = Batch.ensure();
-			for (const e of updates) {
-				// these were marked during traversal already (see `mark_reactions`), unless they ran since
-				if ((e.f & (DIRTY | MAYBE_DIRTY)) !== 0) batch.schedule(e, MAYBE_DIRTY);
-			}
-		}
-
 		collected_effects = null;
 		legacy_updates = null;
 
@@ -804,6 +796,7 @@ export class Batch {
 			if (sorted.length > 0) {
 				this.#defer_effects(render_effects);
 				this.#defer_effects(effects);
+				this.#defer_effects(updates);
 
 				/** @type {Batch} */
 				var target = this;
@@ -821,8 +814,33 @@ export class Batch {
 			}
 		}
 
+		const is_deferred = async_mode_flag && this.#is_deferred();
+		const earlier_batch = is_deferred ? null : this.#find_earlier_batch();
+
+		if (earlier_batch) {
+			// If this batch collected deferred effects during traversal, they still need
+			// to run after being merged into the earlier batch.
+			this.#defer_effects(render_effects);
+			this.#defer_effects(effects);
+			this.#defer_effects(updates);
+			earlier_batch.#merge(this);
+
+			return earlier_batch;
+		}
+
+		// Only create a subsequent batch once we know we won't hand off to a merge target.
+		// During processing, Batch.ensure() doesn't queue a separate flush.
+		var batch = null;
+		if (updates.length > 0) {
+			batch = Batch.ensure();
+			for (const e of updates) {
+				// these were marked during traversal already (see `mark`), unless they ran since
+				if ((e.f & (DIRTY | MAYBE_DIRTY)) !== 0) batch.schedule(e, MAYBE_DIRTY);
+			}
+		}
+
 		// if the batch has outstanding pending work, stash effects and bail
-		if (async_mode_flag && this.#is_deferred()) {
+		if (is_deferred) {
 			this.#defer_effects(render_effects);
 			this.#defer_effects(effects);
 
@@ -832,23 +850,7 @@ export class Batch {
 				}
 			}
 
-			if (updates.length > 0) {
-				return /** @type {Batch} */ (/** @type {unknown} */ (current_batch));
-			}
-
-			return null;
-		}
-
-		const earlier_batch = this.#find_earlier_batch();
-
-		if (earlier_batch) {
-			// If this batch collected deferred effects during traversal, they still need
-			// to run after being merged into the earlier batch.
-			this.#defer_effects(render_effects);
-			this.#defer_effects(effects);
-			earlier_batch.#merge(this);
-
-			return earlier_batch;
+			return batch;
 		}
 
 		// Check before commit callbacks resume branches: their pending boundaries must be
