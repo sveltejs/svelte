@@ -1,11 +1,12 @@
-/** @import { AnimateFn, Animation, AnimationConfig, EachItem, Effect, EffectNodes, TransitionFn, TransitionManager } from '#client' */
+/** @import { AnimateFn, Animation, AnimationConfig, Derived, EachItem, Effect, EffectNodes, TransitionFn, TransitionManager } from '#client' */
 import { noop, is_function } from '../../../shared/utils.js';
-import { effect } from '../../reactivity/effects.js';
-import { active_effect, untrack } from '../../runtime.js';
+import { effect, teardown } from '../../reactivity/effects.js';
+import { derived, destroy_derived_effects } from '../../reactivity/deriveds.js';
+import { active_effect, deep_read_state, get, remove_reactions, untrack } from '../../runtime.js';
 import { loop } from '../../loop.js';
 import { should_intro } from '../../render.js';
 import { TRANSITION_GLOBAL, TRANSITION_IN, TRANSITION_OUT } from '../../../../constants.js';
-import { BLOCK_EFFECT, REACTION_RAN, EFFECT_TRANSPARENT } from '#client/constants';
+import { BLOCK_EFFECT, REACTION_RAN, EFFECT_TRANSPARENT, DIRTY } from '#client/constants';
 import { queue_micro_task } from '../task.js';
 import { without_reactive_context } from './bindings/shared.js';
 
@@ -223,6 +224,12 @@ export function transition(flags, element, get_fn, get_params) {
 	/** @type {AnimationConfig | ((opts: { direction: 'in' | 'out' }) => AnimationConfig) | undefined} */
 	var current_options;
 
+	/** @type {Derived<{ value: P | undefined; version: number }> | undefined} */
+	var params_signal;
+
+	var current_params_version = -1;
+	var params_version = 0;
+
 	var inert = element.inert;
 
 	/**
@@ -238,14 +245,46 @@ export function transition(flags, element, get_fn, get_params) {
 	/** @type {Animation | undefined} */
 	var outro;
 
+	function create_params_signal() {
+		var signal = without_reactive_context(() =>
+			derived(() => {
+				var value = get_params?.();
+				deep_read_state(value);
+				return { value, version: ++params_version };
+			})
+		);
+
+		// Keep the signal live while the block is in an outro, but release its
+		// subscriptions when the transition's owning effect is destroyed.
+		teardown(() => {
+			destroy_derived_effects(signal);
+			remove_reactions(signal);
+		});
+
+		return signal;
+	}
+
+	params_signal = get_params ? create_params_signal() : undefined;
+
 	function get_options() {
 		return without_reactive_context(() => {
-			// If a transition is still ongoing, we use the existing options rather than generating
-			// new ones. This ensures that reversible transitions reverse smoothly, rather than
-			// jumping to a new spot because (for example) a different `duration` was used
-			return (current_options ??= get_fn()(element, get_params?.() ?? /** @type {P} */ ({}), {
-				direction
-			}));
+			// Refresh non-reactive reads when a completed transition starts again.
+			if (current_options == null && params_signal) {
+				params_signal.f |= DIRTY;
+			}
+
+			// If a transition is still ongoing, reuse its options unless the parameters changed.
+			// This keeps reversible transitions smooth without ignoring new parameters
+			var params = params_signal && get(params_signal);
+
+			if (current_options == null || (params && params.version !== current_params_version)) {
+				current_params_version = params?.version ?? -1;
+				current_options = get_fn()(element, params?.value ?? /** @type {P} */ ({}), {
+					direction
+				});
+			}
+
+			return current_options;
 		});
 	}
 
