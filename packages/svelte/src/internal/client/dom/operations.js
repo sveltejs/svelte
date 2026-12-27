@@ -610,7 +610,7 @@ export function set_element_default_value(element, value) {
 	// @ts-expect-error
 	const existing_value = element.value;
 	// @ts-expect-error
-	element.defaultValue = value;
+	element.defaultValue = value ?? '';
 	// @ts-expect-error
 	element.value = existing_value;
 }

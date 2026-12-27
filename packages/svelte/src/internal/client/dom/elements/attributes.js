@@ -108,12 +108,12 @@ export function set_property(element, property, value) {
 	var attributes = get_attributes(element);
 
 	// Even `undefined` must be assigned on the first call, since DOM setters
-	// can coerce it to a different value (e.g. defaultValue becomes "undefined").
+	// can coerce it to a different value (e.g. `disabled` becomes `false`).
 	if (property in attributes && attributes[property] === value) return;
 	attributes[property] = value;
 
 	// @ts-expect-error
-	element[property] = value;
+	element[property] = property === 'defaultValue' ? (value ?? '') : value;
 }
 
 /**
@@ -570,7 +570,7 @@ function set_attributes(
 					((is_custom_element || typeof value !== 'string') && setters.has(name))
 				) {
 					// @ts-ignore
-					element[name] = value;
+					element[name] = name === 'defaultValue' && !is_custom_element ? (value ?? '') : value;
 					// remove it from attributes's cache
 					if (name in attributes) attributes[name] = UNINITIALIZED;
 				} else if (current_renderer != null || typeof value !== 'function') {
