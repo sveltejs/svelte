@@ -487,8 +487,7 @@ export function check_element(node, context) {
 								node.type === 'SlotElement' ||
 								node.type === 'Component' ||
 								node.type === 'RenderTag' ||
-								(node.type === 'RegularElement' &&
-									(a11y_labelable.includes(node.name) || node.name === 'slot'))
+								(node.type === 'RegularElement' && (is_labelable(node) || node.name === 'slot'))
 							) {
 								has = true;
 							} else {
@@ -595,6 +594,24 @@ export function check_element(node, context) {
 	) {
 		w.a11y_missing_content(node, { name: node.name });
 	}
+}
+
+/** @param {AST.RegularElement} node */
+function is_labelable(node) {
+	if (node.name === 'input') {
+		// A later spread can override a static type.
+		const type = node.attributes.findLast(
+			(attr) =>
+				attr.type === 'SpreadAttribute' ||
+				(attr.type === 'Attribute' && attr.name.toLowerCase() === 'type')
+		);
+
+		if (type?.type === 'Attribute' && get_static_text_value(type)?.toLowerCase() === 'hidden') {
+			return false;
+		}
+	}
+
+	return a11y_labelable.includes(node.name);
 }
 
 /**

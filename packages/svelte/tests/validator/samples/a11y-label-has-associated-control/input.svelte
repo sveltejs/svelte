@@ -11,3 +11,9 @@
 <label>F {#if true}<input type="text" />{/if}</label>
 <LabelComponent>G <input type="text" /></LabelComponent>
 <label {...forMightBeInHere}>E <span></span></label>
+<label>H <input type="hidden" /></label>
+<label>I <span><input type="HiDdEn" /></span></label>
+<label>J <input type="hidden" /><input /></label>
+<label>K <input type={type} /></label>
+<label>L <input type="hidden" {...attrs} /></label>
+<label>M <input hidden /></label>

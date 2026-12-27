@@ -22,5 +22,29 @@
 			"column": 0,
 			"line": 10
 		}
+	},
+	{
+		"code": "a11y_label_has_associated_control",
+		"end": {
+			"column": 40,
+			"line": 14
+		},
+		"message": "A form label must be associated with a control",
+		"start": {
+			"column": 0,
+			"line": 14
+		}
+	},
+	{
+		"code": "a11y_label_has_associated_control",
+		"end": {
+			"column": 53,
+			"line": 15
+		},
+		"message": "A form label must be associated with a control",
+		"start": {
+			"column": 0,
+			"line": 15
+		}
 	}
 ]
