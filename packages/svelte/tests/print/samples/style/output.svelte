@@ -82,6 +82,10 @@
 		color: red;
 	}
 
+	[data-attribute=" value "] {
+		color: red;
+	}
+
 	.card {
 		background: white;
 		&:hover {

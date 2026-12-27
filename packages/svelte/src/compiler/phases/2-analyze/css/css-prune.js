@@ -688,6 +688,12 @@ function test_attribute(operator, expected_value, case_insensitive, value) {
 		expected_value = expected_value.toLowerCase();
 		value = value.toLowerCase();
 	}
+
+	// whitespace in `class` is normalized and dynamic values are split on it, so we
+	// can't rule out a match because of the whitespace around the expected value
+	const trimmed = expected_value.trim();
+	if (trimmed !== expected_value && test_attribute(operator, trimmed, false, value)) return true;
+
 	switch (operator) {
 		case '=':
 			return value === expected_value;

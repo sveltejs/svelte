@@ -1,0 +1,22 @@
+
+	[title=" a"].svelte-xyz {
+		color: red;
+	}
+	[title^=" a"].svelte-xyz {
+		color: red;
+	}
+	[title='b '].svelte-xyz {
+		color: red;
+	}
+	[title=" "].svelte-xyz {
+		color: red;
+	}
+	/* (unused) [title=b ] {
+		color: red;
+	}*/
+	[class*=" icon-a"].svelte-xyz {
+		color: red;
+	}
+	[class*=" icon-b"].svelte-xyz {
+		color: red;
+	}
