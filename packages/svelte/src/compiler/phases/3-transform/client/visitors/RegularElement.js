@@ -397,7 +397,9 @@ export function RegularElement(node, context) {
 	} else if (is_html && name === 'output' && text_only && !metadata.bound_contenteditable) {
 		// A form reset can replace the text node, so keep a reference to the element instead.
 		const { value } = build_template_chunk(trimmed, context, child_state);
-		child_state.update.push(b.stmt(b.call('$.set_output_text', context.state.node, value)));
+		const set_text = b.id(context.state.scope.generate('set_output'));
+		child_state.init.push(b.var(set_text, b.call('$.output_text', context.state.node)));
+		child_state.update.push(b.stmt(b.call(set_text, value)));
 	} else if (is_customizable_select_element(node) && !custom_renderer) {
 		// For <option>, <optgroup>, or <select> elements with rich content, we need to branch based on browser support.
 		// Modern browsers preserve rich HTML in options, older browsers strip it to text only.

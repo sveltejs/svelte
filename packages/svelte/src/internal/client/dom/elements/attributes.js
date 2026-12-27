@@ -2,17 +2,11 @@
 /** @import { Blocker } from '../../reactivity/async.js' */
 import { DEV } from 'esm-env';
 import { hydrating, set_hydrating } from '../hydration.js';
-import { get_descriptors, get_prototype_of } from '../../../shared/utils.js';
+import { get_descriptors, get_prototype_of, noop, run_all } from '../../../shared/utils.js';
 import { create_event, delegate, delegated } from './events.js';
-import { add_form_reset_listener, autofocus } from './misc.js';
+import { add_form_reset_listener, autofocus, get_form_elements } from './misc.js';
 import * as w from '../../warnings.js';
-import {
-	ATTRIBUTES_CACHE,
-	FORM_RESET_HANDLER,
-	IS_XHTML,
-	TEXT_CACHE,
-	TEXT_NODE
-} from '#client/constants';
+import { ATTRIBUTES_CACHE, FORM_RESET_HANDLER, IS_XHTML, TEXT_NODE } from '#client/constants';
 import { queue_micro_task } from '../task.js';
 import { is_capture_event, can_delegate_event, normalize_attribute } from '../../../../utils.js';
 import {
@@ -37,7 +31,6 @@ import {
 import { flatten } from '../../reactivity/async.js';
 import {
 	create_text,
-	merge_text_nodes,
 	has_attribute,
 	get_attribute,
 	remove_attribute,
@@ -124,39 +117,97 @@ export function set_property(element, property, value) {
 	element[property] = value;
 }
 
+/** @param {Event} event */
+function capture_output_reset(event) {
+	var form = /** @type {HTMLFormElement} */ (event.target);
+	if (Object.prototype.toString.call(form) !== '[object HTMLFormElement]') return;
+
+	var pending = [];
+	for (const element of get_form_elements(form)) {
+		if (element.localName !== 'output') continue;
+		var handler = /** @type {any} */ (element)[FORM_RESET_HANDLER];
+		if (handler?.(event)) pending.push(handler);
+	}
+	if (pending.length) setTimeout(run_all, 0, pending);
+}
+
 /**
  * @param {HTMLOutputElement} output
- * @param {unknown} value
+ * @returns {(value: unknown) => void}
  */
-export function set_output_text(output, value) {
-	var attributes = get_attributes(output);
-	
-	if (!attributes[TEXT_CACHE] && output.firstChild) {
-		merge_text_nodes(/** @type {Text} */ (output.firstChild));
+export function output_text(output) {
+	// A user clearing an editable output before hydration can leave a <br>.
+	var node = output.firstChild;
+	if (node && node.nodeType !== TEXT_NODE) return noop;
+	if (node?.nextSibling?.nodeType === TEXT_NODE) {
+		output.normalize();
+		node = output.firstChild;
 	}
 
-	var text = value == null ? '' : `${value}`;
-	var cache = /** @type {{ node: ChildNode | null, text: string }} */ (
-		attributes[TEXT_CACHE] ??= { node: output.firstChild, text: output.textContent }
-	);
+	// Capture the text before an async expression can suspend.
+	var rendered = node?.nodeValue ?? '';
+	var expected = rendered;
+	var default_value = '';
+	/** @type {Event | undefined} */
+	var reset;
 
-	// Unrelated updates must not undo a native reset.
-	if (cache.text === text) return;
-	cache.text = text;
+	/** @param {Event} [event] */
+	function on_reset(event) {
+		if (reset && !reset.eventPhase) {
+			if (!reset.defaultPrevented && output.value === default_value) {
+				node = null;
+				expected = default_value;
+			}
+			reset = undefined;
+		}
 
-	if (!cache.node || !output.contains(cache.node)) {
-		var node = output.firstChild;
-		// A reset leaves one text node or none. Don't take over user-edited content.
-		if ((cache.node || node) && output.isContentEditable) return;
-		if (node && (node.nodeType !== TEXT_NODE || node.nextSibling)) return;
-		cache.node = node;
+		// A reset only changes text when output.value has diverged from its default.
+		if (event && event !== reset && output.value !== output.defaultValue) {
+			reset = event;
+			default_value = output.defaultValue;
+			return true;
+		}
 	}
 
-	if (cache.node) {
-		cache.node.nodeValue = text;
-	} else {
-		cache.node = output.appendChild(create_text(text));
+	// Editability can change independently of the text. Watch the form if it
+	// moves with this output, and its root if the output moves to another form.
+	/** @type {any} */ (output)[FORM_RESET_HANDLER] = on_reset;
+	/** @type {Node | undefined} */
+	var root;
+	function listen() {
+		var target = output.getRootNode();
+		if (root === target) return;
+		root = target;
+		// Form controls can be named addEventListener.
+		var add = EventTarget.prototype.addEventListener;
+		add.call(root, 'reset', capture_output_reset, true);
+		if (output.form) add.call(output.form, 'reset', capture_output_reset, true);
 	}
+	if (output.isConnected) listen();
+	else queue_micro_task(listen);
+
+	return (value) => {
+		listen();
+		var text = value == null ? '' : `${value}`;
+		if (rendered === text) return;
+
+		var editable = output.isContentEditable;
+		if (editable) {
+			// form.reset() can finish before the deferred handler runs.
+			on_reset();
+			if (node && node.nodeValue !== expected) return;
+		}
+		if (!node || !output.contains(node)) {
+			var first = output.firstChild;
+			if (first && (first.nodeType !== TEXT_NODE || first.nextSibling)) return;
+			if (editable && output.value !== expected) return;
+			node = first;
+		}
+
+		rendered = expected = text;
+		if (node) node.nodeValue = text;
+		else node = output.appendChild(create_text(text));
+	};
 }
 
 /**

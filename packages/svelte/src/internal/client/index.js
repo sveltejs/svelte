@@ -34,7 +34,7 @@ export {
 	remove_input_defaults,
 	set_attribute,
 	set_property,
-	set_output_text,
+	output_text,
 	set_multiple,
 	attribute_effect,
 	set_custom_element_data,

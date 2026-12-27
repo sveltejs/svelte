@@ -33,6 +33,14 @@ export function remove_textarea_child(dom) {
 	}
 }
 
+// A control named `elements` can shadow the form's collection.
+/** @param {HTMLFormElement} form */
+export function get_form_elements(form) {
+	return /** @type {HTMLFormControlsCollection} */ (
+		Reflect.get(HTMLFormElement.prototype, 'elements', form)
+	);
+}
+
 let listening_to_form_reset = false;
 
 export function add_form_reset_listener() {
@@ -57,11 +65,7 @@ export function add_form_reset_listener() {
 					}
 
 					if (!evt.defaultPrevented) {
-						// A control named `elements` can shadow the form's collection.
-						var elements = /** @type {HTMLFormControlsCollection} */ (
-							Reflect.get(HTMLFormElement.prototype, 'elements', form)
-						);
-						for (const e of elements) {
+						for (const e of get_form_elements(form)) {
 							/** @type {any} */ (e)[FORM_RESET_HANDLER]?.();
 						}
 					}
