@@ -9,3 +9,8 @@
 <div class="spread-on" {...{ itemscope: on }}></div>
 <svelte:element this={'div'} class="dynamic-off" itemscope={off}></svelte:element>
 <svelte:element this={'div'} class="dynamic-on" itemscope={on}></svelte:element>
+<custom-element class="custom-literal" itemscope={false}></custom-element>
+<custom-element class="custom-off" itemscope={off}></custom-element>
+<custom-element class="custom-on" itemscope={on}></custom-element>
+<custom-element class="custom-spread-off" {...{ itemscope: off }}></custom-element>
+<custom-element class="custom-spread-on" {...{ itemscope: on }}></custom-element>

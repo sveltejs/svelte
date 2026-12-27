@@ -9,6 +9,11 @@ const html = (/** @type {boolean} */ on, /** @type {boolean} */ off) => `
 	<div class="spread-on"${on ? ' itemscope=""' : ''}></div>
 	<div class="dynamic-off"${off ? ' itemscope=""' : ''}></div>
 	<div class="dynamic-on"${on ? ' itemscope=""' : ''}></div>
+	<custom-element class="custom-literal"></custom-element>
+	<custom-element class="custom-off"${off ? ' itemscope=""' : ''}></custom-element>
+	<custom-element class="custom-on"${on ? ' itemscope=""' : ''}></custom-element>
+	<custom-element class="custom-spread-off"${off ? ' itemscope=""' : ''}></custom-element>
+	<custom-element class="custom-spread-on"${on ? ' itemscope=""' : ''}></custom-element>
 `;
 
 // `itemscope` is a boolean attribute without a DOM property in browsers,
