@@ -11,8 +11,8 @@
 
 - Library source files under `packages/svelte/src/` are JavaScript with JSDoc TypeScript annotations (`.js`), not `.ts`. Test files are TypeScript (`.ts`).
 - Follow Svelte's naming convention (`snake_case` for internal identifiers, enforced by `lube/svelte-naming-convention`).
-- Never import compiler modules (`../compiler/` or `#compiler`) from runtime code (enforced by the `no_compiler_imports` ESLint rule).
-- Do not leave `console.*` calls in library source (`no-console` ESLint rule).
+- Never import compiler modules (`../compiler/` or `#compiler`) from runtime code (enforced by the `no_compiler_imports` lint rule).
+- Do not leave `console.*` calls in library source (`no-console` lint rule).
 - Match the repository formatter (`.oxfmtrc.jsonc`: tabs, single quotes, no trailing commas) by running `pnpm format` (which runs `rsvelte format`).
 - Keep comments brief and only where the reasoning is non-obvious. Do not add author tags or AI attribution.
 
