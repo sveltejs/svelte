@@ -1,5 +1,6 @@
 <script>
 	const stream = new MediaStream();
+	const other_stream = new MediaStream();
 
 	const media = { muted: true, srcObject: stream };
 	const checkbox = { indeterminate: true };
@@ -23,6 +24,13 @@
 >
 <button onclick={() => (props = { media: {}, checkbox: {} })}>omit</button>
 <button onclick={() => (props = { media, checkbox })}>set</button>
+<button
+	onclick={() =>
+		(props = {
+			media: { MUTED: true, srcobject: other_stream },
+			checkbox: { Indeterminate: true }
+		})}>other casing</button
+>
 
 <video {...props.media}></video>
 <svelte:element this={'audio'} {...props.media}></svelte:element>

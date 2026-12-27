@@ -2,7 +2,7 @@
 /** @import { Blocker } from '../../reactivity/async.js' */
 import { DEV } from 'esm-env';
 import { hydrating, set_hydrating } from '../hydration.js';
-import { get_descriptors, get_prototype_of } from '../../../shared/utils.js';
+import { get_descriptors, get_prototype_of, object_keys } from '../../../shared/utils.js';
 import { create_event, delegate, delegated } from './events.js';
 import { add_form_reset_listener, autofocus } from './misc.js';
 import * as w from '../../warnings.js';
@@ -555,7 +555,13 @@ function set_attributes(
 						}
 					} else {
 						remove_attribute(element, key);
-						if (prev_value != null && is_unreflected_property(name) && setters.has(name)) {
+						if (
+							prev_value != null &&
+							is_unreflected_property(name) &&
+							setters.has(name) &&
+							// the same property can come from a key with other casing, such as `srcobject`
+							!object_keys(next).some((k) => next[k] != null && normalize_attribute(k) === name)
+						) {
 							// removing the attribute doesn't reset these
 							// @ts-ignore
 							element[name] = null;

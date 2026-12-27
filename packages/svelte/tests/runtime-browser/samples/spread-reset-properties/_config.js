@@ -5,7 +5,7 @@ export default test({
 	mode: ['client'],
 
 	async test({ assert, target }) {
-		const [set_null, set_undefined, omit, set] = target.querySelectorAll('button');
+		const [set_null, set_undefined, omit, set, other_casing] = target.querySelectorAll('button');
 		const video = /** @type {HTMLVideoElement} */ (target.querySelector('video'));
 		const audio = /** @type {HTMLAudioElement} */ (target.querySelector('audio'));
 		const input = /** @type {HTMLInputElement} */ (target.querySelector('input'));
@@ -28,5 +28,14 @@ export default test({
 			flushSync(() => set.click());
 			check(true);
 		}
+
+		// the same properties, from keys with other casing
+		const stream = video.srcObject;
+		flushSync(() => other_casing.click());
+		check(true);
+		assert.equal(video.srcObject !== stream, true);
+
+		flushSync(() => omit.click());
+		check(false);
 	}
 });
