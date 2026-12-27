@@ -142,11 +142,12 @@ export function select_option(select, value, mounting = false) {
  */
 export function init_select(select) {
 	var observer = new MutationObserver((entries) => {
-		// Mutations related to `<selectedcontent>` can never affect the option list.
-		// Reacting to them could revert a user-initiated selection change, because the
-		// records are delivered as soon as any listener returns (e.g. a delegated `input`
-		// handler), which can happen before the `change` handler has updated `__value`
-		if (entries.every(is_selectedcontent_mutation)) return;
+		// Mutations related to `<selectedcontent>`, and the label of an `<option>` with a
+		// `value` attribute, can never affect the option values. Reacting to them could revert
+		// a user-initiated selection change, because the records are delivered as soon as any
+		// listener returns (e.g. a delegated `input` handler), which can happen before the
+		// `change` handler has updated `__value`
+		if (entries.every(is_irrelevant_mutation)) return;
 
 		if ('__defaultValue' in select) {
 			apply_default_select_value(select, false);
@@ -167,7 +168,10 @@ export function init_select(select) {
 		// (doesn't get notified of select value changes,
 		// because that property is not reflected as an attribute)
 		attributes: true,
-		attributeFilter: ['value']
+		attributeFilter: ['value'],
+		// Listen to option text changes, since the text is
+		// the value if there is no value attribute
+		characterData: true
 	});
 
 	teardown(() => {
@@ -259,14 +263,23 @@ function get_option_value(option) {
 }
 
 /**
- * Returns `true` if the mutation stems from the browser mirroring the selected
- * option's content into `<selectedcontent>`, or from us replacing the
- * `<selectedcontent>` element with a clone of itself
+ * Returns `true` if the mutation can't affect the option values, because it
+ * - stems from the browser mirroring the selected option's content into `<selectedcontent>`,
+ *   or from us replacing the `<selectedcontent>` element with a clone of itself
+ * - changes text that isn't the value of an `<option>`
  * @param {MutationRecord} entry
  */
-function is_selectedcontent_mutation(entry) {
-	if (/** @type {Element} */ (entry.target).closest('selectedcontent') !== null) {
+function is_irrelevant_mutation(entry) {
+	var is_text = entry.type === 'characterData';
+	var element = is_text ? entry.target.parentElement : /** @type {Element} */ (entry.target);
+
+	if (element === null || element.closest('selectedcontent') !== null) {
 		return true;
+	}
+
+	if (is_text) {
+		var option = element.closest('option');
+		return option === null || option.hasAttribute('value');
 	}
 
 	if (entry.type === 'childList') {
