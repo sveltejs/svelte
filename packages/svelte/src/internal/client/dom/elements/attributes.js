@@ -37,6 +37,7 @@ import {
 import { flatten } from '../../reactivity/async.js';
 import {
 	create_text,
+	merge_text_nodes,
 	has_attribute,
 	get_attribute,
 	remove_attribute,
@@ -129,6 +130,11 @@ export function set_property(element, property, value) {
  */
 export function set_output_text(output, value) {
 	var attributes = get_attributes(output);
+	
+	if (!attributes[TEXT_CACHE] && output.firstChild) {
+		merge_text_nodes(/** @type {Text} */ (output.firstChild));
+	}
+
 	var text = value == null ? '' : `${value}`;
 	var cache = /** @type {{ node: ChildNode | null, text: string }} */ (
 		attributes[TEXT_CACHE] ??= { node: output.firstChild, text: output.textContent }
