@@ -1,5 +1,5 @@
 <script>
-	let { icon = 'icon-b' } = $props();
+	let { icon = 'icon-b', featured = true } = $props();
 </script>
 
 <p title=" a">a</p>
@@ -10,6 +10,12 @@
 	icon-a
 ">d</p>
 <p class="bar {icon}">e</p>
+<p data-tags=" {featured ? 'featured' : 'standard'} ">f</p>
+<p title="g">g</p>
+<span class="
+	foo
+	icon-a
+">h</span>
 
 <style>
 	[title=" a"] {
@@ -31,6 +37,18 @@
 		color: red;
 	}
 	[class*=" icon-b"] {
+		color: red;
+	}
+	[title=" g "] {
+		color: red;
+	}
+	[data-tags=" featured "] {
+		color: red;
+	}
+	span[class^="foo "] {
+		color: red;
+	}
+	span[class="foo icon-a"] {
 		color: red;
 	}
 </style>

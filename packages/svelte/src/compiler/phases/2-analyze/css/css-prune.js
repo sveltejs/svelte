@@ -6,7 +6,12 @@ import {
 	is_outer_global,
 	is_unscoped_pseudo_class
 } from './utils.js';
-import { regex_ends_with_whitespace, regex_starts_with_whitespace } from '../../patterns.js';
+import {
+	regex_ends_with_whitespace,
+	regex_starts_with_whitespace,
+	regex_whitespaces,
+	regex_whitespaces_strict
+} from '../../patterns.js';
 import { get_attribute_chunks, is_text_attribute } from '../../../utils/ast.js';
 
 /** @typedef {typeof NODE_PROBABLY_EXISTS | typeof NODE_DEFINITELY_EXISTS} NodeExistsValue */
@@ -688,12 +693,6 @@ function test_attribute(operator, expected_value, case_insensitive, value) {
 		expected_value = expected_value.toLowerCase();
 		value = value.toLowerCase();
 	}
-
-	// whitespace in `class` is normalized and dynamic values are split on it, so we
-	// can't rule out a match because of the whitespace around the expected value
-	const trimmed = expected_value.trim();
-	if (trimmed !== expected_value && test_attribute(operator, trimmed, false, value)) return true;
-
 	switch (operator) {
 		case '=':
 			return value === expected_value;
@@ -742,16 +741,23 @@ function attribute_matches(node, name, expected_value, operator, case_insensitiv
 		if (expected_value === null) return true;
 
 		if (is_text_attribute(attribute)) {
-			const matches = test_attribute(
-				operator,
-				expected_value,
-				case_insensitive,
-				attribute.value[0].data
-			);
-			// continue if we still may match against a class/style directive
-			if (!matches && (name_lower === 'class' || name_lower === 'style')) continue;
-			return matches;
+			const value = attribute.value[0].data;
+
+			if (name_lower === 'class' || name_lower === 'style') {
+				// the server collapses whitespace in these, so ignore the differences
+				const expected = collapse_whitespace(expected_value);
+				if (test_attribute(operator, expected, case_insensitive, collapse_whitespace(value))) {
+					return true;
+				}
+				// continue if we still may match against a class/style directive
+				continue;
+			}
+
+			return test_attribute(operator, expected_value, case_insensitive, value);
 		}
+
+		// dynamic values are split on whitespace below, so we can't rule out a match
+		if (regex_whitespaces.test(expected_value)) return true;
 
 		const chunks = get_attribute_chunks(attribute.value);
 		const possible_values = new Set();
@@ -828,6 +834,11 @@ function attribute_matches(node, name, expected_value, operator, case_insensitiv
 	}
 
 	return false;
+}
+
+/** @param {string} str */
+function collapse_whitespace(str) {
+	return str.replace(regex_whitespaces_strict, ' ').trim();
 }
 
 /** @param {string} str */

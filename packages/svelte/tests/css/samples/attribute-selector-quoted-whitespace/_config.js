@@ -6,14 +6,28 @@ export default test({
 			code: 'css_unused_selector',
 			message: 'Unused CSS selector "[title=b ]"',
 			start: {
-				line: 27,
+				line: 33,
 				column: 1,
-				character: 318
+				character: 452
 			},
 			end: {
-				line: 27,
+				line: 33,
 				column: 11,
-				character: 328
+				character: 462
+			}
+		},
+		{
+			code: 'css_unused_selector',
+			message: 'Unused CSS selector "[title=" g "]"',
+			start: {
+				line: 42,
+				column: 1,
+				character: 561
+			},
+			end: {
+				line: 42,
+				column: 14,
+				character: 574
 			}
 		}
 	]
