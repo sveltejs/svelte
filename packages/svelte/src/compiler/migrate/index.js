@@ -1,4 +1,4 @@
-/** @import { VariableDeclarator, Node, Identifier, AssignmentExpression, LabeledStatement, ExpressionStatement } from 'estree' */
+/** @import { VariableDeclarator, Node, Identifier, AssignmentExpression, Expression, LabeledStatement, ExpressionStatement } from 'estree' */
 /** @import { Visitors } from 'zimmerframe' */
 /** @import { ComponentAnalysis } from '../phases/types.js' */
 /** @import { Scope } from '../phases/scope.js' */
@@ -790,7 +790,8 @@ const instance_script = {
 				const labeled_has_single_assignment =
 					labeled_statement?.body.type === 'BlockStatement' &&
 					labeled_statement.body.body.length === 1 &&
-					labeled_statement.body.body[0].type === 'ExpressionStatement';
+					labeled_statement.body.body[0].type === 'ExpressionStatement' &&
+					labeled_statement.body.body[0].expression === assignment_in_labeled;
 
 				const is_expression_assignment =
 					labeled_statement?.body.type === 'ExpressionStatement' &&
@@ -844,14 +845,10 @@ const instance_script = {
 						' = $derived('
 					);
 					visit(assignment_in_labeled.right);
+					const { start, end } = get_expression_range(state, assignment_in_labeled.right);
 					state.str.appendRight(
 						/** @type {number} */ (declarator.id.typeAnnotation?.end ?? declarator.id.end),
-						state.str
-							.snip(
-								/** @type {number} */ (assignment_in_labeled.right.start),
-								/** @type {number} */ (assignment_in_labeled.right.end)
-							)
-							.toString()
+						state.str.snip(start, end).toString()
 					);
 					state.str.remove(
 						/** @type {number} */ (labeled_statement.start),
@@ -886,18 +883,13 @@ const instance_script = {
 					);
 					if (should_be_state) {
 						// someone wrote a `$: foo = ...` statement which we can turn into `let foo = $state(...)`
+						const { start, end } = get_expression_range(
+							state,
+							/** @type {AssignmentExpression} */ (assignment_in_labeled).right
+						);
 						state.str.appendRight(
 							/** @type {number} */ (declarator.id.typeAnnotation?.end ?? declarator.id.end),
-							state.str
-								.snip(
-									/** @type {number} */ (
-										/** @type {AssignmentExpression} */ (assignment_in_labeled).right.start
-									),
-									/** @type {number} */ (
-										/** @type {AssignmentExpression} */ (assignment_in_labeled).right.end
-									)
-								)
-								.toString()
+							state.str.snip(start, end).toString()
 						);
 						state.str.remove(
 							/** @type {number} */ (/** @type {LabeledStatement} */ (labeled_statement).start),
@@ -1902,6 +1894,25 @@ function get_node_range(source, node) {
 	}
 
 	start = idx;
+
+	return { start, end };
+}
+
+/**
+ * Returns the range of an expression, including the surrounding parentheses if it
+ * is a sequence expression — otherwise the commas would become additional arguments
+ * to `$state(...)` or `$derived(...)`.
+ * @param {State} state
+ * @param {Expression} node
+ */
+function get_expression_range(state, node) {
+	let start = /** @type {number} */ (node.start);
+	let end = /** @type {number} */ (node.end);
+
+	if (node.type === 'SequenceExpression') {
+		while (start > 0 && state.str.original[start] !== '(') start -= 1;
+		while (end < state.str.original.length && state.str.original[end - 1] !== ')') end += 1;
+	}
 
 	return { start, end };
 }
