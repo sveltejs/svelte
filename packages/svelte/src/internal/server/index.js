@@ -491,7 +491,14 @@ export { push_element, pop_element, validate_snippet_args } from './dev.js';
 
 export { snapshot } from '../shared/clone.js';
 
-export { fallback, to_array, exclude_from_object, to_property_key } from '../shared/utils.js';
+export {
+	fallback,
+	to_array,
+	exclude_from_object,
+	to_property_key,
+	update_accessor as update_derived,
+	update_accessor_pre as update_derived_pre
+} from '../shared/utils.js';
 
 export {
 	invalid_default_snippet,
@@ -529,38 +536,6 @@ function writable_derived(get_value) {
 
 		return updated_value === UNINITIALIZED ? get_value() : updated_value;
 	};
-}
-
-/**
- * @template {number | bigint} T
- * @param {(value?: T) => T} derived
- * @param {1 | -1} [d]
- * @returns {T}
- */
-export function update_derived(derived, d = 1) {
-	let value = derived();
-	const result = d === 1 ? value++ : value--;
-
-	derived(value);
-
-	// @ts-expect-error
-	return result;
-}
-
-/**
- * @template {number | bigint} T
- * @param {(value?: T) => T} derived
- * @param {1 | -1} [d]
- * @returns {T}
- */
-export function update_derived_pre(derived, d = 1) {
-	let value = derived();
-
-	if (d === 1) value++;
-	else value--;
-
-	derived(value);
-	return value;
 }
 
 /**

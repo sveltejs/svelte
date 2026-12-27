@@ -18,38 +18,6 @@ import { capture_store_binding } from './store.js';
 import { legacy_mode_flag } from '../../flags/index.js';
 
 /**
- * @template {number | bigint} T
- * @param {((value?: T) => T)} fn
- * @param {1 | -1} [d]
- * @returns {T}
- */
-export function update_prop(fn, d = 1) {
-	var value = fn();
-	var result = d === 1 ? value++ : value--;
-
-	fn(value);
-
-	// @ts-expect-error
-	return result;
-}
-
-/**
- * @template {number | bigint} T
- * @param {((value?: T) => T)} fn
- * @param {1 | -1} [d]
- * @returns {T}
- */
-export function update_pre_prop(fn, d = 1) {
-	var value = fn();
-
-	if (d === 1) value++;
-	else value--;
-
-	fn(value);
-	return value;
-}
-
-/**
  * The proxy handler for rest props (i.e. `const { x, ...rest } = $props()`).
  * Is passed the full `$$props` object and excludes the named props.
  * @type {ProxyHandler<{ props: Record<string | symbol, unknown>, exclude: Set<string | symbol>, name?: string }>}}
