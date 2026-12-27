@@ -1,6 +1,11 @@
 /** @import { SSRContext } from '#server' */
 import { DEV } from 'esm-env';
-import { create_context, get_or_init_context_map } from '../shared/context.js';
+import {
+	create_context,
+	find_context_map,
+	get_all_contexts,
+	get_local_context_map
+} from '../shared/context.js';
 import * as e from './errors.js';
 
 /** @type {SSRContext | null} */
@@ -47,16 +52,24 @@ export function createContext() {
 	);
 }
 
+function get_context() {
+	let context = ssr_context;
+	if (DEV) {
+		// Skip push_element frames — they share their parent's renderer and context map.
+		while (context !== null && context.p?.r === context.r) {
+			context = context.p;
+		}
+	}
+	return context;
+}
+
 /**
  * @template T
  * @param {any} key
  * @returns {T}
  */
 export function getContext(key) {
-	const context_map = get_or_init_context_map(ssr_context, 'getContext');
-	const result = /** @type {T} */ (context_map.get(key));
-
-	return result;
+	return /** @type {T} */ (find_context_map(get_context(), key, 'getContext')?.get(key));
 }
 
 /**
@@ -66,7 +79,7 @@ export function getContext(key) {
  * @returns {T}
  */
 export function setContext(key, context) {
-	const context_map = get_or_init_context_map(ssr_context, 'setContext');
+	const context_map = get_local_context_map(get_context());
 
 	if (/** @type {SSRContext} */ (ssr_context).i) {
 		e.set_context_after_init();
@@ -81,12 +94,12 @@ export function setContext(key, context) {
  * @returns {boolean}
  */
 export function hasContext(key) {
-	return get_or_init_context_map(ssr_context, 'hasContext').has(key);
+	return find_context_map(get_context(), key, 'hasContext') !== undefined;
 }
 
 /** @returns {Map<any, any>} */
 export function getAllContexts() {
-	return get_or_init_context_map(ssr_context, 'getAllContexts');
+	return get_all_contexts(get_context());
 }
 
 /**

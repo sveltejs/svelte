@@ -7,7 +7,12 @@ import { async_mode_flag, legacy_mode_flag } from '../flags/index.js';
 import { FILENAME } from '../../constants.js';
 import { BRANCH_EFFECT, COMPONENT_SYMBOL } from './constants.js';
 import { define_property } from '../shared/utils.js';
-import { create_context, get_or_init_context_map } from '../shared/context.js';
+import {
+	create_context,
+	find_context_map,
+	get_all_contexts,
+	get_local_context_map
+} from '../shared/context.js';
 
 /** @type {ComponentContext | null} */
 export let component_context = null;
@@ -100,9 +105,7 @@ export function createContext() {
  * @returns {T}
  */
 export function getContext(key) {
-	const context_map = get_or_init_context_map(component_context, 'getContext');
-	const result = /** @type {T} */ (context_map.get(key));
-	return result;
+	return /** @type {T} */ (find_context_map(component_context, key, 'getContext')?.get(key));
 }
 
 /**
@@ -120,7 +123,7 @@ export function getContext(key) {
  * @returns {T}
  */
 export function setContext(key, context) {
-	const context_map = get_or_init_context_map(component_context, 'setContext');
+	const context_map = get_local_context_map(component_context);
 
 	if (async_mode_flag) {
 		var flags = /** @type {Effect} */ (active_effect).f;
@@ -147,8 +150,7 @@ export function setContext(key, context) {
  * @returns {boolean}
  */
 export function hasContext(key) {
-	const context_map = get_or_init_context_map(component_context, 'hasContext');
-	return context_map.has(key);
+	return find_context_map(component_context, key, 'hasContext') !== undefined;
 }
 
 /**
@@ -160,8 +162,7 @@ export function hasContext(key) {
  * @returns {T}
  */
 export function getAllContexts() {
-	const context_map = get_or_init_context_map(component_context, 'getAllContexts');
-	return /** @type {T} */ (context_map);
+	return /** @type {T} */ (get_all_contexts(component_context));
 }
 
 /**
