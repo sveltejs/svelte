@@ -17,7 +17,7 @@ import {
 } from '../utils/ast.js';
 import { migrate_svelte_ignore } from '../utils/extract_svelte_ignore.js';
 import { validate_component_options } from '../validate-options.js';
-import { is_reserved, is_svg, is_void } from '../../utils.js';
+import { is_passive_event, is_reserved, is_svg, is_void } from '../../utils.js';
 import { regex_is_valid_identifier } from '../phases/patterns.js';
 
 const regex_style_tags = /(<style[^>]+>)([\S\s]*?)(<\/style>)/g;
@@ -1826,6 +1826,13 @@ function handle_events(element, state) {
 
 			const has_passive = node.modifiers.includes('passive');
 			const has_nonpassive = node.modifiers.includes('nonpassive');
+			// Svelte 4 implicitly used `{ passive: false }` for `preventDefault` on
+			// events that are passive by default (`touchstart`, `touchmove`)
+			const has_implicit_nonpassive =
+				!has_passive &&
+				!has_nonpassive &&
+				node.modifiers.includes('preventDefault') &&
+				is_passive_event(node.name);
 
 			const modifiers = modifier_order.filter((modifier) => node.modifiers.includes(modifier));
 
@@ -1834,7 +1841,7 @@ function handle_events(element, state) {
 				body = `${state.names[modifier]}(${body})`;
 			}
 
-			if (has_passive || has_nonpassive) {
+			if (has_passive || has_nonpassive || has_implicit_nonpassive) {
 				const action = has_passive ? 'passive' : 'nonpassive';
 				state.legacy_imports.add(action);
 
