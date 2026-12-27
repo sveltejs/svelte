@@ -18,6 +18,12 @@ export function BindDirective(node, context) {
 
 	const parent = /** @type {AST.SvelteNode} */ (context.path.at(-1));
 
+	const has_use =
+		node.name !== 'this' &&
+		parent.type === 'RegularElement' &&
+		parent.attributes.some((a) => a.type === 'UseDirective');
+	const is_async = node.metadata.expression.is_async();
+
 	let get, set;
 
 	if (expression.type === 'SequenceExpression') {
@@ -149,6 +155,26 @@ export function BindDirective(node, context) {
 				call = b.call(`$.bind_ready_state`, context.state.node, set ?? get);
 				break;
 
+			case 'scrollTop':
+			case 'scrollLeft': {
+				// An action or an await can defer the binding until after hydration
+				const deferred = has_use || is_async;
+				if (deferred && !context.state.hydrating) {
+					context.state.hydrating = b.id(context.state.scope.generate('hydrating'));
+					context.state.init.push(b.var(context.state.hydrating, b.id('$.hydrating')));
+				}
+
+				call = b.call(
+					'$.bind_element_scroll',
+					context.state.node,
+					b.literal(node.name),
+					get,
+					set,
+					deferred && context.state.hydrating
+				);
+				break;
+			}
+
 			// dimensions
 			case 'contentRect':
 			case 'contentBoxSize':
@@ -264,14 +290,9 @@ export function BindDirective(node, context) {
 		}
 	}
 
-	const defer =
-		node.name !== 'this' &&
-		parent.type === 'RegularElement' &&
-		parent.attributes.find((a) => a.type === 'UseDirective');
+	let statement = has_use ? b.stmt(b.call('$.effect', b.thunk(call))) : b.stmt(call);
 
-	let statement = defer ? b.stmt(b.call('$.effect', b.thunk(call))) : b.stmt(call);
-
-	if (node.metadata.expression.is_async()) {
+	if (is_async) {
 		statement = b.stmt(
 			b.call(
 				'$.run_after_blockers',
@@ -286,7 +307,7 @@ export function BindDirective(node, context) {
 	if (node.name === 'this') {
 		context.state.init.push(statement);
 	} else {
-		if (defer) {
+		if (has_use) {
 			context.state.init.push(statement);
 		} else {
 			context.state.after_update.push(statement);

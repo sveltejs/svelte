@@ -148,6 +148,17 @@ export const binding_properties = {
 		event: 'resize',
 		omit_in_ssr: true
 	},
+	// scrolling
+	scrollTop: {
+		invalid_elements: ['svelte:window', 'svelte:document', 'svelte:body'],
+		omit_in_ssr: true,
+		bidirectional: true
+	},
+	scrollLeft: {
+		invalid_elements: ['svelte:window', 'svelte:document', 'svelte:body'],
+		omit_in_ssr: true,
+		bidirectional: true
+	},
 	// dimensions
 	clientWidth: {
 		omit_in_ssr: true,

@@ -1,5 +1,9 @@
-import { render_effect, teardown } from '../../../reactivity/effects.js';
-import { is_focused, listen } from './shared.js';
+import { INERT } from '#client/constants';
+import { effect, render_effect, teardown } from '../../../reactivity/effects.js';
+import { increment, source } from '../../../reactivity/sources.js';
+import { get } from '../../../runtime.js';
+import { hydrating } from '../../hydration.js';
+import { is_focused, listen, without_reactive_context } from './shared.js';
 
 /**
  * @param {'innerHTML' | 'textContent' | 'innerText'} property
@@ -28,6 +32,66 @@ export function bind_content_editable(property, element, get, set = get) {
 			}
 		}
 	});
+}
+
+/**
+ * @param {Element} element
+ * @param {'scrollTop' | 'scrollLeft'} property
+ * @param {() => number | null | undefined} get_value
+ * @param {(value: number) => void} set_value
+ * @param {boolean} [is_hydrating]
+ */
+export function bind_element_scroll(
+	element,
+	property,
+	get_value,
+	set_value = get_value,
+	is_hydrating = hydrating
+) {
+	var scrolls = source(0);
+
+	/** @type {number | undefined} */
+	var position;
+	/** @type {number | undefined} */
+	var value;
+
+	function update() {
+		var next = element[property];
+
+		// Don't feed our own scroll events back into a spring or tween
+		if (next !== position && (sync.f & INERT) === 0) {
+			set_value((value = position = next));
+			increment(scrolls);
+		}
+	}
+
+	// Wait until the element and its contents are in the DOM
+	var sync = effect(() => {
+		var next = get_value();
+
+		// Recheck even if the setter kept the same value, but ignore older async commits
+		if (get(scrolls) !== scrolls.v) return;
+
+		if (position === undefined) {
+			if (next == null || (is_hydrating && element[property] !== 0)) return;
+			value = position = element[property];
+		}
+
+		// Even writing an unchanged value can cancel a smooth scroll on the other axis
+		if (next == null || isNaN(next)) {
+			value = undefined;
+		} else if (next !== value) {
+			element[property] = value = next;
+			position = element[property];
+		}
+	});
+
+	// Read the initial position once `sync` is subscribed, so that it applies what the setter stored
+	effect(() => {
+		if (position === undefined) without_reactive_context(update);
+	});
+
+	listen(element, ['scroll'], () => without_reactive_context(update), false);
 }
 
 /**
