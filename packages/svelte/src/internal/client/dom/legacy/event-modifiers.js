@@ -102,12 +102,13 @@ export function preventDefault(fn) {
  * Substitute for the `passive` event modifier, implemented as an action
  * @deprecated
  * @param {HTMLElement} node
- * @param {[event: string, handler: () => EventListener]} options
+ * @param {[event: string, handler: () => EventListener, capture?: boolean]} options
  */
-export function passive(node, [event, handler]) {
+export function passive(node, [event, handler, capture]) {
 	user_pre_effect(() => {
 		return on(node, event, handler() ?? noop, {
-			passive: true
+			passive: true,
+			capture
 		});
 	});
 }
@@ -116,12 +117,13 @@ export function passive(node, [event, handler]) {
  * Substitute for the `nonpassive` event modifier, implemented as an action
  * @deprecated
  * @param {HTMLElement} node
- * @param {[event: string, handler: () => EventListener]} options
+ * @param {[event: string, handler: () => EventListener, capture?: boolean]} options
  */
-export function nonpassive(node, [event, handler]) {
+export function nonpassive(node, [event, handler, capture]) {
 	user_pre_effect(() => {
 		return on(node, event, handler() ?? noop, {
-			passive: false
+			passive: false,
+			capture
 		});
 	});
 }

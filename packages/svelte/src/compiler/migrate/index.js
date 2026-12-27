@@ -1841,7 +1841,9 @@ function handle_events(element, state) {
 				state.str.overwrite(
 					node.start,
 					node.end,
-					`use:${state.names[action]}={['${node.name}', () => ${body}]}`
+					`use:${state.names[action]}={['${node.name}', () => ${body}${
+						node.modifiers.includes('capture') ? ', true' : ''
+					}]}`
 				);
 			} else {
 				if (first) {
