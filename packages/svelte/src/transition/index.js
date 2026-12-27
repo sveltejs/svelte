@@ -269,16 +269,35 @@ export function crossfade({ fallback, ...defaults }) {
 		const style = getComputedStyle(node);
 		const transform = style.transform === 'none' ? '' : style.transform;
 		const opacity = +style.opacity;
+
+		let origin = 'top left';
+		let ox = 0;
+		let oy = 0;
+
+		if (transform) {
+			// preserve the origin `transform` is relative to, so that the element ends up in its resting position.
+			// To scale it from the top left of its bounding box, find where that is relative to the origin
+			const { a, b, c, d, e, f } = new DOMMatrix(transform);
+			const [x, y] = style.transformOrigin.split(' ').map(parseFloat);
+			const { offsetWidth: w = 0, offsetHeight: h = 0 } = /** @type {HTMLElement} */ (node);
+
+			origin = style.transformOrigin;
+			ox = e - a * x - c * y + Math.min(0, a * w) + Math.min(0, c * h);
+			oy = f - b * x - d * y + Math.min(0, b * w) + Math.min(0, d * h);
+		}
+
 		return {
 			delay,
 			duration: typeof duration === 'function' ? duration(d) : duration,
 			easing,
+			// `dx`, `dy`, `dw` and `dh` are measured on screen, so they
+			// must be applied outside the element's own `transform`
 			css: (t, u) => `
 			   opacity: ${t * opacity};
-			   transform-origin: top left;
-			   transform: ${transform} translate(${u * dx}px,${u * dy}px) scale(${t + (1 - t) * dw}, ${
-						t + (1 - t) * dh
-					});
+			   transform-origin: ${origin};
+			   transform: translate(${u * (dx + (1 - dw) * ox)}px,${u * (dy + (1 - dh) * oy)}px) scale(${
+						t + (1 - t) * dw
+					}, ${t + (1 - t) * dh}) ${transform};
 		   `
 		};
 	}
