@@ -16,8 +16,15 @@ import { build_template_chunk } from './utils.js';
  * @param {(is_text: boolean) => Expression} initial
  * @param {boolean} is_element
  * @param {ComponentContext} context
+ * @param {(value: Expression) => Expression} [transform_text] wraps the value of the created text nodes
  */
-export function process_children(nodes, initial, is_element, context) {
+export function process_children(
+	nodes,
+	initial,
+	is_element,
+	context,
+	transform_text = (value) => value
+) {
 	const within_bound_contenteditable = context.state.metadata.bound_contenteditable;
 	let prev = initial;
 	let skipped = 0;
@@ -74,12 +81,15 @@ export function process_children(nodes, initial, is_element, context) {
 
 		// the text of a bound contenteditable is only set once, outside of any effect,
 		// so its expressions are not memoized: there is no effect to declare them
-		const { has_state, value } = build_template_chunk(
+		const chunk = build_template_chunk(
 			sequence,
 			context,
 			context.state,
 			within_bound_contenteditable ? (value) => value : undefined
 		);
+
+		const has_state = chunk.has_state;
+		const value = transform_text(chunk.value);
 
 		// if this is a standalone `{expression}`, make sure we handle the case where
 		// no text node was created because the expression was empty during SSR

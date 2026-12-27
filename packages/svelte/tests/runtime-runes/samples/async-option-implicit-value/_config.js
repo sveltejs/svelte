@@ -7,28 +7,38 @@ export default test({
 	async test({ assert, target, logs }) {
 		await tick();
 
-		const [increment, log] = target.querySelectorAll('button');
+		const [increment, log_calls, log_selected] = target.querySelectorAll('button');
 		const [select] = target.querySelectorAll('select');
-		const [one, two] = target.querySelectorAll('option');
+		const [one, two, three, random] = target.querySelectorAll('option');
 
-		assert.equal(one.textContent, '1');
-		assert.equal(two.textContent, '2');
+		assert.deepEqual(
+			[one, two, three].map((o) => o.textContent),
+			['1', '2', '3']
+		);
 
 		// each expression runs once, although it is both the text and the value of its option
-		log.click();
+		log_calls.click();
 
 		increment.click();
 		await tick();
 
-		assert.equal(one.textContent, '3');
-		assert.equal(two.textContent, '6');
+		assert.deepEqual(
+			[one, two, three].map((o) => o.textContent),
+			['3', '6', '9']
+		);
+		log_calls.click();
 
-		// the value keeps its type, rather than being read from the text
-		select.selectedIndex = 1;
-		select.dispatchEvent(new Event('change', { bubbles: true }));
-		await tick();
-		log.click();
+		assert.deepEqual(logs, [1, 1, 1, 2, 2, 2]);
+		logs.length = 0;
 
-		assert.deepEqual(logs, [1, 1, 1, 2, 2, 6]);
+		// the bound values are the numbers that are displayed, rather than their text
+		for (const index of [0, 1, 2, 3]) {
+			select.selectedIndex = index;
+			select.dispatchEvent(new Event('change', { bubbles: true }));
+			await tick();
+			log_selected.click();
+		}
+
+		assert.deepEqual(logs, [3, 6, 9, Number(random.textContent)]);
 	}
 });

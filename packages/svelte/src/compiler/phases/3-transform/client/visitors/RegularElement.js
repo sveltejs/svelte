@@ -382,8 +382,29 @@ export function RegularElement(node, context) {
 		) &&
 		trimmed.some((node) => node.type === 'ExpressionTag');
 
+	// an `<option>` without a `value` attribute, but with a single-expression child, uses the value
+	// of that expression as its own value. We assign it where the text is rendered, so that the
+	// expression is only evaluated once
+	let has_inline_value = false;
+
+	/** @param {Expression} value */
+	const assign_synthetic_value = (value) => {
+		// if the value is known, the text was already stringified, and it's safe to read it twice
+		if (
+			!needs_special_value_handling ||
+			has_spread ||
+			!node.metadata.synthetic_value_node ||
+			value.type === 'Literal'
+		) {
+			return value;
+		}
+
+		has_inline_value = true;
+		return b.assignment('=', b.member(node_id, '__value'), value);
+	};
+
 	if (use_text_content) {
-		const { value } = build_template_chunk(trimmed, context, child_state);
+		const value = assign_synthetic_value(build_template_chunk(trimmed, context, child_state).value);
 		const empty_string = value.type === 'Literal' && value.value === '';
 
 		if (!empty_string) {
@@ -464,10 +485,13 @@ export function RegularElement(node, context) {
 			arg = b.member(arg, 'content');
 		}
 
-		process_children(trimmed, (is_text) => b.call('$.child', arg, is_text && b.true), true, {
-			...context,
-			state: child_state
-		});
+		process_children(
+			trimmed,
+			(is_text) => b.call('$.child', arg, is_text && b.true),
+			true,
+			{ ...context, state: child_state },
+			assign_synthetic_value
+		);
 
 		if (needs_reset && !fold_reset_into_child(child_state.init, context.state.node)) {
 			child_state.init.push(b.stmt(b.call('$.reset', context.state.node)));
@@ -524,7 +548,7 @@ export function RegularElement(node, context) {
 		context.state.update.push(b.stmt(b.assignment('=', dir, dir)));
 	}
 
-	if (!has_spread && needs_special_value_handling) {
+	if (!has_spread && needs_special_value_handling && !has_inline_value) {
 		if (node.metadata.synthetic_value_node) {
 			const synthetic_node = node.metadata.synthetic_value_node;
 			const synthetic_attribute = create_attribute(
@@ -765,13 +789,8 @@ function build_element_special_value_attribute(
 		// the inner options could still change, so we need to always treat it as reactive
 		element === 'select' && attribute.value !== true && !is_text_attribute(attribute);
 
-	const { value, has_state } = build_attribute_value(
-		attribute.value,
-		context,
-		(value, metadata) =>
-			// a synthetic value is also the text of the `<option>`, so reuse that rather than
-			// evaluating the expression (and repeating any async work) a second time
-			(synthetic && state.memoizer.find(metadata)) || state.memoizer.add(value, metadata)
+	const { value, has_state } = build_attribute_value(attribute.value, context, (value, metadata) =>
+		state.memoizer.add(value, metadata)
 	);
 
 	const evaluated = context.state.scope.evaluate(value);
