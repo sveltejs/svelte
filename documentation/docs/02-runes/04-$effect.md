@@ -205,6 +205,7 @@ In rare cases, you may need to run code _before_ the DOM updates. For this we ca
 
 	let div = $state();
 	let messages = $state([]);
+	let autoscroll = true;
 
 	// ...
 
@@ -215,7 +216,7 @@ In rare cases, you may need to run code _before_ the DOM updates. For this we ca
 		messages.length;
 
 		// autoscroll when new messages are added
-		if (div.offsetHeight + div.scrollTop > div.scrollHeight - 20) {
+		if (autoscroll) {
 			tick().then(() => {
 				div.scrollTo(0, div.scrollHeight);
 			});
@@ -223,14 +224,19 @@ In rare cases, you may need to run code _before_ the DOM updates. For this we ca
 	});
 </script>
 
-<div bind:this={div}>
+<div
+	bind:this={div}
+	onscroll={() => {
+		autoscroll = div.offsetHeight + div.scrollTop > div.scrollHeight - 20;
+	}}
+>
 	{#each messages as message}
 		<p>{message}</p>
 	{/each}
 </div>
 ```
 
-`$effect.pre` runs before DOM updates that are scheduled after it, not before every DOM mutation in the flush - DOM of parent components may already be updated. When using [await expressions](await-expressions), block updates like `{#if ...}` and `{#each ...}` in the same component also run before `$effect.pre`.
+`$effect.pre` runs before DOM updates that are scheduled after it, not before every DOM mutation in the flush - DOM of parent components may already be updated. When using [await expressions](await-expressions), block updates like `{#if ...}` and `{#each ...}` in the same component also run before `$effect.pre`, so the example above tracks the scroll position in an `onscroll` handler rather than measuring it inside the effect.
 
 Apart from the timing, `$effect.pre` works exactly like `$effect`.
 

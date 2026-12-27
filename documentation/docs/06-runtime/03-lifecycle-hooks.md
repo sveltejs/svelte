@@ -100,11 +100,11 @@ Instead of `beforeUpdate` use `$effect.pre` and instead of `afterUpdate` use `$e
 
 ### Chat window example
 
-To implement a chat window that autoscrolls to the bottom when new messages appear (but only if you were _already_ scrolled to the bottom), we need to measure the DOM before we update it.
+To implement a chat window that autoscrolls to the bottom when new messages appear (but only if you were _already_ scrolled to the bottom), we need to know the scroll position before the new messages are added to the DOM.
 
 In Svelte 4, we do this with `beforeUpdate`, but this is a flawed approach — it fires before _every_ update, whether it's relevant or not. In the example below, we need to introduce checks like `updatingMessages` to make sure we don't mess with the scroll position when someone toggles dark mode.
 
-With runes, we can use `$effect.pre`, which behaves the same as `$effect` but runs before DOM updates scheduled after it (see [$effect.pre]($effect#$effect.pre) for the exact ordering). As long as we explicitly reference `messages` inside the effect body, it will run whenever `messages` changes, but _not_ when `theme` changes.
+With runes, we can use `$effect.pre`, which behaves the same as `$effect` but runs before DOM updates scheduled after it (see [$effect.pre]($effect#$effect.pre) for the exact ordering). As long as we explicitly reference `messages` inside the effect body, it will run whenever `messages` changes, but _not_ when `theme` changes. The example tracks whether the user is at the bottom in an `onscroll` handler, because when using [await expressions](await-expressions), block updates like `{#each ...}` in the same component run before `$effect.pre`.
 
 `beforeUpdate`, and its equally troublesome counterpart `afterUpdate`, are therefore deprecated in Svelte 5.
 
@@ -119,6 +119,7 @@ With runes, we can use `$effect.pre`, which behaves the same as `$effect` but ru
 	---let updatingMessages = false;---
 	let theme = +++$state('dark')+++;
 	let messages = +++$state([])+++;
+	+++let autoscroll = true;+++
 
 	let viewport;
 
@@ -126,9 +127,9 @@ With runes, we can use `$effect.pre`, which behaves the same as `$effect` but ru
 	+++$effect.pre(() => {+++
 		---if (!updatingMessages) return;---
 		+++messages;+++
-		const autoscroll = viewport && viewport.offsetHeight + viewport.scrollTop > viewport.scrollHeight - 50;
+		---const autoscroll = viewport && viewport.offsetHeight + viewport.scrollTop > viewport.scrollHeight - 50;---
 
-		if (autoscroll) {
+		if (autoscroll && viewport) {
 			tick().then(() => {
 				viewport.scrollTo(0, viewport.scrollHeight);
 			});
@@ -142,7 +143,6 @@ With runes, we can use `$effect.pre`, which behaves the same as `$effect` but ru
 			const text = event.target.value;
 			if (!text) return;
 
-			---updatingMessages = true;---
 			messages = [...messages, text];
 			event.target.value = '';
 		}
@@ -154,7 +154,12 @@ With runes, we can use `$effect.pre`, which behaves the same as `$effect` but ru
 </script>
 
 <div class={{ dark: theme === 'dark' }}>
-	<div bind:this={viewport}>
+	<div
+		bind:this={viewport}
+		+++onscroll={() => {+++
+			+++autoscroll = viewport.offsetHeight + viewport.scrollTop > viewport.scrollHeight - 50;+++
+		+++}}+++
+	>
 		{#each messages as message}
 			<p>{message}</p>
 		{/each}
