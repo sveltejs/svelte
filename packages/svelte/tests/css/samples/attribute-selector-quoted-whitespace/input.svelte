@@ -16,6 +16,7 @@
 	foo
 	icon-a
 ">h</span>
+<button aria-label={featured ? 'Open menu' : 'Close menu'}>i</button>
 
 <style>
 	[title=" a"] {
@@ -49,6 +50,9 @@
 		color: red;
 	}
 	span[class="foo icon-a"] {
+		color: red;
+	}
+	[aria-label="Save file"] {
 		color: red;
 	}
 </style>

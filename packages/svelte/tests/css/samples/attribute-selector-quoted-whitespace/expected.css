@@ -32,3 +32,6 @@
 	span[class="foo icon-a"].svelte-xyz {
 		color: red;
 	}
+	/* (unused) [aria-label="Save file"] {
+		color: red;
+	}*/

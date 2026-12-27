@@ -6,28 +6,42 @@ export default test({
 			code: 'css_unused_selector',
 			message: 'Unused CSS selector "[title=b ]"',
 			start: {
-				line: 33,
+				line: 34,
 				column: 1,
-				character: 452
+				character: 522
 			},
 			end: {
-				line: 33,
+				line: 34,
 				column: 11,
-				character: 462
+				character: 532
 			}
 		},
 		{
 			code: 'css_unused_selector',
 			message: 'Unused CSS selector "[title=" g "]"',
 			start: {
-				line: 42,
+				line: 43,
 				column: 1,
-				character: 561
+				character: 631
 			},
 			end: {
-				line: 42,
+				line: 43,
 				column: 14,
-				character: 574
+				character: 644
+			}
+		},
+		{
+			code: 'css_unused_selector',
+			message: 'Unused CSS selector "[aria-label="Save file"]"',
+			start: {
+				line: 55,
+				column: 1,
+				character: 795
+			},
+			end: {
+				line: 55,
+				column: 25,
+				character: 819
 			}
 		}
 	]

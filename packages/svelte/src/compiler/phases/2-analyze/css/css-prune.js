@@ -740,26 +740,29 @@ function attribute_matches(node, name, expected_value, operator, case_insensitiv
 		if (attribute.value === true) return operator === null;
 		if (expected_value === null) return true;
 
-		if (is_text_attribute(attribute)) {
-			const value = attribute.value[0].data;
+		const is_normalized = name_lower === 'class' || name_lower === 'style';
 
-			if (name_lower === 'class' || name_lower === 'style') {
-				// the server collapses whitespace in these, so ignore the differences
-				const expected = collapse_whitespace(expected_value);
-				if (test_attribute(operator, expected, case_insensitive, collapse_whitespace(value))) {
-					return true;
-				}
-				// continue if we still may match against a class/style directive
-				continue;
+		if (is_text_attribute(attribute)) {
+			let value = attribute.value[0].data;
+			let expected = expected_value;
+
+			// the server collapses whitespace in these, and `~=` already splits on it
+			if (is_normalized && operator !== '~=') {
+				value = collapse_whitespace(value);
+				expected = collapse_whitespace(expected);
 			}
 
-			return test_attribute(operator, expected_value, case_insensitive, value);
+			const matches = test_attribute(operator, expected, case_insensitive, value);
+			// continue if we still may match against a class/style directive
+			if (!matches && is_normalized) continue;
+			return matches;
 		}
 
-		// dynamic values are split on whitespace below, so we can't rule out a match
-		if (regex_whitespaces.test(expected_value)) return true;
-
 		const chunks = get_attribute_chunks(attribute.value);
+
+		// the values are split on whitespace below, so we can't rule out a match
+		if ((chunks.length > 1 || is_normalized) && regex_whitespaces.test(expected_value)) return true;
+
 		const possible_values = new Set();
 
 		/** @type {string[]} */
