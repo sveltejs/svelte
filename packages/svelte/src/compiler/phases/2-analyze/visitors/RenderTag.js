@@ -32,6 +32,17 @@ export function RenderTag(node, context) {
 	if (binding?.initial?.type === 'SnippetBlock') {
 		// if this render tag unambiguously references a local snippet, our job is easy
 		node.metadata.snippets.add(binding.initial);
+		node.metadata.resolved_snippets = node.metadata.snippets;
+	} else if (callee.type === 'ConditionalExpression') {
+		// A sibling combinator can't skip this call if both snippets always render an element.
+		const { consequent, alternate } = callee;
+		if (consequent.type === 'Identifier' && alternate.type === 'Identifier') {
+			const first = context.state.scope.get(consequent.name)?.initial;
+			const second = context.state.scope.get(alternate.name)?.initial;
+			if (first?.type === 'SnippetBlock' && second?.type === 'SnippetBlock') {
+				node.metadata.resolved_snippets = new Set([first, second]);
+			}
+		}
 	}
 
 	context.state.analysis.snippet_renderers.set(node, resolved);

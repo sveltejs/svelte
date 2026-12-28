@@ -17,6 +17,8 @@ export function HtmlTag(node, context) {
 		validate_opening_tag(node, context.state, '@');
 	}
 
+	node.metadata.path = [...context.path];
+
 	// unfortunately this is necessary in order to fix invalid HTML
 	mark_subtree_dynamic(context.path);
 

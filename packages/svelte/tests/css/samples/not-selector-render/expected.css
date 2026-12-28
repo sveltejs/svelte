@@ -1,0 +1,12 @@
+
+	p.svelte-xyz:not(
+		h2:not([class]) ~ p:where(.svelte-xyz),
+		h2:where(.svelte-xyz) + i:where(.svelte-xyz) + p:where(.svelte-xyz),
+		h3 + i:where(.svelte-xyz) + p:where(.svelte-xyz),
+		section:where(.svelte-xyz):has(:is(h2:where(.svelte-xyz) + i:where(.svelte-xyz), h2 + i:where(.svelte-xyz))) + p:where(.svelte-xyz)
+	) {
+		color: red;
+	}
+	small.svelte-xyz:not(h4:where(.svelte-xyz) + i ~ small) {
+		color: red;
+	}

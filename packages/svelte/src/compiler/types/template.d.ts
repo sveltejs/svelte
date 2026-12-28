@@ -134,6 +134,7 @@ export namespace AST {
 		/** @internal */
 		metadata: {
 			expression: ExpressionMetadata;
+			path: SvelteNode[];
 			/** If `true`, the `{@html}` block is the only child of its parent element and can use `parent.innerHTML` directly */
 			is_controlled?: boolean;
 		};
@@ -195,6 +196,8 @@ export namespace AST {
 			/** The set of locally-defined snippets that this render tag could correspond to,
 			 * used for CSS pruning purposes */
 			snippets: Set<SnippetBlock>;
+			/** Exact local targets, when known. Otherwise `snippets` can include unrelated declarations. */
+			resolved_snippets?: Set<SnippetBlock>;
 		};
 	}
 

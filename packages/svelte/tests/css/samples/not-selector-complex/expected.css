@@ -14,10 +14,13 @@
 		h4:where(.svelte-xyz) + :is(h3:where(.svelte-xyz)) + small:where(.svelte-xyz),
 		:where(h4:where(.svelte-xyz) + h3:where(.svelte-xyz), h4 + h3:where(.svelte-xyz)) + small:where(.svelte-xyz),
 		:is(h4, .absent) + h3:where(.svelte-xyz) + small:where(.svelte-xyz),
-		:is(h3:first-child, h3:last-child) + small:where(.svelte-xyz),
+		:is(h3:first-child, h3:last-child, h3:only-child) + small:where(.svelte-xyz),
 		:is(h3:where(.svelte-xyz):not(section:where(.svelte-xyz) + h3:where(.svelte-xyz))) + small:where(.svelte-xyz)
 	) {
 		color: red;
+	}
+	small:not(:is(h3:where(.svelte-xyz)) + small:where(.svelte-xyz)).active.svelte-xyz {
+		color: green;
 	}
 	strong.svelte-xyz:not(:is(h4, h5:where(.svelte-xyz) + h6:where(.svelte-xyz)) + strong:where(.svelte-xyz)) {
 		color: red;
@@ -25,7 +28,10 @@
 	em.svelte-xyz:not(hr:where(.svelte-xyz) + span:not([class]) + .active) {
 		color: red;
 	}
-	mark.svelte-xyz:not(hr + span:where(.svelte-xyz) + mark:where(.svelte-xyz)) {
+	mark.svelte-xyz:not(
+		hr + span:where(.svelte-xyz) + mark:where(.svelte-xyz),
+		kbd:where(.svelte-xyz) + br + hr + span + mark
+	) {
 		color: red;
 	}
 	output.svelte-xyz:not(:is(mark:where(.svelte-xyz) + aside:has(u:where(.svelte-xyz)), nav) + output:where(.svelte-xyz)) {

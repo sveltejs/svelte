@@ -715,7 +715,8 @@ function special(parser) {
 			end: parser.index,
 			expression,
 			metadata: {
-				expression: new ExpressionMetadata()
+				expression: new ExpressionMetadata(),
+				path: []
 			}
 		});
 
