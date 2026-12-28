@@ -44,6 +44,47 @@ describe('motion', () => {
 			assert.closeTo(motion.read(), midpoint, 1e-10);
 		});
 
+		it(`${api} keeps the previous force when a target reuses a nested point`, () => {
+			for (const render of [false, true]) {
+				raf.reset();
+				const s = legacy ? spring([{ y: 0 }]) : new Spring([{ y: 0 }]);
+				const point = { y: 100 };
+				s.set([point]);
+				if (render) raf.tick(1000 / 60);
+
+				raf.time = 25;
+				point.y = 200;
+				s.set([point]);
+				raf.tick(1000 / 30);
+
+				// The first step targets 100. The second is split equally between 100 and 200.
+				assert.closeTo((legacy ? get(s) : s.current)[0].y, 38.25, 1e-10);
+			}
+		});
+
+		it(`${api} only reads a target getter until its last frame or replacement`, () => {
+			for (const render of [false, true]) {
+				raf.reset();
+				const s = legacy ? spring({ x: 0 }) : new Spring({ x: 0 });
+				let available = true;
+				s.set({
+					get x() {
+						assert.ok(available);
+						return 100;
+					}
+				});
+				if (render) {
+					raf.tick(1000 / 60);
+					available = false;
+				}
+
+				raf.time = 25;
+				s.set({ x: 200 });
+				raf.tick(1000 / 30);
+				assert.closeTo((legacy ? get(s) : s.current).x, 38.25, 1e-10);
+			}
+		});
+
 		it.each([0, 100])(
 			`${api} retargets an inserted entry mid-step when the first entry targets %s`,
 			(x) => {
@@ -71,6 +112,22 @@ describe('motion', () => {
 				assert.closeTo(positions[0], positions[1], 1e-10);
 			}
 		);
+
+		it(`${api} does not reuse the velocity of a removed entry after reinserting it`, () => {
+			raf.reset();
+			const s = legacy ? spring([0, 0]) : new Spring([0, 0]);
+			const read = () => (legacy ? get(s) : s.current);
+			s.set([100]);
+			raf.tick(1000 / 60);
+			s.set([100, 1000]);
+			raf.tick(25);
+			assert.equal(read()[1], 1000);
+
+			// Only the first entry changes while the second step is still in progress.
+			s.set([200, 1000]);
+			raf.tick(1000 / 30);
+			assert.deepEqual(read(), [38.25, 1000]);
+		});
 
 		it(`${api} preserves position and velocity on a fractional momentum reset`, () => {
 			const reference = create();
@@ -101,6 +158,58 @@ describe('motion', () => {
 				const velocity = (first + (second - first)) / 2;
 				assert.closeTo(motion.read(), midpoint + velocity / 2, 1e-10);
 			}
+		});
+
+		it(`${api} resolves stationary requests before the recovery step finishes`, async () => {
+			raf.reset();
+			const values = legacy ? spring([3]) : new Spring([3]);
+			const read = () => (legacy ? get(values) : values.current);
+
+			for (const start of [0, 1000]) {
+				raf.time = start;
+				const target = start ? [3, 7] : [3];
+				const release = legacy ? { soft: 0.1 } : { preserveMomentum: 100 };
+				let done = false;
+				values.set(target, start ? {} : release).then(() => {
+					done = true;
+				});
+
+				raf.tick(start + 1000 / 120);
+				await Promise.resolve();
+				await Promise.resolve();
+				assert.isTrue(done);
+				const shown = read();
+				assert.deepEqual(shown, target);
+
+				raf.tick(start + 1000 / 60);
+				assert.strictEqual(read(), shown);
+			}
+		});
+
+		it(`${api} recovers one step of momentum at rest regardless of intermediate frames`, () => {
+			for (const render of [false, true]) {
+				const motion = create();
+				motion.set(0, 100);
+				if (render) raf.tick(1000 / 120);
+				raf.tick(1000 / 60);
+
+				motion.set(100);
+				raf.tick(1000 / 30);
+				// Two of the six recovery steps contribute to the first move.
+				assert.closeTo(motion.read(), 5, 1e-10);
+			}
+		});
+
+		it(`${api} starts a second release from rest with the latest stiffness`, () => {
+			const motion = create();
+			motion.set(0, 100);
+			raf.time = 1000 / 120;
+			motion.raw.stiffness = 0.3;
+			motion.set(100, 100);
+			raf.tick(1000 / 60);
+
+			// Half a step at the new stiffness with one sixth of the mass recovered.
+			assert.closeTo(motion.read(), 2.5, 1e-10);
 		});
 
 		it(`${api} keeps only completed recovery steps across an instant update`, () => {
@@ -269,6 +378,17 @@ describe('motion', () => {
 				// Equal and opposite half-step forces leave the timestamp unchanged.
 				assert.equal((legacy ? get(s) : s.current).getTime(), 50);
 			}
+		});
+
+		it(`${api} settles an underdamped date instead of oscillating around its target`, async () => {
+			raf.reset();
+			const opts = { stiffness: 0.25, damping: 0.45 };
+			const s = legacy ? spring(new Date(0), opts) : new Spring(new Date(0), opts);
+			const done = s.set(new Date(100));
+
+			for (let i = 1; i <= 90; i++) raf.tick((i * 1000) / 30);
+			assert.equal((legacy ? get(s) : s.current).getTime(), 100);
+			await done;
 		});
 
 		it(`${api} keeps sub-millisecond movement until dates settle`, () => {

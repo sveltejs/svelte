@@ -9,7 +9,13 @@ import { set, state } from '../internal/client/reactivity/sources.js';
 import { render_effect } from '../internal/client/reactivity/effects.js';
 import { tag } from '../internal/client/dev/tracing.js';
 import { get, untrack } from '../internal/client/runtime.js';
-import { deferred, has_own_property, noop } from '../internal/shared/utils.js';
+import {
+	deferred,
+	define_property,
+	get_descriptor,
+	has_own_property,
+	noop
+} from '../internal/shared/utils.js';
 import { DEV } from 'esm-env';
 
 /**
@@ -52,7 +58,11 @@ function snap(value, current) {
  * @returns {any}
  */
 function tick_spring(ctx, last_value, current_value, target_value, pending) {
-	if (current_value == null) return ctx.complete ? snap(target_value) : undefined;
+	if (current_value == null) {
+		if (ctx.complete) return snap(target_value);
+		if (last_value != null) ctx.reinserted = true;
+		return;
+	}
 	last_value ??= current_value;
 
 	if (typeof current_value === 'number' || is_date(current_value)) {
@@ -80,8 +90,8 @@ function tick_spring(ctx, last_value, current_value, target_value, pending) {
 			return target_value; // settled
 		} else {
 			ctx.settled = false; // signal loop to keep ticking
-			// Keep the 60 Hz Date response unless rounding would drop the whole movement.
-			return date && Math.trunc(next) !== Math.trunc(+current_value) ? Math.trunc(next) : next;
+			// Only round dates for display. Rounding the step also changes the next velocity.
+			return next;
 		}
 	} else if (Array.isArray(current_value)) {
 		// @ts-ignore
@@ -154,6 +164,35 @@ function sample(previous, value, velocity, elapsed, shape) {
 	return result;
 }
 
+/**
+ * Hold the target's value until the next set, even when it reuses an object.
+ * Don't invoke getters before a step actually needs the target.
+ * @param {any} value
+ * @param {boolean} [defer]
+ * @returns {any}
+ */
+function snapshot_target(value, defer = false) {
+	if (value === null || typeof value !== 'object') return value;
+	if (is_date(value)) return new Date(+value);
+
+	const keys = Object.keys(value);
+	if (defer && keys.some((key) => get_descriptor(value, key)?.get)) {
+		const copy = Array.isArray(value) ? new Array(value.length) : {};
+		for (const key of keys) {
+			const prop = get_descriptor(value, key);
+			if (!prop) continue;
+			if ('value' in prop) prop.value = snapshot_target(prop.value, true);
+			else prop.get = () => value[key];
+			define_property(copy, key, prop);
+		}
+		return copy;
+	}
+
+	const copy = Array.isArray(value) ? value.slice() : { ...value };
+	for (const key of keys) copy[key] = snapshot_target(copy[key], defer);
+	return copy;
+}
+
 /** @template T */
 class SpringMotion {
 	time = 0;
@@ -165,6 +204,8 @@ class SpringMotion {
 	coasting = false;
 	has_dates = false;
 	settled = true;
+	/** @type {(() => void) | null} */
+	finish = null;
 	/** @type {any} */
 	velocity;
 	/** @type {TickContext['opts'][]} */
@@ -175,7 +216,7 @@ class SpringMotion {
 	 * @param {TickContext['opts']} opts
 	 */
 	constructor(value, opts) {
-		this.previous = this.current = value;
+		this.previous = this.current = this.last_target = value;
 		this.opts = opts;
 	}
 
@@ -194,6 +235,15 @@ class SpringMotion {
 		this.opts = { ...this.opts, [key]: value };
 	}
 
+	/** @param {T} value */
+	set_target(value) {
+		this.last_target =
+			value !== null && typeof value === 'object'
+				? untrack(() => snapshot_target(value, true))
+				: value;
+		this.settled = false;
+	}
+
 	start() {
 		this.time = this.origin = (raf.now() * 60) / 1000;
 	}
@@ -207,18 +257,23 @@ class SpringMotion {
 			this.inv_mass = Math.min(1, this.inv_mass + recovered * this.recovery);
 		}
 		this.coasting = false;
-		this.previous = this.current = value;
+		this.previous = this.current = this.last_target = value;
 		this.velocity = undefined;
 		this.elapsed = 0;
 		this.has_dates = false;
 		this.budget = 2;
 		this.pending_opts.length = 0;
 		this.settled = true;
+		this.finish = null;
 	}
 
 	/** @param {number} recovery */
 	release(recovery) {
-		if (this.elapsed && !this.coasting) {
+		if (this.elapsed && this.velocity === undefined) {
+			// A second release at rest has no velocity to carry into the next step.
+			this.reset(this.current);
+			this.origin = this.time;
+		} else if (this.elapsed && !this.coasting) {
 			this.coasting = true;
 			// Continue from the visible position at the velocity accumulated so far.
 			this.current = untrack(() =>
@@ -245,8 +300,17 @@ class SpringMotion {
 	 * @param {T} target
 	 * @param {boolean} [rendering] Leave a fractional preview uncommitted
 	 */
-	advance(now, target, rendering = false) {
+	advance(now, target = this.last_target, rendering = false) {
 		let elapsed = this.update_time(now);
+		// A displayed value can reflect a change made in place since the last set.
+		if (
+			rendering &&
+			(elapsed > 0 || this.has_dates) &&
+			target !== null &&
+			typeof target === 'object'
+		) {
+			target = this.last_target = snapshot_target(target);
+		}
 		while (elapsed - this.elapsed > 1e-9 && !this.settled) {
 			const complete = elapsed >= 1 - 1e-9;
 			const ctx = {
@@ -255,20 +319,34 @@ class SpringMotion {
 				dt: (complete ? 1 : elapsed) - this.elapsed,
 				complete,
 				settled: true,
-				has_dates: false
+				has_dates: false,
+				reinserted: false
 			};
-			const next = tick_spring(ctx, this.previous, this.current, target, this.velocity);
+			// A stationary preview already published the target. Only its recovery clock is running.
+			const next = this.finish
+				? tick_spring(ctx, this.previous, this.current, target, this.velocity)
+				: this.current;
 			if (!complete) {
-				// Shape-only changes settle immediately, even if the next input precedes a frame.
-				if (ctx.settled) {
+				// After a release, even a stationary step has mass to recover. A preview cannot finish it.
+				if (ctx.settled && this.inv_mass === 1) {
 					this.reset(snap(target));
 					break;
 				}
 				// A display sample must not introduce rounding errors into the next step.
-				if (rendering) return next;
+				if (rendering) {
+					if (ctx.settled) {
+						this.previous = this.current = target;
+						this.velocity = undefined;
+						this.finish = null;
+					}
+					return next;
+				}
+				// Drop positions of removed entries before reusing their keys, so the new
+				// entries start at rest without losing the velocity of the others.
+				if (ctx.reinserted) this.previous = snap(this.current, this.previous);
 				// Keep new entries as the starting positions if the target changes mid-step.
 				if (typeof target === 'object') this.current = snap(target, this.current);
-				this.velocity = next;
+				this.velocity = ctx.settled ? undefined : next;
 				this.elapsed = elapsed;
 				break;
 			}
@@ -286,6 +364,7 @@ class SpringMotion {
 		}
 		if (this.settled) {
 			this.origin = this.time;
+			this.last_target = this.current;
 			this.pending_opts.length = 0;
 		}
 		return this.velocity;
@@ -294,14 +373,25 @@ class SpringMotion {
 	/**
 	 * @param {number} now
 	 * @param {T} target
+	 * @param {(value: T) => void} publish
 	 */
-	render(now, target) {
-		const velocity = this.advance(now, target, true);
+	render(now, target, publish) {
+		const finish = this.finish;
+		const velocity = finish ? this.advance(now, target, true) : this.advance(now);
 		this.budget = 2;
+		if (!finish) return;
+		if (this.settled) this.finish = null;
+
 		const elapsed = Math.max(0, this.time - this.origin);
-		if (this.settled || (!elapsed && !this.has_dates)) return this.current;
 		const previous = this.coasting ? null : this.previous;
-		return sample(previous, this.current, velocity, elapsed, target);
+		publish(
+			this.settled || (!elapsed && !this.has_dates)
+				? this.current
+				: sample(previous, this.current, velocity, elapsed, this.last_target)
+		);
+
+		// Publish first. A subscriber can synchronously set another target.
+		if (!this.finish) queueMicrotask(finish);
 	}
 }
 
@@ -317,13 +407,13 @@ class SpringMotion {
 export function spring(value, opts = {}) {
 	const store = writable(value);
 	const { stiffness = 0.15, damping = 0.8, precision = 0.01 } = opts;
-	const motion = new SpringMotion(value, { stiffness, damping, precision });
+	let target_value = /** @type {T} */ (value);
+	const motion = new SpringMotion(target_value, { stiffness, damping, precision });
 	/** @type {Task | null} */
 	let task;
 	/** @type {object} */
 	let current_token;
 
-	let target_value = /** @type {T | undefined} */ (value);
 	let cancel_task = false;
 
 	/**
@@ -334,7 +424,7 @@ export function spring(value, opts = {}) {
 	function set(new_value, opts = {}) {
 		const hard = value == null || opts.hard || (spring.stiffness >= 1 && spring.damping >= 1);
 		if (task && !cancel_task && !hard) {
-			untrack(() => motion.advance(raf.now(), target_value));
+			untrack(() => motion.advance(raf.now()));
 		}
 		target_value = new_value;
 		const token = (current_token = {});
@@ -348,31 +438,32 @@ export function spring(value, opts = {}) {
 			motion.release(1 / (rate * 60));
 		}
 		if (!task || cancel_task) motion.start();
-		motion.settled = false;
+		motion.set_target(new_value);
 		cancel_task = false;
 		if (!task) {
+			const publish = (/** @type {T} */ next) => store.set((value = next));
 			task = loop((now) => {
 				if (cancel_task) {
 					cancel_task = false;
 					task = null;
 					return false;
 				}
-				store.set((value = motion.render(now, target_value)));
+				motion.render(now, target_value, publish);
 				if (motion.settled) task = null;
 				return !motion.settled;
 			});
 		}
 		return new Promise((fulfil) => {
-			/** @type {Task} */ (task).promise.then(() => {
+			motion.finish = () => {
 				if (token === current_token) fulfil();
-			});
+			};
 		});
 	}
 	/** @type {SpringStore<T>} */
 	// @ts-expect-error - class-only properties are missing
 	const spring = {
 		set,
-		update: (fn, opts) => set(fn(/** @type {T} */ (target_value), /** @type {T} */ (value)), opts),
+		update: (fn, opts) => set(fn(target_value, /** @type {T} */ (value)), opts),
 		subscribe: store.subscribe,
 		stiffness,
 		damping,
@@ -485,18 +576,17 @@ export class Spring {
 	#update(value) {
 		set(this.#target, value);
 
-		this.#motion.settled = false;
+		this.#motion.set_target(value);
 
 		if (!this.#task) {
 			this.#motion.start();
+			const publish = (/** @type {T} */ next) => set(this.#current, next);
 			this.#task = loop((now) => {
-				set(this.#current, this.#motion.render(now, this.#target.v));
+				this.#motion.render(now, this.#target.v, publish);
 				if (this.#motion.settled) this.#task = null;
 				return !this.#motion.settled;
 			});
 		}
-
-		return this.#task.promise;
 	}
 
 	/**
@@ -514,6 +604,7 @@ export class Spring {
 		this.#deferred?.reject(new Error('Aborted'));
 
 		if (options?.instant || this.#current.v == null) {
+			this.#deferred = null;
 			this.#task?.abort();
 			this.#task = null;
 			set(this.#current, set(this.#target, value));
@@ -522,7 +613,7 @@ export class Spring {
 		}
 
 		if (this.#task) {
-			untrack(() => this.#motion.advance(raf.now(), this.#target.v));
+			untrack(() => this.#motion.advance(raf.now()));
 		}
 		if (options?.preserveMomentum) {
 			this.#motion.release(1000 / (options.preserveMomentum * 60));
@@ -531,10 +622,12 @@ export class Spring {
 		var d = (this.#deferred = deferred());
 		d.promise.catch(noop);
 
-		this.#update(value).then(() => {
+		this.#motion.finish = () => {
 			if (d !== this.#deferred) return;
+			this.#deferred = null;
 			d.resolve(undefined);
-		});
+		};
+		this.#update(value);
 
 		return d.promise;
 	}

@@ -3,6 +3,7 @@ export interface TickContext {
 	dt: number;
 	complete: boolean;
 	has_dates: boolean;
+	reinserted: boolean;
 	opts: {
 		stiffness: number;
 		damping: number;
