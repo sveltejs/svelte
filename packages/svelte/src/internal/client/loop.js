@@ -42,7 +42,11 @@ export function loop(callback) {
 			raf.tasks.add((task = { c: callback, f: fulfill }));
 		}),
 		abort() {
-			raf.tasks.delete(task);
+			// the task is removed from the queue, so the callback will never run
+			// again — settle the promise so callers awaiting it don't hang
+			if (raf.tasks.delete(task)) {
+				task.f();
+			}
 		}
 	};
 }

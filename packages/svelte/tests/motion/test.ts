@@ -348,3 +348,26 @@ describe('motion', () => {
 		assert.equal(size.current, 10);
 	});
 });
+
+describe('tween', () => {
+	it('settles the promise when a newer set supersedes it', async () => {
+		raf.reset();
+		const tween = new Tween(0);
+
+		const first = tween.set(100, { duration: 1000 });
+		raf.tick(16);
+		const second = tween.set(0, { duration: 1000 });
+		raf.tick(32);
+
+		// before the fix this promise never settled and the test timed out
+		await first;
+
+		for (let time = 48; time <= 3000; time += 16) {
+			raf.tick(time);
+			await Promise.resolve();
+		}
+
+		await second;
+		assert.equal(tween.current, 0);
+	});
+});

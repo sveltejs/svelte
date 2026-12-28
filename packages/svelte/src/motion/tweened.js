@@ -241,6 +241,8 @@ export class Tween {
 	/**
 	 * Sets `tween.target` to `value` and returns a `Promise` that resolves if and when `tween.current` catches up to it.
 	 *
+	 * The promise also settles when a newer `set` supersedes this one before it finishes.
+	 *
 	 * If `options` are provided, they will override the tween's defaults.
 	 * @param {T} value
 	 * @param {TweenOptions<T>} [options]
