@@ -40,7 +40,11 @@ import {
 import { list } from '../../../../../utils/string.js';
 import { walk } from 'zimmerframe';
 import fuzzymatch from '../../../../../utils/fuzzymatch.js';
-import { cannot_be_set_statically, is_content_editable_binding } from '../../../../../../utils.js';
+import {
+	cannot_be_set_statically,
+	is_capture_event,
+	is_content_editable_binding
+} from '../../../../../../utils.js';
 import * as w from '../../../../../warnings.js';
 
 /**
@@ -64,7 +68,8 @@ export function check_element(node, context) {
 		switch (attribute.type) {
 			case 'Attribute': {
 				if (is_event_attribute(attribute)) {
-					handlers.add(attribute.name.slice(2));
+					const event_name = attribute.name.slice(2);
+					handlers.add(is_capture_event(event_name) ? event_name.slice(0, -7) : event_name);
 				} else {
 					attribute_map.set(attribute.name, attribute);
 					if (attribute.name === 'contenteditable') {
