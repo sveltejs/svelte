@@ -122,9 +122,10 @@ export function set_property(element, property, value) {
  */
 export function set_value(element, value) {
 	var attributes = get_attributes(element);
+	var previous = attributes.value;
 
 	if (
-		attributes.value ===
+		previous ===
 			(attributes.value =
 				// treat null and undefined the same for the initial value
 				value ?? undefined) ||
@@ -132,7 +133,9 @@ export function set_value(element, value) {
 		// getters like `progress.value` and `meter.value` return a clamped number (or `0`
 		// when unset), so `element.value === value` can match even when the underlying
 		// attribute is stale or missing.
-		(current_renderer == null &&
+		// Never skip the initial value: until it is assigned, `value` follows `defaultValue`.
+		(previous !== undefined &&
+			current_renderer == null &&
 			typeof value === 'string' &&
 			/** @type {any} */ (element).value === value)
 	) {
