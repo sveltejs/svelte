@@ -156,6 +156,12 @@ Can only bind to state or props
 %name% cannot appear more than once within a block
 ```
 
+### block_invalid_await
+
+```
+Cannot use `await` in a block binding pattern
+```
+
 ### block_invalid_continuation_placement
 
 ```
@@ -411,11 +417,25 @@ Declaration tags must be `let` or `const` declarations
 Declaration tags cannot be used in legacy mode
 ```
 
+### derived_invalid_await
+
+```
+Cannot use `await` in the destructuring pattern of a derived declaration. Move the `await` into the derived expression instead
+```
+
 ### derived_invalid_export
 
 ```
 Cannot export derived state from a module. To expose the current derived value, export a function returning its value
 ```
+
+### directive_invalid_shorthand
+
+```
+Directive shorthand requires a JavaScript identifier. Use an explicit value instead
+```
+
+The `class:name` and `style:name` shorthands reference a variable with the same name. For names that are not JavaScript identifiers, specify the value explicitly (for example, `class:some-class={enabled}` or `style:--color={color}`).
 
 ### directive_invalid_value
 
@@ -1220,6 +1240,14 @@ Expected a valid element or component name. Components must have a valid variabl
 ```
 {@%name% ...} tag cannot be %location%
 ```
+
+### template_too_deep
+
+```
+Template nesting exceeds the maximum depth of %limit% levels
+```
+
+Each open element, component or block adds one level of nesting. Each `{:else if}` counts as a nested `{#if}` block. Reduce the nesting or split the template into smaller components.
 
 ### textarea_invalid_content
 

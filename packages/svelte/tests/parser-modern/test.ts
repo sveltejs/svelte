@@ -1,5 +1,5 @@
 import * as fs from 'node:fs';
-import { assert, it } from 'vitest';
+import { assert, it, vi } from 'vitest';
 import { parse, print } from 'svelte/compiler';
 import { try_load_json } from '../helpers.js';
 import { suite, type BaseTest } from '../suite.js';
@@ -125,6 +125,26 @@ function clean(ast: AST.SvelteNode) {
 export { test };
 
 await run(__dirname);
+
+it('preserves snippet type parameter comments before and after printing', () => {
+	const source = `<script lang="ts"></script>
+{#snippet row<T /* item type */>(x: T)}{x}{/snippet}`;
+	const ast = parse(source, { modern: true });
+	const expected = [
+		{
+			type: 'Block',
+			value: ' item type ',
+			start: 44,
+			end: 59,
+			loc: { start: { line: 2, column: 16 }, end: { line: 2, column: 31 } }
+		}
+	];
+
+	assert.deepEqual(structuredClone(ast.comments), expected);
+	assert.deepEqual(structuredClone(parse(source)._comments), expected);
+	print(ast);
+	assert.deepEqual(structuredClone(ast.comments), expected);
+});
 
 it('Strips BOM from the input', () => {
 	const input = '\uFEFF<div></div>';
@@ -263,5 +283,52 @@ it.each<[string, string]>([
 	for (const attribute of p.attributes as AST.Attribute[]) {
 		assert.ok(Array.isArray(attribute.value));
 		assert.equal((attribute.value[0] as AST.Text).data, expected);
+	}
+});
+
+it.each([' ', '\t'])('does not repeatedly scan trailing %j gaps in nested expressions', (space) => {
+	for (const newline of ['\n', '\r', '\u2028', '\u2029', '']) {
+		const depth = 64;
+		const prefix = '{' + '('.repeat(depth) + '0' + ')'.repeat(depth);
+		const source = prefix + space.repeat(4096) + newline + '/* trailing */}';
+		const gap_index = prefix.length + 2048;
+		const char_code_at = String.prototype.charCodeAt;
+		const slice = String.prototype.slice;
+		let reads = 0;
+		const char_spy = vi.spyOn(String.prototype, 'charCodeAt').mockImplementation(function (
+			this: string,
+			index
+		) {
+			if (this === source && index === gap_index) reads += 1;
+			return char_code_at.call(this, index);
+		});
+		// Also count gaps sliced out for a regexp check, rather than scanned in place.
+		const slice_spy = vi.spyOn(String.prototype, 'slice').mockImplementation(function (
+			this: string,
+			start = 0,
+			end
+		) {
+			if (this === source && start <= gap_index && end !== undefined && end > gap_index) {
+				reads += 1;
+			}
+			return slice.call(this, start, end);
+		});
+
+		let ast: AST.Root;
+		try {
+			ast = parse(source, { modern: true });
+		} finally {
+			char_spy.mockRestore();
+			slice_spy.mockRestore();
+		}
+
+		const tag = ast.fragment.nodes[0] as AST.ExpressionTag;
+		assert.equal(tag.expression.type, 'Literal');
+		assert.deepEqual(
+			tag.expression.trailingComments?.map((comment) => comment.value),
+			[' trailing ']
+		);
+		// Parsing and comment attachment may each read the gap, but not once per parenthesis.
+		assert.isBelow(reads, 8);
 	}
 });

@@ -2,10 +2,11 @@
 /** @import { Binding } from '#compiler' */
 /** @import { ClientTransformState, ComponentClientTransformState } from './types.js' */
 /** @import { Analysis } from '../../types.js' */
-/** @import { ExpressionMetadata } from '../../nodes.js' */
 /** @import { Scope } from '../../scope.js' */
 import * as b from '#compiler/builders';
-import { is_simple_expression, save } from '../../../utils/ast.js';
+import { dev, runes } from '../../../state.js';
+import { is_simple_expression } from '../../../utils/ast.js';
+import { async_arrow } from '../shared/transform-async.js';
 import {
 	PROPS_IS_LAZY_INITIAL,
 	PROPS_IS_IMMUTABLE,
@@ -128,45 +129,24 @@ export function is_prop_source(binding, state) {
 }
 
 /**
- * An async thunk. If an `await` inside restores the reaction context via `$.save`,
- * the body exits through `$.unsave` so the context cannot leak into foreign microtasks
- * that run before the returned promise settles
- * @param {Expression | BlockStatement} body
- * @param {ExpressionMetadata} metadata
+ * Svelte legacy mode should use safe equals in most places, runes mode shouldn't
+ * @param {Expression | BlockStatement} expression
+ * @param {string} [label]
  */
-export function async_thunk(body, metadata) {
-	if (!metadata.has_pickled_await) {
-		return b.arrow([], body, true);
-	}
-
-	const block = body.type === 'BlockStatement' ? body : b.block([b.return(body)]);
-
-	return b.arrow(
-		[],
-		b.block([
-			{
-				type: 'TryStatement',
-				block,
-				handler: null,
-				finalizer: b.block([b.stmt(b.call('$.unsave'))])
-			}
-		]),
-		true
-	);
+export function create_derived(expression, label) {
+	let call = b.call(runes ? '$.derived' : '$.derived_safe_equal', b.thunk(expression));
+	return dev && label ? b.call('$.tag', call, b.literal(label)) : call;
 }
 
 /**
- * Svelte legacy mode should use safe equals in most places, runes mode shouldn't
- * @param {ComponentClientTransformState} state
+ * `$derived(await ...) => `$.async_derived(...)`
  * @param {Expression | BlockStatement} expression
- * @param {ExpressionMetadata} [metadata]
+ * @param {string} [label]
  */
-export function create_derived(state, expression, metadata) {
-	if (metadata?.has_await) {
-		return save(b.call('$.async_derived', async_thunk(expression, metadata)));
-	}
-
-	return b.call(state.analysis.runes ? '$.derived' : '$.derived_safe_equal', b.thunk(expression));
+export function create_async_derived(expression, label) {
+	return b.await(
+		b.call('$.async_derived', async_arrow(expression), dev && label ? b.literal(label) : undefined)
+	);
 }
 
 /**

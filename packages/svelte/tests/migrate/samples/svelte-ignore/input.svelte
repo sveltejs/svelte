@@ -1,3 +1,5 @@
+<!-- svelte-ignore unused-export-let -->
+<!-- prettier-ignore -->
 <script>
 	function foo() {
 		// svelte-ignore non-top-level-reactive-declaration

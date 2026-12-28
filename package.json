@@ -30,7 +30,7 @@
     "@changesets/changelog-github": "1.0.1",
     "@changesets/cli": "^3.0.3",
     "@eslint/js": "^10.0.0",
-    "@rsvelte/cli": "^0.5.2",
+    "@rsvelte/cli": "^0.14.0",
     "@sveltejs/eslint-config": "^9.0.0",
     "@types/node": "^20.11.5",
     "@types/picomatch": "^4.0.2",

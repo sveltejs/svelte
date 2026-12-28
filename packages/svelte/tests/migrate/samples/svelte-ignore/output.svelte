@@ -1,3 +1,5 @@
+<!-- svelte-ignore export_let_unused -->
+<!-- prettier-ignore -->
 <script>
 	function foo() {
 		// svelte-ignore reactive_declaration_invalid_placement

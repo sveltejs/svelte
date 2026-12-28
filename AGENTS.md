@@ -1,6 +1,6 @@
 # Svelte Coding Agent Guide
 
-This guide is for AI coding agents working in the Svelte monorepo. It includes everything agents need from [`CONTRIBUTING.md`](./CONTRIBUTING.md), so there is no need to read that file as well.
+This guide is for AI coding agents working in the Svelte monorepo. It includes everything agents need from [`CONTRIBUTING.md`](./CONTRIBUTING.md), so there is no need to read that file as well. If `AGENTS.md` is newer on `main` than this file, prefer that one.
 
 When submitting a PR, you **MUST** read [`PULL_REQUEST_TEMPLATE.md`](./.github/PULL_REQUEST_TEMPLATE.md) and fill it out correctly. **DO NOT** submit a PR without running the full test suite.
 
@@ -19,7 +19,7 @@ Run these from the repo root:
 - **Typecheck**: `pnpm --filter svelte check`. Don't use `pnpm check` at the root, which does a full build first.
 - **Lint**: `pnpm lint` runs eslint and a formatting check. Fix formatting with `pnpm exec rsvelte format <files>`, or `pnpm format` for everything. The repo does not use prettier.
 - **Types**: public types are generated and checked in. Run `pnpm --filter svelte generate:types` after changing them.
-- **Changesets**: a change that affects users needs one. The `changeset` CLI is interactive, so write `.changeset/<some-name>.md` by hand, with a `fix:`, `feat:`, `perf:` or `chore:` summary:
+- **Changesets**: a change that affects users needs one, unless this is a PR fixing another PR's issue isn't currently on `main` (for example, from a security review or sveltebot fixing its own findings). The `changeset` CLI is interactive, so write `.changeset/<some-name>.md` by hand, with a `fix:`, `feat:`, `perf:` or `chore:` summary:
 
   ```md
   ---
@@ -47,3 +47,7 @@ Most commonly, new tests will go in the `runtime-runes` suite. Observe the conve
 ## Pull requests
 
 When authoring pull request comments, don't include things like a 'Test plan' section or a list of completed checks such as `pnpm lint`. That's what CI is for. Repeating it is noisy and unnecessary.
+
+## Brevity
+
+Similarly, don't litter chats with 'Verified:' checklists of which tests and checks you ran. You are trusted to complete the appropriate verification steps without reporting them.

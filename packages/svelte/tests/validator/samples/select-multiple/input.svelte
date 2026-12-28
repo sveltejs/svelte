@@ -1,5 +1,5 @@
 <script>
-	let value;
+	let value = $state();
 </script>
 
 <select bind:value multiple>
