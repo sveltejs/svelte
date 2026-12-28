@@ -723,7 +723,13 @@ function attribute_matches(node, name, expected_value, operator, case_insensitiv
 		if (attribute.type === 'StyleDirective' && name_lower === 'style') return true;
 		if (attribute.type === 'ClassDirective' && name_lower === 'class') {
 			if (operator === '~=') {
-				if (attribute.name === expected_value) return true;
+				if (
+					case_insensitive
+						? attribute.name.toLowerCase() === expected_value?.toLowerCase()
+						: attribute.name === expected_value
+				) {
+					return true;
+				}
 			} else {
 				return true;
 			}
