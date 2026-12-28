@@ -9,14 +9,28 @@ import { listen, without_reactive_context } from './shared.js';
  */
 export function bind_window_scroll(type, get, set = get) {
 	var is_scrolling_x = type === 'x';
+	/** @type {'scrollX' | 'scrollY'} */
+	var property = is_scrolling_x ? 'scrollX' : 'scrollY';
+
+	/**
+	 * The scroll position that the bound value already reflects
+	 * @type {number | undefined}
+	 */
+	var position;
 
 	var target_handler = () =>
 		without_reactive_context(() => {
+			var next_position = window[property];
+
+			// Ignore scrolls that the bound value already reflects, and those on the other axis
+			if (next_position === position) return;
+			position = next_position;
+
 			scrolling = true;
 			clearTimeout(timeout);
 			timeout = setTimeout(clear, 100); // TODO use scrollend event if supported (or when supported everywhere?)
 
-			set(window[is_scrolling_x ? 'scrollX' : 'scrollY']);
+			set(position);
 		});
 
 	addEventListener('scroll', target_handler, {
@@ -37,15 +51,19 @@ export function bind_window_scroll(type, get, set = get) {
 		// Don't scroll to the initial value for accessibility reasons
 		if (first) {
 			first = false;
-		} else if (!scrolling && latest_value != null) {
-			scrolling = true;
-			clearTimeout(timeout);
-			if (is_scrolling_x) {
-				scrollTo(latest_value, window.scrollY);
-			} else {
-				scrollTo(window.scrollX, latest_value);
+		} else if (latest_value != null && latest_value !== position) {
+			position = undefined;
+
+			// Don't interrupt a scroll that is reflected by the value (e.g. via another binding)
+			if (!scrolling && latest_value !== window[property]) {
+				// Unlike `scrollTo`, this lets the user scroll during an animation in Firefox
+				scrollBy({ [is_scrolling_x ? 'left' : 'top']: latest_value - window[property] });
+
+				// The browser may round the value. If the page is further off (because the value
+				// is out of bounds, say) let the next `scroll` event update the binding
+				var next_position = window[property];
+				if (Math.abs(next_position - latest_value) < 1) position = next_position;
 			}
-			timeout = setTimeout(clear, 100);
 		}
 	});
 
