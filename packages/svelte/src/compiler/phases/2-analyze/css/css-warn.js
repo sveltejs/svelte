@@ -19,7 +19,8 @@ const visitors = {
 		}
 	},
 	PseudoClassSelector(node, context) {
-		if (node.name === 'is' || node.name === 'where') {
+		const name = node.name.toLowerCase();
+		if (name === 'is' || name === 'where') {
 			context.next();
 		}
 	},

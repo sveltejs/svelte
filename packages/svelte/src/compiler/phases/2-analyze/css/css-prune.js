@@ -215,7 +215,11 @@ function truncate(node) {
 		return (
 			// not after a :global selector
 			!metadata.is_global_like &&
-			!(first.type === 'PseudoClassSelector' && first.name === 'global' && first.args === null) &&
+			!(
+				first.type === 'PseudoClassSelector' &&
+				first.name.toLowerCase() === 'global' &&
+				first.args === null
+			) &&
 			// not a :global(...) without a :has/is/where(...) modifier that is scoped
 			!metadata.is_global
 		);
@@ -224,12 +228,16 @@ function truncate(node) {
 	return node.children.slice(0, i + 1).map((child) => {
 		// In case of `:root.y:has(...)`, `y` is unscoped, but everything in `:has(...)` should be scoped (if not global).
 		// To properly accomplish that, we gotta filter out all selector types except `:has`.
-		const root = child.selectors.find((s) => s.type === 'PseudoClassSelector' && s.name === 'root');
+		const root = child.selectors.find(
+			(s) => s.type === 'PseudoClassSelector' && s.name.toLowerCase() === 'root'
+		);
 		if (!root || child.metadata.is_global_like) return child;
 
 		return {
 			...child,
-			selectors: child.selectors.filter((s) => s.type === 'PseudoClassSelector' && s.name === 'has')
+			selectors: child.selectors.filter(
+				(s) => s.type === 'PseudoClassSelector' && s.name.toLowerCase() === 'has'
+			)
 		};
 	});
 }
@@ -398,7 +406,8 @@ function is_global(selector, rule) {
 		let owner = rule;
 
 		if (s.type === 'PseudoClassSelector') {
-			if ((s.name === 'is' || s.name === 'where') && s.args) {
+			const name = s.name.toLowerCase();
+			if ((name === 'is' || name === 'where') && s.args) {
 				selector_list = s.args;
 			} else {
 				can_be_global = is_unscoped_pseudo_class(s);
@@ -442,7 +451,11 @@ function relative_selector_might_apply_to_node(relative_selector, rule, element,
 
 	for (const selector of relative_selector.selectors) {
 		// Handle :has(...) selectors inline to avoid allocating temporary arrays
-		if (selector.type === 'PseudoClassSelector' && selector.name === 'has' && selector.args) {
+		if (
+			selector.type === 'PseudoClassSelector' &&
+			selector.name.toLowerCase() === 'has' &&
+			selector.args
+		) {
 			// Lazy-compute include_self on first :has encounter
 			if (include_self === undefined) {
 				// If this is a :has inside a global selector, we gotta include the element itself, too,
@@ -456,9 +469,11 @@ function relative_selector_might_apply_to_node(relative_selector, rule, element,
 					rules[rules.length - 1].prelude.children.some((c) =>
 						c.children.some((r) =>
 							r.selectors.some(
-								(s) =>
-									s.type === 'PseudoClassSelector' &&
-									(s.name === 'root' || (s.name === 'global' && s.args))
+								(s) => {
+									if (s.type !== 'PseudoClassSelector') return false;
+									const name = s.name.toLowerCase();
+									return name === 'root' || (name === 'global' && s.args);
+								}
 							)
 						)
 					);
@@ -517,10 +532,12 @@ function relative_selector_might_apply_to_node(relative_selector, rule, element,
 
 		switch (selector.type) {
 			case 'PseudoClassSelector': {
-				if (name === 'host' || name === 'root') return false;
+				const pseudo = name.toLowerCase();
+
+				if (pseudo === 'host' || pseudo === 'root') return false;
 
 				if (
-					name === 'global' &&
+					pseudo === 'global' &&
 					selector.args !== null &&
 					relative_selector.selectors.length === 1
 				) {
@@ -530,12 +547,12 @@ function relative_selector_might_apply_to_node(relative_selector, rule, element,
 				}
 
 				// We came across a :global, everything beyond it is global and therefore a potential match
-				if (name === 'global' && selector.args === null) return true;
+				if (pseudo === 'global' && selector.args === null) return true;
 
 				// :not(...) contents should stay unscoped. Scoping them would achieve the opposite of what we want,
 				// because they are then _more_ likely to bleed out of the component. The exception is complex selectors
 				// with descendants, in which case we scope them all.
-				if (name === 'not' && selector.args) {
+				if (pseudo === 'not' && selector.args) {
 					for (const complex_selector of selector.args.children) {
 						walk(complex_selector, null, {
 							ComplexSelector(node, context) {
@@ -565,7 +582,7 @@ function relative_selector_might_apply_to_node(relative_selector, rule, element,
 					break;
 				}
 
-				if ((name === 'is' || name === 'where') && selector.args) {
+				if ((pseudo === 'is' || pseudo === 'where') && selector.args) {
 					let matched = false;
 
 					for (const complex_selector of selector.args.children) {
@@ -578,7 +595,10 @@ function relative_selector_might_apply_to_node(relative_selector, rule, element,
 						} else if (apply_selector(relative, rule, element, BACKWARD)) {
 							complex_selector.metadata.used = true;
 							matched = true;
-						} else if (complex_selector.children.length > 1 && (name == 'is' || name == 'where')) {
+						} else if (
+							complex_selector.children.length > 1 &&
+							(pseudo === 'is' || pseudo === 'where')
+						) {
 							// foo :is(bar baz) can also mean that bar is an ancestor of foo, and baz a descendant.
 							// We can't fully check if that actually matches with our current algorithm, so we just assume it does.
 							// The result may not match a real element, so the only drawback is the missing prune.

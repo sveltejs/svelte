@@ -1,0 +1,10 @@
+.foo { color: red; }
+	:IS(.a.svelte-xyz /* (unused) .b*/) { color: blue; }
+	:WHERE(.a.svelte-xyz /* (unused) .b*/) { color: green; }
+	.svelte-xyz:NOT(.b) { color: yellow; }
+	:ROOT { color: black; }
+	:HOST(.a) { color: purple; }
+	.a.svelte-xyz:HAS(> p:where(.svelte-xyz)) { color: orange; }
+	:ROOT.y.svelte-xyz:HAS(.a:where(.svelte-xyz)) { color: pink; }
+	.a.svelte-xyz { .b { color: cyan; } }
+	/* :GLOBAL {*/ .bar { color: white; } /*}*/

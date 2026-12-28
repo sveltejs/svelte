@@ -346,7 +346,10 @@ const visitors = {
 			} else {
 				// for any :global() or :global at the middle of compound selector
 				for (const selector of relative_selector.selectors) {
-					if (selector.type === 'PseudoClassSelector' && selector.name === 'global') {
+					if (
+						selector.type === 'PseudoClassSelector' &&
+						selector.name.toLowerCase() === 'global'
+					) {
 						remove_global_pseudo_class(selector, null, context.state);
 					}
 				}
@@ -356,11 +359,11 @@ const visitors = {
 				if (relative_selector.selectors.length === 1) {
 					// skip standalone :is/:where/& selectors
 					const selector = relative_selector.selectors[0];
-					if (
-						selector.type === 'PseudoClassSelector' &&
-						(selector.name === 'is' || selector.name === 'where')
-					) {
-						continue;
+					if (selector.type === 'PseudoClassSelector') {
+						const name = selector.name.toLowerCase();
+						if (name === 'is' || name === 'where') {
+							continue;
+						}
 					}
 				}
 
@@ -384,7 +387,8 @@ const visitors = {
 						selector.type === 'PseudoElementSelector' ||
 						selector.type === 'PseudoClassSelector'
 					) {
-						if (selector.name !== 'root' && selector.name !== 'host') {
+						const name = selector.name.toLowerCase();
+						if (name !== 'root' && name !== 'host') {
 							if (i === 0) context.state.code.prependRight(selector.start, modifier);
 						}
 						continue;
@@ -410,7 +414,8 @@ const visitors = {
 		context.state.specificity.bumped = before_bumped;
 	},
 	PseudoClassSelector(node, context) {
-		if (node.name === 'is' || node.name === 'where' || node.name === 'has' || node.name === 'not') {
+		const name = node.name.toLowerCase();
+		if (name === 'is' || name === 'where' || name === 'has' || name === 'not') {
 			context.next();
 		}
 	},
