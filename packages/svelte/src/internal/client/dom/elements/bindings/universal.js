@@ -46,6 +46,11 @@ export function bind_property(property, event_name, element, set, get) {
 
 	element.addEventListener(event_name, handler);
 
+	// A failed image load resets the intrinsic dimensions without firing `load`.
+	if (property === 'naturalWidth' || property === 'naturalHeight') {
+		element.addEventListener('error', handler);
+	}
+
 	if (get) {
 		render_effect(() => {
 			// @ts-ignore
