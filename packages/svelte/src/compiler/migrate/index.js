@@ -22,6 +22,39 @@ import { regex_is_valid_identifier } from '../phases/patterns.js';
 
 const regex_style_tags = /(<style[^>]+>)([\S\s]*?)(<\/style>)/g;
 const style_placeholder = '/*$$__STYLE_CONTENT__$$*/';
+const regex_svelte_options_tag = /(<svelte:options\b[\S\s]*?\/?>)/g;
+
+/**
+ * The Svelte 4 `tag` option was renamed to `customElement`, and `parse` rejects the old
+ * name. Rename it before parsing so migration produces valid Svelte 5 code, leaving
+ * `<script>` contents and HTML comments untouched.
+ * @param {string} source
+ * @returns {string}
+ */
+function rename_deprecated_tag_option(source) {
+	const masked = source
+		.replace(/(<script\b[^>]*>)([\S\s]*?)(<\/script>)/g, (_, open, body, close) =>
+			open + ' '.repeat(body.length) + close
+		)
+		.replace(/<!--[\S\s]*?-->/g, (comment) => ' '.repeat(comment.length));
+
+	let result = source;
+	let offset = 0;
+
+	for (const match of masked.matchAll(regex_svelte_options_tag)) {
+		const text = match[0];
+		if (/\bcustomElement\b/.test(text)) continue;
+
+		const renamed = text.replace(/\btag(?=\s*=)/, 'customElement');
+		if (renamed === text) continue;
+
+		const start = match.index + offset;
+		result = result.slice(0, start) + renamed + result.slice(start + text.length);
+		offset += renamed.length - text.length;
+	}
+
+	return result;
+}
 
 let has_migration_task = false;
 
@@ -133,6 +166,8 @@ export function migrate(source, { filename, use_ts } = {}) {
 			style_contents.push([idx + start.length, content]);
 			return start + style_placeholder + end;
 		});
+
+		source = rename_deprecated_tag_option(source);
 
 		reset({ warning: () => false, filename });
 
