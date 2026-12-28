@@ -1,0 +1,7 @@
+	[disabled].svelte-xyz { color: red; }
+	[disabled=""].svelte-xyz { color: green; }
+	/* (unused) [disabled="disabled"] { color: blue; }*/
+	[disabled*=""].svelte-xyz { color: pink; }
+	[disabled^=""].svelte-xyz { color: cyan; }
+	/* (unused) [disabled~=""] { color: orange; }*/
+	/* (unused) [class~=""] { color: purple; }*/

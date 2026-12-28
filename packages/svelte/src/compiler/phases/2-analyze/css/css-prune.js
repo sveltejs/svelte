@@ -692,7 +692,8 @@ function test_attribute(operator, expected_value, case_insensitive, value) {
 		case '=':
 			return value === expected_value;
 		case '~=':
-			return value.split(/\s/).includes(expected_value);
+			// An empty string is not a whitespace-separated token, so `[attr~=""]` never matches
+			return expected_value !== '' && value.split(/\s/).includes(expected_value);
 		case '|=':
 			return `${value}-`.startsWith(`${expected_value}-`);
 		case '^=':
@@ -732,7 +733,11 @@ function attribute_matches(node, name, expected_value, operator, case_insensitiv
 		if (attribute.type !== 'Attribute') continue;
 		if (attribute.name.toLowerCase() !== name_lower) continue;
 
-		if (attribute.value === true) return operator === null;
+		if (attribute.value === true) {
+			// A valueless boolean attribute has the DOM attribute value `""`
+			if (operator === null) return true;
+			return test_attribute(operator, expected_value, case_insensitive, '');
+		}
 		if (expected_value === null) return true;
 
 		if (is_text_attribute(attribute)) {
