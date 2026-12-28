@@ -11,21 +11,56 @@ import {
 	set_css_text
 } from '../operations.js';
 
-/**
- * @param {Element & ElementCSSInlineStyle} dom
- * @param {Record<string, any>} prev
- * @param {Record<string, any>} next
- * @param {string} [priority]
- */
-function update_styles(dom, prev = {}, next, priority) {
-	for (var key in next) {
-		var value = next[key];
+/** @type {Map<string, string[]>} */
+var longhands_cache = new Map();
 
-		if (prev[key] !== value) {
-			if (next[key] == null) {
-				style_remove_property(/** @type {HTMLElement} */ (dom), key);
-			} else {
-				style_set_property(/** @type {HTMLElement} */ (dom), key, value, priority);
+/**
+ * Lists the properties that are written along with `name`, e.g. `background-size` with `background`
+ * @param {string} name
+ */
+function get_longhands(name) {
+	var longhands = longhands_cache.get(name);
+
+	if (longhands === undefined) {
+		var { style } = document.createElement('p');
+		// `inherit` is valid for every property, and the browser expands shorthands for us
+		style.setProperty(name, 'inherit');
+		longhands_cache.set(name, (longhands = Array.from(style)));
+	}
+
+	return longhands;
+}
+
+/**
+ * @param {HTMLElement} dom
+ * @param {Array<Record<string, any>>} prev normal and `|important` directives
+ * @param {Array<Record<string, any>>} next
+ */
+function update_styles(dom, prev, next) {
+	/** @type {string[]} */
+	var touched = [];
+
+	// removals come first, as they can take parts of the remaining directives with them
+	for (var removing of [true, false]) {
+		for (var i = 0; i < next.length; i++) {
+			for (var key in next[i]) {
+				var value = next[i][key];
+				if ((value == null || value === '') !== removing) continue;
+
+				// reapply unchanged directives that a change to an overlapping one just overwrote
+				if (
+					prev[i]?.[key] !== value ||
+					(!removing &&
+						touched.length > 0 &&
+						get_longhands(key).some((name) => touched.includes(name)))
+				) {
+					if (removing) {
+						style_remove_property(dom, key);
+					} else {
+						style_set_property(dom, key, value, i === 1 ? 'important' : undefined);
+					}
+					touched.push(...get_longhands(key));
+				}
 			}
 		}
 	}
@@ -55,12 +90,11 @@ export function set_style(dom, value, prev_styles, next_styles) {
 
 		/** @type {any} */ (dom)[STYLE_CACHE] = value;
 	} else if (next_styles) {
-		if (Array.isArray(next_styles)) {
-			update_styles(dom, prev_styles?.[0], next_styles[0]);
-			update_styles(dom, prev_styles?.[1], next_styles[1], 'important');
-		} else {
-			update_styles(dom, prev_styles, next_styles);
-		}
+		update_styles(
+			/** @type {HTMLElement} */ (dom),
+			Array.isArray(prev_styles) ? prev_styles : [prev_styles ?? {}],
+			Array.isArray(next_styles) ? next_styles : [next_styles]
+		);
 	}
 
 	return next_styles;
