@@ -85,6 +85,7 @@ export namespace AST {
 		preserveWhitespace?: boolean;
 		namespace?: Namespace;
 		css?: 'injected';
+		customRenderer?: string | null;
 		customElement?: {
 			tag?: string;
 			shadow?: 'open' | 'none' | ObjectExpression | undefined;
@@ -172,7 +173,10 @@ export namespace AST {
 		};
 	}
 
-	/** A `{@debug ...}` tag */
+	/**
+	 * A `{@debug ...}` tag
+	 * @deprecated Use `$inspect(...)` instead.
+	 */
 	export interface DebugTag extends BaseNode {
 		type: 'DebugTag';
 		identifiers: Identifier[];
@@ -542,6 +546,7 @@ export namespace AST {
 		/** @internal */
 		metadata: {
 			can_hoist: boolean;
+			parameters: ExpressionMetadata;
 			/** The set of components/render tags that could render this snippet,
 			 * used for CSS pruning */
 			sites: Set<Component | SvelteComponent | SvelteSelf | RenderTag>;

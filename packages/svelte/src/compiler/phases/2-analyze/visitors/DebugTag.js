@@ -1,5 +1,6 @@
 /** @import { AST } from '#compiler' */
 /** @import { Context } from '../types' */
+import * as w from '../../../warnings.js';
 import { validate_opening_tag } from './shared/utils.js';
 
 /**
@@ -11,5 +12,6 @@ export function DebugTag(node, context) {
 		validate_opening_tag(node, context.state, '@');
 	}
 
+	w.debug_tag_deprecated(node);
 	context.next();
 }
