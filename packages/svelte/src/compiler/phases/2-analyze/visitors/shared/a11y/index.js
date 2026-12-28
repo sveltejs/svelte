@@ -411,9 +411,19 @@ export function check_element(node, context) {
 	switch (node.name) {
 		case 'a':
 		case 'button': {
+			const aria_hidden = get_evaluated_attribute_value(
+				attribute_map.get('aria-hidden'),
+				context
+			);
+			const inert = attribute_map.get('inert');
 			const is_hidden =
-				get_static_value(attribute_map.get('aria-hidden')) === 'true' ||
-				get_static_value(attribute_map.get('inert')) !== null;
+				aria_hidden === 'true' ||
+				aria_hidden === true ||
+				(inert !== undefined &&
+					// `inert` is a boolean attribute: any static value enables it, while an
+					// expression only enables it when we can prove it is truthy
+					(!is_expression_attribute(inert) ||
+						Boolean(get_evaluated_attribute_value(inert, context))));
 
 			if (!has_spread && !is_hidden && !is_labelled && !has_content(node)) {
 				w.a11y_consider_explicit_label(node);
@@ -762,6 +772,20 @@ function get_static_value(attribute) {
 	if (attribute.value === true) return true;
 	if (is_text_attribute(attribute)) return attribute.value[0].data;
 	return null;
+}
+
+/**
+ * Like `get_static_value`, but also resolves expression attributes when the value
+ * can be determined at compile time.
+ * @param {AST.Attribute | undefined} attribute
+ * @param {Context} context
+ */
+function get_evaluated_attribute_value(attribute, context) {
+	const value = get_static_value(attribute);
+	if (value !== null || !attribute || !is_expression_attribute(attribute)) return value;
+
+	const evaluated = context.state.scope.evaluate(get_attribute_expression(attribute));
+	return evaluated.is_known ? evaluated.value : null;
 }
 
 /**

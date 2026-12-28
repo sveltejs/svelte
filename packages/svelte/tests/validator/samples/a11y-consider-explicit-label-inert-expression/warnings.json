@@ -1,0 +1,74 @@
+[
+	{
+		"code": "a11y_consider_explicit_label",
+		"message": "Buttons and links should either contain text or have an `aria-label`, `aria-labelledby` or `title` attribute",
+		"start": {
+			"line": 17,
+			"column": 0
+		},
+		"end": {
+			"line": 17,
+			"column": 31
+		}
+	},
+	{
+		"code": "a11y_consider_explicit_label",
+		"message": "Buttons and links should either contain text or have an `aria-label`, `aria-labelledby` or `title` attribute",
+		"start": {
+			"line": 18,
+			"column": 0
+		},
+		"end": {
+			"line": 18,
+			"column": 31
+		}
+	},
+	{
+		"code": "a11y_consider_explicit_label",
+		"message": "Buttons and links should either contain text or have an `aria-label`, `aria-labelledby` or `title` attribute",
+		"start": {
+			"line": 19,
+			"column": 0
+		},
+		"end": {
+			"line": 19,
+			"column": 33
+		}
+	},
+	{
+		"code": "a11y_consider_explicit_label",
+		"message": "Buttons and links should either contain text or have an `aria-label`, `aria-labelledby` or `title` attribute",
+		"start": {
+			"line": 20,
+			"column": 0
+		},
+		"end": {
+			"line": 20,
+			"column": 27
+		}
+	},
+	{
+		"code": "a11y_consider_explicit_label",
+		"message": "Buttons and links should either contain text or have an `aria-label`, `aria-labelledby` or `title` attribute",
+		"start": {
+			"line": 21,
+			"column": 0
+		},
+		"end": {
+			"line": 21,
+			"column": 37
+		}
+	},
+	{
+		"code": "a11y_consider_explicit_label",
+		"message": "Buttons and links should either contain text or have an `aria-label`, `aria-labelledby` or `title` attribute",
+		"start": {
+			"line": 22,
+			"column": 0
+		},
+		"end": {
+			"line": 22,
+			"column": 31
+		}
+	}
+]
