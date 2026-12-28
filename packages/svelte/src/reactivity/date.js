@@ -73,9 +73,10 @@ export class SvelteDate extends Date {
 			if (method.startsWith('get') || method.startsWith('to') || method === 'valueOf') {
 				// @ts-ignore
 				proto[method] = function (...args) {
-					// don't memoize if there are arguments
+					// don't memoize if there are arguments, or if the method throws for an invalid date —
+					// a derived would send the error to the nearest boundary, instead of to the caller
 					// @ts-ignore
-					if (args.length > 0) {
+					if (args.length > 0 || method === 'toISOString' || method === 'toTemporalInstant') {
 						get(this.#time);
 						// @ts-ignore
 						return date_proto[method].apply(this, args);
