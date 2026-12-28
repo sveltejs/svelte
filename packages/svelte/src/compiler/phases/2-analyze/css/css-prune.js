@@ -609,7 +609,7 @@ function relative_selector_might_apply_to_node(relative_selector, rule, element,
 					!attribute_matches(
 						element,
 						selector.name,
-						selector.value && unquote(selector.value),
+						selector.value,
 						selector.matcher,
 						(selector.flags?.includes('i') ?? false) ||
 							(!selector.flags?.includes('s') &&
@@ -822,14 +822,6 @@ function attribute_matches(node, name, expected_value, operator, case_insensitiv
 	}
 
 	return false;
-}
-
-/** @param {string} str */
-function unquote(str) {
-	if ((str[0] === str[str.length - 1] && str[0] === "'") || str[0] === '"') {
-		return str.slice(1, str.length - 1);
-	}
-	return str;
 }
 
 /**
