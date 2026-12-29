@@ -59,8 +59,55 @@ function clone(value, cloned, path, paths, original = null, no_tojson = false) {
 		var unwrapped = cloned.get(value);
 		if (unwrapped !== undefined) return unwrapped;
 
-		if (value instanceof Map) return /** @type {Snapshot<T>} */ (new Map(value));
-		if (value instanceof Set) return /** @type {Snapshot<T>} */ (new Set(value));
+		if (value instanceof Map) {
+			/** @type {Map<any, any>} */
+			var map_copy = new Map();
+			cloned.set(value, /** @type {Snapshot<T>} */ (map_copy));
+
+			if (original !== null) {
+				cloned.set(original, /** @type {Snapshot<T>} */ (map_copy));
+			}
+
+			for (var [key, entry] of value) {
+				map_copy.set(
+					clone(key, cloned, DEV ? `${path}.keys()` : path, paths, null, no_tojson),
+					clone(
+						entry,
+						cloned,
+						DEV
+							? `${path}.get(${
+									typeof key === 'string' || typeof key === 'number' || typeof key === 'boolean'
+										? JSON.stringify(key)
+										: '...'
+								})`
+							: path,
+						paths,
+						null,
+						no_tojson
+					)
+				);
+			}
+
+			return /** @type {Snapshot<T>} */ (map_copy);
+		}
+
+		if (value instanceof Set) {
+			/** @type {Set<any>} */
+			var set_copy = new Set();
+			cloned.set(value, /** @type {Snapshot<T>} */ (set_copy));
+
+			if (original !== null) {
+				cloned.set(original, /** @type {Snapshot<T>} */ (set_copy));
+			}
+
+			for (var item of value) {
+				set_copy.add(
+					clone(item, cloned, DEV ? `${path}.values()` : path, paths, null, no_tojson)
+				);
+			}
+
+			return /** @type {Snapshot<T>} */ (set_copy);
+		}
 
 		if (is_array(value)) {
 			var copy = /** @type {Snapshot<any>} */ (Array(value.length));
