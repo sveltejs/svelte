@@ -16,6 +16,9 @@ import * as devalue from 'devalue';
 import { has_own_property, is_array, noop, push_array } from '../shared/utils.js';
 import { escape_html } from '../../escaping.js';
 
+// matches empty comments and the hashes that `{@html ...}` puts around its content
+const regex_hydration_comment = /<!--[a-z0-9]*-->/g;
+
 /** @typedef {'head' | 'body'} RendererType */
 /** @typedef {{ [key in RendererType]: string }} AccumulatedContent */
 
@@ -453,7 +456,7 @@ export class Renderer {
 				// so we gotta check for the multiple attribute presence, too.
 				this.local.multiple && is_array(select_value)
 					? select_value.includes(value)
-					: value === select_value
+					: Object.is(value, select_value)
 			) {
 				renderer.#out.push(' selected=""');
 			}
@@ -473,11 +476,11 @@ export class Renderer {
 
 				if (this.global.mode === 'async') {
 					return r.#collect_content_async().then((content) => {
-						close(renderer, content.body.replaceAll('<!---->', ''), content);
+						close(renderer, content.body.replace(regex_hydration_comment, ''), content);
 					});
 				} else {
 					const content = r.#collect_content();
-					close(renderer, content.body.replaceAll('<!---->', ''), content);
+					close(renderer, content.body.replace(regex_hydration_comment, ''), content);
 				}
 			});
 		} else {

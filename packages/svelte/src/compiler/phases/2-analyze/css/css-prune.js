@@ -605,6 +605,7 @@ function relative_selector_might_apply_to_node(relative_selector, rule, element,
 
 			case 'AttributeSelector': {
 				const whitelisted = whitelist_attribute_selector.get(element.name.toLowerCase());
+				const flags = selector.flags?.toLowerCase() ?? '';
 				if (
 					!whitelisted?.includes(name.toLowerCase()) &&
 					!attribute_matches(
@@ -612,9 +613,8 @@ function relative_selector_might_apply_to_node(relative_selector, rule, element,
 						name,
 						selector.value && unescape_css(selector.value),
 						selector.matcher,
-						(selector.flags?.includes('i') ?? false) ||
-							(!selector.flags?.includes('s') &&
-								case_insensitive_attributes.has(name.toLowerCase()))
+						flags.includes('i') ||
+							(!flags.includes('s') && case_insensitive_attributes.has(name.toLowerCase()))
 					)
 				) {
 					return false;
@@ -754,7 +754,11 @@ function attribute_matches(node, name, expected_value, operator, case_insensitiv
 		/** @type {string[]} */
 		let prev_values = [];
 		for (const chunk of chunks) {
-			const current_possible_values = get_possible_values(chunk, name_lower === 'class');
+			const current_possible_values = get_possible_values(
+				chunk,
+				name_lower === 'class',
+				chunks.length > 1
+			);
 
 			// impossible to find out all combinations
 			if (!current_possible_values) return true;

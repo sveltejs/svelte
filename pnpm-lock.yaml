@@ -4,6 +4,21 @@ settings:
   autoInstallPeers: true
   excludeLinksFromLockfile: false
 
+catalogs:
+  default:
+    '@types/node':
+      specifier: ^20.11.5
+      version: 20.19.17
+    tinyglobby:
+      specifier: ^0.2.12
+      version: 0.2.17
+    typescript:
+      specifier: ^6.0.0
+      version: 6.0.3
+    vitest:
+      specifier: ^4.1.11
+      version: 4.1.11
+
 importers:
 
   .:
@@ -24,7 +39,7 @@ importers:
         specifier: ^9.0.0
         version: 9.0.0(@eslint/js@10.0.1(eslint@10.0.0))(@stylistic/eslint-plugin-js@1.8.0(eslint@10.0.0))(eslint-config-prettier@9.1.0(eslint@10.0.0))(eslint-plugin-n@17.24.0(eslint@10.0.0)(typescript@6.0.3))(eslint-plugin-svelte@3.15.0(eslint@10.0.0)(svelte@packages+svelte))(eslint@10.0.0)(typescript-eslint@8.74.0(eslint@10.0.0)(typescript@6.0.3))(typescript@6.0.3)
       '@types/node':
-        specifier: ^20.11.5
+        specifier: 'catalog:'
         version: 20.19.17
       '@types/picomatch':
         specifier: ^4.0.2
@@ -51,7 +66,7 @@ importers:
         specifier: workspace:^
         version: link:packages/svelte
       typescript:
-        specifier: ^6.0.0
+        specifier: 'catalog:'
         version: 6.0.3
       typescript-eslint:
         specifier: ^8.74.0
@@ -60,7 +75,7 @@ importers:
         specifier: ^1.2.5
         version: 1.2.5
       vitest:
-        specifier: ^4.1.11
+        specifier: 'catalog:'
         version: 4.1.11(@types/node@20.19.17)(@vitest/coverage-v8@4.1.11)(jsdom@25.0.1)(vite@7.3.8(@types/node@20.19.17)(lightningcss@1.23.0)(sass@1.70.0)(terser@5.27.0)(yaml@2.9.1))
 
   packages/svelte:
@@ -127,7 +142,7 @@ importers:
         specifier: ^5.0.4
         version: 5.0.4
       '@types/node':
-        specifier: ^20.11.5
+        specifier: 'catalog:'
         version: 20.19.17
       '@types/trusted-types':
         specifier: ^2.0.7
@@ -151,13 +166,13 @@ importers:
         specifier: ^0.7.4
         version: 0.7.4
       tinyglobby:
-        specifier: ^0.2.12
+        specifier: 'catalog:'
         version: 0.2.17
       typescript:
-        specifier: ^6.0.0
+        specifier: 'catalog:'
         version: 6.0.3
       vitest:
-        specifier: ^4.1.11
+        specifier: 'catalog:'
         version: 4.1.11(@types/node@20.19.17)(@vitest/coverage-v8@4.1.11)(jsdom@25.0.1)(vite@7.3.8(@types/node@20.19.17)(lightningcss@1.23.0)(sass@1.70.0)(terser@5.27.0)(yaml@2.9.1))
       web-features:
         specifier: ^3.29.0
@@ -178,7 +193,7 @@ importers:
         specifier: workspace:*
         version: link:../../packages/svelte
       tinyglobby:
-        specifier: ^0.2.12
+        specifier: 'catalog:'
         version: 0.2.17
       vite:
         specifier: ^7.3.8
