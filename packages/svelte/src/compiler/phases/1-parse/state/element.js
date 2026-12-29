@@ -447,7 +447,10 @@ export default function element(parser) {
 	} else {
 		parser.stack.push(element);
 		parser.fragments.push(element.fragment);
+		return;
 	}
+
+	element.fragment.metadata.is_leaf = true;
 }
 
 /** @param {AST.TemplateNode[]} stack */
