@@ -49,7 +49,11 @@ export function element(renderer, tag, attributes_fn = noop, children_fn = noop)
 		renderer.push(`>`);
 
 		if (!is_void(tag)) {
+			const local = renderer.local;
+			// the client matches the options of a dynamic `<select>` against `undefined` when it has no `value`
+			if (tag === 'select') renderer.local = { ...local, select_value: undefined };
 			children_fn();
+			renderer.local = local;
 			if (!is_raw_text_element(tag)) {
 				renderer.push(EMPTY_COMMENT);
 			}

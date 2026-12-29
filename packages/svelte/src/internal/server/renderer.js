@@ -420,14 +420,8 @@ export class Renderer {
 
 		this.push(`<select${attributes(select_attrs, css_hash, classes, styles, flags)}>`);
 		this.child((renderer) => {
-			const multiple = !!select_attrs.multiple;
-			const select_value = value === undefined ? defaultValue : value;
-
-			// like the client, `multiple` selects nothing for `undefined`, while a single select matches it,
-			// also when a spread has neither `value` nor `defaultValue`
-			renderer.local.select_value =
-				multiple && select_value === undefined ? NO_SELECT_VALUE : select_value;
-			renderer.local.multiple = multiple;
+			renderer.local.select_value = value === undefined ? defaultValue : value;
+			renderer.local.multiple = !!select_attrs.multiple;
 			fn(renderer);
 		});
 		this.push(`${is_rich ? EMPTY_COMMENT : ''}</select>`);
@@ -445,6 +439,9 @@ export class Renderer {
 	option(attrs, body, css_hash, classes, styles, flags, is_rich) {
 		this.#out.push(`<option${attributes(attrs, css_hash, classes, styles, flags)}`);
 
+		// read now, `element` restores `this.local` before an async body has finished
+		const local = this.local;
+
 		/**
 		 * @param {Renderer} renderer
 		 * @param {any} value
@@ -455,12 +452,12 @@ export class Renderer {
 				value = attrs.value;
 			}
 
-			var select_value = this.local.select_value;
+			var select_value = local.select_value;
 
 			if (
 				// Super edge-case, but theoretically someone could use arrays with non-multiple selects,
 				// so we gotta check for the multiple attribute presence, too.
-				this.local.multiple && is_array(select_value)
+				local.multiple && is_array(select_value)
 					? select_value.includes(value)
 					: value === select_value
 			) {

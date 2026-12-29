@@ -33,3 +33,12 @@
 	<option>a</option>
 	<option value={nothing}>b</option>
 </select>
+
+<svelte:element this={'select'} {...rest}>
+	<option>a</option>
+	<option value={nothing}>b</option>
+</svelte:element>
+
+<select multiple value={nothing}>
+	<option value={nothing}>a</option>
+</select>
