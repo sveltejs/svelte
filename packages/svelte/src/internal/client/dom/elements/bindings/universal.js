@@ -2,7 +2,6 @@ import { INERT } from '#client/constants';
 import { effect, render_effect, teardown } from '../../../reactivity/effects.js';
 import { increment, source } from '../../../reactivity/sources.js';
 import { get } from '../../../runtime.js';
-import { hydrating } from '../../hydration.js';
 import { is_focused, listen, without_reactive_context } from './shared.js';
 
 /**
@@ -39,14 +38,14 @@ export function bind_content_editable(property, element, get, set = get) {
  * @param {'scrollTop' | 'scrollLeft'} property
  * @param {() => number | null | undefined} get_value
  * @param {(value: number) => void} set_value
- * @param {boolean} [is_hydrating]
+ * @param {boolean} [is_hydrating] a claimed element is already in the document
  */
 export function bind_element_scroll(
 	element,
 	property,
 	get_value,
 	set_value = get_value,
-	is_hydrating = hydrating
+	is_hydrating = element.isConnected
 ) {
 	var scrolls = source(0);
 
@@ -54,15 +53,22 @@ export function bind_element_scroll(
 	var position;
 	/** @type {number | undefined} */
 	var value;
+	var missed = false;
 
 	function update() {
 		var next = element[property];
 
 		// Don't feed our own scroll events back into a spring or tween
-		if (next !== position && (sync.f & INERT) === 0) {
+		if (next === position) return;
+
+		// Outgoing elements don't update the state, but `sync` can catch up if they come back
+		if ((sync.f & INERT) !== 0) {
+			missed = true;
+		} else {
 			set_value((value = position = next));
-			increment(scrolls);
 		}
+
+		increment(scrolls);
 	}
 
 	// Wait until the element and its contents are in the DOM
@@ -77,13 +83,21 @@ export function bind_element_scroll(
 			value = position = element[property];
 		}
 
+		if (next == null || isNaN(next)) next = undefined;
+
 		// Even writing an unchanged value can cancel a smooth scroll on the other axis
-		if (next == null || isNaN(next)) {
-			value = undefined;
-		} else if (next !== value) {
-			element[property] = value = next;
-			position = element[property];
+		if (next !== value) {
+			value = next;
+
+			if (next !== undefined) {
+				element[property] = next;
+				position = element[property];
+			}
+		} else if (missed) {
+			without_reactive_context(update);
 		}
+
+		missed = false;
 	});
 
 	// Read the initial position once `sync` is subscribed, so that it applies what the setter stored

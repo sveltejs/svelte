@@ -161,7 +161,9 @@ export function BindDirective(node, context) {
 				const deferred = has_use || is_async;
 				if (deferred && !context.state.hydrating) {
 					context.state.hydrating = b.id(context.state.scope.generate('hydrating'));
-					context.state.init.push(b.var(context.state.hydrating, b.id('$.hydrating')));
+					context.state.init.push(
+						b.var(context.state.hydrating, b.member(context.state.node, 'isConnected'))
+					);
 				}
 
 				call = b.call(
