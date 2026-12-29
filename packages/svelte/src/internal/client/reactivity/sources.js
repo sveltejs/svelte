@@ -40,7 +40,6 @@ import {
 	teardown_write,
 	source_stacks
 } from './batch.js';
-import { proxy } from '../proxy.js';
 import { execute_derived } from './deriveds.js';
 import { set_signal_status } from './status.js';
 
@@ -170,18 +169,16 @@ export function check_mutation(source) {
  * @template V
  * @param {Value<V>} source
  * @param {V} value
- * @param {boolean} [should_proxy]
  * @returns {V}
  */
-export function set(source, value, should_proxy = false) {
+export function set(source, value) {
 	check_mutation(source);
-	return unchecked_set(source, should_proxy ? proxy(value) : value);
+	return unchecked_set(source, value);
 }
 
 /**
  * Like `set`, but without `check_mutation`. Only use this after checking a source that
  * belongs to the same object (such as its version)
- * Must not reference `proxy`, so that `proxy.js` can be treeshaken if only this is used
  * TODO 6.0 many calls to `unchecked_set` could be `internal_set`, once we
  * get rid of `legacy_updates`
  * @template V

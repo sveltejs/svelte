@@ -2,4 +2,4 @@
 'svelte': patch
 ---
 
-perf: don't bundle `proxy.js` for `SvelteMap` and `SvelteURLSearchParams`
+perf: treeshake state proxies from apps that don't need them
