@@ -51,14 +51,36 @@ function css_property_to_camelcase(style) {
 function css_to_keyframe(css) {
 	/** @type {Keyframe} */
 	const keyframe = {};
-	const parts = css.split(';');
-	for (const part of parts) {
-		const [property, value] = part.split(':');
-		if (!property || value === undefined) break;
+	let start = 0;
+	let quote = '';
+	let parens = 0;
 
-		const formatted_property = css_property_to_camelcase(property.trim());
-		keyframe[formatted_property] = value.trim();
+	for (let i = 0; i <= css.length; i++) {
+		const c = css[i];
+
+		if (quote) {
+			// Semicolons and parentheses inside quoted strings do not end a declaration
+			if (c === '\\') i++;
+			else if (c === quote) quote = '';
+		} else if (c === '"' || c === "'") {
+			quote = c;
+		} else if (c === '(') {
+			parens++;
+		} else if (c === ')') {
+			parens--;
+		} else if ((c === ';' && parens === 0) || i === css.length) {
+			const part = css.slice(start, i);
+			const colon = part.indexOf(':');
+			if (colon !== -1) {
+				const property = part.slice(0, colon).trim();
+				if (property) {
+					keyframe[css_property_to_camelcase(property)] = part.slice(colon + 1).trim();
+				}
+			}
+			start = i + 1;
+		}
 	}
+
 	return keyframe;
 }
 
