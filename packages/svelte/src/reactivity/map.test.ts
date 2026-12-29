@@ -803,3 +803,41 @@ test('eager_effect iterating entries fires once per SvelteMap mutation', () => {
 
 	cleanup();
 });
+
+test('map.set uses SameValueZero when deciding whether to notify', () => {
+	const map = new SvelteMap([[1, NaN]]);
+	let gets = 0;
+	let entries = 0;
+
+	const cleanup = effect_root(() => {
+		render_effect(() => {
+			map.get(1);
+			gets++;
+		});
+		render_effect(() => {
+			[...map.entries()];
+			entries++;
+		});
+	});
+
+	flushSync(() => {
+		map.set(1, NaN);
+	});
+	assert.equal(gets, 1);
+	assert.equal(entries, 1);
+
+	flushSync(() => {
+		map.set(1, 2);
+	});
+	assert.equal(gets, 2);
+	assert.equal(entries, 2);
+
+	flushSync(() => {
+		map.set(1, -0);
+		map.set(1, 0);
+	});
+	assert.equal(gets, 3);
+	assert.equal(entries, 3);
+
+	cleanup();
+});
