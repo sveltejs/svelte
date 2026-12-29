@@ -14,29 +14,39 @@ import { get_error } from '../../shared/dev.js';
  */
 export let inspect_effects = new Set();
 
-/** @param {Set<Effect>} effects */
-export function set_inspect_effects(effects) {
-	inspect_effects = effects;
-}
-
 let deferred = 0;
 
-/** Hold back `$inspect` while several sources that belong together are written */
-export function defer_inspect_effects() {
-	deferred++;
-}
+/**
+ * Wrap a function that writes to several sources, so that `$inspect` runs once they have all changed
+ * @template {(this: any, ...args: any[]) => any} T
+ * @param {T} fn
+ * @returns {T}
+ */
+export function inspect_once(fn) {
+	return /** @type {T} */ (
+		function (...args) {
+			deferred++;
 
-export function flush_deferred_inspect_effects() {
-	deferred--;
-	flush_inspect_effects();
+			try {
+				return fn.apply(this, args);
+			} finally {
+				deferred--;
+				flush_inspect_effects();
+			}
+		}
+	);
 }
 
 export function flush_inspect_effects() {
 	if (deferred > 0 || inspect_effects.size === 0) return;
 
+	// Take the queue, so that a write made by one of these effects only flushes what it invalidated
+	var effects = inspect_effects;
+	inspect_effects = new Set();
+
 	// $inspect runs in the real world, not in the view of a batch
 	in_real_world(() => {
-		for (const effect of inspect_effects) {
+		for (const effect of effects) {
 			// A nested flush can clear an effect's status without running it, so check it again
 			if ((effect.f & (DIRTY | MAYBE_DIRTY)) === 0) {
 				set_signal_status(effect, MAYBE_DIRTY);
@@ -57,8 +67,6 @@ export function flush_inspect_effects() {
 				update_effect(effect);
 			}
 		}
-
-		inspect_effects.clear();
 	});
 }
 

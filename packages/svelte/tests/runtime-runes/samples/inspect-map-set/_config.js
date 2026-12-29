@@ -17,9 +17,9 @@ export default test({
 			new Map(),
 			new Set(),
 			new Map([['a', 'a']]),
-			'at SvelteMap.set',
+			'at HTMLButtonElement.click',
 			new Set(['a']),
-			'at SvelteSet.add'
+			'at HTMLButtonElement.click_1'
 		]);
 	}
 });

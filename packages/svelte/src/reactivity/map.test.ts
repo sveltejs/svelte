@@ -2,10 +2,7 @@ import { derived } from '../internal/client/reactivity/deriveds.js';
 import { eager_effect, render_effect, effect_root } from '../internal/client/reactivity/effects.js';
 import { get } from '../internal/client/runtime.js';
 import { proxy } from '../internal/client/proxy.js';
-import {
-	defer_inspect_effects,
-	flush_deferred_inspect_effects
-} from '../internal/client/dev/inspect.js';
+import { inspect_once } from '../internal/client/dev/inspect.js';
 import { flushSync, untrack } from '../index-client.js';
 import { SvelteMap } from './map.js';
 import { assert, test } from 'vitest';
@@ -646,9 +643,7 @@ test.each(['set', 'delete', 'clear'] as const)(
 			});
 		});
 
-		defer_inspect_effects();
-
-		try {
+		inspect_once(() => {
 			if (method === 'set') {
 				map.set(1, 'b');
 			} else if (method === 'delete') {
@@ -658,12 +653,10 @@ test.each(['set', 'delete', 'clear'] as const)(
 			}
 
 			assert.deepEqual(log, [['a']]);
-		} finally {
-			flush_deferred_inspect_effects();
-			cleanup();
-		}
+		})();
 
 		assert.deepEqual(log, [['a'], method === 'set' ? ['b'] : []]);
+		cleanup();
 	}
 );
 
