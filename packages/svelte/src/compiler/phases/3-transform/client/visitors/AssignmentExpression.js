@@ -177,6 +177,8 @@ function build_assignment(operator, left, right, context) {
 		dev &&
 		path.at(-1) !== 'ExpressionStatement' &&
 		is_non_coercive_operator(operator) &&
+		// private fields are only accessible inside the class body, so `$.assign` cannot write to them
+		!(left.type === 'MemberExpression' && left.property.type === 'PrivateIdentifier') &&
 		!context.state.scope.evaluate(right).is_primitive;
 
 	// special case — ignore `onclick={() => (...)}`
