@@ -36,8 +36,6 @@ export interface AnalysisState {
 	private_names?: Map<string, number>;
 
 	function_depth: number;
-	/** Template nesting after flattening else-if branches */
-	template_depth?: number;
 
 	// legacy stuff
 	reactive_statement: null | ReactiveStatement;
