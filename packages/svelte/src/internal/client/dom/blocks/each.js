@@ -536,13 +536,12 @@ export function each(node, flags, get_collection, get_key, render_fn, fallback_f
 			set_hydrating(true);
 		}
 
-		// When we mount the each block for the first time, the collection won't be
-		// connected to this effect as the effect hasn't finished running yet and its deps
-		// won't be assigned. However, it's possible that when reconciling the each block
-		// that a mutation occurred and it's made the collection MAYBE_DIRTY, so reading the
-		// collection again can provide consistency to the reactive graph again as the deriveds
-		// will now be clean.
-		get(each_array);
+		if (first_run) {
+			// Bindings can invalidate the collection before the block is connected to it (#13614).
+			// On subsequent runs, re-reading it here would make the block appear up to date
+			// even if an item's teardown changed the collection during reconciliation.
+			get(each_array);
+		}
 	});
 
 	/** @type {EachState} */
