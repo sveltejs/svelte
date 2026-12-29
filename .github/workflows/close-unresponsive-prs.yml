@@ -1,0 +1,143 @@
+name: Close unresponsive PRs
+
+on:
+  schedule:
+    - cron: '17 * * * *'
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: Only log the PRs that would be closed
+        type: boolean
+        default: true
+
+concurrency:
+  group: ${{ github.workflow }}
+
+permissions: {}
+
+jobs:
+  close:
+    # prevents this action from running on forks
+    if: github.repository == 'sveltejs/svelte'
+    runs-on: ubuntu-latest
+    permissions:
+      pull-requests: write # to comment on and close PRs
+    steps:
+      - uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        env:
+          HOURS_UNTIL_CLOSE: 24
+          DRY_RUN: ${{ inputs.dry_run || false }}
+        with:
+          script: |
+            const { owner, repo } = context.repo;
+            const hours = Number(process.env.HOURS_UNTIL_CLOSE);
+            const dry_run = process.env.DRY_RUN === 'true';
+            const cutoff = Date.now() - hours * 60 * 60 * 1000;
+
+            const query = `
+              query ($q: String!, $cursor: String) {
+                search(query: $q, type: ISSUE, first: 25, after: $cursor) {
+                  pageInfo { hasNextPage endCursor }
+                  nodes {
+                    ... on PullRequest {
+                      number
+                      author { __typename login }
+                      latestOpinionatedReviews(first: 50, writersOnly: true) {
+                        nodes { state submittedAt }
+                      }
+                      commits(last: 100) {
+                        nodes { commit { committedDate } }
+                      }
+                      timelineItems(
+                        last: 100
+                        itemTypes: [ISSUE_COMMENT, PULL_REQUEST_REVIEW, HEAD_REF_FORCE_PUSHED_EVENT, REOPENED_EVENT]
+                      ) {
+                        nodes {
+                          __typename
+                          ... on IssueComment { createdAt author { login } }
+                          ... on PullRequestReview { createdAt author { login } }
+                          ... on HeadRefForcePushedEvent { createdAt }
+                          ... on ReopenedEvent { createdAt }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            `;
+
+            const prs = [];
+            let cursor = null;
+
+            do {
+              const { search } = await github.graphql(query, {
+                q: `repo:${owner}/${repo} is:pr is:open review:changes_requested`,
+                cursor
+              });
+              prs.push(...search.nodes);
+              cursor = search.pageInfo.hasNextPage ? search.pageInfo.endCursor : null;
+            } while (cursor);
+
+            for (const pr of prs) {
+              // `author` is null if the account was deleted
+              if (!pr.author || pr.author.__typename === 'Bot') continue;
+
+              const author = pr.author.login;
+
+              const requested_at = Math.max(
+                ...pr.latestOpinionatedReviews.nodes
+                  .filter((review) => review.state === 'CHANGES_REQUESTED')
+                  .map((review) => Date.parse(review.submittedAt))
+              );
+
+              // this is `-Infinity` if there are no matching reviews
+              if (!Number.isFinite(requested_at) || requested_at > cutoff) continue;
+
+              // Any of these after the review means the PR is waiting on us, not the author:
+              // - a comment or review (including replies to review comments) from the author
+              // - a commit or force-push from anyone
+              // - the PR being reopened, otherwise we would immediately close it again
+              const responded =
+                pr.commits.nodes.some(({ commit }) => Date.parse(commit.committedDate) > requested_at) ||
+                pr.timelineItems.nodes.some(
+                  (item) =>
+                    Date.parse(item.createdAt) > requested_at &&
+                    (item.__typename === 'HeadRefForcePushedEvent' ||
+                      item.__typename === 'ReopenedEvent' ||
+                      item.author?.login === author)
+                );
+
+              if (responded) continue;
+
+              const { data } = await github.rest.repos.getCollaboratorPermissionLevel({
+                owner,
+                repo,
+                username: author
+              });
+
+              // `maintain` is reported as `write`, and `triage` as `read`
+              if (data.permission === 'admin' || data.permission === 'write') continue;
+
+              core.info(`${dry_run ? 'Would close' : 'Closing'} #${pr.number} by ${author}`);
+              if (dry_run) continue;
+
+              await github.rest.issues.createComment({
+                owner,
+                repo,
+                issue_number: pr.number,
+                body: [
+                  // Used to count how many of a user's PRs were closed for this reason. Don't change it. To count them, search for
+                  // `is:pr author:<user> commenter:app/github-actions in:comments "svelte-auto-close:no-response"`
+                  `<!-- svelte-auto-close:no-response user=${author} -->`,
+                  `Thanks for the PR! AI has made PRs much easier to open but no easier to review, so to keep things sustainable we automatically close those that don't get a response to requested changes.`,
+                  `If you'd like to pick this up again, please do! Once you've addressed the feedback, leave a comment and we'll happily reopen it. If this happens repeatedly, though, we may have to block you from opening new PRs. Thanks for understanding!`
+                ].join('\n\n')
+              });
+
+              await github.rest.pulls.update({
+                owner,
+                repo,
+                pull_number: pr.number,
+                state: 'closed'
+              });
+            }
