@@ -420,6 +420,19 @@ describe('derived', () => {
 		unsubscribe();
 	});
 
+	it('prevents glitches with more than 32 inputs', () => {
+		const count = writable(0);
+		const stores = Array.from({ length: 33 }, () => derived(count, (n) => n));
+		const total = derived(stores, (values) => values.reduce((a, b) => a + b));
+		const values: number[] = [];
+		const unsubscribe = total.subscribe((value) => values.push(value));
+
+		count.set(1);
+		assert.deepEqual(values, [0, 33]);
+
+		unsubscribe();
+	});
+
 	it('derived dependency does not update and shared ancestor updates', () => {
 		const root = writable({ a: 0, b: 0 });
 
