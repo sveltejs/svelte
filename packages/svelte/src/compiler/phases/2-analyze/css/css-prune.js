@@ -604,6 +604,7 @@ function relative_selector_might_apply_to_node(relative_selector, rule, element,
 
 			case 'AttributeSelector': {
 				const whitelisted = whitelist_attribute_selector.get(element.name.toLowerCase());
+				const flags = selector.flags?.toLowerCase() ?? '';
 				if (
 					!whitelisted?.includes(selector.name.toLowerCase()) &&
 					!attribute_matches(
@@ -611,9 +612,8 @@ function relative_selector_might_apply_to_node(relative_selector, rule, element,
 						selector.name,
 						selector.value,
 						selector.matcher,
-						(selector.flags?.includes('i') ?? false) ||
-							(!selector.flags?.includes('s') &&
-								case_insensitive_attributes.has(selector.name.toLowerCase()))
+						flags.includes('i') ||
+							(!flags.includes('s') && case_insensitive_attributes.has(selector.name.toLowerCase()))
 					)
 				) {
 					return false;
