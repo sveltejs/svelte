@@ -2,6 +2,7 @@ import { INERT } from '#client/constants';
 import { effect, render_effect, teardown } from '../../../reactivity/effects.js';
 import { increment, source } from '../../../reactivity/sources.js';
 import { get } from '../../../runtime.js';
+import { get_descriptor } from '../../../../shared/utils.js';
 import { is_focused, listen, without_reactive_context } from './shared.js';
 
 /**
@@ -47,27 +48,34 @@ export function bind_element_scroll(
 	set_value = get_value,
 	is_hydrating = element.isConnected
 ) {
+	// A form control called `scrollTop` or `scrollLeft` shadows the property of its form
+	var offset = /** @type {{ get: () => number, set: (value: number) => void }} */ (
+		get_descriptor(Element.prototype, property)
+	);
+
 	var scrolls = source(0);
+	var missed = source(0);
 
 	/** @type {number | undefined} */
 	var position;
 	/** @type {number | undefined} */
 	var value;
-	var missed = false;
 
 	function update() {
-		var next = element[property];
+		var next = offset.get.call(element);
 
 		// Don't feed our own scroll events back into a spring or tween
 		if (next === position) return;
 
-		// Outgoing elements don't update the state, but `sync` can catch up if they come back
 		if ((sync.f & INERT) !== 0) {
-			missed = true;
-		} else {
-			set_value((value = position = next));
+			// Outgoing elements don't update the state. If they come back, `sync` only runs if
+			// the state was written in the meantime, and has to apply it even if it's the same
+			value = NaN;
+			increment(missed);
+			return;
 		}
 
+		set_value((value = position = next));
 		increment(scrolls);
 	}
 
@@ -79,8 +87,8 @@ export function bind_element_scroll(
 		if (get(scrolls) !== scrolls.v) return;
 
 		if (position === undefined) {
-			if (next == null || (is_hydrating && element[property] !== 0)) return;
-			value = position = element[property];
+			if (next == null || (is_hydrating && offset.get.call(element) !== 0)) return;
+			value = position = offset.get.call(element);
 		}
 
 		if (next == null || isNaN(next)) next = undefined;
@@ -89,20 +97,16 @@ export function bind_element_scroll(
 		if (next !== value) {
 			value = next;
 
-			if (next !== undefined) {
-				element[property] = next;
-				position = element[property];
-			}
-		} else if (missed) {
-			without_reactive_context(update);
+			if (next !== undefined) offset.set.call(element, next);
+			position = offset.get.call(element);
 		}
-
-		missed = false;
 	});
 
-	// Read the initial position once `sync` is subscribed, so that it applies what the setter stored
+	// Read the initial position once `sync` is subscribed, so that it applies what the setter stored.
+	// Also catch up with a reversed outro, unless `sync` has just applied a newer value
 	effect(() => {
-		if (position === undefined) without_reactive_context(update);
+		get(missed);
+		without_reactive_context(update);
 	});
 
 	listen(element, ['scroll'], () => without_reactive_context(update), false);
