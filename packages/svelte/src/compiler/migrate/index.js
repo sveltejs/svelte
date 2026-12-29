@@ -39,7 +39,7 @@ class MigrationError extends Error {
  * @param {State} state
  */
 function migrate_css(state) {
-	if (!state.analysis.css.ast?.start) return;
+	if (state.analysis.css.ast?.start == null) return;
 	const css_contents = state.str
 		.snip(state.analysis.css.ast.start, /** @type {number} */ (state.analysis.css.ast?.end))
 		.toString();
