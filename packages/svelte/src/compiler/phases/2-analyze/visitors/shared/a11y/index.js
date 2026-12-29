@@ -38,7 +38,11 @@ import {
 import { list } from '../../../../../utils/string.js';
 import { walk } from 'zimmerframe';
 import fuzzymatch from '../../../../../utils/fuzzymatch.js';
-import { cannot_be_set_statically, is_content_editable_binding } from '../../../../../../utils.js';
+import {
+	cannot_be_set_statically,
+	is_capture_event,
+	is_content_editable_binding
+} from '../../../../../../utils.js';
 import * as w from '../../../../../warnings.js';
 
 /**
@@ -62,7 +66,8 @@ export function check_element(node, context) {
 		switch (attribute.type) {
 			case 'Attribute': {
 				if (is_event_attribute(attribute)) {
-					handlers.add(attribute.name.slice(2));
+					const event_name = attribute.name.slice(2);
+					handlers.add(is_capture_event(event_name) ? event_name.slice(0, -7) : event_name);
 				} else {
 					attribute_map.set(attribute.name, attribute);
 					if (attribute.name === 'contenteditable') {
@@ -431,10 +436,12 @@ export function check_element(node, context) {
 					}
 				}
 			} else if (!has_spread) {
-				const id_attribute = get_static_value(attribute_map.get('id'));
-				const name_attribute = get_static_value(attribute_map.get('name'));
+				const id_attribute = attribute_map.get('id');
+				const name_attribute = attribute_map.get('name');
+				const has_id = id_attribute && get_static_value(id_attribute) !== '';
+				const has_name = name_attribute && get_static_value(name_attribute) !== '';
 				const aria_disabled_attribute = get_static_value(attribute_map.get('aria-disabled'));
-				if (!id_attribute && !name_attribute && aria_disabled_attribute !== 'true') {
+				if (!has_id && !has_name && aria_disabled_attribute !== 'true') {
 					warn_missing_attribute(node, ['href']);
 				}
 			}

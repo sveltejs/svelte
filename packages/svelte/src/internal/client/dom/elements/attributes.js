@@ -75,11 +75,16 @@ export function remove_input_defaults(input) {
 		if (already_removed) return;
 		already_removed = true;
 
-		// Remove the attributes but preserve the values
 		if (has_attribute(input, 'value')) {
 			var value = input.value;
+			var preserve_selection = /^(email|number|password|search|tel|text|url)$/.test(input.type);
+
+			// Mark text fields dirty first so removing the attribute doesn't clear the selection.
+			// Other inputs need the value restored afterwards, e.g. checkboxes reflect the
+			// attribute directly and range inputs may need to snap to a new step base.
+			if (preserve_selection) input.value = value;
 			set_attribute(input, 'value', null);
-			input.value = value;
+			if (!preserve_selection) input.value = value;
 		}
 
 		if (has_attribute(input, 'checked')) {
@@ -92,6 +97,23 @@ export function remove_input_defaults(input) {
 	/** @type {any} */ (input)[FORM_RESET_HANDLER] = remove_defaults;
 	queue_micro_task(remove_defaults);
 	add_form_reset_listener();
+}
+
+/**
+ * @param {Element} element
+ * @param {string} property
+ * @param {any} value
+ */
+export function set_property(element, property, value) {
+	var attributes = get_attributes(element);
+
+	// Even `undefined` must be assigned on the first call, since DOM setters
+	// can coerce it to a different value (e.g. defaultValue becomes "undefined").
+	if (property in attributes && attributes[property] === value) return;
+	attributes[property] = value;
+
+	// @ts-expect-error
+	element[property] = value;
 }
 
 /**
@@ -231,16 +253,6 @@ export function set_attribute(element, attribute, value, skip_warning) {
 	) {
 		set_attribute_op(element, attribute, value);
 	}
-}
-
-/**
- * @param {Element} dom
- * @param {string} attribute
- * @param {string} value
- */
-export function set_xlink_attribute(dom, attribute, value) {
-	// custom renderer safe since we never emit this
-	dom.setAttributeNS('http://www.w3.org/1999/xlink', attribute, value);
 }
 
 /**

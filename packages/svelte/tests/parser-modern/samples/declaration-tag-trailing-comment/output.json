@@ -1,0 +1,958 @@
+{
+	"css": null,
+	"js": [],
+	"start": 0,
+	"end": 242,
+	"type": "Root",
+	"fragment": {
+		"type": "Fragment",
+		"nodes": [
+			{
+				"type": "Text",
+				"start": 27,
+				"end": 29,
+				"raw": "\n\n",
+				"data": "\n\n"
+			},
+			{
+				"type": "DeclarationTag",
+				"start": 29,
+				"end": 50,
+				"declaration": {
+					"type": "VariableDeclaration",
+					"start": 30,
+					"end": 41,
+					"loc": {
+						"start": {
+							"line": 3,
+							"column": 1
+						},
+						"end": {
+							"line": 3,
+							"column": 12
+						}
+					},
+					"declarations": [
+						{
+							"type": "VariableDeclarator",
+							"start": 36,
+							"end": 41,
+							"loc": {
+								"start": {
+									"line": 3,
+									"column": 7
+								},
+								"end": {
+									"line": 3,
+									"column": 12
+								}
+							},
+							"id": {
+								"type": "Identifier",
+								"start": 36,
+								"end": 37,
+								"loc": {
+									"start": {
+										"line": 3,
+										"column": 7
+									},
+									"end": {
+										"line": 3,
+										"column": 8
+									}
+								},
+								"name": "a"
+							},
+							"init": {
+								"type": "Literal",
+								"start": 40,
+								"end": 41,
+								"loc": {
+									"start": {
+										"line": 3,
+										"column": 11
+									},
+									"end": {
+										"line": 3,
+										"column": 12
+									}
+								},
+								"value": 1,
+								"raw": "1"
+							}
+						}
+					],
+					"kind": "const",
+					"trailingComments": [
+						{
+							"type": "Block",
+							"value": " a ",
+							"start": 42,
+							"end": 49
+						}
+					]
+				}
+			},
+			{
+				"type": "Text",
+				"start": 50,
+				"end": 51,
+				"raw": "\n",
+				"data": "\n"
+			},
+			{
+				"type": "DeclarationTag",
+				"start": 51,
+				"end": 66,
+				"declaration": {
+					"type": "VariableDeclaration",
+					"start": 52,
+					"end": 57,
+					"loc": {
+						"start": {
+							"line": 4,
+							"column": 1
+						},
+						"end": {
+							"line": 4,
+							"column": 6
+						}
+					},
+					"declarations": [
+						{
+							"type": "VariableDeclarator",
+							"start": 56,
+							"end": 57,
+							"loc": {
+								"start": {
+									"line": 4,
+									"column": 5
+								},
+								"end": {
+									"line": 4,
+									"column": 6
+								}
+							},
+							"id": {
+								"type": "Identifier",
+								"start": 56,
+								"end": 57,
+								"loc": {
+									"start": {
+										"line": 4,
+										"column": 5
+									},
+									"end": {
+										"line": 4,
+										"column": 6
+									}
+								},
+								"name": "b"
+							},
+							"init": null
+						}
+					],
+					"kind": "let",
+					"trailingComments": [
+						{
+							"type": "Block",
+							"value": " b ",
+							"start": 58,
+							"end": 65
+						}
+					]
+				}
+			},
+			{
+				"type": "Text",
+				"start": 66,
+				"end": 67,
+				"raw": "\n",
+				"data": "\n"
+			},
+			{
+				"type": "DeclarationTag",
+				"start": 67,
+				"end": 86,
+				"declaration": {
+					"type": "VariableDeclaration",
+					"start": 68,
+					"end": 79,
+					"loc": {
+						"start": {
+							"line": 5,
+							"column": 1
+						},
+						"end": {
+							"line": 5,
+							"column": 12
+						}
+					},
+					"declarations": [
+						{
+							"type": "VariableDeclarator",
+							"start": 74,
+							"end": 79,
+							"loc": {
+								"start": {
+									"line": 5,
+									"column": 7
+								},
+								"end": {
+									"line": 5,
+									"column": 12
+								}
+							},
+							"id": {
+								"type": "Identifier",
+								"start": 74,
+								"end": 75,
+								"loc": {
+									"start": {
+										"line": 5,
+										"column": 7
+									},
+									"end": {
+										"line": 5,
+										"column": 8
+									}
+								},
+								"name": "c"
+							},
+							"init": {
+								"type": "Literal",
+								"start": 78,
+								"end": 79,
+								"loc": {
+									"start": {
+										"line": 5,
+										"column": 11
+									},
+									"end": {
+										"line": 5,
+										"column": 12
+									}
+								},
+								"value": 1,
+								"raw": "1"
+							}
+						}
+					],
+					"kind": "const",
+					"trailingComments": [
+						{
+							"type": "Line",
+							"value": " }",
+							"start": 80,
+							"end": 84
+						}
+					]
+				}
+			},
+			{
+				"type": "Text",
+				"start": 86,
+				"end": 87,
+				"raw": "\n",
+				"data": "\n"
+			},
+			{
+				"type": "DeclarationTag",
+				"start": 87,
+				"end": 130,
+				"declaration": {
+					"type": "VariableDeclaration",
+					"start": 88,
+					"end": 114,
+					"loc": {
+						"start": {
+							"line": 7,
+							"column": 1
+						},
+						"end": {
+							"line": 7,
+							"column": 27
+						}
+					},
+					"declarations": [
+						{
+							"type": "VariableDeclarator",
+							"start": 94,
+							"end": 114,
+							"loc": {
+								"start": {
+									"line": 7,
+									"column": 7
+								},
+								"end": {
+									"line": 7,
+									"column": 27
+								}
+							},
+							"id": {
+								"type": "Identifier",
+								"start": 94,
+								"end": 95,
+								"loc": {
+									"start": {
+										"line": 7,
+										"column": 7
+									},
+									"end": {
+										"line": 7,
+										"column": 8
+									}
+								},
+								"name": "d"
+							},
+							"init": {
+								"type": "CallExpression",
+								"start": 98,
+								"end": 114,
+								"loc": {
+									"start": {
+										"line": 7,
+										"column": 11
+									},
+									"end": {
+										"line": 7,
+										"column": 27
+									}
+								},
+								"callee": {
+									"type": "Identifier",
+									"start": 98,
+									"end": 101,
+									"loc": {
+										"start": {
+											"line": 7,
+											"column": 11
+										},
+										"end": {
+											"line": 7,
+											"column": 14
+										}
+									},
+									"name": "foo"
+								},
+								"arguments": [],
+								"optional": false
+							}
+						}
+					],
+					"kind": "const"
+				}
+			},
+			{
+				"type": "Text",
+				"start": 130,
+				"end": 131,
+				"raw": "\n",
+				"data": "\n"
+			},
+			{
+				"type": "DeclarationTag",
+				"start": 131,
+				"end": 153,
+				"declaration": {
+					"type": "VariableDeclaration",
+					"start": 132,
+					"end": 144,
+					"loc": {
+						"start": {
+							"line": 10,
+							"column": 1
+						},
+						"end": {
+							"line": 10,
+							"column": 13
+						}
+					},
+					"declarations": [
+						{
+							"type": "VariableDeclarator",
+							"start": 138,
+							"end": 143,
+							"loc": {
+								"start": {
+									"line": 10,
+									"column": 7
+								},
+								"end": {
+									"line": 10,
+									"column": 12
+								}
+							},
+							"id": {
+								"type": "Identifier",
+								"start": 138,
+								"end": 139,
+								"loc": {
+									"start": {
+										"line": 10,
+										"column": 7
+									},
+									"end": {
+										"line": 10,
+										"column": 8
+									}
+								},
+								"name": "e"
+							},
+							"init": {
+								"type": "Literal",
+								"start": 142,
+								"end": 143,
+								"loc": {
+									"start": {
+										"line": 10,
+										"column": 11
+									},
+									"end": {
+										"line": 10,
+										"column": 12
+									}
+								},
+								"value": 1,
+								"raw": "1"
+							}
+						}
+					],
+					"kind": "const",
+					"trailingComments": [
+						{
+							"type": "Block",
+							"value": " e ",
+							"start": 145,
+							"end": 152
+						}
+					]
+				}
+			},
+			{
+				"type": "Text",
+				"start": 153,
+				"end": 154,
+				"raw": "\n",
+				"data": "\n"
+			},
+			{
+				"type": "DeclarationTag",
+				"start": 154,
+				"end": 176,
+				"declaration": {
+					"type": "VariableDeclaration",
+					"start": 155,
+					"end": 175,
+					"loc": {
+						"start": {
+							"line": 11,
+							"column": 1
+						},
+						"end": {
+							"line": 11,
+							"column": 21
+						}
+					},
+					"declarations": [
+						{
+							"type": "VariableDeclarator",
+							"start": 161,
+							"end": 166,
+							"loc": {
+								"start": {
+									"line": 11,
+									"column": 7
+								},
+								"end": {
+									"line": 11,
+									"column": 12
+								}
+							},
+							"id": {
+								"type": "Identifier",
+								"start": 161,
+								"end": 162,
+								"loc": {
+									"start": {
+										"line": 11,
+										"column": 7
+									},
+									"end": {
+										"line": 11,
+										"column": 8
+									}
+								},
+								"name": "f"
+							},
+							"init": {
+								"type": "Literal",
+								"start": 165,
+								"end": 166,
+								"loc": {
+									"start": {
+										"line": 11,
+										"column": 11
+									},
+									"end": {
+										"line": 11,
+										"column": 12
+									}
+								},
+								"value": 1,
+								"raw": "1"
+							},
+							"trailingComments": [
+								{
+									"type": "Block",
+									"value": " f ",
+									"start": 167,
+									"end": 174
+								}
+							]
+						}
+					],
+					"kind": "const"
+				}
+			},
+			{
+				"type": "Text",
+				"start": 176,
+				"end": 177,
+				"raw": "\n",
+				"data": "\n"
+			},
+			{
+				"type": "DeclarationTag",
+				"start": 177,
+				"end": 206,
+				"declaration": {
+					"type": "VariableDeclaration",
+					"start": 178,
+					"end": 197,
+					"loc": {
+						"start": {
+							"line": 12,
+							"column": 1
+						},
+						"end": {
+							"line": 12,
+							"column": 20
+						}
+					},
+					"declarations": [
+						{
+							"type": "VariableDeclarator",
+							"start": 184,
+							"end": 197,
+							"loc": {
+								"start": {
+									"line": 12,
+									"column": 7
+								},
+								"end": {
+									"line": 12,
+									"column": 20
+								}
+							},
+							"id": {
+								"type": "Identifier",
+								"start": 184,
+								"end": 193,
+								"loc": {
+									"start": {
+										"line": 12,
+										"column": 7
+									},
+									"end": {
+										"line": 12,
+										"column": 16
+									}
+								},
+								"name": "g",
+								"typeAnnotation": {
+									"type": "TSTypeAnnotation",
+									"start": 185,
+									"end": 193,
+									"loc": {
+										"start": {
+											"line": 12,
+											"column": 8
+										},
+										"end": {
+											"line": 12,
+											"column": 16
+										}
+									},
+									"typeAnnotation": {
+										"type": "TSNumberKeyword",
+										"start": 187,
+										"end": 193,
+										"loc": {
+											"start": {
+												"line": 12,
+												"column": 10
+											},
+											"end": {
+												"line": 12,
+												"column": 16
+											}
+										}
+									}
+								}
+							},
+							"init": {
+								"type": "Literal",
+								"start": 196,
+								"end": 197,
+								"loc": {
+									"start": {
+										"line": 12,
+										"column": 19
+									},
+									"end": {
+										"line": 12,
+										"column": 20
+									}
+								},
+								"value": 1,
+								"raw": "1"
+							}
+						}
+					],
+					"kind": "const",
+					"trailingComments": [
+						{
+							"type": "Block",
+							"value": " g ",
+							"start": 198,
+							"end": 205
+						}
+					]
+				}
+			},
+			{
+				"type": "Text",
+				"start": 206,
+				"end": 216,
+				"raw": "/* text */",
+				"data": "/* text */"
+			},
+			{
+				"type": "DeclarationTag",
+				"start": 216,
+				"end": 239,
+				"declaration": {
+					"type": "VariableDeclaration",
+					"start": 217,
+					"end": 230,
+					"loc": {
+						"start": {
+							"line": 12,
+							"column": 40
+						},
+						"end": {
+							"line": 12,
+							"column": 53
+						}
+					},
+					"declarations": [
+						{
+							"type": "VariableDeclarator",
+							"start": 223,
+							"end": 230,
+							"loc": {
+								"start": {
+									"line": 12,
+									"column": 46
+								},
+								"end": {
+									"line": 12,
+									"column": 53
+								}
+							},
+							"id": {
+								"type": "Identifier",
+								"start": 223,
+								"end": 224,
+								"loc": {
+									"start": {
+										"line": 12,
+										"column": 46
+									},
+									"end": {
+										"line": 12,
+										"column": 47
+									}
+								},
+								"name": "h"
+							},
+							"init": {
+								"type": "Literal",
+								"start": 228,
+								"end": 229,
+								"loc": {
+									"start": {
+										"line": 12,
+										"column": 51
+									},
+									"end": {
+										"line": 12,
+										"column": 52
+									}
+								},
+								"value": 1,
+								"raw": "1",
+								"trailingComments": [
+									{
+										"type": "Block",
+										"value": " h ",
+										"start": 231,
+										"end": 238
+									}
+								]
+							}
+						}
+					],
+					"kind": "const"
+				}
+			},
+			{
+				"type": "ExpressionTag",
+				"start": 239,
+				"end": 242,
+				"expression": {
+					"type": "Identifier",
+					"start": 240,
+					"end": 241,
+					"loc": {
+						"start": {
+							"line": 12,
+							"column": 63
+						},
+						"end": {
+							"line": 12,
+							"column": 64
+						}
+					},
+					"name": "h"
+				}
+			}
+		]
+	},
+	"options": null,
+	"comments": [
+		{
+			"type": "Block",
+			"value": " a ",
+			"start": 42,
+			"end": 49,
+			"loc": {
+				"start": {
+					"line": 3,
+					"column": 13
+				},
+				"end": {
+					"line": 3,
+					"column": 20
+				}
+			}
+		},
+		{
+			"type": "Block",
+			"value": " b ",
+			"start": 58,
+			"end": 65,
+			"loc": {
+				"start": {
+					"line": 4,
+					"column": 7
+				},
+				"end": {
+					"line": 4,
+					"column": 14
+				}
+			}
+		},
+		{
+			"type": "Line",
+			"value": " }",
+			"start": 80,
+			"end": 84,
+			"loc": {
+				"start": {
+					"line": 5,
+					"column": 13
+				},
+				"end": {
+					"line": 5,
+					"column": 17
+				}
+			}
+		},
+		{
+			"type": "Block",
+			"value": " inner ",
+			"start": 102,
+			"end": 113,
+			"loc": {
+				"start": {
+					"line": 7,
+					"column": 15
+				},
+				"end": {
+					"line": 7,
+					"column": 26
+				}
+			}
+		},
+		{
+			"type": "Block",
+			"value": " } ",
+			"start": 115,
+			"end": 122,
+			"loc": {
+				"start": {
+					"line": 7,
+					"column": 28
+				},
+				"end": {
+					"line": 7,
+					"column": 35
+				}
+			}
+		},
+		{
+			"type": "Line",
+			"value": " d",
+			"start": 124,
+			"end": 128,
+			"loc": {
+				"start": {
+					"line": 8,
+					"column": 1
+				},
+				"end": {
+					"line": 8,
+					"column": 5
+				}
+			}
+		},
+		{
+			"type": "Block",
+			"value": " e ",
+			"start": 145,
+			"end": 152,
+			"loc": {
+				"start": {
+					"line": 10,
+					"column": 14
+				},
+				"end": {
+					"line": 10,
+					"column": 21
+				}
+			}
+		},
+		{
+			"type": "Block",
+			"value": " f ",
+			"start": 167,
+			"end": 174,
+			"loc": {
+				"start": {
+					"line": 11,
+					"column": 13
+				},
+				"end": {
+					"line": 11,
+					"column": 20
+				}
+			}
+		},
+		{
+			"type": "Block",
+			"value": " g ",
+			"start": 198,
+			"end": 205,
+			"loc": {
+				"start": {
+					"line": 12,
+					"column": 21
+				},
+				"end": {
+					"line": 12,
+					"column": 28
+				}
+			}
+		},
+		{
+			"type": "Block",
+			"value": " h ",
+			"start": 231,
+			"end": 238,
+			"loc": {
+				"start": {
+					"line": 12,
+					"column": 54
+				},
+				"end": {
+					"line": 12,
+					"column": 61
+				}
+			}
+		}
+	],
+	"instance": {
+		"type": "Script",
+		"start": 0,
+		"end": 27,
+		"context": "default",
+		"content": {
+			"type": "Program",
+			"start": 18,
+			"end": 18,
+			"loc": {
+				"start": {
+					"line": 1,
+					"column": 0
+				},
+				"end": {
+					"line": 1,
+					"column": 27
+				}
+			},
+			"body": [],
+			"sourceType": "module"
+		},
+		"attributes": [
+			{
+				"type": "Attribute",
+				"start": 8,
+				"end": 17,
+				"name": "lang",
+				"name_loc": {
+					"start": {
+						"line": 1,
+						"column": 8,
+						"character": 8
+					},
+					"end": {
+						"line": 1,
+						"column": 12,
+						"character": 12
+					}
+				},
+				"value": [
+					{
+						"start": 14,
+						"end": 16,
+						"type": "Text",
+						"raw": "ts",
+						"data": "ts"
+					}
+				]
+			}
+		]
+	}
+}

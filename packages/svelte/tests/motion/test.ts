@@ -7,6 +7,73 @@ import { raf } from '../animation-helpers.js';
 
 describe('motion', () => {
 	describe('spring', () => {
+		it('handles new array entries', async () => {
+			raf.reset();
+			const values = spring([1]);
+			const done = values.set([2, 3]);
+
+			raf.tick(16);
+			assert.equal(get(values)[1], 3);
+
+			for (let time = 32; time <= 10000; time += 16) {
+				raf.tick(time);
+				await Promise.resolve();
+			}
+
+			await done;
+			assert.deepEqual(get(values), [2, 3]);
+		});
+
+		it('animates a new array entry after it has settled', async () => {
+			raf.reset();
+			const values = spring<number[]>([]);
+
+			const inserted = values.set([1]);
+			raf.tick(16);
+			await inserted;
+
+			const done = values.set([100]);
+			raf.tick(32);
+			assert.isAbove(get(values)[0], 1);
+			assert.isBelow(get(values)[0], 100);
+
+			for (let time = 48; time <= 10000; time += 16) {
+				raf.tick(time);
+				await Promise.resolve();
+			}
+
+			await done;
+			assert.deepEqual(get(values), [100]);
+		});
+
+		it('animates nested array entries after inserting them', async () => {
+			raf.reset();
+			const values = spring([{ y: 1 }]);
+			const target = [{ y: 1 }, { y: 1 }];
+
+			const inserted = values.set(target);
+			raf.tick(16);
+			await inserted;
+
+			const done = values.update((target) => {
+				for (const point of target) point.y = 100;
+				return [...target];
+			});
+			raf.tick(32);
+
+			const [first, second] = get(values);
+			assert.equal(first.y, second.y);
+			assert.isAbove(first.y, 1);
+			assert.isBelow(first.y, 100);
+
+			for (let time = 48; time <= 10000; time += 16) {
+				raf.tick(time);
+				await Promise.resolve();
+			}
+
+			await done;
+		});
+
 		it('handles initially undefined values', () => {
 			const size = spring();
 
@@ -41,6 +108,108 @@ describe('motion', () => {
 	});
 
 	describe('Spring', () => {
+		it.each([
+			{ from: [1], to: [2, 3], snapped: { 1: 3 } },
+			{ from: [1, 2], to: [2], snapped: {} },
+			{ from: { x: 1 }, to: { x: 2, y: 3 }, snapped: { y: 3 } }
+		])('snaps missing values when springing from $from to $to', async ({ from, to, snapped }) => {
+			raf.reset();
+			const spring = new Spring<any>(from);
+			const done = spring.set(to);
+
+			raf.tick(16);
+			for (const [key, value] of Object.entries(snapped)) {
+				assert.equal(spring.current[key], value);
+			}
+			assert.deepEqual(Object.keys(spring.current), Object.keys(to));
+			assert.notDeepEqual(spring.current, to);
+
+			for (let time = 32; time <= 10000; time += 16) {
+				raf.tick(time);
+				await Promise.resolve();
+			}
+
+			await done;
+			assert.deepEqual(spring.current, to);
+		});
+
+		it('animates a new array entry after it has settled', async () => {
+			raf.reset();
+			const spring = new Spring<number[]>([]);
+
+			const inserted = spring.set([1]);
+			raf.tick(16);
+			await inserted;
+
+			const done = spring.set([100]);
+			raf.tick(32);
+			assert.isAbove(spring.current[0], 1);
+			assert.isBelow(spring.current[0], 100);
+
+			for (let time = 48; time <= 10000; time += 16) {
+				raf.tick(time);
+				await Promise.resolve();
+			}
+
+			await done;
+			assert.deepEqual(spring.current, [100]);
+		});
+
+		it('animates nested array entries after inserting them', async () => {
+			raf.reset();
+			const spring = new Spring([{ y: 1 }]);
+			const target = [{ y: 1 }, { y: 1 }];
+
+			const inserted = spring.set(target);
+			raf.tick(16);
+			await inserted;
+
+			for (const point of target) point.y = 100;
+			const done = spring.set([...target]);
+			raf.tick(32);
+
+			const [first, second] = spring.current;
+			assert.equal(first.y, second.y);
+			assert.isAbove(first.y, 1);
+			assert.isBelow(first.y, 100);
+
+			for (let time = 48; time <= 10000; time += 16) {
+				raf.tick(time);
+				await Promise.resolve();
+			}
+
+			await done;
+		});
+
+		it.each(['constructor', 'toString', '__proto__'])(
+			'handles a new own %s property',
+			async (key) => {
+				raf.reset();
+				const spring = new Spring<Record<string, number>>({});
+				const unrelated = new Spring(0);
+				const target = { [key]: 1 };
+
+				const done = spring.set(target);
+				const unrelated_done = unrelated.set(100);
+				raf.tick(16);
+
+				assert.isTrue(Object.hasOwn(spring.current, key));
+				assert.equal(spring.current[key], 1);
+				assert.isAbove(unrelated.current, 0);
+				assert.isBelow(unrelated.current, 100);
+
+				for (let time = 32; time <= 10000; time += 16) {
+					raf.tick(time);
+					await Promise.resolve();
+				}
+
+				await Promise.all([done, unrelated_done]);
+				assert.deepEqual(spring.current, target);
+				assert.isTrue(Object.hasOwn(spring.current, key));
+				assert.equal(unrelated.current, 100);
+			}
+		);
+
 		it('preserves momentum when set while moving', () => {
 			raf.reset();
 			const size = new Spring(0);

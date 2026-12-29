@@ -18,25 +18,37 @@ export function ClassBody(node, context) {
 		return;
 	}
 
-	// Share visible names across the traversal, but only check declarations in this class.
-	const private_names = context.state.private_names ?? new Set();
-	/** @type {string[]} */
-	const introduced = [];
-	/** @type {Map<string, PropertyDefinition | MethodDefinition | null>} */
+	/** @type {StateFields} */
+	const state_fields = {
+		parent: context.state.state_fields,
+		public: new Map(),
+		private: new Map(),
+		has_computed_declaration: false
+	};
+	context.state.analysis.classes.set(node, state_fields);
+
+	// Generated getters can be referenced from nested classes, so reserve their names too.
+	const private_names = context.state.private_names ?? new Map();
+	/** @type {Map<string, PropertyDefinition | MethodDefinition>} */
 	const private_ids = new Map();
 	for (const member of node.body) {
 		if (member.type === 'StaticBlock' || member.key.type !== 'PrivateIdentifier') continue;
 		const name = member.key.name;
 		private_ids.set(name, member);
-		if (!private_names.has(name)) {
-			private_names.add(name);
-			introduced.push(name);
-		}
+		if (!private_names.has(name)) private_names.set(name, 0);
+		state_fields.private.set(name, null);
 	}
 
-	/** @type {StateFields} */
-	const state_fields = { public: new Map(), private: new Map(), has_computed_declaration: false };
-	context.state.analysis.classes.set(node, state_fields);
+	/** @param {string} id */
+	function unique(id) {
+		const base = id;
+		let n = private_names.get(base) ?? 0;
+		// Cache the suffix so sibling classes do not repeat an ever-growing collision search.
+		while (private_names.has(id)) id = `${base}_${++n}`;
+		private_names.set(base, n);
+		private_names.set(id, 0);
+		return id;
+	}
 
 	/** @type {Map<string, string>} */
 	const fields = new Map();
@@ -60,7 +72,7 @@ export function ClassBody(node, context) {
 		const call = /** @type {CallExpression} */ (value);
 		const proxy = rune === '$state' || rune === '$state.deep' || rune === '$derived.deep';
 		if (key.type === 'PrivateIdentifier') {
-			if (state_fields.private.has(key.name)) {
+			if (state_fields.private.get(key.name)) {
 				e.state_field_duplicate(node, { name: '#' + key.name });
 			}
 			const declaration = private_ids.get(key.name);
@@ -84,13 +96,17 @@ export function ClassBody(node, context) {
 			}
 		}
 
-		let id =
+		const id =
 			typeof name === 'string' && name && name !== 'constructor'
 				? name.replace(regex_invalid_identifier_chars, '_')
 				: `_${index++}`;
-		while (private_names.has(id) || private_ids.has(id)) id = '_' + id;
-		private_ids.set(id, null);
-		state_fields.public.set(name, { node, type: rune, proxy, key: b.private_id(id), value: call });
+		state_fields.public.set(name, {
+			node,
+			type: rune,
+			proxy,
+			key: b.private_id(unique(id)),
+			value: call
+		});
 	}
 
 	for (const child of node.body) {
@@ -140,18 +156,10 @@ export function ClassBody(node, context) {
 		}
 	}
 
-	try {
-		context.next({ ...context.state, state_fields, private_names });
+	context.next({ ...context.state, state_fields, private_names });
 
-		// Optional chains need a getter so that reading a signal doesn't break the chain.
-		for (const field of state_fields.private.values()) {
-			if (!field.getter) continue;
-			let id = '_' + field.key.name;
-			while (private_names.has(id) || private_ids.has(id)) id = '_' + id;
-			private_ids.set(id, null);
-			field.getter.name = id;
-		}
-	} finally {
-		for (const name of introduced) private_names.delete(name);
+	// Optional chains need a getter so that reading a signal doesn't break the chain.
+	for (const field of state_fields.private.values()) {
+		if (field?.getter) field.getter.name = unique('_' + field.key.name);
 	}
 }
