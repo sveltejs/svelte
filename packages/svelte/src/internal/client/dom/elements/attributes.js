@@ -161,13 +161,24 @@ export function output_text(output) {
 			reset = undefined;
 		}
 
-		// A reset only changes text when output.value has diverged from its default.
-		if (event && event !== reset && output.value !== output.defaultValue) {
+		// An onreset update can flush before the browser restores the default.
+		// Leave an unaccepted edit alone if reset won't change it.
+		if (
+			event &&
+			event !== reset &&
+			(output.value === expected || output.value !== output.defaultValue)
+		) {
 			reset = event;
 			default_value = output.defaultValue;
 			return true;
 		}
 	}
+
+	// Typing over a selection can replace the text node. Leave rich content alone.
+	output.addEventListener('input', () => {
+		var first = output.firstChild;
+		node = first?.nodeType === TEXT_NODE && !first.nextSibling ? first : null;
+	});
 
 	// Editability can change independently of the text. Watch the form if it
 	// moves with this output, and its root if the output moves to another form.
@@ -183,8 +194,9 @@ export function output_text(output) {
 		add.call(root, 'reset', capture_output_reset, true);
 		if (output.form) add.call(output.form, 'reset', capture_output_reset, true);
 	}
+	// A fragment's form owner may only be known after insertion, before onMount.
 	if (output.isConnected) listen();
-	else queue_micro_task(listen);
+	else effect(listen);
 
 	return (value) => {
 		listen();
@@ -195,13 +207,22 @@ export function output_text(output) {
 		if (editable) {
 			// form.reset() can finish before the deferred handler runs.
 			on_reset();
-			if (node && node.nodeValue !== expected) return;
 		}
+
 		if (!node || !output.contains(node)) {
 			var first = output.firstChild;
 			if (first && (first.nodeType !== TEXT_NODE || first.nextSibling)) return;
-			if (editable && output.value !== expected) return;
+			if (editable && first && first.nodeValue !== expected) return;
 			node = first;
+		}
+
+		if (editable) {
+			var current = node?.nodeValue ?? '';
+			if (current !== expected) {
+				// An input handler accepted the edit. Don't move the caret.
+				if (current === text) rendered = expected = text;
+				return;
+			}
 		}
 
 		rendered = expected = text;
