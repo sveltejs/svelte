@@ -63,9 +63,7 @@ export function BindDirective(node, context) {
 			if (parent.name === 'input' && node.name !== 'this') {
 				// HTML attribute names and the `type` attribute's enumerated values are ASCII case-insensitive
 				const type = /** @type {AST.Attribute | undefined} */ (
-					parent.attributes.find(
-						(a) => a.type === 'Attribute' && a.name.toLowerCase() === 'type'
-					)
+					parent.attributes.find((a) => a.type === 'Attribute' && a.name.toLowerCase() === 'type')
 				);
 
 				if (type && !is_text_attribute(type)) {
