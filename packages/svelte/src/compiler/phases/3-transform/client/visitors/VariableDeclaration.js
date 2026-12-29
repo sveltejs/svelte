@@ -189,7 +189,7 @@ export function VariableDeclaration(node, context) {
 					let expression = /** @type {Expression} */ (context.visit(value, child_state));
 					if (is_deep) {
 						if (is_by) {
-							expression = build_deep_derived(value, expression);
+							expression = build_deep_derived(expression);
 						} else if (should_proxy(value, context.state.scope)) {
 							expression = b.call('$.proxy', expression);
 						}

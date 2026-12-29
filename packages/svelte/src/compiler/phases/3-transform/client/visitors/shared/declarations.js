@@ -14,16 +14,13 @@ export function get_value(node) {
 }
 
 /**
- * @param {Expression} node
  * @param {Expression} expression
  */
-export function build_deep_derived(node, expression) {
+export function build_deep_derived(expression) {
 	const fn = b.id('$$fn');
 	const derived = b.arrow([], b.call('$.proxy', b.call(fn)));
 
-	return node.type === 'ArrowFunctionExpression' || node.type === 'FunctionExpression'
-		? b.arrow([], b.call('$.proxy', b.call(expression)))
-		: b.call(b.arrow([fn], derived), expression);
+	return b.call(b.arrow([fn], derived), expression);
 }
 
 /**

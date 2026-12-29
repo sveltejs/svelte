@@ -19,6 +19,11 @@
 	}
 	let created = $derived.deep.by(createGetter());
 
+	let self = $derived.deep.by(function make() {
+		return { n: count, make };
+	});
+	const initial_make = self.make;
+
 	let rows = $state.raw([{ draft: { text: 'initial' } }]);
 	let { draft: b } = $derived.deep.by(() => rows[0]);
 </script>
@@ -34,3 +39,4 @@
 <button onclick={() => rows = [...rows, { draft: { text: 'appended' } }]}>append row</button>
 
 <output>{result.nested.count}:{result.items[0].value}:{unbound.unbound}:{created.nested.getter_creations}:{created.nested.count}:{b.text}</output>
+<output>{self.n}:{self.make === initial_make}</output>

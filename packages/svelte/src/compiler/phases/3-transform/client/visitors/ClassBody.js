@@ -128,7 +128,7 @@ export function build_class_field(label, field, context, state) {
 			value = b.call('$.proxy', value);
 		}
 		if (is_by && is_derived_deep_rune(field.type)) {
-			value = build_deep_derived(arg, value);
+			value = build_deep_derived(value);
 		}
 	}
 
