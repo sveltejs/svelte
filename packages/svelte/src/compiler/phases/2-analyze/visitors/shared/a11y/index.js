@@ -430,10 +430,12 @@ export function check_element(node, context) {
 					}
 				}
 			} else if (!has_spread) {
-				const id_attribute = get_static_value(attribute_map.get('id'));
-				const name_attribute = get_static_value(attribute_map.get('name'));
+				const id_attribute = attribute_map.get('id');
+				const name_attribute = attribute_map.get('name');
+				const has_id = id_attribute && get_static_value(id_attribute) !== '';
+				const has_name = name_attribute && get_static_value(name_attribute) !== '';
 				const aria_disabled_attribute = get_static_value(attribute_map.get('aria-disabled'));
-				if (!id_attribute && !name_attribute && aria_disabled_attribute !== 'true') {
+				if (!has_id && !has_name && aria_disabled_attribute !== 'true') {
 					warn_missing_attribute(node, ['href']);
 				}
 			}
