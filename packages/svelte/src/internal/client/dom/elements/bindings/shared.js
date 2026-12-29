@@ -52,7 +52,7 @@ export function without_reactive_context(fn) {
 }
 
 /**
- * Listen to the given event, and then instantiate a global form reset listener if not already done,
+ * Listen to the given event, and then instantiate form reset listeners if not already done,
  * to notify all bindings when the form is reset
  * @param {HTMLElement} element
  * @param {string} event

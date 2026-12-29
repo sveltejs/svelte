@@ -1,5 +1,6 @@
 import { hydrating } from '../hydration.js';
-import { clear_text_content, get_first_child, add_event_listener } from '../operations.js';
+import { clear_text_content, get_first_child } from '../operations.js';
+import { listen_to_form_reset } from './event-roots.js';
 import { queue_micro_task } from '../task.js';
 import { FORM_RESET_HANDLER } from '../../constants.js';
 
@@ -33,42 +34,41 @@ export function remove_textarea_child(dom) {
 	}
 }
 
-let listening_to_form_reset = false;
+/** @type {WeakSet<Event>} */
+const pending_resets = new WeakSet();
 
 export function add_form_reset_listener() {
-	if (!listening_to_form_reset) {
-		listening_to_form_reset = true;
-		add_event_listener(
-			document,
-			'reset',
-			(evt) => {
-				if (!(evt.target instanceof HTMLFormElement)) return;
+	listen_to_form_reset(handle_form_reset);
+}
 
-				const form = evt.target;
+/** @param {Event} evt */
+function handle_form_reset(evt) {
+	// The same event can pass through several roots, e.g. `document` and a `mount` target
+	if (!(evt.target instanceof HTMLFormElement) || pending_resets.has(evt)) return;
 
-				// Needs to happen one tick later or else the dom properties of the form
-				// elements have not updated to their reset values yet
-				Promise.resolve().then(function callback() {
-					// Native events can run microtasks between listeners, before a later
-					// listener cancels the reset. Wait until dispatch has finished.
-					if (evt.eventPhase !== Event.NONE) {
-						setTimeout(callback);
-						return;
-					}
+	const form = evt.target;
+	pending_resets.add(evt);
 
-					if (!evt.defaultPrevented) {
-						// A control named `elements` can shadow the form's collection.
-						var elements = /** @type {HTMLFormControlsCollection} */ (
-							Reflect.get(HTMLFormElement.prototype, 'elements', form)
-						);
-						for (const e of elements) {
-							/** @type {any} */ (e)[FORM_RESET_HANDLER]?.();
-						}
-					}
-				});
-			},
-			// In the capture phase to guarantee we get noticed of it (no possibility of stopPropagation)
-			{ capture: true }
-		);
-	}
+	// Needs to happen one tick later or else the dom properties of the form
+	// elements have not updated to their reset values yet
+	Promise.resolve().then(function callback() {
+		// Native events can run microtasks between listeners, before a later
+		// listener cancels the reset. Wait until dispatch has finished.
+		if (evt.eventPhase !== Event.NONE) {
+			setTimeout(callback);
+			return;
+		}
+
+		pending_resets.delete(evt);
+
+		if (!evt.defaultPrevented) {
+			// A control named `elements` can shadow the form's collection.
+			var elements = /** @type {HTMLFormControlsCollection} */ (
+				Reflect.get(HTMLFormElement.prototype, 'elements', form)
+			);
+			for (const e of elements) {
+				/** @type {any} */ (e)[FORM_RESET_HANDLER]?.();
+			}
+		}
+	});
 }

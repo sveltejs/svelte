@@ -18,6 +18,9 @@ import {
 	remove_event_listener
 } from '../operations.js';
 import { current_renderer } from '../../custom-renderer/state.js';
+import { all_registered_events, form_reset_handler, root_event_handles } from './event-roots.js';
+
+export { delegate } from './event-roots.js';
 
 /**
  * Used on elements, as a map of event type -> event handler,
@@ -27,12 +30,6 @@ export const event_symbol = Symbol('events');
 
 // The native listener boundary at which a delegated descendant stopped propagation.
 const propagation_stopped_at = Symbol('propagation stopped at');
-
-/** @type {Set<string>} */
-export const all_registered_events = new Set();
-
-/** @type {Set<(events: Array<string>) => void>} */
-export const root_event_handles = new Set();
 
 /**
  * SSR adds onload and onerror attributes to catch those events before the hydration.
@@ -160,20 +157,6 @@ export function delegated(event_name, element, handler) {
 }
 
 /**
- * @param {Array<string>} events
- * @returns {void}
- */
-export function delegate(events) {
-	for (var i = 0; i < events.length; i++) {
-		all_registered_events.add(events[i]);
-	}
-
-	for (var fn of root_event_handles) {
-		fn(events);
-	}
-}
-
-/**
  * How many delegation roots are listening to each event type on each node
  * @type {Map<EventTarget, Map<string, number>>}
  */
@@ -185,8 +168,9 @@ const delegated_listeners = new Map();
  * them to the handlers set with `delegated(...)`. Used for `mount`/`hydrate` targets,
  * and for DOM containers that DOM content is rendered into from a custom renderer.
  *
- * This always uses DOM methods directly (rather than renderer-aware operations),
- * since it may be torn down while a custom renderer is active.
+ * This always uses DOM prototype methods directly (rather than renderer-aware operations),
+ * since named form controls can shadow instance methods, and it may be torn down
+ * while a custom renderer is active.
  * @param {EventTarget} target
  * @returns {() => void} stops listening
  */
@@ -221,7 +205,17 @@ export function listen_to_delegated_events(target) {
 				var count = counts.get(event_name);
 
 				if (count === undefined) {
-					node.addEventListener(event_name, handle_event_propagation, { passive });
+					if (form_reset_handler !== null && event_name === 'reset') {
+						// In the capture phase to guarantee we get noticed of it (no possibility of stopPropagation)
+						EventTarget.prototype.addEventListener.call(node, event_name, form_reset_handler, true);
+					} else {
+						EventTarget.prototype.addEventListener.call(
+							node,
+							event_name,
+							handle_event_propagation,
+							{ passive }
+						);
+					}
 					counts.set(event_name, 1);
 				} else {
 					counts.set(event_name, count + 1);
@@ -240,7 +234,20 @@ export function listen_to_delegated_events(target) {
 				var count = /** @type {number} */ (counts.get(event_name));
 
 				if (--count == 0) {
-					node.removeEventListener(event_name, handle_event_propagation);
+					if (form_reset_handler !== null && event_name === 'reset') {
+						EventTarget.prototype.removeEventListener.call(
+							node,
+							event_name,
+							form_reset_handler,
+							true
+						);
+					} else {
+						EventTarget.prototype.removeEventListener.call(
+							node,
+							event_name,
+							handle_event_propagation
+						);
+					}
 					counts.delete(event_name);
 
 					if (counts.size === 0) {
