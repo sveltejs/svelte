@@ -29,6 +29,8 @@ You can also use `bind:property={get, set}`, where `get` and `set` are functions
 />
 ```
 
+`bind:group` doesn’t support function bindings. Svelte uses the binding expression to determine which inputs belong to the same group. Bind to a variable or an object property instead. If you need custom logic, use a property with a getter and setter, as in `bind:group={selection.value}`.
+
 In the case of readonly bindings like [dimension bindings](#Dimensions), the `get` value should be `null`:
 
 ```svelte
