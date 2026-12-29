@@ -609,10 +609,15 @@ export function set_element_default_value(element, value) {
 	}
 	// @ts-expect-error
 	const existing_value = element.value;
+	// Mark text fields dirty first so changing the default doesn't clear the selection
+	// @ts-expect-error
+	if (existing_value) element.value = existing_value;
 	// @ts-expect-error
 	element.defaultValue = value ?? '';
+	// Other inputs need the value restored afterwards, e.g. checkboxes reflect the default.
+	// Don't touch an unchanged value, as that would discard an incomplete number or date
 	// @ts-expect-error
-	element.value = existing_value;
+	if (element.value !== existing_value) element.value = existing_value;
 }
 
 /**

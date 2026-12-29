@@ -48,6 +48,7 @@ export const STYLE = Symbol('style');
 
 const IS_CUSTOM_ELEMENT = Symbol('is custom element');
 const IS_HTML = Symbol('is html');
+const REMOVE_DEFAULTS = Symbol('remove defaults');
 
 const LINK_TAG = IS_XHTML ? 'link' : 'LINK';
 const INPUT_TAG = IS_XHTML ? 'input' : 'INPUT';
@@ -58,9 +59,10 @@ const SELECT_TAG = IS_XHTML ? 'select' : 'SELECT';
  * The value/checked attribute in the template actually corresponds to the defaultValue property, so we need
  * to remove it upon hydration to avoid a bug when someone resets the form value.
  * @param {HTMLInputElement} input
+ * @param {boolean} [keep_checked] Whether to leave the `checked` attribute alone
  * @returns {void}
  */
-export function remove_input_defaults(input) {
+export function remove_input_defaults(input, keep_checked = false) {
 	if (!hydrating) return;
 
 	// we should be safe here from custom renderers as this only run during hydration
@@ -83,20 +85,41 @@ export function remove_input_defaults(input) {
 			// Other inputs need the value restored afterwards, e.g. checkboxes reflect the
 			// attribute directly and range inputs may need to snap to a new step base.
 			if (preserve_selection) input.value = value;
-			set_attribute(input, 'value', null);
+			// Bypass `set_attribute`, so that the cache still tells whether there is an explicit `value`
+			remove_attribute(input, 'value');
 			if (!preserve_selection) input.value = value;
 		}
 
-		if (has_attribute(input, 'checked')) {
+		if (!keep_checked && has_attribute(input, 'checked')) {
 			var checked = input.checked;
 			set_attribute(input, 'checked', null);
 			input.checked = checked;
 		}
 	};
 
+	get_attributes(input)[REMOVE_DEFAULTS] = remove_defaults;
 	/** @type {any} */ (input)[FORM_RESET_HANDLER] = remove_defaults;
 	queue_micro_task(remove_defaults);
 	add_form_reset_listener();
+}
+
+/**
+ * Sets the `defaultValue` property. A nullish default is the same as not having one.
+ * @param {Element} element
+ * @param {any} value
+ * @param {boolean} has_value Whether the element also has an explicit `value`
+ */
+function update_default_value(element, value, has_value) {
+	// If the server-rendered defaults are yet to be removed, do it now rather than remove the new one
+	/** @type {(() => void) | undefined} */ (get_attributes(element)[REMOVE_DEFAULTS])?.();
+
+	if (value == null && has_value) {
+		// some inputs reflect the default as their `value`, e.g. checkboxes and hidden inputs
+		set_element_default_value(element, value);
+	} else {
+		// @ts-expect-error
+		element.defaultValue = value ?? '';
+	}
 }
 
 /**
@@ -112,8 +135,16 @@ export function set_property(element, property, value) {
 	if (property in attributes && attributes[property] === value) return;
 	attributes[property] = value;
 
-	// @ts-expect-error
-	element[property] = property === 'defaultValue' ? (value ?? '') : value;
+	if (property !== 'defaultValue') {
+		// @ts-expect-error
+		element[property] = value;
+	} else if (hydrating && value == null && node_name(element) === INPUT_TAG) {
+		remove_input_defaults(/** @type {HTMLInputElement} */ (element), true);
+	} else {
+		// `__value` is used instead of the cache if there's a `bind:group` or `bind:checked`
+		var has_value = (attributes.value ?? /** @type {any} */ (element).__value) != null;
+		update_default_value(element, value, has_value);
+	}
 }
 
 /**
@@ -328,10 +359,12 @@ function set_attributes(
 	should_remove_defaults = false,
 	skip_warning = false
 ) {
-	if (hydrating && should_remove_defaults && node_name(element) === INPUT_TAG) {
-		if (!('defaultValue' in next || 'defaultChecked' in next)) {
-			remove_input_defaults(/** @type {HTMLInputElement} */ (element));
-		}
+	var is_input = current_renderer == null && node_name(element) === INPUT_TAG;
+	var removing_defaults =
+		hydrating && should_remove_defaults && is_input && next.defaultValue == null;
+
+	if (removing_defaults) {
+		remove_input_defaults(/** @type {HTMLInputElement} */ (element), 'defaultChecked' in next);
 	}
 
 	var attributes = get_attributes(element);
@@ -372,8 +405,7 @@ function set_attributes(
 
 		if (
 			// the following logic only makes sense in a DOM environment
-			current_renderer == null &&
-			node_name(element) === INPUT_TAG &&
+			is_input &&
 			'type' in next &&
 			('value' in next || '__value' in next)
 		) {
@@ -431,22 +463,21 @@ function set_attributes(
 				continue;
 			}
 
+			if (key === 'defaultValue' && value == null && prev === undefined && is_input) {
+				// `defaultValue` is reflected by the `value` attribute, so a server-rendered
+				// `value` would otherwise become the default
+				if (!removing_defaults && has_attribute(element, 'value')) {
+					set_element_default_value(element, value);
+				}
+
+				current[key] = value;
+				continue;
+			}
+
 			var prev_value = current[key];
 
 			// Skip if value is unchanged, unless it's `undefined` and the element still has the attribute
 			if (value === prev_value && !(value === undefined && has_attribute(element, key))) {
-				// `defaultValue` is reflected by the `value` attribute, so a server-rendered
-				// `value` would otherwise become the default
-				if (
-					key === 'defaultValue' &&
-					prev === undefined &&
-					current_renderer == null &&
-					node_name(element) === INPUT_TAG &&
-					has_attribute(element, 'value')
-				) {
-					set_element_default_value(element, value);
-				}
-
 				continue;
 			}
 
@@ -581,8 +612,13 @@ function set_attributes(
 					is_default ||
 					((is_custom_element || typeof value !== 'string') && setters.has(name))
 				) {
-					// @ts-ignore
-					element[name] = name === 'defaultValue' && !is_custom_element ? (value ?? '') : value;
+					if (name === 'defaultValue' && !is_custom_element) {
+						update_default_value(element, value, next.value != null);
+					} else {
+						// @ts-ignore
+						element[name] = value;
+					}
+
 					// remove it from attributes's cache
 					if (name in attributes) attributes[name] = UNINITIALIZED;
 				} else if (current_renderer != null || typeof value !== 'function') {
