@@ -3,7 +3,7 @@
 /** @import { Store } from '#shared' */
 export { FILENAME, HMR } from '../../constants.js';
 import { attr, clsx, to_class, to_style } from '../shared/attributes.js';
-import { is_promise, noop } from '../shared/utils.js';
+import { array_from, is_array, is_promise, noop } from '../shared/utils.js';
 import { subscribe_to_store } from '../../store/utils.js';
 import {
 	UNINITIALIZED,
@@ -433,14 +433,10 @@ function await_block(renderer, promise, pending_fn, then_fn) {
 
 export { await_block as await };
 
-/** @param {any} array_like_or_iterator */
-export function ensure_array_like(array_like_or_iterator) {
-	if (array_like_or_iterator) {
-		return array_like_or_iterator.length !== undefined
-			? array_like_or_iterator
-			: Array.from(array_like_or_iterator);
-	}
-	return [];
+/** @param {any} collection */
+export function ensure_array_like(collection) {
+	// keep this in sync with the client, otherwise the two can render different items
+	return is_array(collection) ? collection : collection == null ? [] : array_from(collection);
 }
 
 /**
