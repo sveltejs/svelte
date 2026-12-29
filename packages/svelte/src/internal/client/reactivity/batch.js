@@ -700,6 +700,19 @@ export class Batch {
 		return roots;
 	}
 
+	#flush_inherited() {
+		if (this.#inherited === null) return;
+
+		var { render_effects, effects } = this.#inherited;
+		this.#inherited = null;
+
+		this.#flush_effects(
+			render_effects.filter((e) => !this.is_skipped(e)),
+			effects.filter((e) => !this.is_skipped(e)),
+			false
+		);
+	}
+
 	/**
 	 * @param {Effect[]} render_effects
 	 * @param {Effect[]} effects
@@ -845,6 +858,17 @@ export class Batch {
 					this.#traverse(root, effects, render_effects, version);
 				}
 			} catch (e) {
+				if (this.#inherited !== null) {
+					collected_effects = legacy_updates = this.#stale_blocks = null;
+
+					try {
+						// the previous batch did commit, so its effects still need to run
+						this.#flush_inherited();
+					} catch {
+						// `e` came first
+					}
+				}
+
 				const is_deferred = this.#is_deferred();
 
 				if (is_deferred) {
@@ -933,17 +957,7 @@ export class Batch {
 
 		// if the batch has outstanding pending work, stash effects and bail
 		if (async_mode_flag && this.#is_deferred()) {
-			if (this.#inherited !== null) {
-				var inherited = this.#inherited;
-				this.#inherited = null;
-
-				this.#flush_effects(
-					inherited.render_effects.filter((e) => !this.is_skipped(e)),
-					inherited.effects.filter((e) => !this.is_skipped(e)),
-					false
-				);
-			}
-
+			this.#flush_inherited();
 			this.#defer_effects(render_effects);
 			this.#defer_effects(effects);
 
