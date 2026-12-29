@@ -490,3 +490,27 @@ test('notifies key readers when a deleted property is restored with Object.defin
 
 	cleanup();
 });
+
+test('notifies key readers when a property shadowing an inherited one is added with Object.defineProperty', () => {
+	const state: Record<string, unknown> = proxy({ a: 1 });
+	const log: string[] = [];
+
+	const cleanup = effect_root(() => {
+		render_effect(() => {
+			log.push(Object.keys(state).join());
+		});
+	});
+
+	flushSync(() => {
+		Object.defineProperty(state, 'toString', {
+			value: 2,
+			writable: true,
+			enumerable: true,
+			configurable: true
+		});
+	});
+
+	assert.deepEqual(log, ['a', 'a,toString']);
+
+	cleanup();
+});

@@ -184,7 +184,7 @@ export function proxy(value) {
 			check_mutation(version);
 
 			var s = sources.get(prop);
-			var has = s === undefined ? prop in target : batch_value(s) !== UNINITIALIZED;
+			var has = s === undefined ? has_own_property.call(target, prop) : batch_value(s) !== UNINITIALIZED;
 
 			if (s === undefined) {
 				with_parent(() => {
