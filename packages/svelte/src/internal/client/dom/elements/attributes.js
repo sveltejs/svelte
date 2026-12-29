@@ -28,7 +28,7 @@ import {
 	set_default_select_value,
 	set_selected
 } from './bindings/select.js';
-import { flatten } from '../../reactivity/async.js';
+import { flatten, run_after_blockers } from '../../reactivity/async.js';
 import {
 	has_attribute,
 	get_attribute,
@@ -318,6 +318,7 @@ export function set_custom_element_data(node, prop, value) {
  * @param {string} [css_hash]
  * @param {boolean} [should_remove_defaults]
  * @param {boolean} [skip_warning]
+ * @param {boolean} [preserve_checked]
  * @returns {Record<string, any>}
  */
 function set_attributes(
@@ -326,7 +327,8 @@ function set_attributes(
 	next,
 	css_hash,
 	should_remove_defaults = false,
-	skip_warning = false
+	skip_warning = false,
+	preserve_checked = false
 ) {
 	if (hydrating && should_remove_defaults && node_name(element) === INPUT_TAG) {
 		if (!('defaultValue' in next || 'defaultChecked' in next)) {
@@ -544,9 +546,13 @@ function set_attributes(
 							set_element_value(input, (input.__value = use_default ? previous : null));
 						} else {
 							let previous = input.defaultChecked;
+							let current_checked = input.checked;
 							remove_attribute(input, name);
 							set_element_default_checked(input, previous);
-							set_element_checked(input, use_default ? previous : false);
+							set_element_checked(
+								input,
+								use_default ? (preserve_checked ? current_checked : previous) : false
+							);
 						}
 					} else {
 						remove_attribute(element, key);
@@ -569,6 +575,7 @@ function set_attributes(
 					is_default ||
 					((is_custom_element || typeof value !== 'string') && setters.has(name))
 				) {
+					if (name === 'checked' && preserve_checked) continue;
 					// @ts-ignore
 					element[name] = value;
 					// remove it from attributes's cache
@@ -602,6 +609,7 @@ function set_attributes(
  * @param {boolean} [should_remove_defaults]
  * @param {boolean} [skip_warning]
  * @param {() => void} [init_bindings] creates the bindings that need the attributes to be there
+ * @param {Blocker[]} [binding_blockers]
  */
 export function attribute_effect(
 	element,
@@ -612,10 +620,12 @@ export function attribute_effect(
 	css_hash,
 	should_remove_defaults = false,
 	skip_warning = false,
-	init_bindings
+	init_bindings,
+	binding_blockers
 ) {
 	// a server-rendered element already has its attributes, and bindings must see `hydrating`
 	var bind_immediately = hydrating;
+	var preserve_checked = bind_immediately && init_bindings !== undefined;
 
 	flatten(blockers, sync, async, (values) => {
 		/** @type {Record<string | symbol, any> | undefined} */
@@ -636,7 +646,8 @@ export function attribute_effect(
 				next,
 				css_hash,
 				should_remove_defaults,
-				skip_warning
+				skip_warning,
+				preserve_checked && prev === undefined
 			);
 
 			if (inited && is_select) {
@@ -684,11 +695,31 @@ export function attribute_effect(
 			});
 		}
 
-		if (!bind_immediately) init_bindings?.();
+		if (!bind_immediately && init_bindings) {
+			if (binding_blockers) {
+				run_after_blockers(binding_blockers, init_bindings);
+			} else {
+				init_bindings();
+			}
+		}
 		inited = true;
 	});
 
-	if (bind_immediately) init_bindings?.();
+	if (bind_immediately && init_bindings) {
+		if (binding_blockers) {
+			run_after_blockers(binding_blockers, () => {
+				var was_hydrating = hydrating;
+				set_hydrating(true);
+				try {
+					init_bindings();
+				} finally {
+					set_hydrating(was_hydrating);
+				}
+			});
+		} else {
+			init_bindings();
+		}
+	}
 }
 
 /**

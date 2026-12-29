@@ -90,27 +90,24 @@ export function build_attribute_effect(
 	const async_values = memoizer.async_values();
 	const blockers = memoizer.blockers();
 	const bindings = defer_bindings && (async_values || blockers) ? b.block([]) : null;
-
-	context.state.init.push(
-		b.stmt(
-			b.call(
-				'$.attribute_effect',
-				element_id,
-				b.arrow(ids, b.object(values)),
-				memoizer.sync_values(),
-				async_values,
-				blockers,
-				element.metadata.scoped &&
-					context.state.analysis.css.hash !== '' &&
-					b.literal(context.state.analysis.css.hash),
-				should_remove_defaults && b.true,
-				is_ignored(element, 'hydration_attribute_changed') && b.true,
-				bindings && b.thunk(bindings)
-			)
-		)
+	const call = b.call(
+		'$.attribute_effect',
+		element_id,
+		b.arrow(ids, b.object(values)),
+		memoizer.sync_values(),
+		async_values,
+		blockers,
+		element.metadata.scoped &&
+			context.state.analysis.css.hash !== '' &&
+			b.literal(context.state.analysis.css.hash),
+		should_remove_defaults && b.true,
+		is_ignored(element, 'hydration_attribute_changed') && b.true,
+		bindings && b.thunk(bindings)
 	);
 
-	return bindings?.body;
+	context.state.init.push(b.stmt(call));
+
+	return bindings ? { body: bindings.body, call } : undefined;
 }
 
 /**

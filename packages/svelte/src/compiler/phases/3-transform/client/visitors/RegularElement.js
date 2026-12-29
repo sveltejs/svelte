@@ -197,7 +197,7 @@ export function RegularElement(node, context) {
 		!custom_renderer &&
 		(name === 'option' || name === 'select' || bindings.has('group') || bindings.has('checked'));
 
-	/** @type {Statement[] | undefined} */
+	/** @type {{ body: Statement[], call: import('estree').CallExpression } | undefined} */
 	let deferred_bindings;
 
 	if (has_spread) {
@@ -218,31 +218,48 @@ export function RegularElement(node, context) {
 		);
 	}
 
+	const deferred_blockers = deferred_bindings ? new Memoizer() : null;
+	const deferred_state = deferred_bindings
+		? { ...element_state, init: deferred_bindings.body, after_update: deferred_bindings.body }
+		: null;
+
 	for (const attribute of other_directives) {
+		// Keep order-sensitive directives together in the deferred callback so bindings,
+		// event handlers, actions, and attachments preserve their declared order on mount and hydrate.
+		const is_deferred =
+			deferred_state !== null &&
+			(attribute.type === 'OnDirective' ||
+				attribute.type === 'UseDirective' ||
+				attribute.type === 'AttachTag' ||
+				(attribute.type === 'BindDirective' && attribute.name !== 'this'));
+
+		if (is_deferred && deferred_blockers !== null && attribute.metadata?.expression) {
+			deferred_blockers.check_blockers(attribute.metadata.expression);
+		}
+
 		if (attribute.type === 'OnDirective') {
 			const handler = /** @type {Expression} */ (context.visit(attribute));
-			// deferred bindings listen to `change`, so `change` handlers are added in the same
-			// callback to keep their declared order relative to the bindings on both mount and hydrate
-			const deferred = attribute.name === 'change' && deferred_bindings ? deferred_bindings : null;
+			const target =
+				is_deferred && deferred_bindings
+					? deferred_bindings.body
+					: has_use
+						? element_state.init
+						: element_state.after_update;
 
 			if (has_use) {
-				(deferred ?? element_state.init).push(b.stmt(b.call('$.effect', b.thunk(handler))));
+				target.push(b.stmt(b.call('$.effect', b.thunk(handler))));
 			} else {
-				(deferred ?? element_state.after_update).push(b.stmt(handler));
+				target.push(b.stmt(handler));
 			}
-		} else if (
-			deferred_bindings &&
-			attribute.type === 'BindDirective' &&
-			(attribute.name === 'checked' || attribute.name === 'files')
-		) {
-			// A spread may supply the input type and defaults needed to initialize the binding.
-			context.visit(attribute, {
-				...element_state,
-				init: deferred_bindings,
-				after_update: deferred_bindings
-			});
 		} else {
-			context.visit(attribute, element_state);
+			context.visit(attribute, is_deferred && deferred_state ? deferred_state : element_state);
+		}
+	}
+
+	if (deferred_bindings && deferred_blockers) {
+		const directive_blockers = deferred_blockers.blockers();
+		if (directive_blockers) {
+			deferred_bindings.call.arguments.push(directive_blockers);
 		}
 	}
 
