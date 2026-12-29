@@ -40,6 +40,7 @@ export function ClassBody(node, context) {
 		// insert backing fields for stuff declared in the constructor
 		if (field.node.type === 'AssignmentExpression') {
 			const member = b.member(b.this, field.key);
+			const value = field.proxy ? b.call('$.proxy', b.id('value')) : b.id('value');
 
 			const key = b.key(name);
 
@@ -48,12 +49,7 @@ export function ClassBody(node, context) {
 
 				b.method('get', key, [], [b.return(b.call('$.get', member))]),
 
-				b.method(
-					'set',
-					key,
-					[b.id('value')],
-					[b.stmt(b.call('$.set', member, b.id('value'), field.proxy && b.true))]
-				)
+				b.method('set', key, [b.id('value')], [b.stmt(b.call('$.set', member, value))])
 			);
 		}
 	}
@@ -86,6 +82,7 @@ export function ClassBody(node, context) {
 			body.push(b.prop_def(definition.key, call));
 		} else {
 			const member = b.member(b.this, field.key);
+			const value = field.proxy ? b.call('$.proxy', b.id('value')) : b.id('value');
 			const [get, set] = class_keys(definition, context);
 
 			body.push(
@@ -97,7 +94,7 @@ export function ClassBody(node, context) {
 					'set',
 					set,
 					[b.id('value')],
-					[b.stmt(b.call('$.set', member, b.id('value'), field.proxy && b.true))],
+					[b.stmt(b.call('$.set', member, value))],
 					definition.computed
 				)
 			);

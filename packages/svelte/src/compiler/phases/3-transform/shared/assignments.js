@@ -63,7 +63,8 @@ export function visit_private_assignment(operator, left, right, context, proxy =
 	 * @param {Expression} value
 	 */
 	function write(target, value) {
-		return server ? b.call(target, value) : b.call('$.set', target, value, wrap && b.true);
+		if (server) return b.call(target, value);
+		return b.call('$.set', target, wrap ? b.call('$.proxy', value) : value);
 	}
 
 	if (operator === '=') return write(field, value);

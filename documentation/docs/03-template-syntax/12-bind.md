@@ -79,7 +79,7 @@ In the case of a numeric input (`type="number"` or `type="range"`), the value wi
 ```
 <!-- codeblock:end -->
 
-If the input is empty or invalid (in the case of `type="number"`), the value is `undefined`.
+Clearing a `type="number"` input sets the bound value to `null`, as does entering an incomplete number that the browser reports as an empty value. An initially `undefined` binding remains `undefined` on mount if the input has no initial value.
 
 Since 5.6.0, if an `<input>` has a `defaultValue` and is part of a form, it will revert to that value instead of the empty string when the form is reset. Note that for the initial render the value of the binding takes precedence unless it is `null` or `undefined`.
 
