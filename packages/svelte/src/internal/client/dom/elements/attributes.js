@@ -369,7 +369,7 @@ function set_attributes(
 				muted = undefined;
 
 				if (prev === undefined || has_attribute(element, 'muted')) {
-					remove_attribute(element, 'muted');
+					set_attribute(element, 'muted', null);
 					/** @type {HTMLMediaElement} */ (element).muted = false;
 				}
 			}
