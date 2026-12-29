@@ -1310,14 +1310,31 @@ const template = {
 						for (const attr of attr_value) {
 							visit(attr);
 						}
-						value = state.str
-							.snip(
-								first.type === 'Text'
-									? first.start - 1
-									: /** @type {number} */ (first.expression.start),
-								last.type === 'Text' ? last.end + 1 : /** @type {number} */ (last.expression.end)
-							)
-							.toString();
+						if (attr_value.length > 1) {
+							value = '`';
+							for (const chunk of attr_value) {
+								if (chunk.type === 'Text') {
+									value += chunk.data.replace(/[`\\]|\$\{/g, '\\$&');
+								} else {
+									value += `\${${state.str
+										.snip(
+											/** @type {number} */ (chunk.expression.start),
+											/** @type {number} */ (chunk.expression.end)
+										)
+										.toString()}}`;
+								}
+							}
+							value += '`';
+						} else {
+							value = state.str
+								.snip(
+									first.type === 'Text'
+										? first.start - 1
+										: /** @type {number} */ (first.expression.start),
+									last.type === 'Text' ? last.end + 1 : /** @type {number} */ (last.expression.end)
+								)
+								.toString();
+						}
 					}
 					slot_props += value === attr.name ? `${value}, ` : `${attr.name}: ${value}, `;
 				}
