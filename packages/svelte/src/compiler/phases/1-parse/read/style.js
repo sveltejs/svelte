@@ -587,13 +587,21 @@ function read_attribute_value(parser) {
 			value += '\\' + char;
 			escaped = false;
 		} else if (char === '\\') {
+			// whitespace after a hex escape belongs to the escape, it doesn't end the value
+			const sequence = parser.match_regex(REGEX_UNICODE_SEQUENCE);
+			if (sequence) {
+				value += sequence;
+				parser.index += sequence.length;
+				continue;
+			}
+
 			escaped = true;
 		} else if (quote_mark ? char === quote_mark : REGEX_CLOSING_BRACKET.test(char)) {
 			if (quote_mark) {
 				parser.eat(quote_mark, true);
 			}
 
-			return value.trim();
+			return value;
 		} else {
 			value += char;
 		}

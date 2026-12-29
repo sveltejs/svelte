@@ -13,6 +13,10 @@ fé"].svelte-xyz { color: green; }
 	[data-double='"a\:b"'].svelte-xyz { color: green; }
 	[data-single="'a\:b'"].svelte-xyz { color: green; }
 	[data-leading='"a\:b'].svelte-xyz { color: green; }
+	[data-size=\32 xl].svelte-xyz { color: green; }
+	[data-size=\32 XL i].svelte-xyz { color: green; }
+	[data-trailing=a\ ].svelte-xyz { color: green; }
 
 	/* (unused) [class~="md\:grid"] { color: red; }*/
 	/* (unused) [title="\ffffff"] { color: red; }*/
+	/* (unused) [data-other-size=\32 xl] { color: red; }*/
