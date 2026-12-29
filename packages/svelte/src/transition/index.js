@@ -274,16 +274,37 @@ export function crossfade({ fallback, ...defaults }) {
 		let ox = 0;
 		let oy = 0;
 
-		if (transform) {
+		// browsers resolve `transform` to a matrix and `transform-origin` to pixels, but e.g. jsdom does not
+		const match = /^matrix(3d)?\(([-+\d.e, ]+)\)$/.exec(transform);
+
+		if (match) {
 			// preserve the origin `transform` is relative to, so that the element ends up in its resting position.
 			// To scale it from the top left of its bounding box, find where that is relative to the origin
-			const { a, b, c, d, e, f } = new DOMMatrix(transform);
+			const m = match[2].split(',').map(parseFloat);
+			const [a, b, c, d, e, f] = match[1] ? [m[0], m[1], m[4], m[5], m[12], m[13]] : m;
 			const [x, y] = style.transformOrigin.split(' ').map(parseFloat);
-			const { offsetWidth: w = 0, offsetHeight: h = 0 } = /** @type {HTMLElement} */ (node);
+			let { offsetWidth: w = 0, offsetHeight: h = 0 } = /** @type {HTMLElement} */ (node);
 
-			origin = style.transformOrigin;
-			ox = e - a * x - c * y + Math.min(0, a * w) + Math.min(0, c * h);
-			oy = f - b * x - d * y + Math.min(0, b * w) + Math.min(0, d * h);
+			if (/** @type {SVGElement} */ (node).ownerSVGElement === null) {
+				// outermost `<svg>` elements have a CSS box, but no `offsetWidth` and `offsetHeight`
+				w =
+					node.clientWidth +
+					(parseFloat(style.borderLeftWidth) || 0) +
+					(parseFloat(style.borderRightWidth) || 0);
+				h =
+					node.clientHeight +
+					(parseFloat(style.borderTopWidth) || 0) +
+					(parseFloat(style.borderBottomWidth) || 0);
+			}
+
+			const left = e - a * x - c * y + Math.min(0, a * w) + Math.min(0, c * h);
+			const top = f - b * x - d * y + Math.min(0, b * w) + Math.min(0, d * h);
+
+			if (Number.isFinite(left) && Number.isFinite(top)) {
+				origin = style.transformOrigin;
+				ox = left;
+				oy = top;
+			}
 		}
 
 		return {

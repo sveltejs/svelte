@@ -34,3 +34,21 @@
 		></div>
 	{/if}
 {/each}
+
+{#each ['rotate(180deg)', 'rotate(90deg)'] as transform}
+	{#if moved}
+		<svg
+			class="to"
+			in:receive={{ key: transform }}
+			style:transform
+			style="position: absolute; transform-origin: 10px 80%; border: 2px solid; left: 300px; top: 200px; width: 120px; height: 60px"
+		></svg>
+	{:else}
+		<svg
+			class="from"
+			out:send={{ key: transform }}
+			style:transform
+			style="position: absolute; transform-origin: 10px 80%; left: 100px; top: 50px; width: 60px; height: 40px"
+		></svg>
+	{/if}
+{/each}
