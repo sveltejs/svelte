@@ -548,6 +548,9 @@ export class Batch {
 		(this.#unskipped_branches ??= new Set()).add(effect);
 	}
 
+	/**
+	 * Sync mode only (remove once non-async mode is removed)
+	 */
 	get has_skipped_branches() {
 		return this.#skipped_branches !== null && this.#skipped_branches.size > 0;
 	}
@@ -862,20 +865,8 @@ export class Batch {
 		// The results of this batch are about to become the real-world state
 		this.#release_records(true);
 
-		// A teardown can deselect a branch elsewhere in the tree. Find out which
-		// effects to skip before running them, just like after a user effect writes.
-		if (async_mode_flag && this.has_skipped_branches && (render_effects.length || effects.length)) {
-			var previous_eager_block_effects = eager_block_effects;
-			eager_block_effects = new Set();
-			try {
-				this.#run_callbacks(this.#commit_callbacks);
-				if (eager_block_effects?.size > 0) flush_eager_block_effects(eager_block_effects);
-			} finally {
-				eager_block_effects = previous_eager_block_effects;
-			}
-		} else {
-			this.#run_callbacks(this.#commit_callbacks);
-		}
+		// append/remove/resume branches
+		var stale_blocks = this.#commit_branches(effects.length > 0);
 
 		var was_flushing_effects = is_flushing_effects;
 		var previous_captured_writes = captured_writes;
@@ -889,7 +880,7 @@ export class Batch {
 				before_effects();
 			}
 
-			flush_queued_effects(effects, earlier_writes);
+			flush_queued_effects(effects, earlier_writes, stale_blocks);
 		} finally {
 			is_flushing_effects = was_flushing_effects;
 			captured_writes = previous_captured_writes;
@@ -1457,6 +1448,31 @@ export class Batch {
 	}
 
 	/**
+	 * Runs the commit callbacks. The teardowns that this causes can write state that a block elsewhere in the
+	 * tree depends on (e.g. a portal that is cleared when its owner is destroyed). With `collect`, returns
+	 * those blocks, so that `flush_queued_effects` can check whether they still select the queued effects
+	 * @param {boolean} collect
+	 * @returns {Set<Effect> | null}
+	 */
+	#commit_branches(collect) {
+		if (!async_mode_flag || !collect || !this.#commit_callbacks?.size) {
+			this.#run_callbacks(this.#commit_callbacks);
+			return null;
+		}
+
+		var previous_eager_block_effects = eager_block_effects;
+		var blocks = (eager_block_effects = new Set());
+
+		try {
+			this.#run_callbacks(this.#commit_callbacks);
+		} finally {
+			eager_block_effects = previous_eager_block_effects;
+		}
+
+		return blocks.size > 0 ? blocks : null;
+	}
+
+	/**
 	 * Runs the commit/discard callbacks.
 	 * A callback that was added while block effects re-ran eagerly detaches the branches that such a run
 	 * deselected (see `flush_queued_effects`). The teardowns it causes see the writes that applied in the
@@ -1994,49 +2010,97 @@ function defer_if_pending(effect) {
 	return false;
 }
 
-/** @param {Set<Effect>} blocks */
-function flush_eager_block_effects(blocks) {
-	for (const e of blocks) {
-		// Skip eager effects that have already been unmounted, or that are inside a
-		// branch that an earlier eager run (e.g. of an ancestor block) skips
-		if ((e.f & (DESTROYED | INERT)) !== 0 || current_batch?.is_skipped(e)) continue;
+/**
+ * Re-run `blocks` in the view of the next batch, to find out which branches it skips. Blocks that are themselves
+ * inside a skipped branch don't run. They stay in the set, in case a later write selects that branch again
+ * @param {Set<Effect>} blocks
+ * @param {Map<Value, BatchValue> | null} earlier_writes
+ */
+function run_eager_block_effects(blocks, earlier_writes) {
+	// these run because of the writes of the effect, so their teardowns revert those
+	var previous_teardown_context = teardown_context;
 
-		// Run effects in order from ancestor to descendant, else we could run into nullpointers
-		/** @type {Effect[]} */
-		const ordered_effects = [e];
-		let ancestor = e.parent;
-		while (ancestor !== null) {
-			if (blocks.has(ancestor)) {
-				blocks.delete(ancestor);
-				ordered_effects.push(ancestor);
+	// if state was written by an effect before the one that caused the eager
+	// block rerun, its writes apply in this view. Deriveds must be evaluated
+	// afresh rather than reusing results cached before those writes.
+	if (earlier_writes !== null) push_teardown_context(earlier_writes);
+
+	// (a copy, as `earlier_writes` grows while the flush continues)
+	var previous_eager_block_writes = eager_block_writes;
+	eager_block_writes = new Map(earlier_writes);
+
+	try {
+		for (const block of blocks) {
+			// Run effects in order from ancestor to descendant, else we could run into nullpointers
+			/** @type {Effect[]} */
+			const ordered_effects = [];
+
+			for (let e = /** @type {Effect | null} */ (block); e !== null; e = e.parent) {
+				if (blocks.has(e)) ordered_effects.push(e);
 			}
-			ancestor = ancestor.parent;
-		}
 
-		for (let j = ordered_effects.length - 1; j >= 0; j--) {
-			const e = ordered_effects[j];
-			// a block run may have skipped/destroyed the branch that a later one is in
-			if ((e.f & (DESTROYED | INERT)) !== 0 || current_batch?.is_skipped(e)) continue;
-			update_effect(e);
+			for (let i = ordered_effects.length - 1; i >= 0; i--) {
+				const e = ordered_effects[i];
+
+				// Skip eager effects that have already been unmounted, or that are inside a
+				// branch that an earlier eager run (e.g. of an ancestor block) skips
+				if ((e.f & (DESTROYED | INERT)) !== 0 || current_batch?.is_skipped(e)) continue;
+
+				blocks.delete(e);
+				update_effect(e);
+			}
 		}
+	} finally {
+		eager_block_writes = previous_eager_block_writes;
+		teardown_context = previous_teardown_context;
 	}
+}
+
+/**
+ * @param {Effect} effect
+ * @param {Set<Effect>} blocks
+ */
+function is_inside(effect, blocks) {
+	for (var e = effect.parent; e !== null; e = e.parent) {
+		if (blocks.has(e)) return true;
+	}
+
+	return false;
 }
 
 /**
  * `earlier_writes` includes writes from the pre-effect phase. Eager block teardowns
  * revert the running effect's writes, but not these earlier writes.
+ * `stale_blocks` are blocks whose state changed, but that haven't re-run yet
  * @param {Array<Effect>} effects
  * @param {Map<Value, BatchValue> | null} [earlier_writes]
+ * @param {Set<Effect> | null} [stale_blocks]
  * @returns {Map<Value, BatchValue> | null}
  */
-function flush_queued_effects(effects, earlier_writes = null) {
+function flush_queued_effects(effects, earlier_writes = null, stale_blocks = null) {
 	var length = effects.length;
 	if (length === 0) return earlier_writes;
 
 	var i = 0;
+	var stale_batch = current_batch;
 
 	while (i < length) {
 		var effect = effects[i++];
+
+		// a `flushSync` inside an effect already took care of the stale blocks
+		if (current_batch !== stale_batch) stale_blocks = null;
+
+		// Find out whether the effect still exists in the next batch. Wait until it matters, because
+		// effects that run before this one can change the outcome (e.g. fill a portal that was cleared)
+		if (
+			stale_blocks !== null &&
+			(effect.f & (DESTROYED | INERT)) === 0 &&
+			!current_batch?.is_skipped(effect) &&
+			is_inside(effect, stale_blocks)
+		) {
+			eager_block_effects = stale_blocks;
+			run_eager_block_effects(stale_blocks, earlier_writes);
+		}
 
 		if (
 			(effect.f & (DESTROYED | INERT)) === 0 &&
@@ -2070,25 +2134,14 @@ function flush_queued_effects(effects, earlier_writes = null) {
 			// If update_effect() has a flushSync() in it, we may have flushed another flush_queued_effects(),
 			// which already handled this logic and did set eager_block_effects to null.
 			if (eager_block_effects?.size > 0) {
-				// these run because of the writes of the effect, so their teardowns revert those
-				var previous_teardown_context = teardown_context;
-
-				// if state was written by an effect before the one that caused the eager
-				// block rerun, its writes apply in this view. Deriveds must be evaluated
-				// afresh rather than reusing results cached before those writes.
-				if (earlier_writes !== null) push_teardown_context(earlier_writes);
-
-				// (a copy, as `earlier_writes` grows while the flush continues)
-				var previous_eager_block_writes = eager_block_writes;
-				eager_block_writes = new Map(earlier_writes);
-
-				try {
-					flush_eager_block_effects(eager_block_effects);
-				} finally {
-					eager_block_writes = previous_eager_block_writes;
-					eager_block_effects?.clear();
-					teardown_context = previous_teardown_context;
+				if (stale_blocks !== null && current_batch === stale_batch) {
+					for (const block of stale_blocks) eager_block_effects.add(block);
 				}
+
+				var blocks = eager_block_effects;
+				run_eager_block_effects(blocks, earlier_writes);
+
+				if (stale_blocks !== null) stale_blocks = blocks;
 			}
 
 			// Only visit sources captured by this effect or its eager block reruns.
