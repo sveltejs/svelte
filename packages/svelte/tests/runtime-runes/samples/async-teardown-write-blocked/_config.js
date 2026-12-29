@@ -10,18 +10,17 @@ export default test({
 
 		start.click();
 		await tick();
-		// the teardown writes state that the pending batch wrote too, so their batches merge
 		navigate.click();
 		await tick();
 
-		assert.deepEqual(logs, ['mount inline']);
-		assert.include(output.textContent, 'mounted: true');
-		assert.include(output.textContent, 'idle');
+		// the portal remains until the promise resolves, so its content has to work
+		assert.htmlEqual(output.innerHTML, 'inline portal <p>true false 0</p><p>idle</p>');
+		assert.deepEqual(logs.splice(0), ['mount inline', 'mount portal']);
 
 		resolve.click();
 		await tick();
 		await tick();
-		assert.htmlEqual(output.innerHTML, 'inline <p>mounted: true</p><p>loaded</p>');
-		assert.deepEqual(logs, ['mount inline']);
+		assert.htmlEqual(output.innerHTML, 'inline <p>true true 1</p><p>loaded</p>');
+		assert.deepEqual(logs, ['destroy portal']);
 	}
 });

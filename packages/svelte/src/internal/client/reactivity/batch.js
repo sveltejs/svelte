@@ -394,11 +394,10 @@ export class Batch {
 	#stale_blocks = null;
 
 	/**
-	 * Effects that the previous batch left to this one, because the teardowns it caused invalidated blocks.
-	 * They run when this batch commits, or as soon as it turns out that it can't yet
-	 * @type {{ render_effects: Effect[], effects: Effect[] } | null}
+	 * Effects that the previous batch didn't run, because this one removes the branches they are in
+	 * @type {Effect[] | null}
 	 */
-	#inherited = null;
+	#skipped_effects = null;
 
 	is_fork = false;
 
@@ -486,20 +485,51 @@ export class Batch {
 	 * @param {Effect} effect
 	 */
 	removes(effect) {
-		while (this.#stale_blocks !== null && this.#stale_blocks.size > 0) {
-			/** @type {Effect | null} */
-			var block = null;
+		var stale = this.#stale_blocks;
+
+		if (stale !== null && stale.size > 0) {
+			/** @type {Effect[]} */
+			var blocks = [];
 
 			for (var e = effect.parent; e !== null; e = e.parent) {
-				if (this.#stale_blocks.has(e)) block = e;
+				if ((e.f & BLOCK_EFFECT) !== 0) blocks.push(e);
 			}
 
-			if (block === null || (block.f & (DESTROYED | INERT)) !== 0 || this.is_skipped(block)) break;
+			// each block runs at most once. Those that keep invalidating each other are left to the traversal,
+			// which guards against loops
+			for (var i = blocks.length - 1; i >= 0; i--) {
+				var block = blocks[i];
+				if (!stale.has(block)) continue;
+				if ((block.f & (DESTROYED | INERT)) !== 0 || this.is_skipped(block)) break;
 
-			this.#update_block(block);
+				if ((block.f & DIRTY) === 0) set_signal_status(block, MAYBE_DIRTY);
+
+				try {
+					if (is_dirty(block)) this.#update_block(block);
+					else stale.delete(block);
+				} catch {
+					// the traversal runs into the error again, once the other effects have run
+					set_signal_status(block, DIRTY);
+					break;
+				}
+			}
 		}
 
-		return this.is_skipped(effect);
+		if (!this.is_skipped(effect)) return false;
+
+		(this.#skipped_effects ??= []).push(effect);
+		return true;
+	}
+
+	/**
+	 * If an effect made this batch select a branch again, bring its DOM up to date before other effects see it
+	 */
+	update_reselected() {
+		if (this.#skipped_effects === null || !this.#stale_blocks?.size) return;
+
+		var effects = this.#skipped_effects;
+		this.#skipped_effects = effects.filter((effect) => (effect.f & EFFECT) !== 0);
+		flush_queued_effects(effects.filter((effect) => (effect.f & EFFECT) === 0));
 	}
 
 	/**
@@ -526,8 +556,6 @@ export class Batch {
 		} finally {
 			eager_block_writes = previous_eager_block_writes;
 			teardown_context = previous_teardown_context;
-
-			// (only now, so that a block that invalidates itself is left to the traversal, which guards against loops)
 			this.#stale_blocks?.delete(block);
 		}
 	}
@@ -700,62 +728,6 @@ export class Batch {
 		return roots;
 	}
 
-	#flush_inherited() {
-		if (this.#inherited === null) return;
-
-		var { render_effects, effects } = this.#inherited;
-		this.#inherited = null;
-
-		this.#flush_effects(
-			render_effects.filter((e) => !this.is_skipped(e)),
-			effects.filter((e) => !this.is_skipped(e)),
-			false
-		);
-	}
-
-	/**
-	 * @param {Effect[]} render_effects
-	 * @param {Effect[]} effects
-	 * @param {boolean} commit whether to append/remove/resume branches first
-	 */
-	#flush_effects(render_effects, effects, commit) {
-		var was_flushing_effects = is_flushing_effects;
-		var previous_captured_writes = captured_writes;
-		var previous_earlier_writes = earlier_writes;
-		var previous_writes_before = writes_before;
-
-		try {
-			is_flushing_effects = true;
-			captured_writes = earlier_writes = writes_before = null;
-
-			if (commit) {
-				this.#run_callbacks(this.#commit_callbacks);
-
-				var next = /** @type {Batch | null} */ (current_batch);
-
-				// a teardown invalidated blocks, which decide whether the effects still exist
-				if (next !== null && next.#stale_blocks !== null) {
-					next.#inherit({ render_effects, effects });
-					return;
-				}
-			}
-
-			flush_queued_effects(render_effects);
-
-			// the content has been updated, and user effects are about to see it
-			if (custom_renderers_flag && before_effects !== null) {
-				before_effects();
-			}
-
-			flush_queued_effects(effects);
-		} finally {
-			is_flushing_effects = was_flushing_effects;
-			captured_writes = previous_captured_writes;
-			earlier_writes = previous_earlier_writes;
-			writes_before = previous_writes_before;
-		}
-	}
-
 	#process() {
 		// Processing a batch frequently hands over to another batch (the next one, an earlier one it
 		// merged into, etc). Do that iteratively rather than recursively, so that the call stack doesn't
@@ -858,17 +830,6 @@ export class Batch {
 					this.#traverse(root, effects, render_effects, version);
 				}
 			} catch (e) {
-				if (this.#inherited !== null) {
-					collected_effects = legacy_updates = this.#stale_blocks = null;
-
-					try {
-						// the previous batch did commit, so its effects still need to run
-						this.#flush_inherited();
-					} catch {
-						// `e` came first
-					}
-				}
-
 				const is_deferred = this.#is_deferred();
 
 				if (is_deferred) {
@@ -957,9 +918,16 @@ export class Batch {
 
 		// if the batch has outstanding pending work, stash effects and bail
 		if (async_mode_flag && this.#is_deferred()) {
-			this.#flush_inherited();
 			this.#defer_effects(render_effects);
 			this.#defer_effects(effects);
+
+			// The branches they are in remain until this batch commits, so effects that were skipped
+			// have to run after all, in a batch whose view of the world doesn't include this one
+			if (this.#skipped_effects !== null) {
+				for (const effect of this.#skipped_effects) {
+					Batch.ensure().#add_dirty_effect(effect, MAYBE_DIRTY);
+				}
+			}
 
 			if (this.#skipped_branches !== null) {
 				for (const e of this.#skipped_branches) {
@@ -986,27 +954,46 @@ export class Batch {
 			return earlier_batch;
 		}
 
-		// Check before commit callbacks resume branches: their pending boundaries must be
-		// traversed in the next batch before their deferred user effects can run.
-		if (async_mode_flag && pending_boundaries.size > 0) {
-			for (const boundary of pending_boundaries) {
-				if (boundary.is_ready(this)) {
-					boundary.reveal();
-					boundary.queue_effects(effects);
+		var was_flushing_effects = is_flushing_effects;
+		var previous_captured_writes = captured_writes;
+		var previous_earlier_writes = earlier_writes;
+		var previous_writes_before = writes_before;
+
+		try {
+			is_flushing_effects = true;
+			captured_writes = earlier_writes = writes_before = null;
+
+			// Check before commit callbacks resume branches: their pending boundaries must be
+			// traversed in the next batch before their deferred user effects can run.
+			if (async_mode_flag && pending_boundaries.size > 0) {
+				for (const boundary of pending_boundaries) {
+					if (boundary.is_ready(this)) {
+						boundary.reveal();
+						boundary.queue_effects(effects);
+					}
 				}
 			}
+
+			// The results of this batch are about to become the real-world state
+			this.#release_records(true);
+
+			// append/remove/resume branches
+			this.#run_callbacks(this.#commit_callbacks);
+
+			flush_queued_effects(render_effects);
+
+			// the content has been updated, and user effects are about to see it
+			if (custom_renderers_flag && before_effects !== null) {
+				before_effects();
+			}
+
+			flush_queued_effects(effects, true);
+		} finally {
+			is_flushing_effects = was_flushing_effects;
+			captured_writes = previous_captured_writes;
+			earlier_writes = previous_earlier_writes;
+			writes_before = previous_writes_before;
 		}
-
-		// The results of this batch are about to become the real-world state
-		this.#release_records(true);
-
-		if (this.#inherited !== null) {
-			this.#inherit({ render_effects, effects });
-			({ render_effects, effects } = this.#inherited);
-			this.#inherited = null;
-		}
-
-		this.#flush_effects(render_effects, effects, true);
 
 		this.#deferred?.resolve();
 
@@ -1029,7 +1016,7 @@ export class Batch {
 			// when it's processed. So teardowns now revert those, and no longer this batch's: of the reverted
 			// values, keep those that are the next batch's values from before its writes. (Writes made in teardowns
 			// aren't among them, see `teardown_write`, so they stay visible)
-			if (teardown_context !== null && next_batch.#inherited === null) {
+			if (teardown_context !== null) {
 				for (const [source, snapshot] of teardown_context.reverted_values) {
 					if (next_batch.previous.get(source)?.wv !== snapshot.wv) {
 						teardown_context.reverted_values.delete(source);
@@ -1245,9 +1232,9 @@ export class Batch {
 			batch.#decremented.length = 0;
 		}
 
-		if (batch.#inherited !== null) {
-			this.#inherit(batch.#inherited);
-			batch.#inherited = null;
+		if (batch.#skipped_effects !== null) {
+			this.#skipped_effects = (this.#skipped_effects ?? []).concat(batch.#skipped_effects);
+			batch.#skipped_effects = null;
 		}
 
 		if (batch.#unprocessed !== null) {
@@ -1265,14 +1252,6 @@ export class Batch {
 		this.ondiscard(discard);
 		batch.merged = this;
 		batch.#unlink();
-	}
-
-	/** @param {{ render_effects: Effect[], effects: Effect[] }} queued */
-	#inherit(queued) {
-		this.#inherited = {
-			render_effects: [...(this.#inherited?.render_effects ?? []), ...queued.render_effects],
-			effects: [...(this.#inherited?.effects ?? []), ...queued.effects]
-		};
 	}
 
 	/**
@@ -2124,9 +2103,14 @@ function defer_if_pending(effect) {
 	return false;
 }
 
-/** @param {Array<Effect>} effects */
-function flush_queued_effects(effects) {
+/**
+ * @param {Array<Effect>} effects
+ * @param {boolean} [user] whether these are user effects, i.e. can see the DOM
+ */
+function flush_queued_effects(effects, user = false) {
 	for (var i = 0; i < effects.length; i++) {
+		if (user) current_batch?.update_reselected();
+
 		var effect = effects[i];
 		var version = write_version;
 

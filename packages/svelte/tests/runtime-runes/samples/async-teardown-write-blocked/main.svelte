@@ -6,10 +6,10 @@
 	let navigated = $state(false);
 	let mounted = $state(false);
 	let portal = $state(1);
-	let load = $state(false);
+	let count = $state(0);
 
 	function start() {
-		load = true;
+		count = 1;
 		portal = 2;
 	}
 </script>
@@ -31,6 +31,6 @@
 		{/if}
 	{/if}
 
-	<p>mounted: {mounted}</p>
-	<p>{await (load ? deferred.promise : 'idle')}</p>
+	<p>{navigated} {mounted} {count}</p>
+	<p>{await (count ? deferred.promise : 'idle')}</p>
 </output>
