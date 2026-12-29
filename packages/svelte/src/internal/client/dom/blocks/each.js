@@ -301,21 +301,21 @@ export function each(node, flags, get_collection, get_key, render_fn, fallback_f
 		var previous_renderer = custom_renderers_flag ? push_renderer(renderer) : null;
 
 		try {
+			var keys = state.pending.get(batch);
 			state.pending.delete(batch);
 
 			// Until the block re-runs, its initial items are already in place.
 			if (runs === 1) return;
 
-			// The effect doesn't necessarily re-run in a batch right before that batch commits
-			// (its view of the collection may not have changed), so we read the collection
-			// as the committing batch sees it rather than using the most recent block run's result
-			var array = get(each_array);
+			if (keys === undefined) return;
 
+			// Use what this batch selected, as opposed to the most recent block run's result or the
+			// collection itself, which a teardown may have changed since. In that case the block re-runs
 			state.fallback = fallback;
-			reconcile(state, array, anchor, flags, get_key);
+			reconcile(state, Array.from(keys), anchor, flags);
 
 			if (fallback !== null) {
-				if (array.length === 0) {
+				if (keys.size === 0) {
 					if ((fallback.f & EFFECT_OFFSCREEN) === 0) {
 						resume_effect(fallback);
 					} else {
@@ -567,18 +567,16 @@ function skip_to_branch(effect) {
 
 /**
  * Add, remove, or reorder items output by an each block as its input changes
- * @template V
  * @param {EachState} state
- * @param {Array<V>} array
+ * @param {any[]} keys
  * @param {Element | Comment | Text} anchor
  * @param {number} flags
- * @param {(value: V, index: number) => any} get_key
  * @returns {void}
  */
-function reconcile(state, array, anchor, flags, get_key) {
+function reconcile(state, keys, anchor, flags) {
 	var is_animated = (flags & EACH_IS_ANIMATED) !== 0;
 
-	var length = array.length;
+	var length = keys.length;
 	var items = state.items;
 	var current = skip_to_branch(state.effect.first);
 
@@ -597,12 +595,6 @@ function reconcile(state, array, anchor, flags, get_key) {
 	/** @type {Effect[]} */
 	var stashed = [];
 
-	/** @type {V} */
-	var value;
-
-	/** @type {any} */
-	var key;
-
 	/** @type {Effect | undefined} */
 	var effect;
 
@@ -611,9 +603,7 @@ function reconcile(state, array, anchor, flags, get_key) {
 
 	if (is_animated) {
 		for (i = 0; i < length; i += 1) {
-			value = array[i];
-			key = get_key(value, i);
-			effect = /** @type {EachItem} */ (items.get(key)).e;
+			effect = /** @type {EachItem} */ (items.get(keys[i])).e;
 
 			// offscreen == coming in now, no animation in that case,
 			// else this would happen https://github.com/sveltejs/svelte/issues/17181
@@ -625,10 +615,7 @@ function reconcile(state, array, anchor, flags, get_key) {
 	}
 
 	for (i = 0; i < length; i += 1) {
-		value = array[i];
-		key = get_key(value, i);
-
-		effect = /** @type {EachItem} */ (items.get(key)).e;
+		effect = /** @type {EachItem} */ (items.get(keys[i])).e;
 
 		if (state.outrogroups !== null) {
 			for (const group of state.outrogroups) {
