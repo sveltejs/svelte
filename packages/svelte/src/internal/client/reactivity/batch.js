@@ -402,6 +402,13 @@ export class Batch {
 	#stale_blocks = null;
 
 	/**
+	 * Blocks that teardowns invalidated while this batch was traversed (which only happens in sync mode).
+	 * They are the next batch's stale blocks
+	 * @type {Set<Effect> | null}
+	 */
+	#torn_blocks = null;
+
+	/**
 	 * Effects that the previous batch didn't run, because this one removes the branches they are in
 	 * @type {Effect[] | null}
 	 */
@@ -780,6 +787,7 @@ export class Batch {
 
 		// an effect called `flushSync`, i.e. this updates the blocks before the remaining effects run
 		if (is_flushing_effects) this.#stale_blocks = null;
+		this.#torn_blocks = null;
 
 		if (this.#pending !== null && this.#decremented.length > 0) {
 			for (const effect of this.#decremented) {
@@ -1013,6 +1021,18 @@ export class Batch {
 
 			// append/remove/resume branches
 			this.#run_callbacks(this.#commit_callbacks);
+
+			if (this.#torn_blocks !== null) {
+				var next = /** @type {Batch | null} */ (/** @type {unknown} */ (current_batch));
+
+				if (next !== null) {
+					next.#stale_blocks ??= new Map();
+
+					for (const block of /** @type {Set<Effect>} */ (this.#torn_blocks)) {
+						next.#stale_blocks.set(block, new Map());
+					}
+				}
+			}
 
 			flush_queued_effects(render_effects);
 
@@ -1797,17 +1817,16 @@ export class Batch {
 			} else if (not_dirty) {
 				var effect = /** @type {Effect} */ (reaction);
 
-				if (
-					(flags & BLOCK_EFFECT) !== 0 &&
-					is_flushing_effects &&
-					processing_batch !== this &&
-					!contains_teardown(effect)
-				) {
-					// the rest of the queue may depend on this block (see `removes`)
-					(this.#stale_blocks ??= new Map()).set(
-						effect,
-						(writes_before ??= new Map(earlier_writes))
-					);
+				// the rest of the queue may depend on this block (see `removes`)
+				if ((flags & BLOCK_EFFECT) !== 0 && !contains_teardown(effect)) {
+					if (updated_during_traversal !== null) {
+						if (teardown_effect !== null) (this.#torn_blocks ??= new Set()).add(effect);
+					} else if (is_flushing_effects && processing_batch !== this) {
+						(this.#stale_blocks ??= new Map()).set(
+							effect,
+							(writes_before ??= new Map(earlier_writes))
+						);
+					}
 				}
 
 				if (updated_during_traversal !== null) {
