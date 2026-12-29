@@ -61,8 +61,11 @@ export function BindDirective(node, context) {
 			}
 
 			if (parent.name === 'input' && node.name !== 'this') {
+				// HTML attribute names and the `type` attribute's enumerated values are ASCII case-insensitive
 				const type = /** @type {AST.Attribute | undefined} */ (
-					parent.attributes.find((a) => a.type === 'Attribute' && a.name === 'type')
+					parent.attributes.find(
+						(a) => a.type === 'Attribute' && a.name.toLowerCase() === 'type'
+					)
 				);
 
 				if (type && !is_text_attribute(type)) {
@@ -70,14 +73,17 @@ export function BindDirective(node, context) {
 						e.attribute_invalid_type(type);
 					}
 				} else {
-					if (node.name === 'checked' && type?.value[0].data !== 'checkbox') {
+					const type_value =
+						type && is_text_attribute(type) ? type.value[0].data.toLowerCase() : undefined;
+
+					if (node.name === 'checked' && type_value !== 'checkbox') {
 						e.bind_invalid_target(node, {
 							name: node.name,
-							elements: `\`<input type="checkbox">\`${type?.value[0].data === 'radio' ? ` — for \`<input type="radio">\`, use \`bind:group\`` : ''}`
+							elements: `\`<input type="checkbox">\`${type_value === 'radio' ? ` — for \`<input type="radio">\`, use \`bind:group\`` : ''}`
 						});
 					}
 
-					if (node.name === 'files' && type?.value[0].data !== 'file') {
+					if (node.name === 'files' && type_value !== 'file') {
 						e.bind_invalid_target(node, { name: node.name, elements: '`<input type="file">`' });
 					}
 				}
