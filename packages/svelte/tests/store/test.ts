@@ -717,6 +717,33 @@ describe('fromStore', () => {
 		teardown();
 	});
 
+	it('creates state from an RxJS-style store', () => {
+		let subscribers = 0;
+		const store = {
+			subscribe: (cb: (value: number) => void) => {
+				subscribers += 1;
+				cb(42);
+				return { unsubscribe: () => (subscribers -= 1) };
+			}
+		};
+
+		const count = fromStore(store as unknown as Readable<number>);
+		const log: number[] = [];
+
+		const teardown = effect_root(() => {
+			render_effect(() => {
+				log.push(count.current);
+			});
+		});
+
+		assert.deepEqual(log, [42]);
+		assert.equal(subscribers, 1);
+
+		teardown();
+		flushSync();
+		assert.equal(subscribers, 0);
+	});
+
 	it('creates state from a readable store', () => {
 		const store = readable(0);
 
