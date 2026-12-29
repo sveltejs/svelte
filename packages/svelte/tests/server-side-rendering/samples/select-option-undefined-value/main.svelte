@@ -44,3 +44,8 @@
 	<option>a</option>
 	<option value={nothing}><span>b</span></option>
 </svelte:element>
+
+<svelte:element this={'SELECT'} {...rest}>
+	<option>a</option>
+	<option value={nothing}>b</option>
+</svelte:element>
