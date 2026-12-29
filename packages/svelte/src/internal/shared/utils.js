@@ -167,3 +167,37 @@ export function to_property_key(value) {
 		? Reflect.ownKeys({ [value]: 0 })[0]
 		: value;
 }
+
+/**
+ * Runs `value++` or `value--` on a value that is read and written through a function
+ * @template {number | bigint} T
+ * @param {(value?: T) => T} fn
+ * @param {1 | -1} [d]
+ * @returns {T}
+ */
+export function update_accessor(fn, d = 1) {
+	var value = fn();
+	var result = d === 1 ? value++ : value--;
+
+	fn(value);
+
+	// @ts-expect-error
+	return result;
+}
+
+/**
+ * Runs `++value` or `--value` on a value that is read and written through a function
+ * @template {number | bigint} T
+ * @param {(value?: T) => T} fn
+ * @param {1 | -1} [d]
+ * @returns {T}
+ */
+export function update_accessor_pre(fn, d = 1) {
+	var value = fn();
+
+	if (d === 1) value++;
+	else value--;
+
+	fn(value);
+	return value;
+}
