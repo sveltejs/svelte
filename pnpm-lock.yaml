@@ -18,8 +18,8 @@ importers:
         specifier: ^10.0.0
         version: 10.0.1(eslint@10.0.0)
       '@rsvelte/cli':
-        specifier: ^0.5.2
-        version: 0.5.2
+        specifier: ^0.14.0
+        version: 0.14.0
       '@sveltejs/eslint-config':
         specifier: ^9.0.0
         version: 9.0.0(@eslint/js@10.0.1(eslint@10.0.0))(@stylistic/eslint-plugin-js@1.8.0(eslint@10.0.0))(eslint-config-prettier@9.1.0(eslint@10.0.0))(eslint-plugin-n@17.24.0(eslint@10.0.0)(typescript@6.0.3))(eslint-plugin-svelte@3.15.0(eslint@10.0.0)(svelte@packages+svelte))(eslint@10.0.0)(typescript-eslint@8.74.0(eslint@10.0.0)(typescript@6.0.3))(typescript@6.0.3)
@@ -1050,35 +1050,35 @@ packages:
     cpu: [x64]
     os: [win32]
 
-  '@rsvelte/cli-darwin-arm64@0.5.2':
-    resolution: {integrity: sha512-scGRYbE7irmRWRZpfotXhjDCD/NWM4nNzn2ybE/wZ2/3MhqqA5OmWq3duXIVA7eV6Kr417n57UahLeHoxBIY/Q==}
+  '@rsvelte/cli-darwin-arm64@0.14.0':
+    resolution: {integrity: sha512-z30HAQx+hpv/vNxZXdz5yfFcXJyHgi1vpBE+gBLKh4OmFX7mUb/KQpoor+VS55zLx+8MB2exuJLPZxNWJzyF1Q==}
     cpu: [arm64]
     os: [darwin]
 
-  '@rsvelte/cli-darwin-x64@0.5.2':
-    resolution: {integrity: sha512-IO5o+ltq+Vg7K17de9zvDjDMmX6pOjbtj5qz2eCfwNDak+9SLJL68R+Bag8ZwlxZO3hBU7zvxLZW9sK7IHubXg==}
+  '@rsvelte/cli-darwin-x64@0.14.0':
+    resolution: {integrity: sha512-eSwnbHZ7pKupBPlrdxuavQBqlifxYLe35DA0ZOnXVn2hOlJfJrQ6vydl7CFAqKaZB+Ilk8N7CDsbiCK0lHY48A==}
     cpu: [x64]
     os: [darwin]
 
-  '@rsvelte/cli-linux-arm64-gnu@0.5.2':
-    resolution: {integrity: sha512-AMAhUjRFYJgad9x2IRwyshhnB1j+NCwe/nhWSLHYWR0FM1EIH5m1F0ivspMn8w+ix362C/NQyS2ZCOmidamAdg==}
+  '@rsvelte/cli-linux-arm64-gnu@0.14.0':
+    resolution: {integrity: sha512-Oz9jSiOCRTIGyXch8Cr3/DtdTdfcmTPeMpmsw09Dim27mvRzbHFnFfF+egFdSEmNCNunnG7WPF7JYI9L1o4mtg==}
     cpu: [arm64]
     os: [linux]
     libc: [glibc]
 
-  '@rsvelte/cli-linux-x64-gnu@0.5.2':
-    resolution: {integrity: sha512-PSY1weq7BLxP1u8P+aJzuf0ax8lsSrWIunYWgXGnSxfoH7weBGeAeHJOAjY/SlxXKmJ/fAlMBTC+diJNBm3skg==}
+  '@rsvelte/cli-linux-x64-gnu@0.14.0':
+    resolution: {integrity: sha512-RInw3iDmsMIpwed3ksr1lC366K9jaM7+qMiasAqlHyQnVgkkjlk0tZP9tyjexpsAaVgOQutRoqxKfgUab/6tAQ==}
     cpu: [x64]
     os: [linux]
     libc: [glibc]
 
-  '@rsvelte/cli-win32-x64-msvc@0.5.2':
-    resolution: {integrity: sha512-mUknf5qykhVWmzrGeLEKFYdwyL/l5V/Ii73oSeoHUiivySiNODVfQkDcKDJczuGw/qzXKVmFS7zYqaIZayO2kA==}
+  '@rsvelte/cli-win32-x64-msvc@0.14.0':
+    resolution: {integrity: sha512-FkddbAscBdeUKmAKmiPaxShsiORqz1BwEs4qeyHjUZgJ+tXMQxy7KbR7SiMUGk4jnOtxR6hFCxNHhxaAnvAdBQ==}
     cpu: [x64]
     os: [win32]
 
-  '@rsvelte/cli@0.5.2':
-    resolution: {integrity: sha512-cZ8mZSX0rcx5oghEdjZCRvquSn1eoc1mJpmD5lEDeqrBy2KhrrxPnyBwQRQKy8jjwEc5dnLN76a10IY1DISCQQ==}
+  '@rsvelte/cli@0.14.0':
+    resolution: {integrity: sha512-RcT2wQjSQ2NzKPBo3KWiNgRMQbmCWIqZRdhtRj0DHIndy5Y+bYldb0/LpapL3vpMg35NcZlLJk/b4NNUJMbPXA==}
     engines: {node: '>=18'}
     hasBin: true
     peerDependencies:
@@ -3107,28 +3107,28 @@ snapshots:
   '@rollup/rollup-win32-x64-msvc@4.71.1':
     optional: true
 
-  '@rsvelte/cli-darwin-arm64@0.5.2':
+  '@rsvelte/cli-darwin-arm64@0.14.0':
     optional: true
 
-  '@rsvelte/cli-darwin-x64@0.5.2':
+  '@rsvelte/cli-darwin-x64@0.14.0':
     optional: true
 
-  '@rsvelte/cli-linux-arm64-gnu@0.5.2':
+  '@rsvelte/cli-linux-arm64-gnu@0.14.0':
     optional: true
 
-  '@rsvelte/cli-linux-x64-gnu@0.5.2':
+  '@rsvelte/cli-linux-x64-gnu@0.14.0':
     optional: true
 
-  '@rsvelte/cli-win32-x64-msvc@0.5.2':
+  '@rsvelte/cli-win32-x64-msvc@0.14.0':
     optional: true
 
-  '@rsvelte/cli@0.5.2':
+  '@rsvelte/cli@0.14.0':
     optionalDependencies:
-      '@rsvelte/cli-darwin-arm64': 0.5.2
-      '@rsvelte/cli-darwin-x64': 0.5.2
-      '@rsvelte/cli-linux-arm64-gnu': 0.5.2
-      '@rsvelte/cli-linux-x64-gnu': 0.5.2
-      '@rsvelte/cli-win32-x64-msvc': 0.5.2
+      '@rsvelte/cli-darwin-arm64': 0.14.0
+      '@rsvelte/cli-darwin-x64': 0.14.0
+      '@rsvelte/cli-linux-arm64-gnu': 0.14.0
+      '@rsvelte/cli-linux-x64-gnu': 0.14.0
+      '@rsvelte/cli-win32-x64-msvc': 0.14.0
 
   '@standard-schema/spec@1.1.0': {}
 

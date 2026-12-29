@@ -203,6 +203,12 @@ The same applies to components:
 
 > Declaration tags cannot be used in legacy mode
 
+## directive_invalid_shorthand
+
+> Directive shorthand requires a JavaScript identifier. Use an explicit value instead
+
+The `class:name` and `style:name` shorthands reference a variable with the same name. For names that are not JavaScript identifiers, specify the value explicitly (for example, `class:some-class={enabled}` or `style:--color={color}`).
+
 ## directive_invalid_value
 
 > Directive value must be a JavaScript expression enclosed in curly braces
@@ -495,7 +501,7 @@ See https://html.spec.whatwg.org/multipage/custom-elements.html#valid-custom-ele
 
 > Template nesting exceeds the maximum depth of %limit% levels
 
-Each open element, component or block adds one level of nesting. Each `{:else if}` counts as a nested `{#if}` block. Reduce the nesting or split the template into smaller components.
+Each open element, component or block adds one level of nesting. Branches of an `{#if}` share a level, unless an asynchronous condition requires a nested block. Very long `{:else if}` chains are also limited because the compiler represents them as nested blocks. Reduce the nesting or split the template into smaller components.
 
 ## textarea_invalid_content
 
