@@ -66,8 +66,10 @@ export function check_element(node, context) {
 				if (is_event_attribute(attribute)) {
 					handlers.add(attribute.name.slice(2));
 				} else {
-					attribute_map.set(attribute.name, attribute);
-					if (attribute.name === 'contenteditable') {
+					// HTML attribute names are ASCII case-insensitive
+					const name = attribute.name.toLowerCase();
+					attribute_map.set(name, attribute);
+					if (name === 'contenteditable') {
 						has_contenteditable_attr = true;
 					}
 				}
@@ -687,7 +689,7 @@ function is_valid_autocomplete(autocomplete) {
 
 /** @param {Map<string, AST.Attribute>} attribute_map */
 function input_implicit_role(attribute_map) {
-	const type = get_static_text_value(attribute_map.get('type'));
+	const type = get_static_text_value(attribute_map.get('type'))?.toLowerCase();
 	if (!type) return;
 
 	const role = input_type_to_implicit_role.get(type);
@@ -702,7 +704,7 @@ function input_implicit_role(attribute_map) {
 function menuitem_implicit_role(attribute_map) {
 	const type_attribute = attribute_map.get('type');
 	if (!type_attribute) return;
-	const type = get_static_text_value(type_attribute);
+	const type = get_static_text_value(type_attribute)?.toLowerCase();
 	if (!type) return;
 	return menuitem_type_to_implicit_role.get(type);
 }
