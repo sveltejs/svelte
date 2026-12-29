@@ -1,7 +1,7 @@
 [
 	{
 		"code": "bind_invalid_value",
-		"message": "Can only bind to state or props",
+		"message": "`foo` is not declared in this scope. Can only bind to state or props",
 		"start": {
 			"line": 2,
 			"column": 19

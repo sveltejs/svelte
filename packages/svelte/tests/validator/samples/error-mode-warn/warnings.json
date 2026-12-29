@@ -13,7 +13,7 @@
 	},
 	{
 		"code": "bind_invalid_value",
-		"message": "Can only bind to state or props",
+		"message": "`undeclared` is not declared in this scope. Can only bind to state or props",
 		"end": {
 			"column": 29,
 			"line": 6

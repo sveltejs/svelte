@@ -100,6 +100,8 @@ Note that this will evaluate to `color`, ignoring `size`.
 
 > Can only bind to state or props
 
+> `%name%` is not declared in this scope. Can only bind to state or props
+
 ## block_duplicate_clause
 
 > %name% cannot appear more than once within a block

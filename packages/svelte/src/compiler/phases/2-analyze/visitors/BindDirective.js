@@ -201,7 +201,7 @@ export function BindDirective(node, context) {
 					binding.kind !== 'store_sub' &&
 					!binding.updated)) // TODO wut?
 		) {
-			e.bind_invalid_value(node.expression);
+			e.bind_invalid_value(node.expression, binding ? undefined : { name: left.name });
 		}
 	}
 

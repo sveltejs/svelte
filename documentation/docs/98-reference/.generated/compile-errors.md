@@ -144,6 +144,10 @@ Can only bind to an Identifier or MemberExpression or a `{get, set}` pair
 Can only bind to state or props
 ```
 
+```
+`%name%` is not declared in this scope. Can only bind to state or props
+```
+
 ### bindable_invalid_location
 
 ```

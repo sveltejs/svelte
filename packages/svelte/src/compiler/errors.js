@@ -954,11 +954,11 @@ export function bind_invalid_target(node, values) {
 /**
  * Can only bind to state or props
  * @param {null | number | NodeLike} node
- * @param {void} values
+ * @param {void | { "name": string }} values
  * @returns {never}
  */
 export function bind_invalid_value(node, values) {
-	e(node, 'bind_invalid_value', `${`Can only bind to state or props`}\nhttps://svelte.dev/e/${'bind_invalid_value'}`);
+	e(node, 'bind_invalid_value', `${(values?.name !== undefined ? `\`${values.name}\` is not declared in this scope. Can only bind to state or props` : `Can only bind to state or props`)}\nhttps://svelte.dev/e/${'bind_invalid_value'}`);
 }
 
 /**
