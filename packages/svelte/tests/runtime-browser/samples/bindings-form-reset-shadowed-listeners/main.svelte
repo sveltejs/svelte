@@ -4,8 +4,9 @@
 
 	export async function run(assert: typeof import('../../assert'), target: HTMLElement) {
 		const [form] = target.querySelectorAll('form');
-		const [named_add, named_remove] = target.querySelectorAll('input');
+		const [named_add, named_root, named_remove] = target.querySelectorAll('input');
 		assert.equal(form.addEventListener, named_add);
+		assert.equal(form.getRootNode, named_root);
 		assert.equal(form.removeEventListener, named_remove);
 
 		// No application event handlers: bindings alone must safely register reset.
@@ -50,23 +51,35 @@
 		assert.equal(buttons[1].textContent, '1');
 		await unmount(fourth);
 
-		// Both listener types can be installed again after the last root is removed.
-		const remounted = mount(Binding, { target: form });
-		flushSync();
-		const [input] = form.querySelectorAll<HTMLInputElement>('input:not([name])');
-		const [output] = form.querySelectorAll('output');
-		input.value = 'remounted';
-		input.dispatchEvent(new Event('input', { bubbles: true }));
-		await tick();
-		assert.equal(output.textContent, 'remounted');
-		form.reset();
-		await tick();
-		assert.equal(output.textContent, 'initial');
-		await unmount(remounted);
+		// Remount on the form itself, then inside and beside a form in a shadow tree.
+		const [host] = target.querySelectorAll('div');
+		const shadow = host.attachShadow({ mode: 'open' });
+		shadow.innerHTML = '<form id="f"><div></div></form><div></div>';
+		const [inside, beside] = shadow.querySelectorAll('div');
+
+		for (const container of [form, inside, beside]) {
+			const remounted = mount(Binding, { target: container });
+			flushSync();
+			const [input] = container.querySelectorAll<HTMLInputElement>('input:not([name])');
+			const [output] = container.querySelectorAll('output');
+			if (container === beside) input.setAttribute('form', 'f');
+			input.value = 'remounted';
+			input.dispatchEvent(new Event('input', { bubbles: true }));
+			await tick();
+			assert.equal(output.textContent, 'remounted');
+			input.form!.reset();
+			await tick();
+			assert.equal(input.value, 'initial');
+			assert.equal(output.textContent, 'initial');
+			if (container !== form) container.remove();
+			await unmount(remounted);
+		}
 	}
 </script>
 
 <form id="shadowed-listener-target">
 	<input name="addEventListener" />
+	<input name="getRootNode" />
 </form>
 <input name="removeEventListener" form="shadowed-listener-target" />
+<div></div>
