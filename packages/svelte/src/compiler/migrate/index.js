@@ -937,7 +937,9 @@ const instance_script = {
 				end = line_end;
 			} else if (/^\s*$/.test(before)) {
 				while (end < line_end && /[ \t]/.test(state.str.original[end])) end++;
-				if (state.props_insertion_point >= start && state.props_insertion_point < end) {
+				// insert before the rest of the line. If the insertion point is already after the
+				// removed part, don't separate the declaration from comments still left on the line
+				if (state.props_insertion_point < end || !/\/[/*]/.test(after)) {
 					state.props_insertion_point = line_start;
 				}
 			} else {
