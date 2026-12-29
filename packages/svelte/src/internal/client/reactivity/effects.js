@@ -457,6 +457,9 @@ export function branch(fn) {
 	return create_effect(BRANCH_EFFECT | EFFECT_PRESERVED, fn);
 }
 
+/** @type {Effect | null} The effect whose teardown is running */
+export let destroying_effect = null;
+
 /**
  * @param {Effect} effect
  */
@@ -467,11 +470,13 @@ export function execute_effect_teardown(effect) {
 		effect.teardown = null;
 
 		const previously_destroying_effect = is_destroying_effect;
+		const previous_destroying_effect = destroying_effect;
 		const previous_teardown_version = teardown_version;
 		const previous_teardown_context = teardown_context;
 		const previous_reaction = active_reaction;
 		set_is_destroying_effect(true);
 		set_active_reaction(null);
+		destroying_effect = effect;
 		try {
 			teardown.call(null);
 		} catch (error) {
@@ -481,6 +486,7 @@ export function execute_effect_teardown(effect) {
 			invoke_error_boundary(error, effect.parent);
 		} finally {
 			set_is_destroying_effect(previously_destroying_effect, previous_teardown_version);
+			destroying_effect = previous_destroying_effect;
 			set_teardown_context(previous_teardown_context);
 			set_active_reaction(previous_reaction);
 		}
