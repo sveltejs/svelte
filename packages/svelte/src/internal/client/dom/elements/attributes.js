@@ -9,13 +9,7 @@ import * as w from '../../warnings.js';
 import { ATTRIBUTES_CACHE, FORM_RESET_HANDLER, IS_XHTML } from '#client/constants';
 import { queue_micro_task } from '../task.js';
 import { is_capture_event, can_delegate_event, normalize_attribute } from '../../../../utils.js';
-import {
-	active_effect,
-	active_reaction,
-	get,
-	set_active_effect,
-	set_active_reaction
-} from '../../runtime.js';
+import { get } from '../../runtime.js';
 import { attach } from './attachments.js';
 import { clsx } from '../../../shared/attributes.js';
 import { set_class } from './class.js';
@@ -28,6 +22,7 @@ import {
 	set_default_select_value,
 	set_selected
 } from './bindings/select.js';
+import { without_reactive_context } from './bindings/shared.js';
 import { flatten } from '../../reactivity/async.js';
 import {
 	has_attribute,
@@ -280,13 +275,6 @@ export function set_custom_element_data(node, prop, value) {
  * @param {() => void} fn
  */
 function run_isolated(fn) {
-	// We need to ensure that setting custom element props, which can
-	// invoke lifecycle methods on other custom elements, does not also
-	// associate those lifecycle methods with the current active reaction
-	// or effect
-	var previous_reaction = active_reaction;
-	var previous_effect = active_effect;
-
 	// If we're hydrating but the custom element is from Svelte, and it already scaffolded,
 	// then it might run block logic in hydration mode, which we have to prevent.
 	let was_hydrating = hydrating;
@@ -294,14 +282,13 @@ function run_isolated(fn) {
 		set_hydrating(false);
 	}
 
-	set_active_reaction(null);
-	set_active_effect(null);
-
 	try {
-		fn();
+		// We need to ensure that setting custom element props, which can
+		// invoke lifecycle methods on other custom elements, does not also
+		// associate those lifecycle methods with the current active reaction
+		// or effect
+		without_reactive_context(fn);
 	} finally {
-		set_active_reaction(previous_reaction);
-		set_active_effect(previous_effect);
 		if (was_hydrating) {
 			set_hydrating(true);
 		}
