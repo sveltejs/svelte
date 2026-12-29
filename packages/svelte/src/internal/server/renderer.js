@@ -453,7 +453,7 @@ export class Renderer {
 				// so we gotta check for the multiple attribute presence, too.
 				this.local.multiple && is_array(select_value)
 					? select_value.includes(value)
-					: value === select_value
+					: Object.is(value, select_value)
 			) {
 				renderer.#out.push(' selected=""');
 			}

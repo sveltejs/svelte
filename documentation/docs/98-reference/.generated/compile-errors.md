@@ -429,6 +429,14 @@ Cannot use `await` in the destructuring pattern of a derived declaration. Move t
 Cannot export derived state from a module. To expose the current derived value, export a function returning its value
 ```
 
+### directive_invalid_shorthand
+
+```
+Directive shorthand requires a JavaScript identifier. Use an explicit value instead
+```
+
+The `class:name` and `style:name` shorthands reference a variable with the same name. For names that are not JavaScript identifiers, specify the value explicitly (for example, `class:some-class={enabled}` or `style:--color={color}`).
+
 ### directive_invalid_value
 
 ```
@@ -1239,7 +1247,7 @@ Expected a valid element or component name. Components must have a valid variabl
 Template nesting exceeds the maximum depth of %limit% levels
 ```
 
-Each open element, component or block adds one level of nesting. Each `{:else if}` counts as a nested `{#if}` block. Reduce the nesting or split the template into smaller components.
+Each open element, component or block adds one level of nesting. Branches of an `{#if}` share a level, unless an asynchronous condition requires a nested block. Very long `{:else if}` chains are also limited because the compiler represents them as nested blocks. Reduce the nesting or split the template into smaller components.
 
 ### textarea_invalid_content
 
