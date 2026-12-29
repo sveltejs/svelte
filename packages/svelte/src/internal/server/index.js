@@ -496,8 +496,8 @@ export {
 	to_array,
 	exclude_from_object,
 	to_property_key,
-	update_accessor as update_derived,
-	update_accessor_pre as update_derived_pre
+	update_accessor,
+	update_accessor_pre
 } from '../shared/utils.js';
 
 export {
