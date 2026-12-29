@@ -271,39 +271,51 @@ export function crossfade({ fallback, ...defaults }) {
 		const opacity = +style.opacity;
 
 		let origin = 'top left';
-		let ox = 0;
-		let oy = 0;
+		let box = '';
+		let tx = dx;
+		let ty = dy;
+		let before = '';
+		let after = transform;
 
 		// browsers resolve `transform` to a matrix and `transform-origin` to pixels, but e.g. jsdom does not
 		const match = /^matrix(3d)?\(([-+\d.e, ]+)\)$/.exec(transform);
 
 		if (match) {
-			// preserve the origin `transform` is relative to, so that the element ends up in its resting position.
-			// To scale it from the top left of its bounding box, find where that is relative to the origin
 			const m = match[2].split(',').map(parseFloat);
-			const [a, b, c, d, e, f] = match[1] ? [m[0], m[1], m[4], m[5], m[12], m[13]] : m;
-			const [x, y] = style.transformOrigin.split(' ').map(parseFloat);
-			let { offsetWidth: w = 0, offsetHeight: h = 0 } = /** @type {HTMLElement} */ (node);
+			const [a, b, c, d] = match[1] ? [m[0], m[1], m[4], m[5]] : m;
+			let [x, y, z = 0] = style.transformOrigin.split(' ').map(parseFloat);
+			const det = a * d - b * c;
 
-			if (/** @type {SVGElement} */ (node).ownerSVGElement === null) {
-				// outermost `<svg>` elements have a CSS box, but no `offsetWidth` and `offsetHeight`
-				w =
-					node.clientWidth +
-					(parseFloat(style.borderLeftWidth) || 0) +
-					(parseFloat(style.borderRightWidth) || 0);
-				h =
-					node.clientHeight +
-					(parseFloat(style.borderTopWidth) || 0) +
-					(parseFloat(style.borderBottomWidth) || 0);
-			}
+			if (Number.isFinite(x) && Number.isFinite(y)) {
+				if (det) {
+					// the center of the element. This is a percentage because e.g. `offsetWidth` is rounded
+					let cx = '50%';
+					let cy = '50%';
 
-			const left = e - a * x - c * y + Math.min(0, a * w) + Math.min(0, c * h);
-			const top = f - b * x - d * y + Math.min(0, b * w) + Math.min(0, d * h);
+					const { ownerSVGElement, getBBox } = /** @type {SVGGraphicsElement} */ (node);
 
-			if (Number.isFinite(left) && Number.isFinite(top)) {
-				origin = style.transformOrigin;
-				ox = left;
-				oy = top;
+					if (ownerSVGElement && getBBox && style.transformBox === 'view-box') {
+						// percentages are relative to the nearest `<svg>`
+						const bbox = getBBox.call(node);
+						cx = `${bbox.x + bbox.width / 2}px`;
+						cy = `${bbox.y + bbox.height / 2}px`;
+					} else if (!ownerSVGElement && /^(content|fill)-box$/.test(style.transformBox)) {
+						// percentages have to be relative to the border box, because that's what bounding boxes include
+						box = 'transform-box: border-box;';
+						x += parseFloat(style.borderLeftWidth) + parseFloat(style.paddingLeft) || 0;
+						y += parseFloat(style.borderTopWidth) + parseFloat(style.paddingTop) || 0;
+					}
+
+					// move the element between the centers of both bounding boxes, and scale it around its own center.
+					// The matrices around `scale` make it apply along the axes of the screen instead of those of the element
+					tx += (from.width - to.width) / 2;
+					ty += (from.height - to.height) / 2;
+					before = `${transform} translate(calc(${cx} - ${x}px), calc(${cy} - ${y}px)) matrix(${d / det}, ${-b / det}, ${-c / det}, ${a / det}, 0, 0)`;
+					after = `matrix(${a}, ${b}, ${c}, ${d}, 0, 0) translate(calc(${x}px - ${cx}), calc(${y}px - ${cy}))`;
+				}
+
+				// preserve the origin `transform` is relative to, so that the element ends up in its resting position
+				origin = `${x}px ${y}px ${z}px`;
 			}
 		}
 
@@ -315,10 +327,10 @@ export function crossfade({ fallback, ...defaults }) {
 			// must be applied outside the element's own `transform`
 			css: (t, u) => `
 			   opacity: ${t * opacity};
-			   transform-origin: ${origin};
-			   transform: translate(${u * (dx + (1 - dw) * ox)}px,${u * (dy + (1 - dh) * oy)}px) scale(${
-						t + (1 - t) * dw
-					}, ${t + (1 - t) * dh}) ${transform};
+			   transform-origin: ${origin}; ${box}
+			   transform: translate(${u * tx}px,${u * ty}px) ${before} scale(${t + (1 - t) * dw}, ${
+						t + (1 - t) * dh
+					}) ${after};
 		   `
 		};
 	}

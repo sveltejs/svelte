@@ -52,3 +52,35 @@
 		></svg>
 	{/if}
 {/each}
+
+{#each [['div', 'rotate(90deg)'], ['svg', 'rotate(90deg)'], ['div', 'rotateX(50deg) rotate(20deg)']] as [tag, transform]}
+	{#if moved}
+		<svelte:element
+			this={tag}
+			class="to"
+			in:receive={{ key: tag + transform }}
+			style:transform
+			style="position: absolute; overflow: scroll; transform-box: content-box; transform-origin: 3px 5px; border: 1.5px solid; padding: 1px 4px 3px 2px; left: 30px; top: 20px; width: 24.5px; height: 18.5px"
+		></svelte:element>
+	{:else}
+		<svelte:element
+			this={tag}
+			class="from"
+			out:send={{ key: tag + transform }}
+			style:transform
+			style="position: absolute; left: 10px; top: 50px; width: 490px; height: 490px"
+		></svelte:element>
+	{/if}
+{/each}
+
+<svg style="position: absolute; left: 0; top: 0; width: 500px; height: 500px">
+	{#if moved}
+		<g class="to" in:receive={{ key: 'g' }} transform="translate(100, 50) rotate(30)">
+			<rect x="5" y="10" width="80" height="40" />
+		</g>
+	{:else}
+		<g class="from" out:send={{ key: 'g' }} transform="translate(200, 100)">
+			<rect x="5" y="10" width="20" height="30" />
+		</g>
+	{/if}
+</svg>
