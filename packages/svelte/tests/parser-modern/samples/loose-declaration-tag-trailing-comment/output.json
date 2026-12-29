@@ -1,0 +1,165 @@
+{
+	"css": null,
+	"js": [],
+	"start": 0,
+	"end": 50,
+	"type": "Root",
+	"fragment": {
+		"type": "Fragment",
+		"nodes": [
+			{
+				"type": "DeclarationTag",
+				"start": 0,
+				"end": 21,
+				"declaration": {
+					"type": "VariableDeclaration",
+					"start": 1,
+					"end": 12,
+					"loc": {
+						"start": {
+							"line": 1,
+							"column": 1
+						},
+						"end": {
+							"line": 1,
+							"column": 12
+						}
+					},
+					"declarations": [
+						{
+							"type": "VariableDeclarator",
+							"start": 7,
+							"end": 12,
+							"loc": {
+								"start": {
+									"line": 1,
+									"column": 7
+								},
+								"end": {
+									"line": 1,
+									"column": 12
+								}
+							},
+							"id": {
+								"type": "Identifier",
+								"start": 7,
+								"end": 8,
+								"loc": {
+									"start": {
+										"line": 1,
+										"column": 7
+									},
+									"end": {
+										"line": 1,
+										"column": 8
+									}
+								},
+								"name": "a"
+							},
+							"init": {
+								"type": "Literal",
+								"start": 11,
+								"end": 12,
+								"loc": {
+									"start": {
+										"line": 1,
+										"column": 11
+									},
+									"end": {
+										"line": 1,
+										"column": 12
+									}
+								},
+								"value": 1,
+								"raw": "1"
+							}
+						}
+					],
+					"kind": "const",
+					"trailingComments": [
+						{
+							"type": "Block",
+							"value": " a ",
+							"start": 13,
+							"end": 20
+						}
+					]
+				}
+			},
+			{
+				"type": "Text",
+				"start": 21,
+				"end": 22,
+				"raw": "\n",
+				"data": "\n"
+			},
+			{
+				"type": "DeclarationTag",
+				"start": 22,
+				"end": 35,
+				"declaration": {
+					"type": "VariableDeclaration",
+					"kind": "let",
+					"declarations": [
+						{
+							"type": "VariableDeclarator",
+							"id": {
+								"type": "Identifier",
+								"name": "",
+								"start": 34,
+								"end": 34
+							},
+							"init": null,
+							"start": 34,
+							"end": 34
+						}
+					],
+					"start": 23,
+					"end": 34
+				}
+			},
+			{
+				"type": "Text",
+				"start": 35,
+				"end": 50,
+				"raw": "]/ /* b */ foo}",
+				"data": "]/ /* b */ foo}"
+			}
+		]
+	},
+	"options": null,
+	"comments": [
+		{
+			"type": "Block",
+			"value": " a ",
+			"start": 13,
+			"end": 20,
+			"loc": {
+				"start": {
+					"line": 1,
+					"column": 13
+				},
+				"end": {
+					"line": 1,
+					"column": 20
+				}
+			}
+		},
+		{
+			"type": "Block",
+			"value": " b ",
+			"start": 38,
+			"end": 45,
+			"loc": {
+				"start": {
+					"line": 2,
+					"column": 16
+				},
+				"end": {
+					"line": 2,
+					"column": 23
+				}
+			}
+		}
+	]
+}
