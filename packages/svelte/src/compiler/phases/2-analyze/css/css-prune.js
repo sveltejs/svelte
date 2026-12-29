@@ -426,7 +426,7 @@ function is_global(selector, rule) {
 }
 
 const regex_backslash_and_following_character = /\\(.)/g;
-const regex_css_escape = /\\(?:([0-9a-f]{1,6})(?:\r\n|\s)?|(\r\n|[^]))/gi;
+const regex_css_escape = /\\(?:([0-9a-f]{1,6})(?:\r\n|[ \t\n\r\f])?|(\r\n|[^]))/gi;
 
 /**
  * Ensure that `element` satisfies each simple selector in `relative_selector`
@@ -610,7 +610,7 @@ function relative_selector_might_apply_to_node(relative_selector, rule, element,
 					!attribute_matches(
 						element,
 						name,
-						selector.value && unescape_css(unquote(selector.value)),
+						selector.value && unescape_css(selector.value),
 						selector.matcher,
 						(selector.flags?.includes('i') ?? false) ||
 							(!selector.flags?.includes('s') &&
@@ -823,14 +823,6 @@ function attribute_matches(node, name, expected_value, operator, case_insensitiv
 	}
 
 	return false;
-}
-
-/** @param {string} str */
-function unquote(str) {
-	if ((str[0] === str[str.length - 1] && str[0] === "'") || str[0] === '"') {
-		return str.slice(1, str.length - 1);
-	}
-	return str;
 }
 
 /**
