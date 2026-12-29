@@ -128,11 +128,13 @@ export function async_expression(fn, label, location, onready) {
 	/** @type {Set<ReturnType<typeof deferred<V>>>} */
 	var deferreds = new Set();
 
-	// `run` continues in the creating batch's view; other batches' results wait until then.
-	// A superseded or obsolete run lets another batch supply the first value.
-	var runner = current_runner;
+	// Only async deriveds supply a first value to the script. A template expression
+	// can start inside an unrelated runner, for example during a nested mount.
+	var runner = onready ? current_runner : null;
 
 	/**
+	 * `run` continues in the creating batch's view; other batches' results wait until then.
+	 * A superseded or obsolete run lets another batch supply the first value.
 	 * The batch whose run delivers the first value (`null`: whichever comes first)
 	 * @type {Batch | null}
 	 */
@@ -223,9 +225,7 @@ export function async_expression(fn, label, location, onready) {
 		}
 
 		var batch = /** @type {Batch} */ (current_batch);
-		// Only an async derived supplies a value to the script. A template expression
-		// can start inside an unrelated runner, for example during a nested mount.
-		var decrement_pending = increment_pending(onready ? runner : null);
+		var decrement_pending = increment_pending(runner);
 
 		batch.async_deriveds?.get(effect)?.reject(OBSOLETE);
 		deferreds.add(d);

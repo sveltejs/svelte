@@ -380,13 +380,57 @@ class Runner {
 	running = true;
 
 	/** References to the same initialization work, including runs in adopting batches. */
-	pending = 0;
+	#pending = 0;
+
+	/**
+	 * Forward one count to the dependency we're waiting on, or to our own
+	 * boundary once we've started async work.
+	 * @type {Runner | Effect['b']}
+	 */
+	#counter = null;
 
 	constructor() {
 		// TODO this should be unnecessary! these should just be class initializers. but
 		// something somewhere (vitest?) must be doing some transpilation that breaks classes
 		this.#batch = /** @type {Batch} */ (current_batch);
 		this.#restore = capture(hydrating || hydrating_data);
+	}
+
+	/** @param {1 | -1} delta */
+	update_effect_pending(delta) {
+		this.#pending += delta;
+		if (this.#pending === (delta === 1 ? 1 : 0)) {
+			this.#counter?.update_effect_pending(delta);
+		}
+	}
+
+	/** @param {Runner | Effect['b']} counter */
+	#set_counter(counter) {
+		if (counter === this.#counter) return;
+		if (this.#pending !== 0) {
+			this.#counter?.update_effect_pending(-1);
+			counter?.update_effect_pending(1);
+		}
+		this.#counter = counter;
+	}
+
+	/**
+	 * Extend the last pending dependency's count until the synchronous declarations
+	 * can commit. If it settles before another dependency, let its count drop.
+	 * @param {Blocker[]} blockers
+	 */
+	wait(blockers, start = 0) {
+		if (this.#counter !== null && !(this.#counter instanceof Runner)) return;
+		for (let i = start; i < blockers.length; i++) {
+			const blocker = blockers[i];
+			if (blocker.settled) continue;
+
+			this.#set_counter(blocker.run);
+			if (i + 1 < blockers.length) {
+				blocker.promise.then(() => this.wait(blockers, i + 1));
+			}
+			break;
+		}
 	}
 
 	/** The batch to continue in, even if the original fork was discarded. */
@@ -406,16 +450,17 @@ class Runner {
 	}
 
 	/**
-	 *
 	 * @param {Array<() => void | Promise<void>>} thunks
+	 * @param {number} first_await
 	 */
-	run(thunks) {
+	run(thunks, first_await) {
 		var active = /** @type {Effect} */ (active_effect);
+		if (first_await === 0) this.#counter = active.b;
 
 		var promise = Promise.resolve(this.#invoke(thunks[0]));
 		var blockers = [new Blocker(this, promise)];
 
-		for (const fn of thunks.slice(1)) {
+		for (let i = 1; i < thunks.length; i++) {
 			promise = promise.then(() => {
 				if ((active.f & DESTROYED) !== 0) {
 					throw STALE_REACTION;
@@ -423,7 +468,11 @@ class Runner {
 
 				try {
 					this.restore();
-					return this.#invoke(fn);
+					if (i === first_await) {
+						// The declaration now starts async work of its own.
+						this.#set_counter(active.b);
+					}
+					return this.#invoke(thunks[i]);
 				} finally {
 					// We gotta unset context directly in case the function returns a promise, in which case
 					// unset_context in .finally() would be too late
@@ -525,16 +574,18 @@ export class Blocker {
 
 /**
  * @param {Array<() => void | Promise<void>>} thunks
+ * @param {number} [first_await] Index of the first actual await, or -1 for synchronous declarations
  */
-export function run(thunks) {
-	return new Runner().run(thunks);
+export function run(thunks, first_await = 0) {
+	return new Runner().run(thunks, first_await);
 }
 
 /**
  * @param {Blocker[]} blockers
  */
 export function wait(blockers) {
-	return Promise.all(blockers.map((b) => b.promise));
+	current_runner?.wait(blockers);
+	return blockers.length === 1 ? blockers[0].promise : Promise.all(blockers.map((b) => b.promise));
 }
 
 /**
@@ -545,15 +596,15 @@ export function wait(blockers) {
  */
 export function increment_pending(runner = null) {
 	var effect = /** @type {Effect} */ (active_effect);
-	var boundary = runner === false ? null : effect.b;
+	var counter = runner === false ? null : (runner ?? effect.b);
 	var batch = merge_target(/** @type {Batch} */ (current_batch));
 
 	batch.increment(effect);
-	if (!runner || runner.pending++ === 0) boundary?.update_effect_pending(1);
+	counter?.update_effect_pending(1);
 
 	return () => {
 		// Update the pending source before the batch can flush and commit the resolved content.
-		if (!runner || --runner.pending === 0) boundary?.update_effect_pending(-1);
+		counter?.update_effect_pending(-1);
 		merge_target(batch).decrement(effect);
 	};
 }

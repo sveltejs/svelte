@@ -72,10 +72,13 @@ export default function Async_in_derived($$anchor, $$props) {
 		var consequent_1 = ($$anchor) => {
 			let x;
 
-			var promises_1 = $.run([
-				() => $$promises[2].promise,
-				() => x = $.derived(() => $.get(no2))
-			]);
+			var promises_1 = $.run(
+				[
+					() => $.wait([$$promises[2]]),
+					() => x = $.derived(() => $.get(no2))
+				],
+				-1
+			);
 		};
 
 		$.if(node_1, ($$render) => {

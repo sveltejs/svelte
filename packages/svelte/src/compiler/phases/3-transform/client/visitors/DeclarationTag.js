@@ -64,7 +64,8 @@ export function build_async_declaration_parts(declaration) {
 export function add_async_declaration(context, metadata, ids, assignments, kind = 'let') {
 	const run = (context.state.async_consts ??= {
 		id: /** @type {Identifier} */ (metadata.promises_id),
-		thunks: []
+		thunks: [],
+		first_await: -1
 	});
 
 	for (const id of ids) {
@@ -75,7 +76,9 @@ export function add_async_declaration(context, metadata, ids, assignments, kind 
 		.map((dep) => dep.blocker)
 		.filter((b) => b !== null && b.object !== context.state.async_consts?.id);
 
-	if (blockers.length === 1) {
+	// Until this run starts its own async work, the runtime needs the blocker
+	// itself to keep the pending count in sync with the declarations.
+	if (blockers.length === 1 && run.first_await !== -1) {
 		run.thunks.push(b.thunk(b.member(/** @type {Expression} */ (blockers[0]), 'promise')));
 	} else if (blockers.length > 0) {
 		run.thunks.push(b.thunk(b.call('$.wait', b.array(blockers))));
@@ -85,6 +88,16 @@ export function add_async_declaration(context, metadata, ids, assignments, kind 
 	const has_await =
 		metadata.expression.has_await ||
 		assignments.some((assignment) => has_await_expression(assignment));
+	if (has_await && run.first_await === -1) run.first_await = run.thunks.length;
+
 	const body = assignments.length === 1 ? assignments[0].expression : b.block(assignments);
 	run.thunks.push(has_await ? async_arrow(body) : b.thunk(body));
+}
+
+/**
+ * @param {NonNullable<ComponentContext['state']['async_consts']>} run
+ */
+export function build_async_declarations(run) {
+	const start = run.first_await !== 0 && b.literal(run.first_await);
+	return b.var(run.id, b.call('$.run', b.array(run.thunks), start));
 }

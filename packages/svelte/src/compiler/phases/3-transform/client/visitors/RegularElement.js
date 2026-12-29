@@ -37,6 +37,7 @@ import {
 	transform_template
 } from '../transform-template/index.js';
 import { TEMPLATE_FRAGMENT } from '../../../../../constants.js';
+import { build_async_declarations } from './DeclarationTag.js';
 
 /**
  * @param {AST.RegularElement} node
@@ -476,12 +477,7 @@ export function RegularElement(node, context) {
 
 	if (needs_block) {
 		if (child_state.async_consts && child_state.async_consts.thunks.length > 0) {
-			child_state.consts.push(
-				b.var(
-					child_state.async_consts.id,
-					b.call('$.run', b.array(child_state.async_consts.thunks))
-				)
-			);
+			child_state.consts.push(build_async_declarations(child_state.async_consts));
 		}
 
 		// Wrap children in `{...}` to avoid declaration conflicts
