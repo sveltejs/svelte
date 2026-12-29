@@ -49,23 +49,23 @@ function migrate_css(state) {
 	// since we already blank css we can't work directly on `state.str` so we will create a copy that we can update
 	const str = new MagicString(code);
 	while (code) {
-		if (
-			code.startsWith(':has') ||
-			code.startsWith(':is') ||
-			code.startsWith(':where') ||
-			code.startsWith(':not')
-		) {
+		const pseudo_match = /^:(has|is|where|not)/i.exec(code);
+		if (pseudo_match) {
+			const is_not = pseudo_match[1].toLowerCase() === 'not';
 			let start = code.indexOf('(') + 1;
 			let is_global = false;
 
 			const global_str = ':global';
-			const next_global = code.indexOf(global_str);
+			const next_global = /:global/i.exec(code)?.index ?? -1;
 			const str_between = code.substring(start, next_global);
 			if (!str_between.trim()) {
 				is_global = true;
 				start += global_str.length;
 			} else {
-				const prev_global = css_contents.lastIndexOf(global_str, starting);
+				const prev_global = css_contents
+					.slice(0, starting + global_str.length)
+					.toLowerCase()
+					.lastIndexOf(global_str);
 				if (prev_global > -1) {
 					const end =
 						find_closing_parenthesis(css_contents.indexOf('(', prev_global) + 1, css_contents) -
@@ -80,7 +80,7 @@ function migrate_css(state) {
 
 			const end = find_closing_parenthesis(start, code);
 			if (start && end) {
-				if (!is_global && !code.startsWith(':not')) {
+				if (!is_global && !is_not) {
 					str.prependLeft(starting + start, ':global(');
 					str.appendRight(starting + end - 1, ')');
 				}
