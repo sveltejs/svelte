@@ -44,6 +44,9 @@ export function flush_inspect_effects() {
 	var effects = inspect_effects;
 	inspect_effects = new Set();
 
+	/** @type {unknown[]} */
+	var errors = [];
+
 	// $inspect runs in the real world, not in the view of a batch
 	in_real_world(() => {
 		for (const effect of effects) {
@@ -64,10 +67,17 @@ export function flush_inspect_effects() {
 			}
 
 			if (dirty) {
-				update_effect(effect);
+				try {
+					update_effect(effect);
+				} catch (error) {
+					// A callback that throws shouldn't prevent the others from running
+					errors.push(error);
+				}
 			}
 		}
 	});
+
+	if (errors.length > 0) throw errors[0];
 }
 
 /**
