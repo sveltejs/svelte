@@ -81,6 +81,6 @@ export function init_render_context() {
 // this has to be a function because rollup won't treeshake it if it's a constant
 function in_webcontainer() {
 	// @ts-ignore -- this will fail when we run typecheck because we exclude node types
-	// eslint-disable-next-line n/prefer-global/process
+	// eslint-disable-next-line no-restricted-globals
 	return !!globalThis.process?.versions?.webcontainer;
 }

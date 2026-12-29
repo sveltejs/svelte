@@ -1,0 +1,120 @@
+{
+	"plugins": ["typescript", "unicorn"],
+	"jsPlugins": ["./oxlint-plugin.js", "eslint-plugin-lube"],
+	"categories": { "correctness": "error" },
+	"env": { "browser": true, "node": true, "es2024": true },
+	"options": { "typeAware": true },
+	"rules": {
+		"lube/svelte-naming-convention": ["error", { "fixSameNames": true }],
+
+		"no-case-declarations": "error",
+		"no-console": "error",
+		"no-constant-condition": ["error", { "checkLoops": false }],
+		"no-duplicate-imports": "error",
+		"no-empty": ["error", { "allowEmptyCatch": true }],
+		"no-fallthrough": "error",
+		"no-prototype-builtins": "error",
+		"no-redeclare": "error",
+		"no-regex-spaces": "error",
+		"no-restricted-globals": ["error", { "globals": ["process"], "checkGlobalObject": true }],
+		"no-restricted-properties": [
+			"error",
+			{ "object": "test", "property": "only", "message": "Do not check in test.only tests." }
+		],
+		"no-undef": "error",
+		"no-useless-assignment": "error",
+		"prefer-arrow-callback": "error",
+		"preserve-caught-error": "error",
+		"typescript/array-type": ["error", { "default": "array-simple" }],
+		"typescript/no-array-constructor": "error",
+		"typescript/no-empty-object-type": "error",
+		"typescript/no-namespace": "error",
+		"typescript/no-require-imports": "error",
+		"typescript/no-unnecessary-type-constraint": "error",
+		"typescript/no-unsafe-function-type": "error",
+		"typescript/require-await": "error",
+		"unicorn/prefer-node-protocol": "error",
+
+		// recommended by eslint-plugin-svelte, but not in `correctness`
+		"svelte/infinite-reactive-loop": "error",
+		"svelte/no-at-html-tags": "error",
+		"svelte/no-dom-manipulating": "error",
+		"svelte/no-immutable-reactive-statements": "error",
+		"svelte/no-inspect": "warn",
+		"svelte/no-navigation-without-resolve": "error",
+		"svelte/no-reactive-functions": "error",
+		"svelte/no-reactive-literals": "error",
+		"svelte/no-unnecessary-state-wrap": "error",
+		"svelte/no-useless-children-snippet": "error",
+		"svelte/no-useless-mustaches": "error",
+		"svelte/prefer-svelte-reactivity": "error",
+		"svelte/prefer-writable-derived": "error",
+		"svelte/require-each-key": "error",
+
+		// TODO: these `correctness` rules report existing code
+		"no-unused-vars": "off",
+		"typescript/no-base-to-string": "off",
+		"typescript/no-duplicate-type-constituents": "off",
+		"typescript/no-floating-promises": "off",
+		"typescript/no-implied-eval": "off",
+		"typescript/no-meaningless-void-operator": "off",
+		"typescript/no-redundant-type-constituents": "off",
+		"typescript/no-useless-default-assignment": "off",
+		"typescript/restrict-template-expressions": "off",
+		"typescript/unbound-method": "off",
+		"unicorn/no-empty-file": "off",
+		"unicorn/no-thenable": "off",
+		"unicorn/no-useless-fallback-in-spread": "off",
+		"unicorn/no-useless-spread": "off"
+	},
+	"overrides": [
+		{
+			// TypeScript reports these itself
+			"files": ["**/*.ts"],
+			"rules": {
+				"getter-return": "off",
+				"no-redeclare": "off",
+				"no-setter-return": "off",
+				"no-undef": "off",
+				"prefer-rest-params": "error",
+				"prefer-spread": "error"
+			}
+		},
+		{
+			"files": ["packages/svelte/src/**/*"],
+			"excludeFiles": ["packages/svelte/src/compiler/**/*"],
+			"rules": {
+				"custom/no_compiler_imports": "error",
+				"svelte/no-svelte-internal": "off"
+			}
+		},
+		{
+			"files": ["packages/svelte/src/internal/client/**/*"],
+			"rules": { "custom/no_empty_create_text": "error" }
+		}
+	],
+	"ignorePatterns": [
+		"**/*.d.ts",
+		"**/tests",
+		"packages/svelte/scripts/process-messages/templates/*.js",
+		"packages/svelte/scripts/_bundle.js",
+		"packages/svelte/scripts/_baseline/**",
+		"packages/svelte/src/compiler/errors.js",
+		"packages/svelte/src/compiler/phases/2-analyze/visitors/shared/a11y/data.js",
+		"packages/svelte/src/internal/client/errors.js",
+		"packages/svelte/src/internal/client/warnings.js",
+		"packages/svelte/src/internal/shared/warnings.js",
+		"packages/svelte/src/internal/server/warnings.js",
+		"packages/svelte/compiler/index.js",
+		// stuff we don't want to lint
+		"benchmarking/**",
+		"coverage/**",
+		"playgrounds/sandbox/**",
+		// exclude top level config files
+		"/*.config.js",
+		"vitest-xhtml-environment.ts",
+		// documentation can contain invalid examples
+		"documentation",
+		"tmp/**"
+	]
+}

@@ -17,7 +17,7 @@ Run these from the repo root:
 - **Test**: `pnpm test <suite> -t <pattern>`, for example `pnpm test runtime-runes -t async-abort-signal`. Suites are the directories in `packages/svelte/tests`. `-t` is a regex, so `-t 'foo-(bar|baz)'` works. `FILTER=<sample> pnpm test <suite>` is faster and prints less, but `FILTER` is an exact sample name or a `/literal substring/`, not a regex — if it matches nothing, every test is reported as skipped. The full suite (`pnpm test`) takes about a minute.
 - **Test environment variables**: `SVELTE_NO_ASYNC=true` runs the runtime suites without the `async` flag, `NO_COMPILE_CACHE=true` forces test components to be recompiled, and `UPDATE_SNAPSHOTS=true` rewrites the expected output of suites like `snapshot` and `parser`.
 - **Typecheck**: `pnpm --filter svelte check`. Don't use `pnpm check` at the root, which does a full build first.
-- **Lint**: `pnpm lint` runs eslint and a formatting check. Fix formatting with `pnpm exec rsvelte format <files>`, or `pnpm format` for everything. The repo does not use prettier.
+- **Lint**: `pnpm lint` runs `rsvelte lint` and a formatting check. Fix formatting with `pnpm exec rsvelte format <files>`, or `pnpm format` for everything. The repo does not use eslint or prettier.
 - **Types**: public types are generated and checked in. Run `pnpm --filter svelte generate:types` after changing them.
 - **Changesets**: a change that affects users needs one, unless this is a PR fixing another PR's issue isn't currently on `main` (for example, from a security review or sveltebot fixing its own findings). The `changeset` CLI is interactive, so write `.changeset/<some-name>.md` by hand, with a `fix:`, `feat:`, `perf:` or `chore:` summary:
 
