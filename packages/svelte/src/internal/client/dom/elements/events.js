@@ -178,6 +178,25 @@ export function listen_to_delegated_events(target) {
 	/** @type {Set<string>} */
 	var registered_events = new Set();
 
+	/** @type {Node | undefined} */
+	var reset_root;
+
+	/** @param {string} event_name */
+	function get_nodes(event_name) {
+		// The target catches events before outer content can stop propagation. The document
+		// catches events from elements moved outside the target (e.g. via manual portals).
+		var nodes = [target, document];
+
+		if (form_reset_handler !== null && event_name === 'reset') {
+			// A form can be outside the target, and its reset cannot cross a shadow boundary.
+			// Keep the original root for teardown even if the target moves or is detached.
+			reset_root ??= Node.prototype.getRootNode.call(target);
+			if (reset_root !== target && reset_root !== document) nodes.push(reset_root);
+		}
+
+		return nodes;
+	}
+
 	/** @param {Array<string>} events */
 	var event_handle = (events) => {
 		for (var i = 0; i < events.length; i++) {
@@ -188,13 +207,7 @@ export function listen_to_delegated_events(target) {
 
 			var passive = is_passive_event(event_name);
 
-			// Add the event listener to both the target and the document.
-			// The target listener ensures we catch events from within in case
-			// the outer content stops propagation of the event.
-			//
-			// The document listener ensures we catch events that originate from elements that were
-			// manually moved outside of the target (e.g. via manual portals).
-			for (const node of [target, document]) {
+			for (const node of get_nodes(event_name)) {
 				var counts = delegated_listeners.get(node);
 
 				if (counts === undefined) {
@@ -229,7 +242,7 @@ export function listen_to_delegated_events(target) {
 
 	return () => {
 		for (var event_name of registered_events) {
-			for (const node of [target, document]) {
+			for (const node of get_nodes(event_name)) {
 				var counts = /** @type {Map<string, number>} */ (delegated_listeners.get(node));
 				var count = /** @type {number} */ (counts.get(event_name));
 
