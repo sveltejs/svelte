@@ -2,7 +2,7 @@
 	{
 		"code": "a11y_no_static_element_interactions",
 		"end": {
-			"column": 33,
+			"column": 32,
 			"line": 17
 		},
 		"message": "`<div>` with a keydown handler must have an ARIA role",
@@ -14,7 +14,7 @@
 	{
 		"code": "a11y_no_static_element_interactions",
 		"end": {
-			"column": 76,
+			"column": 73,
 			"line": 19
 		},
 		"message": "`<a>` with a mousedown or mouseup handler must have an ARIA role",
@@ -26,7 +26,7 @@
 	{
 		"code": "a11y_no_static_element_interactions",
 		"end": {
-			"column": 37,
+			"column": 36,
 			"line": 20
 		},
 		"message": "`<div>` with a pointerdown handler must have an ARIA role",
@@ -38,7 +38,7 @@
 	{
 		"code": "a11y_no_static_element_interactions",
 		"end": {
-			"column": 38,
+			"column": 37,
 			"line": 21
 		},
 		"message": "`<div>` with a pointerenter handler must have an ARIA role",
@@ -50,7 +50,7 @@
 	{
 		"code": "a11y_no_static_element_interactions",
 		"end": {
-			"column": 36,
+			"column": 35,
 			"line": 22
 		},
 		"message": "`<div>` with a touchstart handler must have an ARIA role",

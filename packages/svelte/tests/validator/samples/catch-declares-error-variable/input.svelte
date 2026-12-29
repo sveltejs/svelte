@@ -1,8 +1,8 @@
 <script>
-	let value = null;
+	let value = $state(null);
 </script>
 
-<button on:click={event => {
+<button onclick={event => {
 	try {
 		throw new Error('foo');
 	} catch (error) {

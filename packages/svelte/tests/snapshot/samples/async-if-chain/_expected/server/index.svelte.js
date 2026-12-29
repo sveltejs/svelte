@@ -23,44 +23,56 @@ export default function Async_if_chain($$renderer) {
 	$$renderer.push(`<!--]--> `);
 
 	$$renderer.async_block([$$promises[0]], async ($$renderer) => {
-		if ((await $.save(foo))()) {
-			$$renderer.push(`<!--[0-->foo`);
-		} else if (bar) {
-			$$renderer.push(`<!--[1-->bar`);
-		} else {
-			$$renderer.push('<!--[-1-->');
+		try {
+			if ((await $.save(foo))()) {
+				$$renderer.push(`<!--[0-->foo`);
+			} else if (bar) {
+				$$renderer.push(`<!--[1-->bar`);
+			} else {
+				$$renderer.push('<!--[-1-->');
 
-			$$renderer.child_block(async ($$renderer) => {
-				if ((await $.save(baz))()) {
-					$$renderer.push(`<!--[0-->baz`);
-				} else {
-					$$renderer.push(`<!--[-1-->else`);
-				}
-			});
+				$$renderer.child_block(async ($$renderer) => {
+					if (await baz) {
+						$$renderer.push(`<!--[0-->baz`);
+					} else {
+						$$renderer.push(`<!--[-1-->else`);
+					}
+				});
 
-			$$renderer.push(`<!--]-->`);
+				$$renderer.push(`<!--]-->`);
+			}
+		} finally {
+			$.unsave();
 		}
 	});
 
 	$$renderer.push(`<!--]--> `);
 
 	$$renderer.async_block([$$promises[0]], async ($$renderer) => {
-		if ((await $.save(foo))() > 10) {
-			$$renderer.push(`<!--[0-->foo`);
-		} else if (bar) {
-			$$renderer.push(`<!--[1-->bar`);
-		} else {
-			$$renderer.push('<!--[-1-->');
+		try {
+			if ((await $.save(foo))() > 10) {
+				$$renderer.push(`<!--[0-->foo`);
+			} else if (bar) {
+				$$renderer.push(`<!--[1-->bar`);
+			} else {
+				$$renderer.push('<!--[-1-->');
 
-			$$renderer.async_block([$$promises[0]], async ($$renderer) => {
-				if ((await $.save(foo))() > 5) {
-					$$renderer.push(`<!--[0-->baz`);
-				} else {
-					$$renderer.push(`<!--[-1-->else`);
-				}
-			});
+				$$renderer.async_block([$$promises[0]], async ($$renderer) => {
+					try {
+						if ((await $.save(foo))() > 5) {
+							$$renderer.push(`<!--[0-->baz`);
+						} else {
+							$$renderer.push(`<!--[-1-->else`);
+						}
+					} finally {
+						$.unsave();
+					}
+				});
 
-			$$renderer.push(`<!--]-->`);
+				$$renderer.push(`<!--]-->`);
+			}
+		} finally {
+			$.unsave();
 		}
 	});
 

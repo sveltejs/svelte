@@ -4,7 +4,13 @@ import { is_tag_valid_with_parent } from '../../../../html-tree-validation.js';
 import { regex_bidirectional_control_characters, regex_not_whitespace } from '../../patterns.js';
 import * as e from '../../../errors.js';
 import * as w from '../../../warnings.js';
+import { custom_renderer } from '../../../state.js';
 import { extract_svelte_ignore } from '../../../utils/extract_svelte_ignore.js';
+
+const regex_all_bidirectional_control_characters = new RegExp(
+	regex_bidirectional_control_characters,
+	'g'
+);
 
 /**
  * @param {AST.Text} node
@@ -16,16 +22,18 @@ export function Text(node, context) {
 	if (
 		parent.type === 'Fragment' &&
 		context.state.parent_element &&
-		regex_not_whitespace.test(node.data)
+		regex_not_whitespace.test(node.data) &&
+		!custom_renderer
 	) {
 		const message = is_tag_valid_with_parent('#text', context.state.parent_element);
 		if (message) {
-			e.node_invalid_placement(node, message);
+			e.node_invalid_placement(node, { message });
 		}
 	}
 
-	regex_bidirectional_control_characters.lastIndex = 0;
-	for (const match of node.data.matchAll(regex_bidirectional_control_characters)) {
+	if (!regex_bidirectional_control_characters.test(node.data)) return;
+
+	for (const match of node.data.matchAll(regex_all_bidirectional_control_characters)) {
 		let is_ignored = false;
 
 		// if we have a svelte-ignore comment earlier in the text, bail

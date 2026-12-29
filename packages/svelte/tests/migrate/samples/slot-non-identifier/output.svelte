@@ -25,7 +25,7 @@
 
 <Comp>
 	{#snippet stuff()}
-		<div >
+		<div>
 			cool
 		</div>
 	{/snippet}
