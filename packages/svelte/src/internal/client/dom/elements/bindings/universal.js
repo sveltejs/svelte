@@ -44,11 +44,11 @@ export function bind_property(property, event_name, element, set, get) {
 		set(element[property]);
 	};
 
-	element.addEventListener(event_name, handler);
-
-	// A failed image load resets the intrinsic dimensions without firing `load`.
+	// Image requests can finish after the binding has been destroyed.
 	if (property === 'naturalWidth' || property === 'naturalHeight') {
-		element.addEventListener('error', handler);
+		listen(element, [event_name, 'error'], handler, false);
+	} else {
+		element.addEventListener(event_name, handler);
 	}
 
 	if (get) {
