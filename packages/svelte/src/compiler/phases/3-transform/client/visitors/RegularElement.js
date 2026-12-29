@@ -221,10 +221,9 @@ export function RegularElement(node, context) {
 	for (const attribute of other_directives) {
 		if (attribute.type === 'OnDirective') {
 			const handler = /** @type {Expression} */ (context.visit(attribute));
-			// deferred bindings listen to `change`, so a `change` handler declared after one has to
-			// be added after it, in order to see the updated value
-			const deferred =
-				attribute.name === 'change' && deferred_bindings?.length ? deferred_bindings : null;
+			// deferred bindings listen to `change`, so `change` handlers are added in the same
+			// callback to keep their declared order relative to the bindings on both mount and hydrate
+			const deferred = attribute.name === 'change' && deferred_bindings ? deferred_bindings : null;
 
 			if (has_use) {
 				(deferred ?? element_state.init).push(b.stmt(b.call('$.effect', b.thunk(handler))));

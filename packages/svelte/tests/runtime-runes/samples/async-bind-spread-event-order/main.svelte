@@ -1,10 +1,16 @@
 <script lang="ts">
 	let checked = $state(false);
-	let seen = $state('');
+	let log = $state<string[]>([]);
 
 	const attrs = await Promise.resolve({ title: 'x' });
 </script>
 
-<input type="checkbox" {...attrs} bind:checked on:change={() => (seen = `${checked}`)} />
+<input
+	type="checkbox"
+	{...attrs}
+	on:change={() => log.push(`before:${checked}`)}
+	bind:checked
+	on:change={() => log.push(`after:${checked}`)}
+/>
 
-<output>{seen}</output>
+<output>{log.join(',')}</output>
