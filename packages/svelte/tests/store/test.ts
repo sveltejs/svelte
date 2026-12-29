@@ -215,6 +215,49 @@ describe('writable', () => {
 		assert.deepEqual(values, [0]);
 	});
 
+	it('rolls back a subscription whose start throws', () => {
+		let starts = 0;
+		let stops = 0;
+		let calls = 0;
+
+		const store = writable(0, () => {
+			starts += 1;
+
+			if (starts === 1) {
+				throw new Error('boom');
+			}
+
+			return () => {
+				stops += 1;
+			};
+		});
+
+		assert.throws(
+			() =>
+				store.subscribe(() => {
+					calls += 1;
+				}),
+			'boom'
+		);
+		assert.equal(starts, 1);
+		assert.equal(calls, 0);
+
+		const values: number[] = [];
+		const unsubscribe = store.subscribe((value) => values.push(value));
+
+		assert.equal(starts, 2);
+		assert.deepEqual(values, [0]);
+
+		store.set(1);
+
+		assert.equal(calls, 0);
+		assert.deepEqual(values, [0, 1]);
+
+		unsubscribe();
+
+		assert.equal(stops, 1);
+	});
+
 	it('no error even if unsubscribe calls twice', () => {
 		let num = 0;
 		const store = writable(num, (set) => set((num += 1)));

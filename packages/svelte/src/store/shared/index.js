@@ -79,9 +79,6 @@ export function writable(value, start = noop) {
 		/** @type {SubscribeInvalidateTuple<T>} */
 		const subscriber = [run, invalidate];
 		subscribers.add(subscriber);
-		if (subscribers.size === 1) {
-			stop = start(set, update) || noop;
-		}
 		const unsubscribe = () => {
 			subscribers.delete(subscriber);
 			if (subscribers.size === 0 && stop) {
@@ -92,7 +89,10 @@ export function writable(value, start = noop) {
 			}
 		};
 		try {
-			run(/** @type {T} */ (value));
+				if (subscribers.size === 1) {
+					stop = start(set, update) || noop;
+				}
+				run(/** @type {T} */ (value));
 		} catch (error) {
 			// The caller never receives the unsubscribe function, so roll back
 			// the subscription instead of leaking it. Preserve the original
