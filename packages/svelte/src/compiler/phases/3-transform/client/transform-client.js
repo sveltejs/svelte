@@ -48,6 +48,7 @@ import { SlotElement } from './visitors/SlotElement.js';
 import { SnippetBlock } from './visitors/SnippetBlock.js';
 import { SpreadAttribute } from './visitors/SpreadAttribute.js';
 import { StaticBlock } from './visitors/StaticBlock.js';
+import { SwitchStatement } from './visitors/SwitchStatement.js';
 import { SvelteBody } from './visitors/SvelteBody.js';
 import { SvelteComponent } from './visitors/SvelteComponent.js';
 import { SvelteDocument } from './visitors/SvelteDocument.js';
@@ -98,6 +99,7 @@ const visitors = {
 	ExpressionTag,
 	ForInStatement: visit_for_of_statement,
 	ForOfStatement,
+	ForStatement: StaticBlock,
 	Fragment,
 	FunctionDeclaration,
 	FunctionExpression,
@@ -125,6 +127,7 @@ const visitors = {
 	SvelteHead,
 	SvelteSelf,
 	SvelteWindow,
+	SwitchStatement,
 	TitleElement,
 	TransitionDirective,
 	UpdateExpression,
@@ -183,7 +186,7 @@ export function client_component(analysis, options) {
 
 	const instance_state = {
 		...state,
-		transform: { ...state.transform },
+		transform: get_transform(analysis.instance.scope, state),
 		scope: analysis.instance.scope,
 		scopes: analysis.instance.scopes,
 		is_instance: true

@@ -1211,18 +1211,8 @@ export function create_scopes(ast, root, allow_reactive_declarations, parent) {
 			create_block_scope(node, context);
 		},
 		ForOfStatement(node, context) {
-			if (node.await) {
-				check_await(context.path);
-				if (
-					parent &&
-					context.state.scope.function_depth === 1 &&
-					node.left.type !== 'VariableDeclaration'
-				) {
-					updates.push([context.state.scope, node.left, b.id('$$value')]);
-				} else if (node.left.type !== 'VariableDeclaration') {
-					loop_updates.push([context.state.scope, node.left, node.right]);
-				}
-			} else if (node.left.type !== 'VariableDeclaration') {
+			if (node.await) check_await(context.path);
+			if (node.left.type !== 'VariableDeclaration') {
 				loop_updates.push([context.state.scope, node.left, node.right]);
 			}
 			create_block_scope(node, context);

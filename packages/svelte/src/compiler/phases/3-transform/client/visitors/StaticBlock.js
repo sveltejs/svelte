@@ -1,9 +1,10 @@
-/** @import { StaticBlock } from 'estree' */
+/** @import { ForStatement, StaticBlock } from 'estree' */
 /** @import { ComponentContext } from '../types' */
 import { add_state_transformers } from './shared/declarations.js';
 
 /**
- * @param {StaticBlock} node
+ * Also used for `for` scopes, which can declare state outside a `BlockStatement`
+ * @param {StaticBlock | ForStatement} node
  * @param {ComponentContext} context
  */
 export function StaticBlock(node, context) {
