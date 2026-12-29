@@ -31,20 +31,15 @@ export var $document;
 /** @type {boolean} */
 export var is_firefox;
 
-// Use the native getters and methods, since controls named e.g. `remove` shadow those of their form.
-// If the side-effect import was removed by a bundler, report why DOM operations cannot work.
+// If the side-effect import was removed by a bundler, report why DOM traversal cannot work.
 /** @type {() => Node | null} */
 var first_child_getter = e.invalid_bundler_config;
 /** @type {() => Node | null} */
 var next_sibling_getter = e.invalid_bundler_config;
-/** @type {() => Node | null} */
-var parent_node_getter = e.invalid_bundler_config;
-/** @type {(...args: any[]) => any} */
-var append_child_method = e.invalid_bundler_config;
-/** @type {(...args: any[]) => any} */
-var insert_before_method = e.invalid_bundler_config;
-/** @type {(...args: any[]) => any} */
-var remove_child_method = e.invalid_bundler_config;
+
+// Set on first use, because `init_operations` doesn't run in apps that only have custom renderer components
+/** @type {undefined | (() => Node | null)} */
+var parent_node_getter;
 
 /**
  * Initialize these lazily to avoid issues when using the runtime in a server context
@@ -66,12 +61,6 @@ export function init_operations() {
 	first_child_getter = get_descriptor(node_prototype, 'firstChild').get;
 	// @ts-ignore
 	next_sibling_getter = get_descriptor(node_prototype, 'nextSibling').get;
-	// @ts-ignore
-	parent_node_getter = get_descriptor(node_prototype, 'parentNode').get;
-
-	append_child_method = node_prototype.appendChild;
-	insert_before_method = node_prototype.insertBefore;
-	remove_child_method = node_prototype.removeChild;
 
 	if (is_extensible(element_prototype)) {
 		// the following assignments improve perf of lookups on DOM nodes
@@ -451,7 +440,11 @@ export function get_last_child(node) {
 export function get_parent_node(node) {
 	if (current_renderer)
 		return /** @type {TemplateNode | null} */ (current_renderer.getParent(node));
-	return /** @type {TemplateNode | null} */ (node.parentNode);
+	// @ts-ignore
+	parent_node_getter ??= get_descriptor(Node.prototype, 'parentNode').get;
+	return /** @type {TemplateNode | null} */ (
+		/** @type {() => Node | null} */ (parent_node_getter).call(node)
+	);
 }
 
 /**
@@ -464,7 +457,8 @@ export function append_child(parent, child) {
 		current_renderer.insert(parent, child, null);
 		return child;
 	}
-	return append_child_method.call(parent, child);
+	// here and below, use the native methods, since a control named e.g. `remove` shadows its form's method
+	return Node.prototype.appendChild.call(parent, child);
 }
 
 /**
@@ -478,8 +472,8 @@ export function insert_before(ref_node, new_node) {
 		current_renderer.insert(parent, new_node, ref_node);
 		return;
 	}
-	var parent_node = parent_node_getter.call(ref_node);
-	if (parent_node !== null) insert_before_method.call(parent_node, new_node, ref_node);
+	var parent_node = get_parent_node(ref_node);
+	if (parent_node !== null) Node.prototype.insertBefore.call(parent_node, new_node, ref_node);
 }
 
 /**
@@ -494,9 +488,9 @@ export function insert_after(ref_node, new_node) {
 		current_renderer.insert(parent, new_node, next);
 		return;
 	}
-	var parent_node = parent_node_getter.call(ref_node);
+	var parent_node = get_parent_node(ref_node);
 	if (parent_node !== null) {
-		insert_before_method.call(parent_node, new_node, next_sibling_getter.call(ref_node));
+		Node.prototype.insertBefore.call(parent_node, new_node, get_next_sibling(ref_node));
 	}
 }
 
@@ -508,8 +502,8 @@ export function remove_node(node) {
 		current_renderer.remove(node);
 		return;
 	}
-	var parent_node = parent_node_getter.call(node);
-	if (parent_node !== null) remove_child_method.call(parent_node, node);
+	var parent_node = get_parent_node(node);
+	if (parent_node !== null) Node.prototype.removeChild.call(parent_node, node);
 }
 
 /**
@@ -522,7 +516,7 @@ export function remove_child(parent, child) {
 		current_renderer.remove(child);
 		return child;
 	}
-	return /** @type {ChildNode} */ (remove_child_method.call(parent, child));
+	return /** @type {ChildNode} */ (Node.prototype.removeChild.call(parent, child));
 }
 
 /**
