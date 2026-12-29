@@ -118,6 +118,55 @@ test('reactive class', () => {
 	assert.equal(copy.get(1), 2);
 });
 
+test('map values are deep-cloned', () => {
+	const map = new Map([['a', { x: 1 }]]);
+	const copy = snapshot(map);
+
+	assert.notEqual(copy.get('a'), map.get('a'));
+
+	map.get('a')!.x = 99;
+	assert.equal(copy.get('a')!.x, 1);
+});
+
+test('map keys are deep-cloned', () => {
+	const key = { id: 1 };
+	const map = new Map([[key, 'value']]);
+	const copy = snapshot(map);
+	const [copy_key] = copy.keys();
+
+	assert.notEqual(copy_key, key);
+
+	key.id = 99;
+	assert.equal(copy_key.id, 1);
+});
+
+test('set entries are deep-cloned', () => {
+	const item = { x: 1 };
+	const set = new Set([item]);
+	const copy = snapshot(set);
+	const [copy_item] = copy;
+
+	assert.notEqual(copy_item, item);
+
+	item.x = 99;
+	assert.equal(copy_item.x, 1);
+});
+
+test('cycles and aliases through maps are preserved', () => {
+	const shared = { x: 1 };
+	const object: { shared: typeof shared; map: Map<string, any> } = {
+		shared,
+		map: new Map([['shared', shared]])
+	};
+	object.map.set('self', object);
+
+	const copy = snapshot(object);
+
+	assert.equal(copy.map.get('self'), copy);
+	assert.equal(copy.map.get('shared'), copy.shared);
+	assert.notEqual(copy.shared, shared);
+});
+
 test('uncloneable value', () => {
 	const fn = () => {};
 
