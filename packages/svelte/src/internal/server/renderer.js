@@ -421,17 +421,12 @@ export class Renderer {
 		this.push(`<select${attributes(select_attrs, css_hash, classes, styles, flags)}>`);
 		this.child((renderer) => {
 			const multiple = !!select_attrs.multiple;
-			let select_value = value === undefined ? defaultValue : value;
+			const select_value = value === undefined ? defaultValue : value;
 
-			// without a `value` or `defaultValue` the browser picks the option itself; `multiple` selects nothing for `undefined`
-			if (
-				select_value === undefined &&
-				(multiple || !('value' in attrs || 'defaultValue' in attrs))
-			) {
-				select_value = NO_SELECT_VALUE;
-			}
-
-			renderer.local.select_value = select_value;
+			// like the client, `multiple` selects nothing for `undefined`, while a single select matches it,
+			// also when a spread has neither `value` nor `defaultValue`
+			renderer.local.select_value =
+				multiple && select_value === undefined ? NO_SELECT_VALUE : select_value;
 			renderer.local.multiple = multiple;
 			fn(renderer);
 		});
