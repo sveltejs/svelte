@@ -1122,6 +1122,16 @@ export function declaration_tag_no_legacy_mode(node, values) {
 }
 
 /**
+ * Directive shorthand requires a JavaScript identifier. Use an explicit value instead
+ * @param {null | number | NodeLike} node
+ * @param {void} values
+ * @returns {never}
+ */
+export function directive_invalid_shorthand(node, values) {
+	e(node, 'directive_invalid_shorthand', `${`Directive shorthand requires a JavaScript identifier. Use an explicit value instead`}\nhttps://svelte.dev/e/${'directive_invalid_shorthand'}`);
+}
+
+/**
  * Directive value must be a JavaScript expression enclosed in curly braces
  * @param {null | number | NodeLike} node
  * @param {void} values

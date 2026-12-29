@@ -394,11 +394,11 @@ export function proxy(value) {
 				// signal that length has also changed. Do it before updating metadata
 				// to ensure that iterating over the array as a result of a metadata update
 				// will not cause the length to be out of sync.
-				if (is_proxied_array && typeof prop === 'string') {
+				if (is_proxied_array && typeof prop === 'string' && is_array_index(prop)) {
 					var ls = /** @type {Source<number>} */ (sources.get('length'));
 					var n = Number(prop);
 
-					if (Number.isInteger(n) && n >= batch_value(ls)) {
+					if (n >= batch_value(ls)) {
 						unchecked_set(ls, n + 1);
 					}
 				}
@@ -430,6 +430,20 @@ export function proxy(value) {
 			e.state_prototype_fixed();
 		}
 	});
+}
+
+/**
+ * Whether `key` is an array index, i.e. a key that affects an array's `length` when assigned.
+ * Per spec, that's a canonical numeric string (it round-trips through `String(ToUint32(key))`)
+ * from `'0'` to `'4294967294'` — `2 ** 32 - 1` is excluded because it's the maximum length.
+ * Keys like `''`, `'05'`, `'1e2'`, `'-0'` or `'4294967296'` all coerce to integers,
+ * but plain arrays treat them as ordinary properties.
+ * https://tc39.es/ecma262/#array-index
+ * @param {string} key
+ */
+function is_array_index(key) {
+	var index = +key >>> 0;
+	return index !== 0xffffffff && String(index) === key;
 }
 
 /**

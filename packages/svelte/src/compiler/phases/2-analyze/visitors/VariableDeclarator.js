@@ -1,6 +1,7 @@
 /** @import { Expression, Identifier, Literal, VariableDeclarator } from 'estree' */
 /** @import { Binding } from '#compiler' */
 /** @import { Context } from '../types' */
+import { is_derived_rune, is_state_rune } from '../../../../utils.js';
 import { get_rune, validate_identifier_name } from '../../scope.js';
 import { ensure_no_module_import_conflict } from './shared/utils.js';
 import * as e from '../../../errors.js';
@@ -21,11 +22,7 @@ export function VariableDeclarator(node, context) {
 		const rune = get_rune(init, context.state.scope);
 
 		// Each destructured path is evaluated in a synchronous derived getter.
-		if (
-			(rune === '$derived' || rune === '$derived.by') &&
-			node.id.type !== 'Identifier' &&
-			has_await_expression(node.id)
-		) {
+		if (is_derived_rune(rune) && node.id.type !== 'Identifier' && has_await_expression(node.id)) {
 			e.derived_invalid_await(node.id);
 		}
 
@@ -36,26 +33,23 @@ export function VariableDeclarator(node, context) {
 		}
 
 		// TODO feels like this should happen during scope creation?
-		if (
-			rune === '$state' ||
-			rune === '$state.raw' ||
-			rune === '$derived' ||
-			rune === '$derived.by' ||
-			rune === '$props'
-		) {
+		if (is_state_rune(rune) || is_derived_rune(rune) || rune === '$props') {
 			for (const path of paths) {
 				// @ts-ignore this fails in CI for some insane reason
 				const binding = /** @type {Binding} */ (context.state.scope.get(path.node.name));
 				binding.kind =
-					rune === '$state'
+					rune === '$state' || rune === '$state.deep'
 						? 'state'
 						: rune === '$state.raw'
 							? 'raw_state'
-							: rune === '$derived' || rune === '$derived.by'
+							: is_derived_rune(rune)
 								? 'derived'
 								: path.is_rest
 									? 'rest_prop'
 									: 'prop';
+				if (rune === '$derived.deep') {
+					(binding.metadata ??= {}).deep = true;
+				}
 				if (rune === '$props' && binding.kind === 'rest_prop' && node.id.type === 'ObjectPattern') {
 					const { properties } = node.id;
 					/** @type {string[]} */

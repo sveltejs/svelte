@@ -67,7 +67,7 @@ export function bind_buffered(media, set) {
 
 	// `buffered` can update without emitting any event, so we check it on various events.
 	// By specs, `buffered` always returns a new object, so we have to compare deeply.
-	listen(media, ['loadedmetadata', 'progress', 'timeupdate', 'seeking'], () => {
+	listen(media, ['loadedmetadata', 'progress', 'timeupdate', 'seeking', 'emptied'], () => {
 		var ranges = media.buffered;
 
 		if (
@@ -86,7 +86,7 @@ export function bind_buffered(media, set) {
  * @param {(array: Array<{ start: number; end: number }>) => void} set
  */
 export function bind_seekable(media, set) {
-	listen(media, ['loadedmetadata'], () => set(time_ranges_to_array(media.seekable)));
+	listen(media, ['loadedmetadata', 'emptied'], () => set(time_ranges_to_array(media.seekable)));
 }
 
 /**
@@ -94,7 +94,7 @@ export function bind_seekable(media, set) {
  * @param {(array: Array<{ start: number; end: number }>) => void} set
  */
 export function bind_played(media, set) {
-	listen(media, ['timeupdate'], () => set(time_ranges_to_array(media.played)));
+	listen(media, ['timeupdate', 'emptied'], () => set(time_ranges_to_array(media.played)));
 }
 
 /**

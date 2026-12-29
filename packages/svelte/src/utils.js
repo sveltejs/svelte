@@ -430,7 +430,9 @@ export function is_mathml(name) {
 const STATE_CREATION_RUNES = /** @type {const} */ ([
 	'$state',
 	'$state.raw',
+	'$state.deep',
 	'$derived',
+	'$derived.deep',
 	'$derived.by'
 ]);
 
@@ -470,6 +472,16 @@ export function is_rune(name) {
  */
 export function is_state_creation_rune(name) {
 	return STATE_CREATION_RUNES.includes(/** @type {StateCreationRuneName} */ (name));
+}
+
+/** @param {RuneName | null | undefined} rune */
+export function is_state_rune(rune) {
+	return rune === '$state' || rune === '$state.raw' || rune === '$state.deep';
+}
+
+/** @param {RuneName | null | undefined} rune */
+export function is_derived_rune(rune) {
+	return rune === '$derived' || rune === '$derived.by' || rune === '$derived.deep';
 }
 
 /** List of elements that require raw contents and should not have SSR comments put in them */

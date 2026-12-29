@@ -1,6 +1,7 @@
 /** @import { AssignmentExpression, AssignmentOperator, Expression, Pattern } from 'estree' */
 /** @import { AST } from '#compiler' */
 /** @import { Context, ServerTransformState } from '../types.js' */
+import { is_derived_rune, is_state_rune } from '../../../../../utils.js';
 import * as b from '#compiler/builders';
 import { build_assignment_value } from '../../../../utils/ast.js';
 import { get_state_field } from '../../../nodes.js';
@@ -41,15 +42,11 @@ function build_assignment(operator, left, right, context) {
 
 			if (rune) {
 				const value = /** @type {Expression} */ (context.visit(right));
-				return rune === '$state' || rune === '$state.raw'
+				return is_state_rune(rune)
 					? b.assignment(operator, left, value)
 					: assign_state_field(left, field.key, value, context);
 			}
-		} else if (
-			field &&
-			(field.type === '$derived' || field.type === '$derived.by') &&
-			left.property.type === 'PrivateIdentifier'
-		) {
+		} else if (field && is_derived_rune(field.type) && left.property.type === 'PrivateIdentifier') {
 			return visit_private_assignment(operator, left, right, context);
 		}
 	}

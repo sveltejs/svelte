@@ -262,7 +262,7 @@ export function increment_write_version(is_derived = false) {
  */
 export function version_of(signal) {
 	if (batch_values === null) {
-		update_derived(signal);
+		if ((signal.f & DERIVED) !== 0) update_derived(/** @type {Derived} */ (signal));
 		return signal.wv;
 	}
 

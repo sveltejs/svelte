@@ -65,9 +65,13 @@ export function validate_assignment(node, argument, context) {
 	}
 
 	if (argument.type === 'MemberExpression' && argument.object.type === 'ThisExpression') {
-		const field = get_state_field(context.state.state_fields, argument);
+		// Check declaration order only within this constructor, not against an enclosing class.
+		const fields = context.state.state_fields;
+		const field =
+			argument.property.type === 'PrivateIdentifier'
+				? fields?.private.get(argument.property.name)
+				: get_state_field(fields, argument);
 
-		// check we're not assigning to a state field before its declaration in the constructor
 		if (field && field.node.type === 'AssignmentExpression' && node !== field.node) {
 			let i = context.path.length;
 			while (i--) {
@@ -242,7 +246,9 @@ export function is_pure(node, context) {
 		return false;
 	}
 
-	if (get_rune(b.call(node), context.state.scope) === '$effect.tracking') {
+	// A fresh proxy must be memoized even when its input is a literal.
+	const rune = get_rune(b.call(node), context.state.scope);
+	if (rune === '$effect.tracking' || rune === '$state.deep') {
 		return false;
 	}
 

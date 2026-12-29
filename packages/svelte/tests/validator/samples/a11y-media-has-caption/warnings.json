@@ -34,5 +34,17 @@
 			"column": 0,
 			"line": 6
 		}
+	},
+	{
+		"code": "a11y_media_has_caption",
+		"end": {
+			"column": 78,
+			"line": 10
+		},
+		"message": "`<video>` elements must have a `<track kind=\"captions\">`",
+		"start": {
+			"column": 0,
+			"line": 10
+		}
 	}
 ]

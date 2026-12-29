@@ -3,7 +3,7 @@
 import { dev, is_ignored } from '../../../../state.js';
 import * as b from '#compiler/builders';
 import { get_rune, should_proxy } from '../../../scope.js';
-import { get_inspect_args } from '../../utils.js';
+import { get_inspect_args, unwrap_call } from '../../utils.js';
 
 /**
  * @param {CallExpression} node
@@ -20,41 +20,12 @@ export function CallExpression(node, context) {
 		case '$effect.tracking':
 			return b.call('$.effect_tracking');
 
-		// transform state field assignments in constructors
-		case '$state':
-		case '$state.raw': {
-			/** @type {Expression | undefined} */
-			let value = undefined;
-
-			if (arg) {
-				value = /** @type {Expression} */ (context.visit(arg));
-
-				if (
-					rune === '$state' &&
-					should_proxy(/** @type {Expression} */ (arg), context.state.scope)
-				) {
-					value = b.call('$.proxy', value);
-				}
-			}
-
-			const callee = b.id('$.state', node.callee.loc);
-			return b.call(callee, value);
-		}
-
-		case '$derived': {
-			const fn = /** @type {Expression} */ (
-				context.visit(arg, {
-					...context.state,
-					in_async: false
-				})
-			);
-
-			return b.call('$.derived', b.arrow([], fn));
-		}
-
-		case '$derived.by': {
-			const fn = /** @type {Expression} */ (context.visit(arg));
-			return b.call('$.derived', fn);
+		case '$state.deep': {
+			if (!arg) return b.void0;
+			const value = /** @type {Expression} */ (context.visit(arg));
+			return should_proxy(value, context.state.scope)
+				? b.call('$.proxy', value)
+				: unwrap_call(node, value, context.path.at(-1));
 		}
 
 		case '$state.eager':
