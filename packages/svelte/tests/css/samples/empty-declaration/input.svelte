@@ -2,6 +2,8 @@
 <div class="b"></div>
 <div class="c"></div>
 <div class="d"></div>
+<div class="e"><span class="nested"></span></div>
+<div class="f"><span class="nested"></span></div>
 
 <style>
 	.a {
@@ -23,6 +25,28 @@
 	}
 
 	.d {;;}
+
+	.e {
+		@media screen {
+			color: red;;
+			.nested {
+				color: green;
+			};
+			background: blue;
+		}
+	}
+
+	.f :global {
+		.nested {
+			color: green;
+		};
+		background: blue;
+	}
+
+	@font-face {
+		font-family: x;;
+		src: url(x);
+	}
 
 	@keyframes spin {
 		from {

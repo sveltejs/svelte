@@ -19,6 +19,28 @@
 
 	/* (empty) .d {;;}*/
 
+	.e.svelte-xyz {
+		@media screen {
+			color: red;;
+			.nested:where(.svelte-xyz) {
+				color: green;
+			};
+			background: blue;
+		}
+	}
+
+	.f.svelte-xyz {
+		.nested {
+			color: green;
+		};
+		background: blue;
+	}
+
+	@font-face {
+		font-family: x;;
+		src: url(x);
+	}
+
 	@keyframes svelte-xyz-spin {
 		from {
 			opacity: 0;;

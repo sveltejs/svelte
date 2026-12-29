@@ -71,9 +71,10 @@ function read_body(parser, finished) {
 
 /**
  * @param {Parser} parser
+ * @param {boolean} nested whether this at-rule is inside a style rule
  * @returns {AST.CSS.Atrule}
  */
-function read_at_rule(parser) {
+function read_at_rule(parser, nested = false) {
 	const start = parser.index;
 	parser.eat('@', true);
 
@@ -86,7 +87,7 @@ function read_at_rule(parser) {
 
 	if (parser.match('{')) {
 		// e.g. `@media (...) {...}`
-		block = read_block(parser);
+		block = read_block(parser, nested);
 	} else {
 		// e.g. `@import '...'`
 		parser.eat(';', true);
@@ -104,15 +105,18 @@ function read_at_rule(parser) {
 
 /**
  * @param {Parser} parser
+ * @param {boolean} nested whether this rule is inside another style rule
  * @returns {AST.CSS.Rule}
  */
-function read_rule(parser) {
+function read_rule(parser, nested = false) {
 	const start = parser.index;
+	const prelude = read_selector_list(parser);
 
 	return {
 		type: 'Rule',
-		prelude: read_selector_list(parser),
-		block: read_block(parser),
+		prelude,
+		// `:global {...}` is unwrapped, so its contents end up wherever the rule itself is
+		block: read_block(parser, nested || !is_global_block(prelude)),
 		start,
 		end: parser.index,
 		metadata: {
@@ -418,10 +422,30 @@ function read_combinator(parser) {
 }
 
 /**
+ * Whether a selector list is just `:global`, as in `:global {...}`
+ *
+ * @param {AST.CSS.SelectorList} prelude
+ */
+function is_global_block(prelude) {
+	const selector = prelude.children[0];
+	const first = selector.children[0].selectors[0];
+
+	return (
+		prelude.children.length === 1 &&
+		selector.children.length === 1 &&
+		selector.children[0].selectors.length === 1 &&
+		first?.type === 'PseudoClassSelector' &&
+		first.name === 'global' &&
+		first.args === null
+	);
+}
+
+/**
  * @param {Parser} parser
+ * @param {boolean} nested whether the contents of this block are inside a style rule
  * @returns {AST.CSS.Block}
  */
-function read_block(parser) {
+function read_block(parser, nested) {
 	const start = parser.index;
 
 	parser.eat('{', true);
@@ -434,10 +458,15 @@ function read_block(parser) {
 
 		if (parser.match('}')) {
 			break;
-		} else if (!parser.eat(';')) {
-			// a stray `;` is an empty declaration, which is valid CSS
-			children.push(read_block_item(parser));
 		}
+
+		// a stray `;` is an empty declaration, which is valid CSS. In a list of rules (e.g. the
+		// contents of a top-level `@media`) it would become part of the next selector instead
+		if ((nested || children.at(-1)?.type === 'Declaration') && parser.eat(';')) {
+			continue;
+		}
+
+		children.push(read_block_item(parser, nested));
 	}
 
 	parser.eat('}', true);
@@ -454,11 +483,12 @@ function read_block(parser) {
  * Reads a declaration, rule or at-rule
  *
  * @param {Parser} parser
+ * @param {boolean} nested whether this item is inside a style rule
  * @returns {AST.CSS.Declaration | AST.CSS.Rule | AST.CSS.Atrule}
  */
-function read_block_item(parser) {
+function read_block_item(parser, nested) {
 	if (parser.match('@')) {
-		return read_at_rule(parser);
+		return read_at_rule(parser, nested);
 	}
 
 	// read ahead to understand whether we're dealing with a declaration or a nested rule.
@@ -468,7 +498,7 @@ function read_block_item(parser) {
 	const char = parser.template[parser.index];
 	parser.index = start;
 
-	return char === '{' ? read_rule(parser) : read_declaration(parser);
+	return char === '{' ? read_rule(parser, nested) : read_declaration(parser);
 }
 
 /**
