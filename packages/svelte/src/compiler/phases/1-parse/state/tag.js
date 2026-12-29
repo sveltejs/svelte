@@ -142,6 +142,17 @@ function read_declaration(parser) {
 	}
 
 	parser.index = /** @type {number} */ (declaration.end);
+
+	// Acorn has already recorded any trailing comments while looking for a
+	// semicolon, but the declaration ends before them, so skip over them here
+	const trailing_comments = parser.root.comments
+		.filter((comment) => comment.start >= parser.index)
+		.map(({ type, value, start, end }) => ({ type, value, start, end }));
+	if (trailing_comments.length > 0) {
+		/** @type {any} */ (declaration).trailingComments = trailing_comments;
+		parser.index = trailing_comments[trailing_comments.length - 1].end;
+	}
+
 	parser.allow_whitespace();
 	parser.eat('}', true);
 
