@@ -23,10 +23,9 @@ import {
 	state as source,
 	check_mutation,
 	unchecked_set,
-	unchecked_increment,
-	defer_eager_effects,
-	flush_deferred_eager_effects
+	unchecked_increment
 } from './reactivity/sources.js';
+import { defer_inspect_effects, flush_deferred_inspect_effects } from './dev/inspect.js';
 import { COMPONENT_SYMBOL, PROXY_PATH_SYMBOL, STATE_SYMBOL } from '#client/constants';
 import { UNINITIALIZED } from '../../constants.js';
 import * as e from './errors.js';
@@ -518,11 +517,11 @@ function inspectable_array(array) {
 			 * @param {any[]} args
 			 */
 			return function (...args) {
-				defer_eager_effects();
+				defer_inspect_effects();
 				try {
 					return value.apply(this, args);
 				} finally {
-					flush_deferred_eager_effects();
+					flush_deferred_inspect_effects();
 				}
 			};
 		}
