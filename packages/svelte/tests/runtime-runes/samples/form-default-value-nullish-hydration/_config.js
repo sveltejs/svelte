@@ -39,7 +39,7 @@ export default test({
 		form.reset();
 		assert.deepEqual(
 			inputs(form).map((input) => input.value),
-			Array(10).fill('')
+			Array(12).fill('')
 		);
 	}
 });

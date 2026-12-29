@@ -175,20 +175,17 @@ export function RegularElement(node, context) {
 				attribute.type === 'Attribute' &&
 				(attribute.name === 'defaultValue' || attribute.name === 'defaultChecked')
 		);
-		if (
+		if (has_spread) {
+			// remove_input_defaults will be called inside set_attributes, unless there are defaults
+			should_remove_defaults = true;
+		} else if (
 			!has_default_value_attribute &&
-			(has_spread ||
-				bindings.has('value') ||
+			(bindings.has('value') ||
 				bindings.has('checked') ||
 				bindings.has('group') ||
 				(!bindings.has('group') && has_value_attribute))
 		) {
-			if (has_spread) {
-				// remove_input_defaults will be called inside set_attributes
-				should_remove_defaults = true;
-			} else {
-				context.state.init.push(b.stmt(b.call('$.remove_input_defaults', context.state.node)));
-			}
+			context.state.init.push(b.stmt(b.call('$.remove_input_defaults', context.state.node)));
 		}
 	}
 
