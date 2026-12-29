@@ -1,4 +1,6 @@
 import { render_effect, teardown } from '../../../reactivity/effects.js';
+import { increment, source } from '../../../reactivity/sources.js';
+import { get as get_signal, untrack } from '../../../runtime.js';
 import { is_focused, listen } from './shared.js';
 
 /**
@@ -44,12 +46,29 @@ export function bind_property(property, event_name, element, set, get) {
 		set(element[property]);
 	};
 
-	// Image requests can finish after the binding has been destroyed.
 	if (property === 'naturalWidth' || property === 'naturalHeight') {
-		listen(element, [event_name, 'error'], handler, false);
-	} else {
-		element.addEventListener(event_name, handler);
+		var version = source(0);
+
+		// The initial read already covers an event captured before hydration.
+		listen(
+			element,
+			[event_name, 'error'],
+			(event) => {
+				// @ts-expect-error
+				if (event !== element.__e) increment(version);
+			},
+			false
+		);
+
+		// Pause writes during an outro and read the current size if it reverses.
+		render_effect(() => {
+			get_signal(version);
+			untrack(handler);
+		});
+		return;
 	}
+
+	element.addEventListener(event_name, handler);
 
 	if (get) {
 		render_effect(() => {

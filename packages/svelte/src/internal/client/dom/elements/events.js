@@ -48,12 +48,16 @@ export function replay_events(dom) {
 	// @ts-expect-error
 	const event = dom.__e;
 	if (event !== undefined) {
-		// @ts-expect-error
-		dom.__e = undefined;
 		queueMicrotask(() => {
+			// Keep the captured event identifiable by image bindings during dispatch.
+			// @ts-expect-error
+			if (dom.__e !== event) return;
+
 			if (dom.isConnected) {
 				dispatch_event(dom, event);
 			}
+			// @ts-expect-error
+			dom.__e = undefined;
 		});
 	}
 }
