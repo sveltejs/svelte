@@ -18,6 +18,7 @@ const invalid: ClassValue = false;
 
 const handle_error = (event: ErrorEvent) => event.message;
 const window_errors: SvelteHTMLElements['svelte:window'] = {
+	// @ts-expect-error legacy on:error|capture uses the same property as on:error
 	'on:error': handle_error,
 	onerror: (event) => {
 		const target: Window = event.currentTarget;

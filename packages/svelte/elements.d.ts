@@ -170,7 +170,7 @@ export interface DOMAttributes<T extends EventTarget> {
 	onload?: EventHandler | undefined | null;
 	onloadcapture?: EventHandler | undefined | null;
 	/** @deprecated Use `onerror` instead. */
-	'on:error'?: EventHandler<T extends Window ? ErrorEvent : Event, T> | undefined | null;
+	'on:error'?: EventHandler<Event, T> | undefined | null;
 	onerror?: EventHandler<T extends Window ? ErrorEvent : Event, T> | undefined | null;
 	// Window capture listeners also receive resource errors from elements.
 	onerrorcapture?: EventHandler<Event, T> | undefined | null;
