@@ -163,6 +163,18 @@ export function delegated(event_name, element, handler) {
 const delegated_listeners = new Map();
 
 /**
+ * Form resets have their own handler, which must listen in the capture phase
+ * so that `stopPropagation` can't hide them from us
+ * @param {string} event_name
+ * @returns {(event: Event) => void}
+ */
+function get_root_handler(event_name) {
+	return form_reset_handler !== null && event_name === 'reset'
+		? form_reset_handler
+		: handle_event_propagation;
+}
+
+/**
  * Makes `target` a root for delegated events: listens on `target` and on `document`
  * for every delegated event type, including types registered later, and dispatches
  * them to the handlers set with `delegated(...)`. Used for `mount`/`hydrate` targets,
@@ -206,6 +218,7 @@ export function listen_to_delegated_events(target) {
 			registered_events.add(event_name);
 
 			var passive = is_passive_event(event_name);
+			var handler = get_root_handler(event_name);
 
 			for (const node of get_nodes(event_name)) {
 				var counts = delegated_listeners.get(node);
@@ -218,17 +231,10 @@ export function listen_to_delegated_events(target) {
 				var count = counts.get(event_name);
 
 				if (count === undefined) {
-					if (form_reset_handler !== null && event_name === 'reset') {
-						// In the capture phase to guarantee we get noticed of it (no possibility of stopPropagation)
-						EventTarget.prototype.addEventListener.call(node, event_name, form_reset_handler, true);
-					} else {
-						EventTarget.prototype.addEventListener.call(
-							node,
-							event_name,
-							handle_event_propagation,
-							{ passive }
-						);
-					}
+					EventTarget.prototype.addEventListener.call(node, event_name, handler, {
+						passive,
+						capture: handler !== handle_event_propagation
+					});
 					counts.set(event_name, 1);
 				} else {
 					counts.set(event_name, count + 1);
@@ -242,25 +248,16 @@ export function listen_to_delegated_events(target) {
 
 	return () => {
 		for (var event_name of registered_events) {
+			var handler = get_root_handler(event_name);
+
 			for (const node of get_nodes(event_name)) {
 				var counts = /** @type {Map<string, number>} */ (delegated_listeners.get(node));
 				var count = /** @type {number} */ (counts.get(event_name));
 
 				if (--count == 0) {
-					if (form_reset_handler !== null && event_name === 'reset') {
-						EventTarget.prototype.removeEventListener.call(
-							node,
-							event_name,
-							form_reset_handler,
-							true
-						);
-					} else {
-						EventTarget.prototype.removeEventListener.call(
-							node,
-							event_name,
-							handle_event_propagation
-						);
-					}
+					EventTarget.prototype.removeEventListener.call(node, event_name, handler, {
+						capture: handler !== handle_event_propagation
+					});
 					counts.delete(event_name);
 
 					if (counts.size === 0) {
