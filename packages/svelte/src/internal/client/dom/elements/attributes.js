@@ -435,6 +435,18 @@ function set_attributes(
 
 			// Skip if value is unchanged, unless it's `undefined` and the element still has the attribute
 			if (value === prev_value && !(value === undefined && has_attribute(element, key))) {
+				// `defaultValue` is reflected by the `value` attribute, so a server-rendered
+				// `value` would otherwise become the default
+				if (
+					key === 'defaultValue' &&
+					prev === undefined &&
+					current_renderer == null &&
+					node_name(element) === INPUT_TAG &&
+					has_attribute(element, 'value')
+				) {
+					set_element_default_value(element, value);
+				}
+
 				continue;
 			}
 
