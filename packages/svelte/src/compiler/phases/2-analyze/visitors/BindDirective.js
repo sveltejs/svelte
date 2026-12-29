@@ -69,6 +69,8 @@ export function BindDirective(node, context) {
 					if (node.name !== 'value' || type.value === true) {
 						e.attribute_invalid_type(type);
 					}
+				} else if (!type && parent.attributes.some((a) => a.type === 'SpreadAttribute')) {
+					// a spread may supply `type` (e.g. `{...{ type: 'checkbox' }}`), so we can't check it here
 				} else {
 					if (node.name === 'checked' && type?.value[0].data !== 'checkbox') {
 						e.bind_invalid_target(node, {
