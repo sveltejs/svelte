@@ -98,6 +98,14 @@ export function set_teardown_context(context) {
 	teardown_context = context;
 }
 
+/** The effect whose teardown is running, if any. @type {Effect | null} */
+export let teardown_effect = null;
+
+/** @param {Effect | null} effect */
+export function set_teardown_effect(effect) {
+	teardown_effect = effect;
+}
+
 /** @param {Map<Value, BatchValue>} [values] */
 export function push_teardown_context(values) {
 	var context = (teardown_context = {
@@ -399,6 +407,9 @@ export class Batch {
 	 */
 	#skipped_effects = null;
 
+	/** The `write_version` as of the last `update_reselected` */
+	#reselect_version = 0;
+
 	is_fork = false;
 
 	/**
@@ -526,10 +537,30 @@ export class Batch {
 	 */
 	update_reselected() {
 		if (this.#skipped_effects === null || !this.#stale_blocks?.size) return;
+		if (this.#reselect_version === write_version) return;
+
+		this.#reselect_version = write_version;
 
 		var effects = this.#skipped_effects;
 		this.#skipped_effects = effects.filter((effect) => (effect.f & EFFECT) !== 0);
 		flush_queued_effects(effects.filter((effect) => (effect.f & EFFECT) === 0));
+	}
+
+	/**
+	 * This batch can't commit (yet), so the branches it removes remain. The effects inside them that were
+	 * skipped have to run after all, in a batch whose view of the world doesn't include this one
+	 */
+	#release_skipped_effects() {
+		if (this.#skipped_effects === null) return null;
+
+		var batch = Batch.ensure();
+
+		for (const effect of this.#skipped_effects) {
+			batch.#add_dirty_effect(effect, (effect.f & DIRTY) !== 0 ? DIRTY : MAYBE_DIRTY);
+		}
+
+		this.#skipped_effects = null;
+		return batch;
 	}
 
 	/**
@@ -747,6 +778,9 @@ export class Batch {
 	#process_step() {
 		current_batch = processing_batch = this;
 
+		// an effect called `flushSync`, i.e. this updates the blocks before the remaining effects run
+		if (is_flushing_effects) this.#stale_blocks = null;
+
 		if (this.#pending !== null && this.#decremented.length > 0) {
 			for (const effect of this.#decremented) {
 				var count = this.#pending.get(effect) ?? 0;
@@ -849,6 +883,11 @@ export class Batch {
 				}
 				this.#scheduled = [];
 
+				// Neither `ensure` nor an aborted `flushSync` flush this, so it has to happen separately
+				current_batch = null;
+				const next = this.#release_skipped_effects();
+				if (next !== null) queueMicrotask(() => next.started || next.flush());
+
 				for (const root of roots) {
 					reset_branch(root, 0);
 				}
@@ -858,6 +897,7 @@ export class Batch {
 				// for a (non-minimal) reproduction that demonstrates a case where this is necessary
 				// to not get follow-up false-positives via "batch has scheduled roots" invariant errors.
 				if (!is_deferred) this.discard();
+
 				throw e;
 			} finally {
 				active_roots_stack.pop();
@@ -921,13 +961,7 @@ export class Batch {
 			this.#defer_effects(render_effects);
 			this.#defer_effects(effects);
 
-			// The branches they are in remain until this batch commits, so effects that were skipped
-			// have to run after all, in a batch whose view of the world doesn't include this one
-			if (this.#skipped_effects !== null) {
-				for (const effect of this.#skipped_effects) {
-					Batch.ensure().#add_dirty_effect(effect, MAYBE_DIRTY);
-				}
-			}
+			this.#release_skipped_effects();
 
 			if (this.#skipped_branches !== null) {
 				for (const e of this.#skipped_branches) {
@@ -1763,12 +1797,17 @@ export class Batch {
 			} else if (not_dirty) {
 				var effect = /** @type {Effect} */ (reaction);
 
-				if ((flags & BLOCK_EFFECT) !== 0 && is_flushing_effects && processing_batch !== this) {
+				if (
+					(flags & BLOCK_EFFECT) !== 0 &&
+					is_flushing_effects &&
+					processing_batch !== this &&
+					!contains_teardown(effect)
+				) {
 					// the rest of the queue may depend on this block (see `removes`)
-					this.#stale_blocks ??= new Map();
-					if (!this.#stale_blocks.has(effect)) {
-						this.#stale_blocks.set(effect, (writes_before ??= new Map(earlier_writes)));
-					}
+					(this.#stale_blocks ??= new Map()).set(
+						effect,
+						(writes_before ??= new Map(earlier_writes))
+					);
 				}
 
 				if (updated_during_traversal !== null) {
@@ -2101,6 +2140,19 @@ function defer_if_pending(effect) {
 	}
 
 	return false;
+}
+
+/**
+ * Whether the running teardown belongs to an effect inside `block`. If a component sets some state on mount and
+ * resets it on destroy, the reset must not remove its replacement before that had a chance to run
+ * @param {Effect} block
+ */
+function contains_teardown(block) {
+	var effect = teardown_effect;
+
+	while (effect !== null && effect !== block) effect = effect.parent;
+
+	return effect !== null;
 }
 
 /**
