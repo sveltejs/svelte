@@ -349,6 +349,29 @@ describe('motion', () => {
 	});
 });
 
+describe('tweened', () => {
+	it('settles the promise when a newer set supersedes it', async () => {
+		raf.reset();
+		const store = tweened(0, { duration: 1000 });
+
+		const first = store.set(100);
+		raf.tick(16);
+		const second = store.set(0);
+		raf.tick(32);
+
+		// before the fix this promise never settled and the test timed out
+		await first;
+
+		for (let time = 48; time <= 3000; time += 16) {
+			raf.tick(time);
+			await Promise.resolve();
+		}
+
+		await second;
+		assert.equal(get(store), 0);
+	});
+});
+
 describe('tween', () => {
 	it('settles the promise when a newer set supersedes it', async () => {
 		raf.reset();
