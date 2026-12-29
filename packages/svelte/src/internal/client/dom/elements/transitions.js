@@ -259,6 +259,7 @@ export function transition(flags, element, get_fn, get_params) {
 			if (!is_intro) {
 				outro?.abort();
 				outro?.reset?.();
+				current_options = undefined;
 				return;
 			}
 
