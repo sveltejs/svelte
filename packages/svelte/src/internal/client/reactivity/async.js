@@ -63,7 +63,8 @@ export function flatten(blockers, sync, async, fn) {
 
 	if (pending.length > 0) {
 		var restore = capture(hydrating || hydrating_data);
-		var decrement_pending = increment_pending();
+		// Waiting for blockers delays the batch but adds no promises of its own.
+		var decrement_pending = increment_pending(false);
 		var p = pending.length === 1 ? pending[0].promise : Promise.all(pending.map((b) => b.promise));
 
 		p.then(() => {
@@ -378,6 +379,9 @@ class Runner {
 	/** Whether the full initialization promise chain is still pending. */
 	running = true;
 
+	/** References to the same initialization work, including runs in adopting batches. */
+	pending = 0;
+
 	constructor() {
 		// TODO this should be unnecessary! these should just be class initializers. but
 		// something somewhere (vitest?) must be doing some transpilation that breaks classes
@@ -451,7 +455,7 @@ class Runner {
 			// Inside an effect so later adopting branches can rerun this
 			var batch = /** @type {Batch} */ (current_batch);
 			this.#adopters.add(batch);
-			var decrement_pending = increment_pending();
+			var decrement_pending = increment_pending(this);
 
 			promise.finally(() => {
 				// An adopting batch must also run effects created after it adopted the script's branch.
@@ -536,19 +540,20 @@ export function wait(blockers) {
 /**
  * Adds pending work to the current batch, and updates `$effect.pending()` on the active boundary.
  * If the batch is merged into another one before the work is done, it's that batch's from then on (see `Batch#merge`)
+ * @param {Runner | false | null} [runner] Share a script's count during initialization, or pass false for a batch-only blocker.
  * @returns {() => void}
  */
-export function increment_pending() {
+export function increment_pending(runner = null) {
 	var effect = /** @type {Effect} */ (active_effect);
-	var boundary = effect.b; // undefined if called outside the render tree, e.g. a standalone $effect.root
+	var boundary = runner === false ? null : effect.b;
 	var batch = merge_target(/** @type {Batch} */ (current_batch));
 
 	batch.increment(effect);
-	boundary?.update_effect_pending(1);
+	if (!runner || runner.pending++ === 0) boundary?.update_effect_pending(1);
 
 	return () => {
 		// Update the pending source before the batch can flush and commit the resolved content.
-		boundary?.update_effect_pending(-1);
+		if (!runner || --runner.pending === 0) boundary?.update_effect_pending(-1);
 		merge_target(batch).decrement(effect);
 	};
 }

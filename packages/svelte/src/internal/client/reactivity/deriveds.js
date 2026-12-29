@@ -223,7 +223,9 @@ export function async_expression(fn, label, location, onready) {
 		}
 
 		var batch = /** @type {Batch} */ (current_batch);
-		var decrement_pending = increment_pending();
+		// Only an async derived supplies a value to the script. A template expression
+		// can start inside an unrelated runner, for example during a nested mount.
+		var decrement_pending = increment_pending(onready ? runner : null);
 
 		batch.async_deriveds?.get(effect)?.reject(OBSOLETE);
 		deferreds.add(d);
