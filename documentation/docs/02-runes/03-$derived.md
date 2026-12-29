@@ -121,7 +121,7 @@ draft = { name: 'Grace' };
 draft.name = 'Grace Hopper'; // still reactive
 ```
 
-### `$derived.deep.by`
+## `$derived.deep.by`
 
 For more complex derivations, use `$derived.deep.by` with a callback:
 

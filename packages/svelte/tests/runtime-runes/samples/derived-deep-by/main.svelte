@@ -19,7 +19,7 @@
 	}
 	let created = $derived.deep.by(createGetter());
 
-	let rows = $state([{ draft: { text: 'initial' } }]);
+	let rows = $state.raw([{ draft: { text: 'initial' } }]);
 	let { draft: b } = $derived.deep.by(() => rows[0]);
 </script>
 
@@ -31,6 +31,6 @@
 <button onclick={() => result = { nested: { count: 10 }, items: [{ value: 20 }] }}>override</button>
 <button onclick={() => count += 5}>recompute</button>
 <button onclick={() => b.text = 'edited'}>edit draft</button>
-<button onclick={() => rows.push({ draft: { text: 'appended' } })}>append row</button>
+<button onclick={() => rows = [...rows, { draft: { text: 'appended' } }]}>append row</button>
 
 <output>{result.nested.count}:{result.items[0].value}:{unbound.unbound}:{created.nested.getter_creations}:{created.nested.count}:{b.text}</output>
