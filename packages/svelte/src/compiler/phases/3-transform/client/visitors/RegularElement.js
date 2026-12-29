@@ -197,6 +197,7 @@ export function RegularElement(node, context) {
 		!custom_renderer &&
 		(name === 'option' || name === 'select' || bindings.has('group') || bindings.has('checked'));
 
+	/** @type {Statement[] | undefined} */
 	let deferred_bindings;
 
 	if (has_spread) {
@@ -220,11 +221,15 @@ export function RegularElement(node, context) {
 	for (const attribute of other_directives) {
 		if (attribute.type === 'OnDirective') {
 			const handler = /** @type {Expression} */ (context.visit(attribute));
+			// deferred bindings listen to `change`, so a `change` handler declared after one has to
+			// be added after it, in order to see the updated value
+			const deferred =
+				attribute.name === 'change' && deferred_bindings?.length ? deferred_bindings : null;
 
 			if (has_use) {
-				element_state.init.push(b.stmt(b.call('$.effect', b.thunk(handler))));
+				(deferred ?? element_state.init).push(b.stmt(b.call('$.effect', b.thunk(handler))));
 			} else {
-				element_state.after_update.push(b.stmt(handler));
+				(deferred ?? element_state.after_update).push(b.stmt(handler));
 			}
 		} else if (
 			deferred_bindings &&

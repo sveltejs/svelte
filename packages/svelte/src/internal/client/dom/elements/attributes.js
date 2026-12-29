@@ -601,7 +601,7 @@ function set_attributes(
  * @param {string} [css_hash]
  * @param {boolean} [should_remove_defaults]
  * @param {boolean} [skip_warning]
- * @param {() => void} [init_bindings]
+ * @param {() => void} [init_bindings] creates the bindings that need the attributes to be there
  */
 export function attribute_effect(
 	element,
@@ -614,6 +614,9 @@ export function attribute_effect(
 	skip_warning = false,
 	init_bindings
 ) {
+	// a server-rendered element already has its attributes, and bindings must see `hydrating`
+	var bind_immediately = hydrating;
+
 	flatten(blockers, sync, async, (values) => {
 		/** @type {Record<string | symbol, any> | undefined} */
 		var prev = undefined;
@@ -681,9 +684,11 @@ export function attribute_effect(
 			});
 		}
 
-		init_bindings?.();
+		if (!bind_immediately) init_bindings?.();
 		inited = true;
 	});
+
+	if (bind_immediately) init_bindings?.();
 }
 
 /**
