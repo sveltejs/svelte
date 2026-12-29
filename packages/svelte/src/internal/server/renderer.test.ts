@@ -3,6 +3,7 @@ import { Renderer, SSRState } from './renderer.js';
 import type { Component } from 'svelte';
 import { disable_async_mode_flag, enable_async_mode_flag } from '../flags/index.js';
 import { getAbortSignal } from './abort-signal.js';
+import { deferred } from '../shared/utils.js';
 
 test('render result properties are inherited', () => {
 	const result = Renderer.render((() => {}) as unknown as Component);
@@ -561,6 +562,64 @@ describe('async', () => {
 
 		expect(() => Renderer.render(component as unknown as Component).body).toThrow('boom');
 		expect(destroyed).toEqual(['a']);
+	});
+
+	test('on_destroy runs for children replaced by a failed snippet', () => {
+		const destroyed: string[] = [];
+		const component = (renderer: Renderer) => {
+			renderer.boundary({ failed: (renderer) => renderer.push('failed') }, (renderer) => {
+				renderer.component((renderer) => {
+					renderer.on_destroy(() => destroyed.push('sibling'));
+					renderer.push('discarded');
+				});
+				renderer.component((renderer) => {
+					renderer.on_destroy(() => destroyed.push('thrower'));
+					throw new Error('boom');
+				});
+			});
+		};
+
+		const { body } = Renderer.render(
+			component as unknown as Component,
+			{
+				transformError: () => 'error'
+			} as any
+		);
+		expect(body).toBe('<!--[--><!--[?"error"-->failed<!--]--><!--]-->');
+		expect(destroyed).toEqual(['sibling', 'thrower']);
+	});
+
+	test('cleans up the failed snippet without waiting for discarded work', async () => {
+		const destroyed: string[] = [];
+		const { promise, resolve } = deferred();
+		const failed = (renderer: Renderer) => {
+			renderer.component((renderer) => {
+				renderer.on_destroy(() => destroyed.push('fallback'));
+				renderer.push('failed');
+			});
+		};
+		const component = (renderer: Renderer) => {
+			renderer.boundary({ failed }, (renderer) => {
+				renderer.component(async (renderer) => {
+					await promise;
+					renderer.on_destroy(() => destroyed.push('late'));
+				});
+				return Promise.reject(new Error('boom'));
+			});
+		};
+
+		const { body } = await Renderer.render(
+			component as unknown as Component,
+			{
+				transformError: () => 'error'
+			} as any
+		);
+		expect(body).toContain('failed');
+		expect(destroyed).toEqual(['fallback']);
+
+		resolve();
+		await promise;
+		expect(destroyed).toEqual(['fallback', 'late']);
 	});
 
 	test('on_destroy callbacks run when an async render rejects', async () => {
