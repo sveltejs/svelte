@@ -601,6 +601,7 @@ function set_attributes(
  * @param {string} [css_hash]
  * @param {boolean} [should_remove_defaults]
  * @param {boolean} [skip_warning]
+ * @param {() => void} [init_bindings]
  */
 export function attribute_effect(
 	element,
@@ -610,7 +611,8 @@ export function attribute_effect(
 	blockers = [],
 	css_hash,
 	should_remove_defaults = false,
-	skip_warning = false
+	skip_warning = false,
+	init_bindings
 ) {
 	flatten(blockers, sync, async, (values) => {
 		/** @type {Record<string | symbol, any> | undefined} */
@@ -679,6 +681,7 @@ export function attribute_effect(
 			});
 		}
 
+		init_bindings?.();
 		inited = true;
 	});
 }

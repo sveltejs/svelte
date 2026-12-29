@@ -149,20 +149,6 @@ export function RegularElement(node, context) {
 	/** @type {typeof state} */
 	const element_state = { ...context.state, init: [], after_update: [] };
 
-	for (const attribute of other_directives) {
-		if (attribute.type === 'OnDirective') {
-			const handler = /** @type {Expression} */ (context.visit(attribute));
-
-			if (has_use) {
-				element_state.init.push(b.stmt(b.call('$.effect', b.thunk(handler))));
-			} else {
-				element_state.after_update.push(b.stmt(handler));
-			}
-		} else {
-			context.visit(attribute, element_state);
-		}
-	}
-
 	if (name === 'input') {
 		const has_value_attribute = attributes.some(
 			(attribute) =>
@@ -211,22 +197,52 @@ export function RegularElement(node, context) {
 		!custom_renderer &&
 		(name === 'option' || name === 'select' || bindings.has('group') || bindings.has('checked'));
 
+	let deferred_bindings;
+
 	if (has_spread) {
 		if (is_html && name === 'select') {
 			// A spread can contain `multiple` — see build_isolated_attribute_update.
 			context.state.template.set_prop('multiple', '');
 		}
 
-		build_attribute_effect(
+		deferred_bindings = build_attribute_effect(
 			attributes,
 			class_directives,
 			style_directives,
 			context,
 			node,
 			node_id,
-			should_remove_defaults
+			should_remove_defaults,
+			bindings.has('checked') || bindings.has('files')
 		);
-	} else {
+	}
+
+	for (const attribute of other_directives) {
+		if (attribute.type === 'OnDirective') {
+			const handler = /** @type {Expression} */ (context.visit(attribute));
+
+			if (has_use) {
+				element_state.init.push(b.stmt(b.call('$.effect', b.thunk(handler))));
+			} else {
+				element_state.after_update.push(b.stmt(handler));
+			}
+		} else if (
+			deferred_bindings &&
+			attribute.type === 'BindDirective' &&
+			(attribute.name === 'checked' || attribute.name === 'files')
+		) {
+			// A spread may supply the input type and defaults needed to initialize the binding.
+			context.visit(attribute, {
+				...element_state,
+				init: deferred_bindings,
+				after_update: deferred_bindings
+			});
+		} else {
+			context.visit(attribute, element_state);
+		}
+	}
+
+	if (!has_spread) {
 		for (const attribute of /** @type {AST.Attribute[]} */ (attributes)) {
 			if (is_event_attribute(attribute)) {
 				visit_event_attribute(attribute, context);

@@ -17,6 +17,7 @@ import { build_expression, build_template_chunk, Memoizer } from './utils.js';
  * @param {AST.RegularElement | AST.SvelteElement} element
  * @param {Identifier} element_id
  * @param {boolean} [should_remove_defaults]
+ * @param {boolean} [defer_bindings]
  */
 export function build_attribute_effect(
 	attributes,
@@ -25,7 +26,8 @@ export function build_attribute_effect(
 	context,
 	element,
 	element_id,
-	should_remove_defaults = false
+	should_remove_defaults = false,
+	defer_bindings = false
 ) {
 	/** @type {ObjectExpression['properties']} */
 	const values = [];
@@ -85,6 +87,9 @@ export function build_attribute_effect(
 	}
 
 	const ids = memoizer.apply();
+	const async_values = memoizer.async_values();
+	const blockers = memoizer.blockers();
+	const bindings = defer_bindings && (async_values || blockers) ? b.block([]) : null;
 
 	context.state.init.push(
 		b.stmt(
@@ -93,16 +98,19 @@ export function build_attribute_effect(
 				element_id,
 				b.arrow(ids, b.object(values)),
 				memoizer.sync_values(),
-				memoizer.async_values(),
-				memoizer.blockers(),
+				async_values,
+				blockers,
 				element.metadata.scoped &&
 					context.state.analysis.css.hash !== '' &&
 					b.literal(context.state.analysis.css.hash),
 				should_remove_defaults && b.true,
-				is_ignored(element, 'hydration_attribute_changed') && b.true
+				is_ignored(element, 'hydration_attribute_changed') && b.true,
+				bindings && b.thunk(bindings)
 			)
 		)
 	);
+
+	return bindings?.body;
 }
 
 /**
