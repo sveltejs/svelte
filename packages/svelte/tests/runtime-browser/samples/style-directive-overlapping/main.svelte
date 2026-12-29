@@ -14,3 +14,7 @@
 
 <!-- a removed directive uncovers what it was overriding -->
 <div style:padding="10px" style:padding-top={top}></div>
+
+<!-- `padding-inline` and `all` overlap `padding` too, though they share no property name with it -->
+<div style:padding="10px" style:padding-inline="20px" style:padding-top={top}></div>
+<div style:padding="10px" style:padding-top={top} style:all="unset"></div>

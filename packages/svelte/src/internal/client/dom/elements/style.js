@@ -11,24 +11,36 @@ import {
 	set_css_text
 } from '../operations.js';
 
-/** @type {Map<string, string[]>} */
-var longhands_cache = new Map();
+/** @type {Map<string, { writes: string[], overlaps: string[] }>} */
+var footprints = new Map();
 
 /**
- * Lists the properties that are written along with `name`, e.g. `background-size` with `background`
+ * Lists what a directive writes, and what it overlaps with if another directive writes it.
+ * For example `background` writes `background-size`, and `padding-inline` overlaps `padding-left`
  * @param {string} name
  */
-function get_longhands(name) {
-	var longhands = longhands_cache.get(name);
+function get_footprint(name) {
+	var footprint = footprints.get(name);
 
-	if (longhands === undefined) {
+	if (footprint === undefined) {
 		var { style } = document.createElement('p');
 		// `inherit` is valid for every property, and the browser expands shorthands for us
 		style.setProperty(name, 'inherit');
-		longhands_cache.set(name, (longhands = Array.from(style)));
+		footprints.set(name, (footprint = { writes: [], overlaps: [] }));
+
+		for (var longhand of Array.from(style)) {
+			// `margin-left` and `margin-inline-start` both become `margin`, as they can be the same side
+			var group = longhand
+				.replace(/\b(top|right|bottom|left|block|inline|start|end|inset|x|y)\b|-/g, '')
+				.replace(/width|height/, 'size');
+			var logical = /\b(block|inline|start|end)\b/.test(longhand);
+
+			footprint.writes.push(longhand, logical + group);
+			footprint.overlaps.push(longhand, !logical + group);
+		}
 	}
 
-	return longhands;
+	return footprint;
 }
 
 /**
@@ -52,14 +64,17 @@ function update_styles(dom, prev, next) {
 					prev[i]?.[key] !== value ||
 					(!removing &&
 						touched.length > 0 &&
-						get_longhands(key).some((name) => touched.includes(name)))
+						// the browser doesn't expand `all`
+						(key === 'all' ||
+							touched.includes('all') ||
+							get_footprint(key).overlaps.some((name) => touched.includes(name))))
 				) {
 					if (removing) {
 						style_remove_property(dom, key);
 					} else {
 						style_set_property(dom, key, value, i === 1 ? 'important' : undefined);
 					}
-					touched.push(...get_longhands(key));
+					touched.push(...get_footprint(key).writes);
 				}
 			}
 		}
