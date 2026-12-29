@@ -26,7 +26,7 @@ function cubic_in_out(t) {
 function split_css_unit(value) {
 	const split =
 		typeof value === 'string' &&
-		value.match(/^\s*([+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?)([^\s]*)\s*$/);
+		value.match(/^\s*([+-]?(?:\d+(?:\.\d+)?|\.\d+)(?:[eE][+-]?\d+)?)([a-zA-Z]*|%)\s*$/);
 	return split ? [parseFloat(split[1]), split[2] || 'px'] : [/** @type {number} */ (value), 'px'];
 }
 
