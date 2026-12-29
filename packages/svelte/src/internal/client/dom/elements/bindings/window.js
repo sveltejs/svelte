@@ -2,6 +2,12 @@ import { effect, render_effect, teardown } from '../../../reactivity/effects.js'
 import { listen, without_reactive_context } from './shared.js';
 
 /**
+ * The scroll positions that bindings last read from the window (on mount or on `scroll`)
+ * @type {{ scrollX?: number, scrollY?: number }}
+ */
+var reported = {};
+
+/**
  * @param {'x' | 'y'} type
  * @param {() => number} get
  * @param {(value: number) => void} set
@@ -24,7 +30,7 @@ export function bind_window_scroll(type, get, set = get) {
 
 			// Ignore scrolls that the bound value already reflects, and those on the other axis
 			if (next_position === position) return;
-			position = next_position;
+			position = reported[property] = next_position;
 
 			scrolling = true;
 			clearTimeout(timeout);
@@ -55,14 +61,23 @@ export function bind_window_scroll(type, get, set = get) {
 			position = undefined;
 
 			// Don't interrupt a scroll that is reflected by the value (e.g. via another binding)
-			if (!scrolling && latest_value !== window[property]) {
-				// Unlike `scrollTo`, this lets the user scroll during an animation in Firefox
-				scrollBy({ [is_scrolling_x ? 'left' : 'top']: latest_value - window[property] });
+			if (!scrolling) {
+				if (latest_value !== window[property]) {
+					reported[property] = undefined;
+					// Unlike `scrollTo`, this lets the user scroll during an animation in Firefox
+					scrollBy({ [is_scrolling_x ? 'left' : 'top']: latest_value - window[property] });
+				}
 
-				// The browser may round the value. If the page is further off (because the value
-				// is out of bounds, say) let the next `scroll` event update the binding
+				// The browser may round the value to a device pixel. If the page is further off (because
+				// the value is out of bounds, say), or if another binding got the value from a
+				// `scroll` event, let that event reach this binding as well
 				var next_position = window[property];
-				if (Math.abs(next_position - latest_value) < 1) position = next_position;
+				if (
+					next_position !== reported[property] &&
+					Math.abs(next_position - latest_value) < Math.max(1, 1 / devicePixelRatio)
+				) {
+					position = next_position;
+				}
 			}
 		}
 	});
