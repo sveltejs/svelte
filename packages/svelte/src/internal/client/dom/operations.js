@@ -31,11 +31,20 @@ export var $document;
 /** @type {boolean} */
 export var is_firefox;
 
-// If the side-effect import was removed by a bundler, report why DOM traversal cannot work.
+// Use the native getters and methods, since controls named e.g. `remove` shadow those of their form.
+// If the side-effect import was removed by a bundler, report why DOM operations cannot work.
 /** @type {() => Node | null} */
 var first_child_getter = e.invalid_bundler_config;
 /** @type {() => Node | null} */
 var next_sibling_getter = e.invalid_bundler_config;
+/** @type {() => Node | null} */
+var parent_node_getter = e.invalid_bundler_config;
+/** @type {(...args: any[]) => any} */
+var append_child_method = e.invalid_bundler_config;
+/** @type {(...args: any[]) => any} */
+var insert_before_method = e.invalid_bundler_config;
+/** @type {(...args: any[]) => any} */
+var remove_child_method = e.invalid_bundler_config;
 
 /**
  * Initialize these lazily to avoid issues when using the runtime in a server context
@@ -57,6 +66,12 @@ export function init_operations() {
 	first_child_getter = get_descriptor(node_prototype, 'firstChild').get;
 	// @ts-ignore
 	next_sibling_getter = get_descriptor(node_prototype, 'nextSibling').get;
+	// @ts-ignore
+	parent_node_getter = get_descriptor(node_prototype, 'parentNode').get;
+
+	append_child_method = node_prototype.appendChild;
+	insert_before_method = node_prototype.insertBefore;
+	remove_child_method = node_prototype.removeChild;
 
 	if (is_extensible(element_prototype)) {
 		// the following assignments improve perf of lookups on DOM nodes
@@ -449,7 +464,7 @@ export function append_child(parent, child) {
 		current_renderer.insert(parent, child, null);
 		return child;
 	}
-	return parent.appendChild(child);
+	return append_child_method.call(parent, child);
 }
 
 /**
@@ -463,7 +478,8 @@ export function insert_before(ref_node, new_node) {
 		current_renderer.insert(parent, new_node, ref_node);
 		return;
 	}
-	ref_node.before(new_node);
+	var parent_node = parent_node_getter.call(ref_node);
+	if (parent_node !== null) insert_before_method.call(parent_node, new_node, ref_node);
 }
 
 /**
@@ -478,7 +494,10 @@ export function insert_after(ref_node, new_node) {
 		current_renderer.insert(parent, new_node, next);
 		return;
 	}
-	ref_node.after(new_node);
+	var parent_node = parent_node_getter.call(ref_node);
+	if (parent_node !== null) {
+		insert_before_method.call(parent_node, new_node, next_sibling_getter.call(ref_node));
+	}
 }
 
 /**
@@ -489,7 +508,8 @@ export function remove_node(node) {
 		current_renderer.remove(node);
 		return;
 	}
-	node.remove();
+	var parent_node = parent_node_getter.call(node);
+	if (parent_node !== null) remove_child_method.call(parent_node, node);
 }
 
 /**
@@ -502,7 +522,7 @@ export function remove_child(parent, child) {
 		current_renderer.remove(child);
 		return child;
 	}
-	return /** @type {ChildNode} */ (parent.removeChild(child));
+	return /** @type {ChildNode} */ (remove_child_method.call(parent, child));
 }
 
 /**
