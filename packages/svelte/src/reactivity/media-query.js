@@ -3,6 +3,16 @@ import { ReactiveValue } from './reactive-value.js';
 
 const parenthesis_regex = /^\s*\(/;
 
+function has_top_level_comma(query) {
+	let depth = 0;
+	for (const char of query) {
+		if (char === '(') depth++;
+		else if (char === ')') depth--;
+		else if (char === ',' && depth === 0) return true;
+	}
+	return false;
+}
+
 // these keywords are valid media queries but they need to be without parenthesis
 //
 // eg: new MediaQuery('screen')
@@ -41,7 +51,7 @@ export class MediaQuery extends ReactiveValue {
 	 */
 	constructor(query, fallback) {
 		let final_query =
-			parenthesis_regex.test(query) ||
+			parenthesis_regex.test(query) || has_top_level_comma(query) ||
 			// we need to use `some` here because technically this `window.matchMedia('random,screen')` still returns true
 			query.split(/[\s,]+/).some((keyword) => non_parenthesized_keywords.has(keyword.toLowerCase()))
 				? query
