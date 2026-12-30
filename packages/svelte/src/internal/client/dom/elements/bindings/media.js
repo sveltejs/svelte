@@ -67,7 +67,7 @@ export function bind_buffered(media, set) {
 
 	// `buffered` can update without emitting any event, so we check it on various events.
 	// By specs, `buffered` always returns a new object, so we have to compare deeply.
-	listen(media, ['loadedmetadata', 'progress', 'timeupdate', 'seeking'], () => {
+	listen(media, ['loadedmetadata', 'progress', 'timeupdate', 'seeking', 'emptied'], () => {
 		var ranges = media.buffered;
 
 		if (
@@ -86,7 +86,9 @@ export function bind_buffered(media, set) {
  * @param {(array: Array<{ start: number; end: number }>) => void} set
  */
 export function bind_seekable(media, set) {
-	listen(media, ['loadedmetadata'], () => set(time_ranges_to_array(media.seekable)));
+	listen(media, ['loadedmetadata', 'durationchange', 'emptied'], () =>
+		set(time_ranges_to_array(media.seekable))
+	);
 }
 
 /**
@@ -94,7 +96,7 @@ export function bind_seekable(media, set) {
  * @param {(array: Array<{ start: number; end: number }>) => void} set
  */
 export function bind_played(media, set) {
-	listen(media, ['timeupdate'], () => set(time_ranges_to_array(media.played)));
+	listen(media, ['timeupdate', 'emptied'], () => set(time_ranges_to_array(media.played)));
 }
 
 /**
@@ -102,7 +104,7 @@ export function bind_played(media, set) {
  * @param {(seeking: boolean) => void} set
  */
 export function bind_seeking(media, set) {
-	listen(media, ['seeking', 'seeked'], () => set(media.seeking));
+	listen(media, ['seeking', 'seeked', 'emptied'], () => set(media.seeking));
 }
 
 /**
@@ -164,9 +166,9 @@ export function bind_paused(media, get, set = get) {
 		}
 	};
 
-	// If someone switches the src while media is playing, the player will pause.
-	// Listen to the canplay event to get notified of this situation.
-	listen(media, ['play', 'pause', 'canplay'], update, paused == null);
+	// Changing the source can pause playback without a pause event. If the source is
+	// removed or fails to load, emptied fires but canplay may never follow.
+	listen(media, ['play', 'pause', 'canplay', 'emptied'], update, paused == null);
 
 	// Needs to be an effect to ensure media element is mounted: else, if paused is `false` (i.e. should play right away)
 	// a "The play() request was interrupted by a new load request" error would be thrown because the resource isn't loaded yet.

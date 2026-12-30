@@ -24,28 +24,6 @@ import { capture_store_binding } from './store.js';
 import { legacy_mode_flag } from '../../flags/index.js';
 
 /**
- * @param {((value?: number) => number)} fn
- * @param {1 | -1} [d]
- * @returns {number}
- */
-export function update_prop(fn, d = 1) {
-	const value = fn();
-	fn(value + d);
-	return value;
-}
-
-/**
- * @param {((value?: number) => number)} fn
- * @param {1 | -1} [d]
- * @returns {number}
- */
-export function update_pre_prop(fn, d = 1) {
-	const value = fn() + d;
-	fn(value);
-	return value;
-}
-
-/**
  * Like `key in p`, but ignores anything inherited from `Object.prototype` (e.g. `toString`),
  * so that it doesn't shadow an earlier prop with the same name. Doesn't invoke getters
  * @param {Record<string | symbol, unknown>} p
@@ -96,7 +74,7 @@ const rest_props_handler = {
 	set(target, key) {
 		if (DEV) {
 			// TODO should this happen in prod too?
-			e.props_rest_readonly(`${target.name}.${String(key)}`);
+			e.props_rest_readonly({ property: `${target.name}.${String(key)}` });
 		}
 
 		return false;
@@ -358,7 +336,7 @@ export function prop(props, key, flags, fallback) {
 		initial_value = get_fallback();
 
 		if (setter) {
-			if (runes) e.props_invalid_value(key);
+			if (runes) e.props_invalid_value({ key });
 			setter(initial_value);
 		}
 	}

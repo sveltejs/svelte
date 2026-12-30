@@ -30,8 +30,8 @@ if (typeof HTMLElement === 'function') {
 		$$r = false;
 		/** @type {Record<string, CustomElementPropDefinition>} Props definition (name, reflected, type etc) */
 		$$p_d = {};
-		/** @type {Record<string, EventListenerOrEventListenerObject[]>} Event listeners */
-		$$l = {};
+		/** @type {Record<string, Array<{ listener: EventListenerOrEventListenerObject, capture: boolean }>>} Event listeners */
+		$$l = Object.create(null);
 		/** @type {Map<EventListenerOrEventListenerObject, Function>} Event listener unsubscribe functions */
 		$$l_u = new Map();
 		/** @type {any} The managed render effect for reflecting attributes */
@@ -65,8 +65,7 @@ if (typeof HTMLElement === 'function') {
 			// We can't determine upfront if the event is a custom event or not, so we have to
 			// listen to both. If someone uses a custom event with the same name as a regular
 			// browser event, this fires twice - we can't avoid that.
-			this.$$l[type] = this.$$l[type] || [];
-			this.$$l[type].push(listener);
+			(this.$$l[type] ??= []).push({ listener, capture: get_capture(options) });
 			if (this.$$c) {
 				const unsub = this.$$c.$on(type, listener);
 				this.$$l_u.set(listener, unsub);
@@ -87,6 +86,12 @@ if (typeof HTMLElement === 'function') {
 					unsub();
 					this.$$l_u.delete(listener);
 				}
+			}
+			if (this.$$l[type]) {
+				const capture = get_capture(options);
+				this.$$l[type] = this.$$l[type].filter(
+					(entry) => entry.listener !== listener || entry.capture !== capture
+				);
 			}
 		}
 
@@ -174,12 +179,12 @@ if (typeof HTMLElement === 'function') {
 				});
 
 				for (const type in this.$$l) {
-					for (const listener of this.$$l[type]) {
+					for (const { listener } of this.$$l[type]) {
 						const unsub = this.$$c.$on(type, listener);
 						this.$$l_u.set(listener, unsub);
 					}
 				}
-				this.$$l = {};
+				this.$$l = Object.create(null);
 			}
 		}
 
@@ -223,6 +228,13 @@ if (typeof HTMLElement === 'function') {
 			);
 		}
 	};
+}
+
+/**
+ * @param {boolean | AddEventListenerOptions} [options]
+ */
+function get_capture(options) {
+	return typeof options === 'boolean' ? options : !!options?.capture;
 }
 
 /**

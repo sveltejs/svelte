@@ -1,1 +1,14 @@
-[]
+[
+	{
+		"code": "let_directive_deprecated",
+		"message": "`let:` directives are deprecated. Use snippet parameters instead",
+		"start": {
+			"line": 7,
+			"column": 48
+		},
+		"end": {
+			"line": 7,
+			"column": 55
+		}
+	}
+]

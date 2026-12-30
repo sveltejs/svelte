@@ -14,11 +14,20 @@ export function RenderTag(node, context) {
 	context.state.template.push_comment();
 
 	const call = unwrap_optional(node.expression);
+	const callee = /** @type {Expression} */ (call.callee);
+	const memoizer = new Memoizer();
+
+	let snippet_function = build_expression(context, callee, node.metadata.expression);
+
+	if (node.metadata.expression.has_await) {
+		snippet_function = b.call('$.get', memoizer.add(snippet_function, node.metadata.expression));
+	} else {
+		// $.snippet tracks the callee itself, but it still needs to wait for its dependencies
+		memoizer.check_blockers(node.metadata.expression);
+	}
 
 	/** @type {Expression[]} */
 	let args = [];
-
-	const memoizer = new Memoizer();
 
 	for (let i = 0; i < call.arguments.length; i++) {
 		const arg = /** @type {Expression} */ (call.arguments[i]);
@@ -37,10 +46,6 @@ export function RenderTag(node, context) {
 
 	/** @type {Statement[]} */
 	const statements = memoizer.deriveds(context.state.analysis.runes);
-
-	const callee = /** @type {Expression} */ (call.callee);
-
-	let snippet_function = build_expression(context, callee, node.metadata.expression);
 
 	const meta = {
 		snippetName: source.slice(
@@ -100,7 +105,7 @@ export function RenderTag(node, context) {
 					'$.async',
 					context.state.node,
 					blockers,
-					memoizer.async_values(),
+					async_values,
 					b.arrow([context.state.node, ...memoizer.async_ids()], b.block(statements))
 				)
 			)
