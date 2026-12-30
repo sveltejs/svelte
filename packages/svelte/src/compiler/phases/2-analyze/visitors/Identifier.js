@@ -125,6 +125,7 @@ export function Identifier(node, context) {
 				binding.kind === 'raw_state' ||
 				binding.kind === 'derived' ||
 				binding.kind === 'prop' ||
+				binding.kind === 'bindable_prop' ||
 				binding.kind === 'rest_prop' ||
 				// items can change in place unless the item itself is the key
 				(is_declaration_tag_read &&
