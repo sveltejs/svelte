@@ -18,6 +18,8 @@ export default test({
 		<input readonly="">
 		<a href="report.txt" download="">save</a>
 		<button>toggle</button>
+		<div readonly=""></div>
+		<a disabled=""></a>
 	`,
 	test({ assert, target }) {
 		const [details] = target.querySelectorAll('details');

@@ -17,3 +17,5 @@
 <input readonly {...(override ? { readonly: null } : {})} />
 <a href="report.txt" DOWNLOAD {...(override ? { DOWNLOAD: null } : {})}>save</a>
 <button on:click={() => override = !override}>toggle</button>
+<div {...{}} readonly></div>
+<a {...{}} DISABLED></a>

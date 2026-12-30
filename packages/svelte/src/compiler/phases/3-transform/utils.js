@@ -46,12 +46,20 @@ export function is_empty_dom_attribute(element, attribute) {
 
 	if (element.metadata.svg || element.metadata.mathml) return true;
 
-	// Reflected booleans accept an empty attribute. Keep the property setter
-	// for aliased or differently cased names so spread overrides use the same
-	// cache key when the attribute is removed and restored.
+	// Reflected booleans accept an empty attribute.
 	const property = normalize_attribute(name);
-	if (is_boolean_attribute(name) && property === name && attribute.name === name) {
+	if (is_boolean_attribute(name)) {
 		const tag = element.name.toLowerCase();
+		// Keep aliased setters on elements that support them. In XHTML,
+		// setAttribute('readOnly', '') would not set input.readOnly.
+		if (name === 'readonly') return tag !== 'input' && tag !== 'textarea';
+		if (name === 'formnovalidate') return tag !== 'button' && tag !== 'input';
+		if (name === 'ismap') return tag !== 'img';
+		if (name === 'nomodule') return tag !== 'script';
+		if (name === 'novalidate') return tag !== 'form';
+		if (name === 'allowfullscreen') return tag !== 'iframe';
+		if (name === 'playsinline' || name === 'disablepictureinpicture') return tag !== 'video';
+		if (name === 'disableremoteplayback') return tag !== 'video' && tag !== 'audio';
 		if (name === 'checked' || name === 'indeterminate') return tag !== 'input';
 		if (name === 'selected') return tag !== 'option';
 		if (name === 'muted') return tag !== 'audio' && tag !== 'video';
