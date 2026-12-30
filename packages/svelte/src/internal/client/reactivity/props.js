@@ -26,12 +26,11 @@ import { legacy_mode_flag } from '../../flags/index.js';
 /**
  * Like `key in p`, but ignores anything inherited from `Object.prototype` (e.g. `toString`),
  * so that it doesn't shadow an earlier prop with the same name. Doesn't invoke getters
- * @param {Record<string | symbol, unknown>} p
+ * @param {object} p
  * @param {string | symbol} key
  */
 function has_prop(p, key) {
-	if (!(key in p)) return false;
-	if (!(key in object_prototype)) return true;
+	if (!(key in object_prototype)) return key in p;
 
 	/** @type {object | null} */
 	var object = p;
@@ -216,18 +215,19 @@ const spread_props_handler = {
 		while (i--) {
 			let p = target.props[i];
 			if (is_function(p)) p = p();
-			if (typeof p === 'object' && p !== null && has_prop(p, key)) {
+			if (typeof p === 'object' && p !== null && (key in object_prototype || key in p)) {
 				const descriptor = get_descriptor(p, key);
+				if (descriptor === undefined && key in object_prototype) {
+					// Might be inherited from a class, e.g. a custom `toString` method. Skip `p` itself,
+					// looking it up again gets expensive if props are forwarded through many components
+					if (!has_prop(get_prototype_of(p), key)) continue;
+					return { enumerable: true, configurable: true, get: () => p[key] };
+				}
 				if (descriptor && !descriptor.configurable) {
 					// Prevent a "Non-configurability Report Error": The target is an array, it does
 					// not actually contain this property. If it is now described as non-configurable,
 					// the proxy throws a validation error. Setting it to true avoids that.
 					descriptor.configurable = true;
-				}
-				if (descriptor === undefined && key in object_prototype) {
-					// inherited from a class, e.g. a custom `toString` method. `has_prop`
-					// needs a descriptor to find it if these props are spread again
-					return describe_prop(p, key);
 				}
 				return descriptor;
 			}
