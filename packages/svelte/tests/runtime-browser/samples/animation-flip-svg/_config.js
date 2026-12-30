@@ -1,3 +1,4 @@
+import { flip } from 'svelte/animate';
 import { flushSync } from 'svelte';
 import { assert_ok, test } from '../../assert';
 
@@ -12,6 +13,22 @@ export default test({
 		 */
 		function close(actual, expected) {
 			assert_ok(Math.abs(actual - expected) < 0.01);
+		}
+
+		// An axis-aligned line has zero height. Text can have nonzero client dimensions.
+		const [svg] = target.querySelectorAll('svg');
+		for (const tag of ['line', 'text']) {
+			const graphic = document.createElementNS('http://www.w3.org/2000/svg', tag);
+			if (tag === 'line') graphic.setAttribute('x2', '20');
+			else graphic.textContent = 'Label';
+			svg.append(graphic);
+			const to = graphic.getBoundingClientRect();
+			const from = new DOMRect(to.x, to.y + 20, to.width, to.height);
+			const config = flip(graphic, { from, to }, { duration: (d) => d });
+			assert.equal(config.duration, 20);
+			assert_ok(config.css);
+			assert_ok(config.css(0, 1).includes('translate(0px, 10px)'));
+			graphic.remove();
 		}
 
 		for (let i = 0; i < 2; i++) {

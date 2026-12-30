@@ -46,18 +46,27 @@ export function flip(node, { from, to }, params = {}) {
 	// SVG graphics without a CSS layout box still have a screen-space bounding rect.
 	// For translation-only animations, convert the viewport delta into the local
 	// coordinate system instead of dividing by zero-sized client dimensions.
+	var translate_only = false;
+	var distance;
 	var graphics = /** @type {SVGGraphicsElement} */ (node);
 	if (
 		node.namespaceURI === NAMESPACE_SVG &&
 		node.localName !== 'svg' &&
-		node.clientWidth === 0 &&
-		node.clientHeight === 0 &&
+		(node.localName === 'text' || (node.clientWidth === 0 && node.clientHeight === 0)) &&
 		typeof graphics.getScreenCTM === 'function' &&
 		same_extent(from.left, from.right, from.width, to.left, to.right, to.width) &&
 		same_extent(from.top, from.bottom, from.height, to.top, to.bottom, to.height) &&
 		!has_projective_transform(node, style)
 	) {
-		var matrix = graphics.getScreenCTM();
+		// WebKit can report 'none' for a presentation transform. Animate the
+		// individual translate in parent coordinates to leave that transform intact.
+		var parent = /** @type {SVGGraphicsElement | null} */ (node.parentElement);
+		var use_translate =
+			!transform &&
+			node.hasAttribute('transform') &&
+			style.translate === 'none' &&
+			typeof parent?.getScreenCTM === 'function';
+		var matrix = use_translate && parent ? parent.getScreenCTM() : graphics.getScreenCTM();
 		if (matrix && matrix.is2D !== false) {
 			var ad = matrix.a * matrix.d;
 			var bc = matrix.b * matrix.c;
@@ -68,6 +77,8 @@ export function flip(node, { from, to }, params = {}) {
 				var svg_dx = (matrix.d * x - matrix.c * y) / det;
 				var svg_dy = (matrix.a * y - matrix.b * x) / det;
 				if (Number.isFinite(svg_dx) && Number.isFinite(svg_dy)) {
+					translate_only = use_translate;
+					distance = Math.sqrt(x * x + y * y);
 					dx = svg_dx;
 					dy = svg_dy;
 					dsx = dsy = 1;
@@ -78,11 +89,13 @@ export function flip(node, { from, to }, params = {}) {
 
 	return {
 		delay,
-		duration: typeof duration === 'function' ? duration(Math.sqrt(dx * dx + dy * dy)) : duration,
+		duration:
+			typeof duration === 'function' ? duration(distance ?? Math.sqrt(dx * dx + dy * dy)) : duration,
 		easing,
 		css: (t, u) => {
 			var x = u * dx;
 			var y = u * dy;
+			if (translate_only) return `translate: ${x}px ${y}px;`;
 			var sx = t + u * dsx;
 			var sy = t + u * dsy;
 
@@ -100,6 +113,7 @@ export function flip(node, { from, to }, params = {}) {
  * @param {number} b_size
  */
 function same_extent(a_start, a_end, a_size, b_start, b_end, b_size) {
+	if (a_size === 0 && b_size === 0) return true;
 	if (!(a_size > 0 && b_size > 0 && Number.isFinite(a_size) && Number.isFinite(b_size))) {
 		return false;
 	}
