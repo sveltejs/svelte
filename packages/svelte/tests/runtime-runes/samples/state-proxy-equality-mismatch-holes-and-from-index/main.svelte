@@ -13,6 +13,22 @@
 	const raw = { a: 1 };
 	let items = $state([raw]);
 	const last_index_of_out_of_range = items.lastIndexOf(raw, -5);
+
+	// NaN converts to zero, but the receiver's negative length converts to zero
+	// too. Its property at index 0 is outside that empty search range.
+	const empty_array_like = $state({ 0: raw, length: -1 });
+	const last_index_of_negative_length_nan = Array.prototype.lastIndexOf.call(
+		empty_array_like,
+		raw,
+		NaN
+	);
+
+	// Non-object receivers and primitive items cannot be $state proxies.
+	const index_of_function_receiver = Array.prototype.indexOf.call(function (a, b) {}, undefined);
+	const index_of_fractional_length = Array.prototype.indexOf.call(
+		{ 0: 'x', 1: undefined, length: 1.5 },
+		undefined
+	);
 </script>
 
-<p>{includes_from_index} {index_of_hole} {last_index_of_hole} {includes_on_string} {last_index_of_out_of_range}</p>
+<p>{includes_from_index} {index_of_hole} {last_index_of_hole} {includes_on_string} {last_index_of_out_of_range} {last_index_of_negative_length_nan} {index_of_function_receiver} {index_of_fractional_length}</p>
