@@ -26,8 +26,8 @@ import * as e from './errors.js';
 import { ssr_context, with_ssr_context } from './context.js';
 
 /**
- * Returns the inline `onload`/`onerror` capture attribute, or `''` if `csp.nonce`
- * or `csp.hash` is set (renderer injects a head script instead).
+ * Returns the inline `onload`/`onerror` capture attribute, or a marker attribute for
+ * the injected head script if `csp.nonce` or `csp.hash` is set.
  *
  * @param {Renderer} renderer
  * @param {string} name
@@ -37,7 +37,7 @@ export function event_capture(renderer, name) {
 	const csp = renderer.global.csp;
 	if (csp.nonce || csp.hash) {
 		renderer.global.needs_event_replay_script = true;
-		return '';
+		return ` data-svelte-${name}`;
 	}
 	return ` ${name}="this.__e=event"`;
 }

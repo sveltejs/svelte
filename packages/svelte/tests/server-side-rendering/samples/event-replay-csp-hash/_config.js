@@ -6,5 +6,5 @@ import { test } from '../../test';
 
 export default test({
 	csp: { hash: true },
-	script_hashes: ['sha256-VyPjBqafUNeHE2rLgLKQN7xM97MwGeuS77U6ASqjaYY=']
+	script_hashes: ['sha256-xiQm75v/jukDBNXG4flU3MFgHUW3QZGB6rowQJfPZfY=']
 });

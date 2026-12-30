@@ -32,7 +32,8 @@ export const event_symbol = Symbol('events');
 const propagation_stopped_at = Symbol('propagation stopped at');
 
 /**
- * SSR adds onload and onerror attributes to catch those events before the hydration.
+ * SSR adds onload and onerror attributes (or, with `csp`, `data-svelte-*` markers
+ * for a script in the head) to catch those events before the hydration.
  * This function detects those cases, removes the attributes and replays the events.
  * @param {HTMLElement} dom
  */
@@ -42,6 +43,8 @@ export function replay_events(dom) {
 
 	remove_attribute(dom, 'onload');
 	remove_attribute(dom, 'onerror');
+	remove_attribute(dom, 'data-svelte-onload');
+	remove_attribute(dom, 'data-svelte-onerror');
 	// @ts-expect-error
 	const event = dom.__e;
 	if (event !== undefined) {

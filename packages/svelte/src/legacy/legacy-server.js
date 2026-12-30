@@ -42,6 +42,9 @@ export function asClassComponent(component) {
 				html: {
 					get: () => result.body
 				},
+				hashes: {
+					get: () => result.hashes
+				},
 				then: {
 					/**
 					 * this is not type-safe, but honestly it's the best I can do right now, and it's a straightforward function.
@@ -56,7 +59,8 @@ export function asClassComponent(component) {
 							const user_result = onfulfilled({
 								css: munged.css,
 								head: munged.head,
-								html: munged.html
+								html: munged.html,
+								hashes: munged.hashes
 							});
 							return Promise.resolve(user_result);
 						}
