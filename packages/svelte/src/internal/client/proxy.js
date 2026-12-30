@@ -1,10 +1,11 @@
-/** @import { Source } from '#client' */
+/** @import { Derived, Source } from '#client' */
 import { DEV } from 'esm-env';
 import {
 	get,
 	active_effect,
 	update_version,
 	active_reaction,
+	current_sources,
 	set_update_version,
 	set_active_reaction,
 	is_destroying_effect,
@@ -27,6 +28,8 @@ import {
 	defer_eager_effects,
 	flush_deferred_eager_effects
 } from './reactivity/sources.js';
+import { derived } from './reactivity/deriveds.js';
+import { effect_tracking } from './reactivity/effects.js';
 import { COMPONENT_SYMBOL, PROXY_PATH_SYMBOL, STATE_SYMBOL } from '#client/constants';
 import { UNINITIALIZED } from '../../constants.js';
 import * as e from './errors.js';
@@ -43,6 +46,27 @@ import {
 
 // TODO move all regexes into shared module?
 const regex_is_valid_identifier = /^[a-zA-Z_$][a-zA-Z_$0-9]*$/;
+
+/** @type {WeakMap<Source, Derived<boolean>>} */
+const membership = new WeakMap();
+
+/** @param {Source} s */
+function is_present(s) {
+	if (!effect_tracking() || current_sources?.has(s) || observed_value(s) === UNINITIALIZED) {
+		return get(s) !== UNINITIALIZED;
+	}
+
+	var d = membership.get(s);
+	if (d === undefined) {
+		d = derived(() => get(s) !== UNINITIALIZED);
+		// A property can outlive the component that first checked it.
+		d.parent = null;
+		d.ctx = null;
+		membership.set(s, d);
+	}
+
+	return get(d);
+}
 
 /**
  * What `get(source)` returns, without tracking it: a teardown sees the value from before the flush
@@ -271,13 +295,16 @@ export function proxy(value) {
 		},
 
 		getOwnPropertyDescriptor(target, prop) {
-			this.has?.(target, prop);
-
 			var descriptor = Reflect.getOwnPropertyDescriptor(target, prop);
 			var s = sources.get(prop);
 
-			// `has` doesn't track inherited keys, but Object.hasOwn must react to shadowing
-			if (s === undefined && descriptor === undefined && active_reaction !== null) {
+			// Descriptors also expose the value. Track it directly, including inherited keys
+			// that could later be shadowed by an own property.
+			if (
+				s === undefined &&
+				(active_effect !== null || active_reaction !== null) &&
+				(descriptor === undefined || descriptor.writable)
+			) {
 				s = initial_source(prop, descriptor);
 				sources.set(prop, s);
 			}
@@ -332,8 +359,9 @@ export function proxy(value) {
 					sources.set(prop, s);
 				}
 
-				var value = get(s);
-				return value !== UNINITIALIZED || prop in prototype;
+				// Array methods like map and filter check each index just before reading its value.
+				var present = is_proxied_array ? get(s) !== UNINITIALIZED : is_present(s);
+				return present || prop in prototype;
 			}
 
 			return has;

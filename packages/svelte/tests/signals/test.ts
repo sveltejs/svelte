@@ -518,6 +518,55 @@ describe('signals', () => {
 		};
 	});
 
+	test('proxy membership ignores changes to a present value', () => {
+		const value = proxy<Record<string, number | undefined>>({ x: 1 });
+		const log: boolean[] = [];
+
+		render_effect(() => {
+			log.push('x' in value);
+		});
+
+		return () => {
+			flushSync(() => {
+				value.x = undefined;
+			});
+			flushSync(() => {
+				value.y = 1;
+			});
+			flushSync(() => {
+				delete value.x;
+			});
+			flushSync(() => {
+				value.x = 2;
+			});
+
+			assert.deepEqual(log, [true, false, true]);
+		};
+	});
+
+	test('a membership check can outlive its first reader', () => {
+		const value = proxy<{ x?: number }>({ x: 1 });
+		const log: boolean[] = [];
+
+		const destroy = effect_root(() => {
+			render_effect(() => {
+				void ('x' in value);
+			});
+		});
+
+		render_effect(() => {
+			log.push('x' in value);
+		});
+
+		return () => {
+			destroy();
+			flushSync(() => {
+				delete value.x;
+			});
+			assert.deepEqual(log, [true, false]);
+		};
+	});
+
 	test('unowned deriveds track missing property checks on proxies', () => {
 		const value = proxy<Record<string, boolean>>({});
 
