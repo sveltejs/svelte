@@ -1,7 +1,5 @@
 /** @import { Batch } from '../../../reactivity/batch.js' */
-/** @import { Derived, Reaction, Value } from '#client' */
 import { DEV } from 'esm-env';
-import { DERIVED } from '#client/constants';
 import { render_effect, teardown } from '../../../reactivity/effects.js';
 import { is_selected, listen_to_event_and_reset_event } from './shared.js';
 import * as e from '../../../errors.js';
@@ -10,6 +8,9 @@ import { queue_micro_task } from '../../task.js';
 import { hydrating } from '../../hydration.js';
 import { tick, untrack } from '../../../runtime.js';
 import { current_batch, view_batch } from '../../../reactivity/batch.js';
+import { async_mode_flag } from '../../../../flags/index.js';
+import { noop } from '../../../../shared/utils.js';
+import { event_observer, set_event_observer } from '../events.js';
 
 /**
  * @param {HTMLInputElement} input
@@ -19,56 +20,52 @@ import { current_batch, view_batch } from '../../../reactivity/batch.js';
  */
 export function bind_value(input, get, set = get) {
 	var batches = new WeakSet();
+
 	/**
-	 * The batch of the most recent `input` event that changed what the input shows
+	 * The batch of the latest value that an event handler set while the input was focused, after
+	 * the user last typed (for example `query = ''` on Escape)
 	 * @type {WeakRef<Batch> | null}
 	 */
-	var latest = null;
+	var written = null;
 
-	/**
-	 * Whether `batch` includes the most recent `input` event and the newest write in it to what the
-	 * input shows was made by an event handler: a value set there (for example `query = ''` on
-	 * Escape) is newer than what the user typed
-	 * @param {Batch} batch
-	 */
-	function shows_code_write(batch) {
-		var typed = latest?.deref();
+	if (async_mode_flag) {
+		/** @param {Event} event */
+		var observe = (event) => {
+			// the input's own `input` event is the user typing, even if a handler rewrites the value
+			if (event.type === 'input' && event.composedPath()[0] === input) return noop;
 
-		// unless the most recent `input` event is part of this batch, it shows older text than the input
-		if (batch !== typed && !batch.absorbed?.includes(/** @type {Batch} */ (typed))) {
-			return false;
-		}
-
-		// the newest write to what the input shows decides: the user's typing, or other code
-		// (batches are absorbed when they write, so later ones wrote later)
-		var newest = batch;
-
-		for (var b of batch.absorbed ?? []) {
-			if (writes_shown(b, effect, new Set())) newest = b;
-		}
-
-		// what the user typed is never a write in code, even if a capturing handler created its batch
-		return newest !== typed && newest.from_event;
-	}
-
-	/**
-	 * @param {Batch} batch
-	 * @param {Reaction} reaction
-	 * @param {Set<Value>} seen
-	 * @returns {boolean}
-	 */
-	function writes_shown(batch, reaction, seen) {
-		for (var dep of reaction.deps ?? []) {
-			if (seen.has(dep)) continue;
-			seen.add(dep);
-
-			if (batch.current.has(dep)) return true;
-			if ((dep.f & DERIVED) !== 0 && writes_shown(batch, /** @type {Derived} */ (dep), seen)) {
-				return true;
+			// The getter can throw once a handler removed the state it reads (for example
+			// `editing = null` while the input is about to be destroyed). The input doesn't
+			// otherwise read it in event handlers, so such errors are not reported here
+			try {
+				var before = untrack(get);
+			} catch {
+				return noop;
 			}
-		}
 
-		return false;
+			return () => {
+				try {
+					if (current_batch !== null && !is(untrack(get), before)) {
+						written = new WeakRef(current_batch);
+					}
+				} catch {
+					// see above
+				}
+			};
+		};
+
+		var stop = () => {
+			if (event_observer === observe) set_event_observer(null);
+		};
+
+		input.addEventListener('focus', () => set_event_observer(observe));
+		input.addEventListener('blur', stop);
+		teardown(stop);
+
+		// the input can be focused before it is hydrated
+		if (/** @type {Document} */ (input.getRootNode()).activeElement === input) {
+			set_event_observer(observe);
+		}
 	}
 
 	listen_to_event_and_reset_event(input, 'input', async (is_reset) => {
@@ -81,10 +78,10 @@ export function bind_value(input, get, set = get) {
 		var value = is_reset ? input.defaultValue : input.value;
 		value = is_numberlike_input(input) ? to_number(value) : value;
 		set(value);
+		written = null;
 
 		if (current_batch !== null) {
 			batches.add(current_batch);
-			if (writes_shown(current_batch, effect, new Set())) latest = new WeakRef(current_batch);
 		}
 
 		// Because `{#each ...}` blocks work by updating sources inside the flush,
@@ -131,7 +128,7 @@ export function bind_value(input, get, set = get) {
 		}
 	}
 
-	var effect = render_effect(() => {
+	render_effect(() => {
 		if (DEV && input.type === 'checkbox') {
 			// TODO should this happen in prod too?
 			e.bind_invalid_checkbox_value();
@@ -146,14 +143,13 @@ export function bind_value(input, get, set = get) {
 			// <input bind:value={query}>
 			// <p>{await find(query)}</p>
 			//
-			// A value set by an event handler (for example `query = ''` on Escape) that merged into
-			// one of these batches together with the most recent `input` event is newer than what the
-			// user typed, so it is shown. Other code, such as an `$effect`, may have computed its
-			// value from older state.
+			// A value that an event handler set after the user last typed is newer than the input's
+			// contents, so it is shown once a batch that contains it renders
 			var batch = /** @type {Batch} */ (view_batch);
 
 			if (batches.has(batch)) {
-				if (!shows_code_write(batch)) return;
+				var code = written?.deref();
+				if (code === undefined || (batch !== code && !batch.absorbed?.includes(code))) return;
 			}
 		}
 

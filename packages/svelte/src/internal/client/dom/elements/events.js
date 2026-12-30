@@ -18,7 +18,37 @@ import {
 	remove_event_listener
 } from '../operations.js';
 import { current_renderer } from '../../custom-renderer/state.js';
-import { handle_event } from '../../reactivity/batch.js';
+
+/**
+ * Called before each event handler attached by Svelte runs, while a bound input is focused
+ * (see `bind_value`). The function it returns is called after the handler
+ * @type {((event: Event) => () => void) | null}
+ */
+export let event_observer = null;
+
+/**
+ * @param {((event: Event) => () => void) | null} observer
+ */
+export function set_event_observer(observer) {
+	event_observer = observer;
+}
+
+/**
+ * @param {Function | undefined} handler
+ * @param {EventTarget} target
+ * @param {Event} event
+ */
+function call_handler(handler, target, event) {
+	if (event_observer === null) return handler?.call(target, event);
+
+	var done = event_observer(event);
+
+	try {
+		return handler?.call(target, event);
+	} finally {
+		done();
+	}
+}
 
 /**
  * Used on elements, as a map of event type -> event handler,
@@ -92,7 +122,7 @@ export function create_event(event_name, dom, handler, options = {}) {
 		// @ts-expect-error
 		if (options.capture || event[propagation_stopped_at] !== dom) {
 			return without_reactive_context(() => {
-				return handle_event(() => handler?.call(this, event));
+				return call_handler(handler, this, event);
 			});
 		}
 	}
@@ -401,7 +431,7 @@ export function handle_event_propagation(event) {
 						// -> the target could not have been disabled because it emits the event in the first place
 						event.target === current_target)
 				) {
-					handle_event(() => delegated.call(current_target, event));
+					call_handler(delegated, current_target, event);
 				}
 			} catch (error) {
 				if (throw_error) {
