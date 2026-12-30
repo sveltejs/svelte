@@ -156,6 +156,12 @@ Can only bind to state or props
 %name% cannot appear more than once within a block
 ```
 
+### block_invalid_await
+
+```
+Cannot use `await` in a block binding pattern
+```
+
 ### block_invalid_continuation_placement
 
 ```
@@ -411,11 +417,25 @@ Declaration tags must be `let` or `const` declarations
 Declaration tags cannot be used in legacy mode
 ```
 
+### derived_invalid_await
+
+```
+Cannot use `await` in the destructuring pattern of a derived declaration. Move the `await` into the derived expression instead
+```
+
 ### derived_invalid_export
 
 ```
 Cannot export derived state from a module. To expose the current derived value, export a function returning its value
 ```
+
+### directive_invalid_shorthand
+
+```
+Directive shorthand requires a JavaScript identifier. Use an explicit value instead
+```
+
+The `class:name` and `style:name` shorthands reference a variable with the same name. For names that are not JavaScript identifiers, specify the value explicitly (for example, `class:some-class={enabled}` or `style:--color={color}`).
 
 ### directive_invalid_value
 
@@ -623,6 +643,12 @@ Imports of `svelte/internal/*` are forbidden. It contains private runtime code w
 %message% is not compatible with `customRenderer`
 ```
 
+### inspect_invalid_placement
+
+```
+`$inspect(...)` can only be used as a standalone statement or template expression
+```
+
 ### inspect_trace_generator
 
 ```
@@ -771,12 +797,6 @@ Declaring or accessing a prop starting with `$$` is illegal (they are reserved f
 
 ```
 Cyclical dependency detected: %cycle%
-```
-
-### render_tag_invalid_call_expression
-
-```
-Calling a snippet function using apply, bind or call is not allowed
 ```
 
 ### render_tag_invalid_expression
@@ -1249,6 +1269,12 @@ Cannot use `%type%:` alongside existing `%existing%:` directive
 
 ```
 Cannot use multiple `%type%:` directives on a single element
+```
+
+### transition_invalid_modifier
+
+```
+Invalid transition modifier `%modifier%`. Valid modifiers are `local` and `global`
 ```
 
 ### typescript_invalid_feature

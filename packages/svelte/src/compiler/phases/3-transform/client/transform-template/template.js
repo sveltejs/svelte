@@ -13,9 +13,6 @@ export class Template {
 	 */
 	contains_script_tag = false;
 
-	/** `true` if the HTML template needs to be instantiated with `importNode` */
-	needs_import_node = false;
-
 	/** @type {Node[]} */
 	nodes = [];
 

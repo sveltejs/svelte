@@ -1,5 +1,5 @@
 <script>
-	export let things;
+	let { things } = $props();
 	function foo() {}
 </script>
 

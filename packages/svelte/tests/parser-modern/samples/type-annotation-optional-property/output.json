@@ -121,6 +121,7 @@
 																},
 																"name": "a"
 															},
+															"optional": true,
 															"typeAnnotation": {
 																"type": "TSTypeAnnotation",
 																"start": 157,
@@ -389,6 +390,7 @@
 											},
 											"name": "a"
 										},
+										"optional": true,
 										"typeAnnotation": {
 											"type": "TSTypeAnnotation",
 											"start": 104,
@@ -451,6 +453,7 @@
 											},
 											"name": "b"
 										},
+										"optional": true,
 										"typeAnnotation": {
 											"type": "TSTypeAnnotation",
 											"start": 116,

@@ -2,7 +2,6 @@ import { teardown } from '../../reactivity/effects.js';
 import { array_from, define_property } from '../../../shared/utils.js';
 import { is_passive_event } from '../../../../utils.js';
 import { hydrating } from '../hydration.js';
-import { queue_micro_task } from '../task.js';
 import { FILENAME } from '../../../../constants.js';
 import * as w from '../../warnings.js';
 import {
@@ -19,6 +18,9 @@ import {
 	remove_event_listener
 } from '../operations.js';
 import { current_renderer } from '../../custom-renderer/state.js';
+import { all_registered_events, form_reset_handler, root_event_handles } from './event-roots.js';
+
+export { delegate } from './event-roots.js';
 
 /**
  * Used on elements, as a map of event type -> event handler,
@@ -28,12 +30,6 @@ export const event_symbol = Symbol('events');
 
 // The native listener boundary at which a delegated descendant stopped propagation.
 const propagation_stopped_at = Symbol('propagation stopped at');
-
-/** @type {Set<string>} */
-export const all_registered_events = new Set();
-
-/** @type {Set<(events: Array<string>) => void>} */
-export const root_event_handles = new Set();
 
 /**
  * SSR adds onload and onerror attributes to catch those events before the hydration.
@@ -97,23 +93,7 @@ export function create_event(event_name, dom, handler, options = {}) {
 		}
 	}
 
-	// Chrome has a bug where pointer events don't work when attached to a DOM element that has been cloned
-	// with cloneNode() and the DOM element is disconnected from the document. To ensure the event works, we
-	// defer the attachment till after it's been appended to the document. TODO: remove this once Chrome fixes
-	// this bug. The same applies to wheel events and touch events.
-	if (
-		!is_custom_renderer &&
-		(event_name.startsWith('pointer') || event_name.startsWith('touch') || event_name === 'wheel')
-	) {
-		target_handler.__removed = false;
-		queue_micro_task(() => {
-			if (!target_handler.__removed) {
-				add_event_listener(dom, event_name, target_handler, options);
-			}
-		});
-	} else {
-		add_event_listener(dom, event_name, target_handler, options);
-	}
+	add_event_listener(dom, event_name, target_handler, options);
 
 	return target_handler;
 }
@@ -132,7 +112,6 @@ export function on(element, type, handler, options = {}) {
 	var target_handler = create_event(type, element, handler, options);
 
 	return () => {
-		target_handler.__removed = true;
 		remove_event_listener(element, type, target_handler, options);
 	};
 }
@@ -158,10 +137,9 @@ export function event(event_name, dom, handler, capture, passive) {
 			// @ts-ignore
 			dom === document ||
 			// Firefox has quirky behavior, it can happen that we still get "canplay" events when the element is already removed
-			dom instanceof HTMLMediaElement)
+			(typeof HTMLMediaElement !== 'undefined' && dom instanceof HTMLMediaElement))
 	) {
 		teardown(() => {
-			target_handler.__removed = true;
 			remove_event_listener(dom, event_name, target_handler, options);
 		});
 	}
@@ -179,20 +157,6 @@ export function delegated(event_name, element, handler) {
 }
 
 /**
- * @param {Array<string>} events
- * @returns {void}
- */
-export function delegate(events) {
-	for (var i = 0; i < events.length; i++) {
-		all_registered_events.add(events[i]);
-	}
-
-	for (var fn of root_event_handles) {
-		fn(events);
-	}
-}
-
-/**
  * How many delegation roots are listening to each event type on each node
  * @type {Map<EventTarget, Map<string, number>>}
  */
@@ -204,8 +168,10 @@ const delegated_listeners = new Map();
  * them to the handlers set with `delegated(...)`. Used for `mount`/`hydrate` targets,
  * and for DOM containers that DOM content is rendered into from a custom renderer.
  *
- * This always uses DOM methods directly (rather than renderer-aware operations),
- * since it may be torn down while a custom renderer is active.
+ * This always uses DOM prototype methods directly (rather than renderer-aware operations),
+ * since named form controls can shadow instance methods, and it may be torn down
+ * while a custom renderer is active. The methods come from `Node` because the global
+ * `EventTarget` can be the one from Node.js, which rejects jsdom nodes.
  * @param {EventTarget} target
  * @returns {() => void} stops listening
  */
@@ -217,6 +183,17 @@ export function listen_to_delegated_events(target) {
 	var event_handle = (events) => {
 		for (var i = 0; i < events.length; i++) {
 			var event_name = events[i];
+
+			if (form_reset_handler !== null && event_name === 'reset') {
+				// `reset` can't leave a shadow root, and the form can be outside the target, so we also need
+				// the root node. These listeners are never removed, because elements that were moved into the
+				// same root may rely on them. Adding the same listener twice has no effect
+				for (const node of [target, Node.prototype.getRootNode.call(target)]) {
+					// In the capture phase to guarantee we get noticed of it (no possibility of stopPropagation)
+					Node.prototype.addEventListener.call(node, event_name, form_reset_handler, true);
+				}
+				continue;
+			}
 
 			if (registered_events.has(event_name)) continue;
 			registered_events.add(event_name);
@@ -240,7 +217,9 @@ export function listen_to_delegated_events(target) {
 				var count = counts.get(event_name);
 
 				if (count === undefined) {
-					node.addEventListener(event_name, handle_event_propagation, { passive });
+					Node.prototype.addEventListener.call(node, event_name, handle_event_propagation, {
+						passive
+					});
 					counts.set(event_name, 1);
 				} else {
 					counts.set(event_name, count + 1);
@@ -259,7 +238,7 @@ export function listen_to_delegated_events(target) {
 				var count = /** @type {number} */ (counts.get(event_name));
 
 				if (--count == 0) {
-					node.removeEventListener(event_name, handle_event_propagation);
+					Node.prototype.removeEventListener.call(node, event_name, handle_event_propagation);
 					counts.delete(event_name);
 
 					if (counts.size === 0) {
@@ -450,6 +429,9 @@ export function handle_event_propagation(event) {
 			throw throw_error;
 		}
 	} finally {
+		// v8 can keep this getter alive in the event's descriptor cache after `currentTarget`
+		// is deleted, so drop the reference instead of retaining the last node of the path
+		current_target = null;
 		// @ts-expect-error is used above
 		event[event_symbol] = handler_element;
 		// @ts-ignore remove proxy on currentTarget
@@ -495,7 +477,7 @@ export function apply(
 		const description = `\`${event_name}\` handler${location}`;
 		const suggestion = remove_parens ? 'remove the trailing `()`' : 'add a leading `() =>`';
 
-		w.event_handler_invalid(description, suggestion);
+		w.event_handler_invalid({ handler: description, suggestion });
 
 		if (error) {
 			throw error;

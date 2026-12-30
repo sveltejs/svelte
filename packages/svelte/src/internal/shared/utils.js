@@ -119,7 +119,7 @@ export function to_array(value, n) {
 	}
 
 	// if value is array-like but not iterable, copy at most `n` values
-	if (!(Symbol.iterator in value)) {
+	if (!(Symbol.iterator in Object(value))) {
 		const length = Math.min(n, /** @type {ArrayLike<T>} */ (value).length);
 		return Array.from({ length }, (_, i) => /** @type {ArrayLike<T>} */ (value)[i]);
 	}
@@ -129,7 +129,7 @@ export function to_array(value, n) {
 	/** @type {T[]} */
 	const array = [];
 
-	for (const element of value) {
+	for (const element of /** @type {Iterable<T>} */ (value)) {
 		array.push(element);
 		if (array.length === n) break;
 	}
@@ -147,8 +147,18 @@ export function exclude_from_object(obj, keys) {
 	var result = {};
 
 	for (var key in obj) {
-		if (!keys.includes(key)) {
-			result[key] = obj[key];
+		if (!keys.includes(key) && has_own_property.call(obj, key)) {
+			if (key === '__proto__') {
+				// Define an own data property so `__proto__` cannot invoke an inherited setter.
+				define_property(result, key, {
+					value: obj[key],
+					writable: true,
+					enumerable: true,
+					configurable: true
+				});
+			} else {
+				result[key] = obj[key];
+			}
 		}
 	}
 
@@ -159,4 +169,45 @@ export function exclude_from_object(obj, keys) {
 	}
 
 	return result;
+}
+
+/** @param {any} value */
+export function to_property_key(value) {
+	return typeof value === 'object' || typeof value === 'function'
+		? Reflect.ownKeys({ [value]: 0 })[0]
+		: value;
+}
+
+/**
+ * Runs `value++` or `value--` on a value that is read and written through a function
+ * @template {number | bigint} T
+ * @param {(value?: T) => T} fn
+ * @param {1 | -1} [d]
+ * @returns {T}
+ */
+export function update_accessor(fn, d = 1) {
+	var value = fn();
+	var result = d === 1 ? value++ : value--;
+
+	fn(value);
+
+	// @ts-expect-error
+	return result;
+}
+
+/**
+ * Runs `++value` or `--value` on a value that is read and written through a function
+ * @template {number | bigint} T
+ * @param {(value?: T) => T} fn
+ * @param {1 | -1} [d]
+ * @returns {T}
+ */
+export function update_accessor_pre(fn, d = 1) {
+	var value = fn();
+
+	if (d === 1) value++;
+	else value--;
+
+	fn(value);
+	return value;
 }

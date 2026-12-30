@@ -31,10 +31,11 @@ export var $document;
 /** @type {boolean} */
 export var is_firefox;
 
+// If the side-effect import was removed by a bundler, report why DOM traversal cannot work.
 /** @type {() => Node | null} */
-var first_child_getter;
+var first_child_getter = e.invalid_bundler_config;
 /** @type {() => Node | null} */
-var next_sibling_getter;
+var next_sibling_getter = e.invalid_bundler_config;
 
 /**
  * Initialize these lazily to avoid issues when using the runtime in a server context
@@ -47,7 +48,6 @@ export function init_operations() {
 
 	$window = window;
 	$document = document;
-	is_firefox = /Firefox/.test(navigator.userAgent);
 
 	var element_prototype = Element.prototype;
 	var node_prototype = Node.prototype;
@@ -72,6 +72,8 @@ export function init_operations() {
 	}
 
 	if (DEV) {
+		is_firefox = /Firefox/.test(navigator.userAgent);
+
 		define_property(element_prototype, '__svelte_meta', {
 			value: null,
 			enumerable: false,
@@ -524,7 +526,7 @@ export function replace_with(old_node, new_node) {
 export function set_text_content(node, value) {
 	if (current_renderer) {
 		// only used for DOM-only features (injected styles and `<script>` tags in `{@html ...}`)
-		e.custom_renderer_unsupported_operation('textContent');
+		e.custom_renderer_unsupported_operation({ operation: 'textContent' });
 	}
 	node.textContent = value;
 }
@@ -574,6 +576,12 @@ export function set_renderer_property(renderer, element, name, value) {
 export function set_element_value(element, value) {
 	if (current_renderer) {
 		set_renderer_property(current_renderer, element, 'value', value);
+		return;
+	}
+	// The numeric setters of `<progress>`, `<meter>` and `<li>` turn an empty string into `0`,
+	// but no value means something else (e.g. indeterminate progress), so remove the attribute
+	if (value == null && typeof (/** @type {any} */ (element).value) === 'number') {
+		element.removeAttribute('value');
 		return;
 	}
 	// @ts-expect-error
@@ -670,7 +678,7 @@ export function has_attribute(element, name) {
  */
 export function set_inner_html(element, value) {
 	if (current_renderer) {
-		e.custom_renderer_unsupported_operation('innerHTML');
+		e.custom_renderer_unsupported_operation({ operation: 'innerHTML' });
 	}
 	element.innerHTML = value;
 }
@@ -680,21 +688,9 @@ export function set_inner_html(element, value) {
  * @param {boolean} deep
  * @returns {Node}
  */
-export function clone_node(node, deep) {
-	if (current_renderer) {
-		e.custom_renderer_unsupported_operation('cloneNode');
-	}
-	return node.cloneNode(deep);
-}
-
-/**
- * @param {Node} node
- * @param {boolean} deep
- * @returns {Node}
- */
 export function import_node(node, deep) {
 	if (current_renderer) {
-		e.custom_renderer_unsupported_operation('importNode');
+		e.custom_renderer_unsupported_operation({ operation: 'importNode' });
 	}
 	return document.importNode(node, deep);
 }
@@ -734,7 +730,7 @@ export function remove_event_listener(target, type, handler, options) {
  */
 export function dispatch_event(target, event) {
 	if (current_renderer) {
-		e.custom_renderer_unsupported_operation('dispatchEvent');
+		e.custom_renderer_unsupported_operation({ operation: 'dispatchEvent' });
 	}
 	return target.dispatchEvent(event);
 }
