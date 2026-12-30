@@ -1,6 +1,7 @@
 /** @import { EachItem, EachOutroGroup, EachState, Effect, EffectNodes, MaybeSource, TemplateNode } from '#client' */
 /** @import { Batch } from '../../reactivity/batch.js'; */
 import {
+	EACH_HAS_PROP,
 	EACH_INDEX_REACTIVE,
 	EACH_IS_ANIMATED,
 	EACH_IS_CONTROLLED,
@@ -46,7 +47,7 @@ import { queue_micro_task } from '../task.js';
 import { get } from '../../runtime.js';
 import { DEV } from 'esm-env';
 import { derived_safe_equal } from '../../reactivity/deriveds.js';
-import { current_batch } from '../../reactivity/batch.js';
+import { batch_value, current_batch } from '../../reactivity/batch.js';
 import * as e from '../../errors.js';
 import { tag } from '../../dev/tracing.js';
 
@@ -56,6 +57,23 @@ import { async_mode_flag, custom_renderers_flag } from '../../../flags/index.js'
 // When making substantive changes to this file, validate them with the each block stress test:
 // https://svelte.dev/playground/1972b2cf46564476ad8c8c6405b23b7b
 // This test also exists in this repo, as `packages/svelte/tests/manual/each-stress-test`
+
+/**
+ * Store-backed values read while evaluating the current each block's collection.
+ * @type {Set<unknown> | null}
+ */
+let store_props = null;
+
+/**
+ * A parent may pass a store's value or one of its properties to an each block.
+ * @template T
+ * @param {T} value
+ * @returns {T}
+ */
+export function store_prop(value) {
+	store_props?.add(value);
+	return value;
+}
 
 /**
  * @param {any} _
@@ -270,15 +288,36 @@ export function each(node, flags, get_collection, get_key, render_fn, fallback_f
 	/** @type {Effect | null} */
 	var fallback = null;
 
+	var from_prop = (flags & EACH_HAS_PROP) !== 0;
+
 	// TODO: ideally we could use derived for runes mode but because of the ability
 	// to use a store which can be mutated, we can't do that here as mutating a store
 	// will still result in the collection array being the same from the store
 	var each_array = derived_safe_equal(() => {
-		var collection = get_collection();
+		var collection;
+		var mutable = false;
 
-		return /** @type {V[]} */ (
+		if (from_prop) {
+			var previous = store_props;
+			store_props = new Set();
+
+			try {
+				collection = get_collection();
+				// A different store may just control which list is shown.
+				mutable = store_props.has(collection);
+			} finally {
+				store_props = previous;
+			}
+		} else {
+			collection = get_collection();
+		}
+
+		var array = /** @type {V[]} */ (
 			is_array(collection) ? collection : collection == null ? [] : array_from(collection)
 		);
+
+		// Keep the result with the array so concurrent batches can disagree.
+		return mutable ? { array } : array;
 	});
 
 	if (DEV) {
@@ -309,7 +348,8 @@ export function each(node, flags, get_collection, get_key, render_fn, fallback_f
 			// The effect doesn't necessarily re-run in a batch right before that batch commits
 			// (its view of the collection may not have changed), so we read the collection
 			// as the committing batch sees it rather than using the most recent block run's result
-			var array = get(each_array);
+			var collection = get(each_array);
+			var array = is_array(collection) ? collection : collection.array;
 
 			state.fallback = fallback;
 			reconcile(state, array, anchor, flags, get_key);
@@ -382,8 +422,12 @@ export function each(node, flags, get_collection, get_key, render_fn, fallback_f
 
 	var effect = block(() => {
 		var first_run = ++runs === 1;
-		var array = /** @type {V[]} */ (get(each_array));
+		var collection = get(each_array);
+		var array = is_array(collection) ? collection : collection.array;
 		var length = array.length;
+		// Prop rows use mutable sources because their origin can change between
+		// updates. Keep reference equality for a regular array in this batch.
+		var skip_unchanged = from_prop && array === collection;
 
 		/** `true` if there was a hydration mismatch. Needs to be a `let` or else it isn't treeshaken out */
 		let mismatch = false;
@@ -433,7 +477,9 @@ export function each(node, flags, get_collection, get_key, render_fn, fallback_f
 
 			if (item) {
 				// update before reconciliation, to trigger any async updates
-				if (item.v) internal_set(item.v, value);
+				if (item.v && (!skip_unchanged || batch_value(item.v) !== value)) {
+					internal_set(item.v, value);
+				}
 				if (item.i) internal_set(item.i, index);
 
 				if (defer) {

@@ -2,7 +2,12 @@
 /** @import { AST } from '#compiler' */
 /** @import { ComponentContext } from '../../types.js' */
 import { custom_renderer, dev, is_ignored } from '../../../../../state.js';
-import { get_attribute_chunks, object } from '../../../../../utils/ast.js';
+import {
+	get_attribute_chunks,
+	get_attribute_expression,
+	is_expression_attribute,
+	object
+} from '../../../../../utils/ast.js';
 import * as b from '#compiler/builders';
 import { add_svelte_meta, build_bind_this, Memoizer, validate_binding } from '../shared/utils.js';
 import { build_attribute_value } from '../shared/element.js';
@@ -48,6 +53,13 @@ export function build_component(node, component_name, loc, context) {
 
 	/** @type {Record<string, Expression[]>} */
 	const events = {};
+
+	/** @param {Expression} expression */
+	function is_store_value(expression) {
+		if (expression.type !== 'Identifier' && expression.type !== 'MemberExpression') return false;
+		const root = object(expression);
+		return root !== null && context.state.scope.get(root.name)?.kind === 'store_sub';
+	}
 
 	const memoizer = new Memoizer();
 
@@ -197,7 +209,9 @@ export function build_component(node, component_name, loc, context) {
 			);
 
 			if (has_state) {
-				push_prop(b.get(attribute.name, [b.return(value)]));
+				const store =
+					is_expression_attribute(attribute) && is_store_value(get_attribute_expression(attribute));
+				push_prop(b.get(attribute.name, [b.return(store ? b.call('$.store_prop', value) : value)]));
 			} else {
 				push_prop(b.init(attribute.name, value));
 			}
@@ -261,14 +275,11 @@ export function build_component(node, component_name, loc, context) {
 				if (attribute.name === 'this') {
 					bind_this = attribute.expression;
 				} else {
-					// `bind:foo={$store}` and `bind:foo={$store.a.b}` are both store bindings
-					const root = object(/** @type {Identifier | MemberExpression} */ (attribute.expression));
-
-					const is_store_sub =
-						root !== null && context.state.scope.get(root.name)?.kind === 'store_sub';
-
-					const get = is_store_sub
-						? b.get(attribute.name, [b.stmt(b.call('$.mark_store_binding')), b.return(expression)])
+					const get = is_store_value(attribute.expression)
+						? b.get(attribute.name, [
+								b.stmt(b.call('$.mark_store_binding')),
+								b.return(b.call('$.store_prop', expression))
+							])
 						: b.get(attribute.name, [b.return(expression)]);
 
 					const assignment = b.assignment(
