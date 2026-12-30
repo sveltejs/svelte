@@ -1,6 +1,6 @@
 /** @import { TransformState } from './types.js' */
 /** @import { AST, Binding, Namespace, ValidatedCompileOptions } from '#compiler' */
-/** @import { Node, Expression, CallExpression, MemberExpression } from 'estree' */
+/** @import { Node, Expression, CallExpression, MemberExpression, SimpleCallExpression } from 'estree' */
 import {
 	regex_ends_with_whitespaces,
 	regex_not_whitespace,
@@ -10,7 +10,7 @@ import {
 } from '../patterns.js';
 import * as e from '../../errors.js';
 import { walk } from 'zimmerframe';
-import { extract_identifiers, is_primitive, unwrap_optional } from '../../utils/ast.js';
+import { extract_identifiers, is_primitive } from '../../utils/ast.js';
 import check_graph_for_cycles from '../../utils/check_graph_for_cycles.js';
 import is_reference from 'is-reference';
 import { is_inspect_tag, set_scope } from '../scope.js';
@@ -543,12 +543,13 @@ export function build_void_element_content_check(node, visit) {
 		if (child.type === 'Comment') continue;
 		if (child.type === 'Text' && !regex_not_whitespace.test(child.data)) continue;
 
-		if (child.type !== 'RenderTag' || child.metadata.expression.is_async()) return;
+		if (child.type !== 'RenderTag' || child.expression.type !== 'ChainExpression') return;
 
-		const call = unwrap_optional(child.expression);
-		if (!call.optional) return;
+		// don't call `get_snippet` in `{@render get_snippet()?.()}` just for a warning
+		if (child.metadata.expression.is_async() || child.metadata.expression.has_call) return;
 
-		checks.push(b.binary('!=', visit(/** @type {Expression} */ (call.callee)), b.null));
+		const { callee } = /** @type {SimpleCallExpression} */ (child.expression.expression);
+		checks.push(b.binary('!=', visit(/** @type {Expression} */ (callee)), b.null));
 	}
 
 	if (checks.length === 0) return;
