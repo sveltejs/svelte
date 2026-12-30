@@ -170,18 +170,28 @@ export function derived(stores, fn, initial_value) {
 
 		try {
 			stores_array.forEach((store, i) => {
+				let dirty = false;
+
 				unsubscribers.push(
 					subscribe_to_store(
 						store,
 						(value) => {
 							values[i] = value;
-							pending &= ~(1 << i);
+
+							if (dirty) {
+								dirty = false;
+								pending -= 1;
+							}
+
 							if (started) {
 								sync();
 							}
 						},
 						() => {
-							pending |= 1 << i;
+							if (!dirty) {
+								dirty = true;
+								pending += 1;
+							}
 						}
 					)
 				);
