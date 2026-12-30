@@ -597,10 +597,28 @@ export function set_element_checked(element, checked) {
 }
 
 /**
+ * Writes the default value of an element. A nullish default is the same as not having one, so
+ * the attribute is removed: with an empty one, a checkbox would no longer submit `on`.
+ * Not meant for custom renderers.
+ * @param {Element} element
+ * @param {any} value
+ */
+export function write_default_value(element, value) {
+	if (value == null) {
+		element.removeAttribute('value');
+		// @ts-expect-error a textarea keeps its default in its text content instead
+		if (element.defaultValue) element.defaultValue = '';
+	} else {
+		// @ts-expect-error
+		element.defaultValue = value;
+	}
+}
+
+/**
  * Sets the `defaultValue` property on an element without affecting the current `value`.
  * For custom renderers, uses `setAttribute` on `defaultValue`.
  * @param {Element} element
- * @param {string} value
+ * @param {string | null | undefined} value
  */
 export function set_element_default_value(element, value) {
 	if (current_renderer) {
@@ -609,15 +627,20 @@ export function set_element_default_value(element, value) {
 	}
 	// @ts-expect-error
 	const existing_value = element.value;
+	// An incomplete number or date reads as an empty string, writing that back would discard it
+	// @ts-expect-error
+	const is_incomplete = element.validity?.badInput;
+
 	// Mark text fields dirty first so changing the default doesn't clear the selection
 	// @ts-expect-error
-	if (existing_value) element.value = existing_value;
+	if (!is_incomplete) element.value = existing_value;
+
+	write_default_value(element, value);
+
+	// Other inputs need the value restored afterwards, e.g. checkboxes reflect the default
+	// and range inputs may need to snap to a new step base
 	// @ts-expect-error
-	element.defaultValue = value ?? '';
-	// Other inputs need the value restored afterwards, e.g. checkboxes reflect the default.
-	// Don't touch an unchanged value, as that would discard an incomplete number or date
-	// @ts-expect-error
-	if (element.value !== existing_value) element.value = existing_value;
+	if (!is_incomplete) element.value = existing_value;
 }
 
 /**

@@ -675,6 +675,10 @@ function build_element_attribute_update(element, node_id, name, value, attribute
 		return b.call('$.set_default_checked', node_id, value);
 	}
 
+	if (name === 'defaultValue' && !custom_renderer) {
+		return b.call('$.update_default_value', node_id, value);
+	}
+
 	if (is_dom_property(name) && !custom_renderer) {
 		return b.call('$.set_property', node_id, b.literal(name), value);
 	}

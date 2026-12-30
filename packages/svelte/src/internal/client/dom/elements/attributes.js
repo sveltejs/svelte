@@ -39,7 +39,8 @@ import {
 	set_element_value,
 	set_element_checked,
 	set_element_default_value,
-	set_element_default_checked
+	set_element_default_checked,
+	write_default_value
 } from '../operations.js';
 import { current_renderer } from '../../custom-renderer/state.js';
 
@@ -78,16 +79,7 @@ export function remove_input_defaults(input, keep_checked = false) {
 		already_removed = true;
 
 		if (has_attribute(input, 'value')) {
-			var value = input.value;
-			var preserve_selection = /^(email|number|password|search|tel|text|url)$/.test(input.type);
-
-			// Mark text fields dirty first so removing the attribute doesn't clear the selection.
-			// Other inputs need the value restored afterwards, e.g. checkboxes reflect the
-			// attribute directly and range inputs may need to snap to a new step base.
-			if (preserve_selection) input.value = value;
-			// Bypass `set_attribute`, so that the cache still tells whether there is an explicit `value`
-			remove_attribute(input, 'value');
-			if (!preserve_selection) input.value = value;
+			set_element_default_value(input, null);
 		}
 
 		if (!keep_checked && has_attribute(input, 'checked')) {
@@ -104,25 +96,6 @@ export function remove_input_defaults(input, keep_checked = false) {
 }
 
 /**
- * Sets the `defaultValue` property. A nullish default is the same as not having one.
- * @param {Element} element
- * @param {any} value
- * @param {boolean} has_value Whether the element also has an explicit `value`
- */
-function update_default_value(element, value, has_value) {
-	// If the server-rendered defaults are yet to be removed, do it now rather than remove the new one
-	/** @type {(() => void) | undefined} */ (get_attributes(element)[REMOVE_DEFAULTS])?.();
-
-	if (value == null && has_value) {
-		// some inputs reflect the default as their `value`, e.g. checkboxes and hidden inputs
-		set_element_default_value(element, value);
-	} else {
-		// @ts-expect-error
-		element.defaultValue = value ?? '';
-	}
-}
-
-/**
  * @param {Element} element
  * @param {string} property
  * @param {any} value
@@ -135,15 +108,44 @@ export function set_property(element, property, value) {
 	if (property in attributes && attributes[property] === value) return;
 	attributes[property] = value;
 
-	if (property !== 'defaultValue') {
-		// @ts-expect-error
-		element[property] = value;
-	} else if (hydrating && value == null && node_name(element) === INPUT_TAG) {
+	// @ts-expect-error
+	element[property] = value;
+}
+
+/**
+ * Sets the `defaultValue` property, which also changes the current value of a pristine input.
+ * @param {Element} element
+ * @param {any} value
+ */
+export function update_default_value(element, value) {
+	var attributes = get_attributes(element);
+
+	if ('defaultValue' in attributes && attributes.defaultValue === value) return;
+	attributes.defaultValue = value;
+
+	if (hydrating && value == null && node_name(element) === INPUT_TAG) {
 		remove_input_defaults(/** @type {HTMLInputElement} */ (element), true);
 	} else {
 		// `__value` is used instead of the cache if there's a `bind:group` or `bind:checked`
 		var has_value = (attributes.value ?? /** @type {any} */ (element).__value) != null;
-		update_default_value(element, value, has_value);
+		apply_default_value(element, value, has_value);
+	}
+}
+
+/**
+ * @param {Element} element
+ * @param {any} value
+ * @param {boolean} has_value Whether the element also has an explicit `value`
+ */
+function apply_default_value(element, value, has_value) {
+	// If the server-rendered defaults are yet to be removed, do it now rather than remove the new one
+	/** @type {(() => void) | undefined} */ (get_attributes(element)[REMOVE_DEFAULTS])?.();
+
+	if (value == null && has_value) {
+		// some inputs reflect the default as their `value`, e.g. checkboxes and hidden inputs
+		set_element_default_value(element, value);
+	} else {
+		write_default_value(element, value);
 	}
 }
 
@@ -613,7 +615,7 @@ function set_attributes(
 					((is_custom_element || typeof value !== 'string') && setters.has(name))
 				) {
 					if (name === 'defaultValue' && !is_custom_element) {
-						update_default_value(element, value, next.value != null);
+						apply_default_value(element, value, next.value != null);
 					} else {
 						// @ts-ignore
 						element[name] = value;

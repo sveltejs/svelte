@@ -34,6 +34,7 @@ export {
 	remove_input_defaults,
 	set_attribute,
 	set_property,
+	update_default_value,
 	set_multiple,
 	attribute_effect,
 	set_custom_element_data,
