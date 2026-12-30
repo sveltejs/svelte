@@ -18,6 +18,13 @@
 		if (show) y = 500;
 	});
 
+	async function mount() {
+		// The window is already at the top, so this won't fire a scroll event.
+		y = -200;
+		await tick();
+		show = true;
+	}
+
 	function snap() {
 		document.body.style.margin = '0';
 		document.documentElement.style.scrollSnapType = 'y mandatory';
@@ -39,7 +46,7 @@
 <div style="position: fixed">
 	<output>{y}</output>
 	<button onclick={() => scrollTo(0, 300)}>scroll</button>
-	<button onclick={() => (show = true)}>mount</button>
+	<button onclick={mount}>mount</button>
 	<button onclick={snap}>snap</button>
 	<button onclick={follow}>follow</button>
 </div>

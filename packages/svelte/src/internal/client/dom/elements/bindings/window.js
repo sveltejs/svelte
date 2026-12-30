@@ -1,4 +1,6 @@
+import { is_promise } from '../../../../shared/utils.js';
 import { effect, render_effect, teardown } from '../../../reactivity/effects.js';
+import { queue_micro_task } from '../../task.js';
 import { listen, without_reactive_context } from './shared.js';
 
 /**
@@ -7,6 +9,9 @@ import { listen, without_reactive_context } from './shared.js';
  */
 var last_known = {};
 var bindings = 0;
+
+// Several bindings can share the same state, and their listeners run one at a time.
+var reports = { x: 0, y: 0 };
 
 /** When something other than a binding last scrolled the window */
 var scrolled_at = -Infinity;
@@ -33,6 +38,30 @@ export function bind_window_scroll(type, get, set = get) {
 	 * @type {number | undefined}
 	 */
 	var position;
+	var reporting = false;
+
+	function clear_feedback() {
+		reporting = false;
+		reports[type]--;
+	}
+
+	/** @param {number} value */
+	function report(value) {
+		// A setter can turn the actual position into a page number. Don't scroll back to
+		// the start of that page when the binding reads the result of its own setter.
+		reporting = true;
+		reports[type]++;
+		try {
+			var result = set((position = value));
+		} finally {
+			// An async setter can await tick(). Don't wait for an arbitrary promise to settle.
+			if (is_promise(result)) {
+				setTimeout(clear_feedback);
+			} else {
+				queueMicrotask(() => queue_micro_task(clear_feedback));
+			}
+		}
+	}
 
 	// Ignore changes to the value for a moment
 	var pause = () => {
@@ -57,7 +86,11 @@ export function bind_window_scroll(type, get, set = get) {
 				return;
 			}
 
-			set((position = next_position));
+			if (scrolling || performance.now() - scrolled_at < 100) {
+				set((position = next_position));
+			} else {
+				report(next_position);
+			}
 		});
 
 	// A binding mounted inside an earlier scroll listener must not hide a pending scroll.
@@ -80,6 +113,11 @@ export function bind_window_scroll(type, get, set = get) {
 
 	render_effect(() => {
 		var latest_value = get();
+		if (reporting) {
+			reporting = false;
+			return;
+		}
+
 		// Don't scroll to the initial value for accessibility reasons
 		if (first) {
 			first = false;
@@ -95,7 +133,10 @@ export function bind_window_scroll(type, get, set = get) {
 				scrollTo(window.scrollX, latest_value);
 			}
 		} else if (latest_value !== position) {
-			position = undefined;
+			// Another binding can report the same clamped scroll before our listener runs.
+			if (position === undefined && reports[type] > 0) {
+				return;
+			}
 
 			// Don't interrupt a scroll that is reflected by the value (e.g. via another binding)
 			if (scrolling || performance.now() - scrolled_at < 100) return;
@@ -110,6 +151,9 @@ export function bind_window_scroll(type, get, set = get) {
 			// If the page is further off, the value is out of bounds and has to be updated
 			if (Math.abs(window[property] - latest_value) < Math.max(1, 1 / devicePixelRatio)) {
 				position = window[property];
+			} else if (position !== window[property]) {
+				// Only expect a scroll event if the window actually moved.
+				position = undefined;
 			}
 		}
 	});
@@ -117,7 +161,7 @@ export function bind_window_scroll(type, get, set = get) {
 	// Browsers don't fire the scroll event for the initial scroll position when scroll style isn't set to smooth
 	effect(() => {
 		pause();
-		without_reactive_context(() => set((position = window[property])));
+		without_reactive_context(() => report(window[property]));
 	});
 
 	teardown(() => {
