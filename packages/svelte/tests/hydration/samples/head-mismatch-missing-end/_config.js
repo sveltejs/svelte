@@ -13,10 +13,11 @@ export default test({
 			const closing_marker = [...head.childNodes].find((node) => node.nodeValue === ']');
 			closing_marker?.remove();
 
-			stylesheet = target.ownerDocument.createElement('link');
-			stylesheet.rel = 'stylesheet';
-			stylesheet.href = '/styles.css';
-			head.append(stylesheet);
+			const link = target.ownerDocument.createElement('link');
+			link.rel = 'stylesheet';
+			link.href = '/styles.css';
+			head.append(link);
+			stylesheet = link;
 		}
 
 		return { stylesheet };
