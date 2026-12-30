@@ -1,3 +1,4 @@
+<!-- svelte-ignore class_directive_deprecated -->
 <span class:foo={true}></span>
 <div style:--foo="bar"></div>
 

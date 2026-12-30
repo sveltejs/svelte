@@ -4,5 +4,6 @@
 </script>
 
 <p bind:clientHeight>
+	<!-- svelte-ignore slot_element_deprecated -->
 	<slot/>
 </p>
