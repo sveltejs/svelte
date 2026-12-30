@@ -544,6 +544,55 @@ describe('signals', () => {
 		};
 	});
 
+	test('deleting a property still reruns an effect after a second reader observes the deletion', (runes) => {
+		if (!runes) return noop;
+
+		const queue = proxy<Record<string, boolean>>({ a: true, b: true });
+		const keys = ['a', 'b'];
+		const remaining = derived(() => keys.filter((key) => key in queue).length);
+		const counts: number[] = [];
+
+		render_effect(() => {
+			$.get(remaining);
+		});
+
+		user_effect(() => {
+			const next = keys.find((key) => key in queue);
+			if (next) {
+				delete queue[next];
+				counts.push($.get(remaining));
+			}
+		});
+
+		return () => {
+			flushSync();
+			assert.deepEqual(counts, [1, 0]);
+		};
+	});
+
+	it('notifies a membership reader created between a forked deletion and its commit', async () => {
+		enable_async_mode_flag();
+		const value = proxy<{ x?: number }>({ x: 1 });
+		const log: boolean[] = [];
+		const pending = fork(() => {
+			delete value.x;
+		});
+		const destroy = effect_root(() => {
+			render_effect(() => {
+				log.push('x' in value);
+			});
+		});
+
+		try {
+			assert.deepEqual(log, [true]);
+			await pending.commit();
+			assert.deepEqual(log, [true, false]);
+		} finally {
+			destroy();
+			disable_async_mode_flag();
+		}
+	});
+
 	test('a membership check can outlive its first reader', () => {
 		const value = proxy<{ x?: number }>({ x: 1 });
 		const log: boolean[] = [];

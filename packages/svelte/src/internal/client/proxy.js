@@ -1,4 +1,4 @@
-/** @import { Derived, Source } from '#client' */
+/** @import { Source } from '#client' */
 import { DEV } from 'esm-env';
 import {
 	get,
@@ -21,6 +21,7 @@ import {
 	object_prototype
 } from '../shared/utils.js';
 import {
+	source as create_source,
 	state as source,
 	check_mutation,
 	unchecked_set,
@@ -28,7 +29,6 @@ import {
 	defer_eager_effects,
 	flush_deferred_eager_effects
 } from './reactivity/sources.js';
-import { derived } from './reactivity/deriveds.js';
 import { effect_tracking } from './reactivity/effects.js';
 import { COMPONENT_SYMBOL, PROXY_PATH_SYMBOL, STATE_SYMBOL } from '#client/constants';
 import { UNINITIALIZED } from '../../constants.js';
@@ -47,25 +47,37 @@ import {
 // TODO move all regexes into shared module?
 const regex_is_valid_identifier = /^[a-zA-Z_$][a-zA-Z_$0-9]*$/;
 
-/** @type {WeakMap<Source, Derived<boolean>>} */
+/** @type {WeakMap<Source, Source<number>>} */
 const membership = new WeakMap();
 
 /** @param {Source} s */
+function presence_version(s) {
+	var version = membership.get(s);
+	if (version === undefined) {
+		version = create_source(0);
+		if (DEV && s.label) tag(version, s.label);
+		membership.set(s, version);
+	}
+	return version;
+}
+
+/** @param {Source} s */
+function invalidate_presence(s) {
+	// A reader can first subscribe after a fork changes the key but before it commits.
+	if (batch_values !== null || membership.has(s)) {
+		unchecked_increment(presence_version(s));
+	}
+}
+
+/** @param {Source} s */
 function is_present(s) {
-	if (!effect_tracking() || current_sources?.has(s) || observed_value(s) === UNINITIALIZED) {
+	if (current_sources?.has(s) || (!effect_tracking() && !membership.has(s))) {
 		return get(s) !== UNINITIALIZED;
 	}
 
-	var d = membership.get(s);
-	if (d === undefined) {
-		d = derived(() => get(s) !== UNINITIALIZED);
-		// A property can outlive the component that first checked it.
-		d.parent = null;
-		d.ctx = null;
-		membership.set(s, d);
-	}
-
-	return get(d);
+	// Track insertions and deletions. Read the value from the current batch or teardown.
+	get(presence_version(s));
+	return observed_value(s) !== UNINITIALIZED;
 }
 
 /**
@@ -218,7 +230,9 @@ export function proxy(value) {
 					return s;
 				});
 			} else {
+				var added = batch_value(s) === UNINITIALIZED;
 				unchecked_set(s, proxy(descriptor.value));
+				if (added && !is_proxied_array) invalidate_presence(s);
 			}
 
 			return true;
@@ -242,6 +256,7 @@ export function proxy(value) {
 			}
 
 			unchecked_set(s, UNINITIALIZED);
+			if (!is_proxied_array) invalidate_presence(s);
 			unchecked_increment(version);
 
 			return true;
@@ -418,6 +433,8 @@ export function proxy(value) {
 			}
 
 			if (!has) {
+				if (!is_proxied_array && s !== undefined) invalidate_presence(s);
+
 				// If we have mutated an array directly, we might need to
 				// signal that length has also changed. Do it before updating metadata
 				// to ensure that iterating over the array as a result of a metadata update
