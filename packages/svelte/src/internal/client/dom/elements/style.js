@@ -41,8 +41,8 @@ function get_footprint(name) {
 			var logical = /\b(block|inline|start|end)\b/.test(longhand);
 
 			footprint.removes.push(longhand, '*');
-			footprint.writes.push(longhand, '*', logical + group);
-			footprint.overlaps.push(longhand, name === 'all' ? '*' : 'all', !logical + group);
+			footprint.writes.push(longhand, '*', logical + ' ' + group);
+			footprint.overlaps.push(longhand, name === 'all' ? '*' : 'all', !logical + ' ' + group);
 		}
 	}
 
@@ -75,6 +75,12 @@ function update_styles(dom, prev, next) {
 					if (removing) {
 						style_remove_property(dom, key);
 						touched.push(...get_footprint(key).removes);
+					} else if (key === 'all' && prev[i]?.all === value) {
+						// only reset what was touched, so that e.g. a size set by the user survives
+						for (var name of new Set(touched)) {
+							style_set_property(dom, name, value, i === 1 ? 'important' : undefined);
+							touched.push(...get_footprint(name).writes);
+						}
 					} else {
 						style_set_property(dom, key, value, i === 1 ? 'important' : undefined);
 						touched.push(...get_footprint(key).writes);

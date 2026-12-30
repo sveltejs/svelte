@@ -20,11 +20,13 @@ export default test({
 		assert.equal(borders.style.getPropertyPriority('border-top-width'), 'important');
 
 		assert.equal(padding.style.paddingTop, '20px');
+		all.style.width = '80px';
 		flushSync(() => top.click());
 		assert.equal(padding.style.padding, '10px');
 		assert.equal(padding.style.width, '50px');
 		assert.equal(getComputedStyle(logical).paddingLeft, '20px');
 		assert.equal(getComputedStyle(all).paddingLeft, '0px');
+		assert.equal(all.style.width, '80px');
 
 		resized.style.height = '80px';
 		custom.style.width = '80px';
