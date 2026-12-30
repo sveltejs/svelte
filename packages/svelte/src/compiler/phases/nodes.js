@@ -200,7 +200,11 @@ export function get_name(node) {
 export function get_state_field(fields, node) {
 	if (!fields || (node.type === 'PropertyDefinition' && node.static)) return;
 	const key = node.type === 'PropertyDefinition' ? node.key : node.property;
-	if (key.type === 'PrivateIdentifier') return fields.private.get(key.name);
+	if (key.type === 'PrivateIdentifier') {
+		// Private names are lexically scoped, even when the receiver isn't `this`.
+		while (fields && !fields.private.has(key.name)) fields = fields.parent;
+		return fields?.private.get(key.name) ?? undefined;
+	}
 	if (node.type === 'PropertyDefinition' && node.computed) {
 		const field = fields.public.get(node);
 		if (field || key.type !== 'Literal') return field;

@@ -515,7 +515,8 @@ function build_attr_class(class_directives, expression, context, hash, transform
 
 	if (hash) {
 		if (expression.type === 'Literal' && typeof expression.value === 'string') {
-			expression.value = (expression.value + ' ' + hash).trim();
+			// create a new literal, because the printer would use the original node's `raw` text
+			expression = b.literal((expression.value + ' ' + hash).trim());
 		} else {
 			css_hash = b.literal(hash);
 		}

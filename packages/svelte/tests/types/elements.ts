@@ -56,3 +56,20 @@ const popover: HTMLInputAttributes = {
 	popovertarget: 'p',
 	popovertargetaction: 'toggle'
 };
+
+const handle_error = (event: ErrorEvent) => event.message;
+const window_errors: SvelteHTMLElements['svelte:window'] = {
+	// @ts-expect-error legacy on:error|capture uses the same property as on:error
+	'on:error': handle_error,
+	onerror: (event) => {
+		const target: Window = event.currentTarget;
+		return event.message;
+	},
+	// @ts-expect-error capture also receives resource errors
+	onerrorcapture: handle_error
+};
+
+const video_errors: SvelteHTMLElements['video'] = {
+	// @ts-expect-error media errors are plain events
+	onerror: handle_error
+};
