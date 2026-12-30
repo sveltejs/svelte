@@ -740,28 +740,32 @@ function attribute_matches(node, name, expected_value, operator, case_insensitiv
 		if (attribute.value === true) return operator === null;
 		if (expected_value === null) return true;
 
-		const is_normalized = name_lower === 'class' || name_lower === 'style';
-
-		if (is_text_attribute(attribute)) {
-			let value = attribute.value[0].data;
-			let expected = expected_value;
-
-			// the server collapses whitespace in these, and `~=` already splits on it
-			if (is_normalized && operator !== '~=') {
-				value = collapse_whitespace(value);
-				expected = collapse_whitespace(expected);
-			}
-
-			const matches = test_attribute(operator, expected, case_insensitive, value);
-			// continue if we still may match against a class/style directive
-			if (!matches && is_normalized) continue;
-			return matches;
-		}
-
 		const chunks = get_attribute_chunks(attribute.value);
 
-		// the values are split on whitespace below, so we can't rule out a match
-		if ((chunks.length > 1 || is_normalized) && regex_whitespaces.test(expected_value)) return true;
+		if (is_text_attribute(attribute) || regex_whitespaces.test(expected_value)) {
+			// `~=` splits the value on whitespace, so there's nothing to normalize
+			const values =
+				operator === '~=' && is_text_attribute(attribute)
+					? [attribute.value[0].data]
+					: get_complete_values(chunks, name_lower);
+
+			if (!values) return true;
+
+			// the scoping class follows the value
+			const suffix = name_lower === 'class' && (operator === '^=' || operator === '*=') ? ' ' : '';
+
+			if (
+				values.some((value) =>
+					test_attribute(operator, expected_value, case_insensitive, value && value + suffix)
+				)
+			) {
+				return true;
+			}
+
+			// continue if we still may match against a class/style directive
+			if (name_lower === 'class' || name_lower === 'style') continue;
+			return false;
+		}
 
 		const possible_values = new Set();
 
@@ -843,9 +847,38 @@ function attribute_matches(node, name, expected_value, operator, case_insensitiv
 	return false;
 }
 
-/** @param {string} str */
-function collapse_whitespace(str) {
-	return str.replace(regex_whitespaces_strict, ' ').trim();
+/**
+ * Returns every value the attribute can have on the client and the server,
+ * or `null` if there are too many or some are unknown
+ * @param {Array<Compiler.AST.Text | Compiler.AST.ExpressionTag>} chunks
+ * @param {string} name
+ */
+function get_complete_values(chunks, name) {
+	const is_static = chunks.length === 1 && chunks[0].type === 'Text';
+
+	let client = [''];
+	let server = [''];
+
+	for (const chunk of chunks) {
+		// class arrays and objects are joined at runtime, treat them as unknown
+		const possible_values = get_possible_values(chunk, false, chunks.length > 1);
+		if (!possible_values) return null;
+
+		client = client.flatMap((prev) => possible_values.map((value) => prev + value));
+
+		// the server collapses whitespace in the static parts of these
+		if (chunk.type === 'Text' && (name === 'class' || name === 'style')) {
+			const collapsed = chunk.data.replace(regex_whitespaces_strict, ' ');
+			server = server.map((prev) => prev + (is_static ? collapsed.trim() : collapsed));
+		} else {
+			server = server.flatMap((prev) => possible_values.map((value) => prev + value));
+		}
+
+		// might grow exponentially, bail out
+		if (client.length > 20) return null;
+	}
+
+	return [...client, ...server];
 }
 
 /**
