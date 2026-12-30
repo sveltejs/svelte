@@ -1,6 +1,7 @@
 /** @import { Expression, Identifier } from 'estree' */
 /** @import { Binding } from '#compiler' */
 /** @import { Context } from '../types' */
+import { extract_identifiers } from '../../../utils/ast.js';
 import is_reference from 'is-reference';
 import { should_proxy, get_rune } from '../../scope.js';
 import * as e from '../../../errors.js';
@@ -135,8 +136,14 @@ export function Identifier(node, context) {
 						// snippet parameters are getters and can change without re-rendering the snippet
 						binding.kind === 'snippet'))) &&
 			// We're only concerned with reads here
-			(parent.type !== 'AssignmentExpression' || parent.left !== node) &&
-			parent.type !== 'UpdateExpression'
+			parent.type !== 'UpdateExpression' &&
+			!context.path.some(
+				(ancestor) =>
+					ancestor.type === 'AssignmentExpression' &&
+					(ancestor.left === node ||
+						((ancestor.left.type === 'ArrayPattern' || ancestor.left.type === 'ObjectPattern') &&
+							extract_identifiers(ancestor.left).includes(node)))
+			)
 		) {
 			let type = 'closure';
 
