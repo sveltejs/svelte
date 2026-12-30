@@ -22,15 +22,13 @@ export function SvelteSelf(node, context) {
 		e.svelte_self_invalid_placement(node);
 	}
 
-	if (context.state.analysis.runes) {
-		const name = filename === UNKNOWN_FILENAME ? 'Self' : context.state.analysis.name;
-		const basename =
-			filename === UNKNOWN_FILENAME
-				? 'Self.svelte'
-				: /** @type {string} */ (filename.split(/[/\\]/).pop());
+	const name = filename === UNKNOWN_FILENAME ? 'Self' : context.state.analysis.name;
+	const basename =
+		filename === UNKNOWN_FILENAME
+			? 'Self.svelte'
+			: /** @type {string} */ (filename.split(/[/\\]/).pop());
 
-		w.svelte_self_deprecated(node, name, basename);
-	}
+	w.svelte_self_deprecated(node, { name, basename });
 
 	visit_component(node, context);
 }

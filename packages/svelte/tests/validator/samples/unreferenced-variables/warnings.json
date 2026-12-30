@@ -58,5 +58,11 @@
 			"column": 13,
 			"line": 35
 		}
+	},
+	{
+		"code": "legacy_mode_deprecated",
+		"message": "Legacy mode is deprecated. Declare props with `$props()` instead of exporting variables",
+		"start": { "line": 31, "column": 2 },
+		"end": { "line": 31, "column": 23 }
 	}
 ]

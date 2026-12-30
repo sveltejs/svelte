@@ -10,6 +10,7 @@ export type {
 	CompileOptions,
 	ModuleCompileOptions,
 	CompileResult,
+	ParseOptions,
 	Warning
 } from './types/index';
 export type { AST } from './types/template';

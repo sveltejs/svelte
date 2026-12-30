@@ -113,7 +113,7 @@ class Svelte4Component {
 			}
 		);
 
-		this.#instance = (options.hydrate ? hydrate : mount)(options.component, {
+		const render_options = {
 			target: options.target,
 			anchor: options.anchor,
 			props,
@@ -121,7 +121,11 @@ class Svelte4Component {
 			intro: options.intro ?? false,
 			recover: options.recover,
 			transformError: options.transformError
-		});
+		};
+
+		this.#instance = options.hydrate
+			? hydrate(options.component, render_options)
+			: mount(options.component, render_options);
 
 		// We don't flushSync for custom element wrappers or if the user doesn't want it,
 		// or if we're in async mode since `flushSync()` will fail
@@ -198,7 +202,7 @@ export function run(fn) {
 				// @ts-ignore
 				filename = dev_current_component_function?.[FILENAME] ?? filename;
 			}
-			w.legacy_recursive_reactive_block(filename);
+			w.legacy_recursive_reactive_block({ filename });
 			set_signal_status(effect, MAYBE_DIRTY);
 		}
 	});
@@ -250,7 +254,7 @@ export function handlers(...handlers) {
 export function createBubbler() {
 	const active_component_context = component_context;
 	if (active_component_context === null) {
-		e.lifecycle_outside_component('createBubbler');
+		e.lifecycle_outside_component({ name: 'createBubbler' });
 	}
 
 	return (/**@type {string}*/ type) => (/**@type {Event}*/ event) => {

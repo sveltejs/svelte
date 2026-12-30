@@ -1,5 +1,5 @@
 import { render_effect, teardown } from '../../../reactivity/effects.js';
-import { listen } from './shared.js';
+import { is_focused, listen } from './shared.js';
 
 /**
  * @param {'innerHTML' | 'textContent' | 'innerText'} property
@@ -70,6 +70,6 @@ export function bind_property(property, event_name, element, set, get) {
  */
 export function bind_focused(element, set) {
 	listen(element, ['focus', 'blur'], () => {
-		set(element === document.activeElement);
+		set(is_focused(element));
 	});
 }
