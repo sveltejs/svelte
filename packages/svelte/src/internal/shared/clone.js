@@ -152,8 +152,8 @@ function clone(value, cloned, path, paths, original = null, no_tojson = false, d
 		}
 	}
 
-	if (value instanceof EventTarget) {
-		// can't be cloned
+	if (value instanceof EventTarget || value instanceof URL) {
+		// can't be cloned (for a `URL`, `structuredClone` returns `{}` in Node 20 instead of throwing)
 		if (DEV && detached !== null) paths?.push(path);
 		return /** @type {Snapshot<T>} */ (value);
 	}
