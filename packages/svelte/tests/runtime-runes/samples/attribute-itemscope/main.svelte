@@ -14,3 +14,5 @@
 <custom-element class="custom-on" itemscope={on}></custom-element>
 <custom-element class="custom-spread-off" {...{ itemscope: off }}></custom-element>
 <custom-element class="custom-spread-on" {...{ itemscope: on }}></custom-element>
+<custom-element class="custom-mixed" itemScope={off}></custom-element>
+<custom-element class="custom-spread-mixed" {...{ itemScope: off }}></custom-element>

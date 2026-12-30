@@ -159,7 +159,7 @@ export function attributes(attrs, css_hash, classes, styles, flags = 0) {
 		var value = attrs[name];
 		var lower = name.toLowerCase();
 
-		if (lowercase) name = lower;
+		if (lowercase || (is_html && lower === 'itemscope')) name = lower;
 
 		// omit event handler attributes
 		if (lower.length > 2 && lower.startsWith('on')) continue;

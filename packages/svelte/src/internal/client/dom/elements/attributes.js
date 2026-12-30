@@ -301,12 +301,14 @@ export function set_custom_element_data(node, prop, value) {
 		) {
 			// @ts-expect-error
 			node[prop] = value;
+		} else if (prop.toLowerCase() === 'itemscope') {
+			// HTML attribute names are case-insensitive. Keep false distinct from the string 'false'.
+			set_attribute(node, 'itemscope', value);
 		} else {
 			// We did getters etc checks already, stringify before passing to set_attribute
 			// to ensure it doesn't invoke the same logic again, and potentially populating
-			// the setters cache too early. `itemscope` keeps its original value, because
-			// `set_attribute` treats it as a boolean attribute and `'false'` is truthy
-			set_attribute(node, prop, value == null || prop === 'itemscope' ? value : String(value));
+			// the setters cache too early
+			set_attribute(node, prop, value == null ? value : String(value));
 		}
 	} finally {
 		set_active_reaction(previous_reaction);

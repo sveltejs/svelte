@@ -14,6 +14,8 @@ const html = (/** @type {boolean} */ on, /** @type {boolean} */ off) => `
 	<custom-element class="custom-on"${on ? ' itemscope=""' : ''}></custom-element>
 	<custom-element class="custom-spread-off"${off ? ' itemscope=""' : ''}></custom-element>
 	<custom-element class="custom-spread-on"${on ? ' itemscope=""' : ''}></custom-element>
+	<custom-element class="custom-mixed"${off ? ' itemscope=""' : ''}></custom-element>
+	<custom-element class="custom-spread-mixed"${off ? ' itemscope=""' : ''}></custom-element>
 `;
 
 // `itemscope` is a boolean attribute without a DOM property in browsers,
