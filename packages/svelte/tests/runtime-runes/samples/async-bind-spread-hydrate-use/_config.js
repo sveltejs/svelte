@@ -16,6 +16,7 @@ export default test({
 		for (const upload of uploads) {
 			const files = new (class {
 				0 = { name: 'hello.txt' };
+				length = 1;
 			})();
 			Object.defineProperty(upload, 'files', { configurable: true, writable: true, value: files });
 		}

@@ -15,6 +15,7 @@ export default test({
 		// jsdom has no `DataTransfer`, so stand in for the `FileList` of a picked file
 		const files = new (class {
 			0 = { name: 'hello.txt' };
+			length = 1;
 		})();
 		Object.defineProperty(upload, 'files', { configurable: true, writable: true, value: files });
 	},

@@ -100,6 +100,9 @@ function remove_default_attributes(input) {
 
 	if (has_attribute(input, 'checked')) {
 		var checked = input.checked;
+		// a spread with a nullish `checked` has already cached the attribute as `null`,
+		// which would make `set_attribute` leave it in place
+		delete get_attributes(input).checked;
 		set_attribute(input, 'checked', null);
 		input.checked = checked;
 	}
@@ -117,13 +120,27 @@ export function capture_input_state(input) {
 	/** @type {InputState} */
 	var state = {
 		checked: input.checked !== input.defaultChecked ? input.checked : null,
+		// the server renders no files, so the user picked any that are there
+		files: !!input.files?.length,
 		pending: null
 	};
 
 	// the binding may not be listening yet
-	input.addEventListener('change', () => (state.checked = input.checked));
+	input.addEventListener('change', () => {
+		state.checked = input.checked;
+		state.files = true;
+	});
 
 	/** @type {any} */ (input)[INPUT_STATE] = state;
+}
+
+/**
+ * Whether spread attributes come with a default of their own, in which case the server-rendered
+ * one is kept. A remote form field without one still has a `defaultChecked: undefined` property
+ * @param {Record<string | symbol, any>} next
+ */
+function has_default(next) {
+	return 'defaultValue' in next || next.defaultChecked !== undefined;
 }
 
 /**
@@ -356,7 +373,7 @@ function set_attributes(
 	skip_warning = false
 ) {
 	if (hydrating && should_remove_defaults && node_name(element) === INPUT_TAG) {
-		if (!('defaultValue' in next || 'defaultChecked' in next)) {
+		if (!has_default(next)) {
 			remove_input_defaults(/** @type {HTMLInputElement} */ (element));
 		}
 	}
@@ -668,10 +685,16 @@ export function attribute_effect(
 				prev === undefined &&
 				input_state?.pending &&
 				should_remove_defaults &&
-				!('defaultValue' in next || 'defaultChecked' in next)
+				!has_default(next)
 			) {
 				remove_default_attributes(/** @type {HTMLInputElement} */ (element));
 			}
+
+			// the first application must not undo what the user did to the input before it
+			var input = /** @type {HTMLInputElement} */ (element);
+			var first_state = prev === undefined ? input_state : undefined;
+			var checked = first_state && first_state.checked !== null ? input.checked : null;
+			var files = first_state && (first_state.files || input.files?.length) ? input.files : null;
 
 			/** @type {Record<string | symbol, any>} */
 			var current = set_attributes(
@@ -682,6 +705,9 @@ export function attribute_effect(
 				should_remove_defaults,
 				skip_warning
 			);
+
+			if (checked !== null) input.checked = checked;
+			if (files) input.files = files;
 
 			if (inited && is_select) {
 				var select = /** @type {HTMLSelectElement} */ (element);
