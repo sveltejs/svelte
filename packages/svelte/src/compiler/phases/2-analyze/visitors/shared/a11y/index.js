@@ -191,40 +191,25 @@ export function check_element(node, context) {
 					}
 
 					// no-redundant-roles
-					var implicit_role = get_implicit_role(node.name, attribute_map);
+					let implicit_role = get_implicit_role(node.name, attribute_map);
 
-					// An unnamed `<img>` with empty `alt` has the implicit role `presentation` or `none`.
-					const alt = get_static_value(attribute_map.get('alt'));
 					if (node.name === 'img') {
-						const is_empty_alt =
-							alt === true || (typeof alt === 'string' && !regex_not_whitespace.test(alt));
-						if (!has_aria_name && is_empty_alt) {
-							// A spread can supply a non-empty `alt` or a name, so the implicit
-							// role is uncertain while one is present.
-							implicit_role = has_spread ? undefined : 'presentation';
-						} else if (has_spread) {
-							// A spread after the attributes that name the image or give it a
-							// non-empty `alt` can replace them, so skip the comparison unless
-							// a naming attribute or a non-empty `alt` comes after the last spread.
-							const last_spread_index = node.attributes.reduce(
-								(last, attribute, index) => (attribute.type === 'SpreadAttribute' ? index : last),
-								-1
-							);
-							const alt_attribute = attribute_map.get('alt');
-							const alt_after_spread =
-								alt_attribute !== undefined &&
-								node.attributes.indexOf(alt_attribute) > last_spread_index;
-							const has_name_after_spread = ['aria-label', 'aria-labelledby'].some((name) => {
-								const attribute = attribute_map.get(name);
-								return (
-									attribute !== undefined &&
-									node.attributes.indexOf(attribute) > last_spread_index &&
-									has_name_value(attribute)
-								);
-							});
-							if (!has_name_after_spread && !(alt_after_spread && !is_empty_alt)) {
-								implicit_role = undefined;
-							}
+						// An unnamed `<img>` with an empty `alt` has the implicit role `presentation` or `none`. A spread
+						// can override any earlier name or supply one of its own, so the last spread or naming
+						// attribute decides: spread last means the role is uncertain, a name last leaves it as
+						// `img`, and no name at all with an `alt` present means presentational.
+						const last = node.attributes.findLast(
+							(attr) =>
+								attr.type === 'SpreadAttribute' ||
+								(attr.type === 'Attribute' &&
+									['alt', 'aria-label', 'aria-labelledby'].includes(attr.name) &&
+									has_name_value(attr))
+						);
+
+						if (last?.type === 'SpreadAttribute') {
+							implicit_role = undefined;
+						} else if (!last && attribute_map.has('alt')) {
+							implicit_role = 'presentation';
 						}
 					}
 
