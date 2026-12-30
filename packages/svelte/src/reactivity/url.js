@@ -48,6 +48,7 @@ export class SvelteURL extends URL {
 	#pathname = state(super.pathname);
 	#hash = state(super.hash);
 	#search = state(super.search);
+	#empty_query = state(this.#has_empty_query());
 	#searchParams;
 
 	/**
@@ -67,11 +68,19 @@ export class SvelteURL extends URL {
 			tag(this.#pathname, 'SvelteURL.pathname');
 			tag(this.#hash, 'SvelteURL.hash');
 			tag(this.#search, 'SvelteURL.search');
+			tag(this.#empty_query, 'SvelteURL.search (empty)');
 		}
 
 		current_url = this;
 		this.#searchParams = new SvelteURLSearchParams(url.searchParams);
 		current_url = null;
+	}
+
+	/**
+	 * `search` is an empty string for both `/path` and `/path?`, but `href` is different
+	 */
+	#has_empty_query() {
+		return super.search === '' && super.href.split('#', 1)[0].endsWith('?');
 	}
 
 	get hash() {
@@ -116,6 +125,7 @@ export class SvelteURL extends URL {
 		get(this.#pathname);
 		get(this.#hash);
 		get(this.#search);
+		get(this.#empty_query);
 		return super.href;
 	}
 
@@ -130,6 +140,7 @@ export class SvelteURL extends URL {
 		unchecked_set(this.#pathname, super.pathname);
 		unchecked_set(this.#hash, super.hash);
 		unchecked_set(this.#search, super.search);
+		unchecked_set(this.#empty_query, this.#has_empty_query());
 		this.#searchParams[REPLACE](super.searchParams);
 	}
 
@@ -183,6 +194,7 @@ export class SvelteURL extends URL {
 		check_mutation(this.#search);
 		super.search = value;
 		unchecked_set(this.#search, super.search);
+		unchecked_set(this.#empty_query, this.#has_empty_query());
 		this.#searchParams[REPLACE](super.searchParams);
 	}
 

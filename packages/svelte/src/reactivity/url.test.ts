@@ -159,6 +159,36 @@ test.each(['set', 'delete'] as const)(
 	}
 );
 
+test.each([
+	['searchParams.delete', (url: SvelteURL): void => url.searchParams.delete('missing')],
+	['search', (url: SvelteURL): void => void (url.search = '')]
+] as const)('url.%s notifies href when it removes an empty query', (_, update) => {
+	const url = new SvelteURL('https://svelte.dev/products?#a?');
+	const href: string[] = [];
+	const search: string[] = [];
+	const params: string[] = [];
+
+	const cleanup = effect_root(() => {
+		render_effect(() => {
+			href.push(url.href);
+		});
+		render_effect(() => {
+			search.push(url.search);
+		});
+		render_effect(() => {
+			params.push(url.searchParams.toString());
+		});
+	});
+
+	flushSync(() => update(url));
+
+	assert.deepEqual(href, ['https://svelte.dev/products?#a?', 'https://svelte.dev/products#a?']);
+	assert.deepEqual(search, ['']);
+	assert.deepEqual(params, ['']);
+
+	cleanup();
+});
+
 test('url.searchParams.set updates url when duplicate values collapse to the same joined string', () => {
 	const url = new SvelteURL('https://svelte.dev?a=ab&a=c');
 	const log: any = [];
