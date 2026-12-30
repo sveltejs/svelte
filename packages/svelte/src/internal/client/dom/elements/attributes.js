@@ -21,7 +21,13 @@ import { clsx } from '../../../shared/attributes.js';
 import { set_class } from './class.js';
 import { set_style } from './style.js';
 import { ATTACHMENT_KEY, NAMESPACE_HTML, UNINITIALIZED } from '../../../../constants.js';
-import { branch, destroy_effect, effect, managed, render_effect } from '../../reactivity/effects.js';
+import {
+	branch,
+	destroy_effect,
+	effect,
+	managed,
+	render_effect
+} from '../../reactivity/effects.js';
 import {
 	init_select,
 	select_option,
