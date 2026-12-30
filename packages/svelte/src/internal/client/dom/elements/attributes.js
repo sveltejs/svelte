@@ -568,13 +568,18 @@ function set_attributes(
 								// removing the attribute doesn't reset these
 								// @ts-ignore
 								element[name] = null;
-							} else {
+							} else if (is_custom_element || typeof surviving_value !== 'string') {
 								// @ts-ignore
 								if (element[name] !== surviving_value) {
 									// another key still provides the property, so restore its value if this key overrode it
 									// @ts-ignore
 									element[name] = surviving_value;
 								}
+							} else {
+								// strings are applied as attributes, so reset a property the removed key may have set
+								// @ts-ignore
+								element[name] = null;
+								set_attribute(element, name, surviving_value, skip_warning);
 							}
 						}
 						if (name === 'value') {
