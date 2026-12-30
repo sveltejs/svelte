@@ -4,7 +4,7 @@
 import { dev, ignore_map, is_ignored } from '../../../../state.js';
 import { is_text_attribute } from '../../../../utils/ast.js';
 import * as b from '#compiler/builders';
-import { binding_listens_to, binding_properties } from '../../../bindings.js';
+import { binding_properties } from '../../../bindings.js';
 import { build_attribute_value } from './shared/element.js';
 import { build_bind_this, validate_binding } from './shared/utils.js';
 
@@ -269,40 +269,27 @@ export function BindDirective(node, context) {
 		parent.type === 'RegularElement' &&
 		parent.attributes.find((a) => a.type === 'UseDirective');
 
-	let statements = [defer ? b.stmt(b.call('$.effect', b.thunk(call))) : b.stmt(call)];
-
-	for (const [event_name, move_id] of context.state.movable_events ?? []) {
-		if (!binding_listens_to(node.name, event_name)) continue;
-
-		statements.push(
-			b.stmt(
-				// `$.bind_playback_rate` attaches its listener inside an effect
-				node.name === 'playbackRate' ? b.call('$.effect', move_id) : b.call(move_id)
-			)
-		);
-	}
+	let statement = defer ? b.stmt(b.call('$.effect', b.thunk(call))) : b.stmt(call);
 
 	if (node.metadata.expression.is_async()) {
-		statements = [
-			b.stmt(
-				b.call(
-					'$.run_after_blockers',
-					node.metadata.expression.blockers(),
-					b.thunk(b.block(statements))
-				)
+		statement = b.stmt(
+			b.call(
+				'$.run_after_blockers',
+				node.metadata.expression.blockers(),
+				b.thunk(b.block([statement]))
 			)
-		];
+		);
 	}
 
 	// Bindings need to happen after attribute updates, therefore after the render effect, and in order with events/actions.
 	// bind:this is a special case as it's one-way and could influence the render effect.
 	if (node.name === 'this') {
-		context.state.init.push(...statements);
+		context.state.init.push(statement);
 	} else {
 		if (defer) {
-			context.state.init.push(...statements);
+			context.state.init.push(statement);
 		} else {
-			context.state.after_update.push(...statements);
+			context.state.after_update.push(statement);
 		}
 	}
 }

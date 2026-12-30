@@ -7,8 +7,35 @@ import {
 	set_active_effect,
 	set_active_reaction
 } from '../../../runtime.js';
-import { FORM_RESET_HANDLER } from '../../../constants.js';
+import { BOUND_EVENTS, FORM_RESET_HANDLER } from '../../../constants.js';
 import { add_form_reset_listener } from '../misc.js';
+
+/**
+ * Adds the listener of a binding. If the element has an event attribute for the same event,
+ * the handler is called by the listener of that attribute instead (see `bound_event`)
+ * @param {EventTarget} target
+ * @param {string} name
+ * @param {(event?: Event) => void} handler
+ */
+export function add_binding_listener(target, name, handler) {
+	var handlers = /** @type {any} */ (target)[BOUND_EVENTS]?.[name];
+
+	if (handlers) {
+		handlers.add(handler);
+	} else {
+		target.addEventListener(name, handler);
+	}
+}
+
+/**
+ * @param {EventTarget} target
+ * @param {string} name
+ * @param {(event?: Event) => void} handler
+ */
+export function remove_binding_listener(target, name, handler) {
+	/** @type {any} */ (target)[BOUND_EVENTS]?.[name]?.delete(handler);
+	target.removeEventListener(name, handler);
+}
 
 /**
  * Fires the handler once immediately (unless corresponding arg is set to `false`),
@@ -24,12 +51,12 @@ export function listen(target, events, handler, call_handler_immediately = true)
 	}
 
 	for (var name of events) {
-		target.addEventListener(name, handler);
+		add_binding_listener(target, name, handler);
 	}
 
 	teardown(() => {
 		for (var name of events) {
-			target.removeEventListener(name, handler);
+			remove_binding_listener(target, name, handler);
 		}
 	});
 }

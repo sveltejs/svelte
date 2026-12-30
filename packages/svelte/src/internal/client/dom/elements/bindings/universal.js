@@ -1,5 +1,5 @@
 import { render_effect, teardown } from '../../../reactivity/effects.js';
-import { is_focused, listen } from './shared.js';
+import { add_binding_listener, is_focused, listen, remove_binding_listener } from './shared.js';
 
 /**
  * @param {'innerHTML' | 'textContent' | 'innerText'} property
@@ -44,7 +44,7 @@ export function bind_property(property, event_name, element, set, get) {
 		set(element[property]);
 	};
 
-	element.addEventListener(event_name, handler);
+	add_binding_listener(element, event_name, handler);
 
 	if (get) {
 		render_effect(() => {
@@ -58,7 +58,7 @@ export function bind_property(property, event_name, element, set, get) {
 	// @ts-ignore
 	if (element === document.body || element === window || element === document) {
 		teardown(() => {
-			element.removeEventListener(event_name, handler);
+			remove_binding_listener(element, event_name, handler);
 		});
 	}
 }

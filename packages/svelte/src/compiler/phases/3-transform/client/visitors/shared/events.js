@@ -1,4 +1,4 @@
-/** @import { Expression, Identifier } from 'estree' */
+/** @import { Expression } from 'estree' */
 /** @import { AST } from '#compiler' */
 /** @import { ComponentContext } from '../../types' */
 /** @import { ExpressionMetadata } from '../../../../nodes.js' */
@@ -9,9 +9,9 @@ import * as b from '#compiler/builders';
 /**
  * @param {AST.Attribute} node
  * @param {ComponentContext} context
- * @param {Identifier} [move_id] if set, declares a function with this name that moves the listener behind all others
+ * @param {boolean} [bound] whether a binding on the same element listens to the same event
  */
-export function visit_event_attribute(node, context, move_id) {
+export function visit_event_attribute(node, context, bound) {
 	let capture = false;
 
 	let event_name = node.name.slice(2);
@@ -31,22 +31,17 @@ export function visit_event_attribute(node, context, move_id) {
 		context.state.events.add(event_name);
 	}
 
-	const call = build_event(
-		context,
-		event_name,
-		handler,
-		capture,
-		is_passive_event(event_name) ? true : undefined,
-		node.metadata.delegated,
-		move_id !== undefined
+	const statement = b.stmt(
+		build_event(
+			context,
+			event_name,
+			handler,
+			capture,
+			is_passive_event(event_name) ? true : undefined,
+			node.metadata.delegated,
+			bound
+		)
 	);
-
-	if (move_id) {
-		context.state.init.push(b.var(move_id, call));
-		return;
-	}
-
-	const statement = b.stmt(call);
 
 	const type = /** @type {AST.SvelteNode} */ (context.path.at(-1)).type;
 
@@ -66,7 +61,7 @@ export function visit_event_attribute(node, context, move_id) {
  * @param {boolean} capture
  * @param {boolean | undefined} passive
  * @param {boolean | undefined} delegated
- * @param {boolean} [movable] whether the call should return a function that moves the listener behind all others
+ * @param {boolean} [bound] whether a binding on the same element listens to the same event
  */
 export function build_event(
 	context,
@@ -75,7 +70,7 @@ export function build_event(
 	capture,
 	passive,
 	delegated,
-	movable = false
+	bound = false
 ) {
 	let fn = handler;
 
@@ -92,7 +87,7 @@ export function build_event(
 	}
 
 	return b.call(
-		delegated ? '$.delegated' : movable ? '$.movable_event' : '$.event',
+		delegated ? '$.delegated' : bound ? '$.bound_event' : '$.event',
 		b.literal(event_name),
 		context.state.node,
 		fn,

@@ -6,7 +6,7 @@
 </script>
 
 {#if !muted}
-	<!-- `flushSync` stands in for the microtasks that the browser flushes between two listeners -->
+	<!-- `flushSync` removes the element while the binding is still being updated -->
 	<audio
 		bind:muted={
 			() => muted,

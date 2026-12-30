@@ -48,7 +48,7 @@ export { set_class } from './dom/elements/class.js';
 export {
 	apply,
 	event,
-	movable_event,
+	bound_event,
 	delegated,
 	delegate,
 	replay_events

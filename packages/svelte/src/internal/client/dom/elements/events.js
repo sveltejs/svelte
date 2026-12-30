@@ -4,6 +4,7 @@ import { is_passive_event } from '../../../../utils.js';
 import { hydrating } from '../hydration.js';
 import { FILENAME } from '../../../../constants.js';
 import * as w from '../../warnings.js';
+import { BOUND_EVENTS } from '../../constants.js';
 import {
 	active_effect,
 	active_reaction,
@@ -149,70 +150,41 @@ export function event(event_name, dom, handler, capture, passive) {
 }
 
 /**
- * Like `event`, but returns a function that moves the listener behind all others that have been
- * attached to the element in the meantime, so that the handler runs after those of the bindings
+ * Like `event`, but for events that bindings on the same element listen to as well. The bindings
+ * don't add listeners of their own (see `add_binding_listener`), they are updated right before the
+ * handler is called. Using a single listener matters, because the browser flushes microtasks between
+ * two listeners, in which case an updated binding could destroy the element before the handler runs
  * @param {string} event_name
  * @param {Element} dom
  * @param {EventListener} [handler]
- * @param {boolean} [capture]
- * @param {boolean} [passive]
- * @returns {() => void}
+ * @returns {void}
  */
-export function movable_event(event_name, dom, handler, capture, passive) {
-	var options = { capture, passive };
+export function bound_event(event_name, dom, handler) {
+	/** @type {Set<(event: Event) => void>} */
+	var bindings = new Set();
 
-	/**
-	 * The event that is being dispatched, but has not reached the handler yet (media elements only)
-	 * @type {Event | null}
-	 */
-	var pending = null;
-	var destroyed = false;
+	// @ts-expect-error
+	(dom[BOUND_EVENTS] ??= {})[event_name] = bindings;
 
-	var target_handler = create_event(
+	event(
 		event_name,
 		dom,
 		/** @this {EventTarget} */
 		function (event) {
-			var is_pending = event === pending;
-			pending = null;
-
-			if (destroyed) {
-				remove_event_listener(dom, event_name, target_handler, options);
-				if (!is_pending) return;
+			for (var update of bindings) {
+				try {
+					update(event);
+				} catch (error) {
+					// as with separate listeners, an error must not prevent the others from running
+					queueMicrotask(() => {
+						throw error;
+					});
+				}
 			}
 
 			return handler?.call(this, event);
-		},
-		options
+		}
 	);
-
-	// See `event` for why listeners on media elements need to be removed
-	if (current_renderer == null && dom instanceof HTMLMediaElement) {
-		/** @param {Event} event */
-		var track = (event) => {
-			pending = event;
-		};
-
-		// Capturing listeners run before the listeners of the bindings
-		add_event_listener(dom, event_name, track, { capture: true });
-
-		teardown(() => {
-			destroyed = true;
-			remove_event_listener(dom, event_name, track, { capture: true });
-
-			// The browser flushes microtasks between two listeners, so a binding that listens to the same
-			// event can cause the teardown before the handler was reached. In that case the current event
-			// still needs to be delivered (`eventPhase` is 0 once the dispatch is over)
-			if (!pending?.eventPhase) {
-				remove_event_listener(dom, event_name, target_handler, options);
-			}
-		});
-	}
-
-	return () => {
-		remove_event_listener(dom, event_name, target_handler, options);
-		add_event_listener(dom, event_name, target_handler, options);
-	};
 }
 
 /**
