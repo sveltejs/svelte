@@ -1,0 +1,7 @@
+[class*=" icon-"].svelte-xyz { color: green; }
+	[class*="btn "].svelte-xyz { color: green; }
+	[style="color: red"].svelte-xyz { color: green; }
+	[data-state^="active "].svelte-xyz { color: green; }
+	[data-static=" a "].svelte-xyz { color: green; }
+
+	/* (unused) [data-static="a "] { color: red; }*/
