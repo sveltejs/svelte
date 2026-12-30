@@ -3,6 +3,7 @@ import { ReactiveValue } from './reactive-value.js';
 
 const parenthesis_regex = /^\s*\(/;
 
+/** @param {string} query */
 function has_top_level_comma(query) {
 	let depth = 0;
 	for (const char of query) {
