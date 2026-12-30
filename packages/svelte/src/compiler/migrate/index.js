@@ -1311,30 +1311,38 @@ const template = {
 						for (const attr of attr_value) {
 							visit(attr);
 						}
+						/** @param {AST.ExpressionTag} tag */
+						const snip_expression = (tag) => {
+							if (state.str.original[tag.start] !== '{') {
+								// shorthand `{name}`, the tag range doesn't include the braces
+								return state.str.snip(tag.start, tag.end).toString();
+							}
+							// snip from the `{` so a `props.` prefix inserted at the start of the expression is kept
+							const code = state.str.snip(tag.start, tag.end).toString().slice(1, -1).trim();
+							state.str.remove(tag.start, tag.end);
+							return code;
+						};
 						if (attr_value.length > 1) {
 							value = '`';
 							for (const chunk of attr_value) {
 								if (chunk.type === 'Text') {
 									value += sanitize_template_string(chunk.data);
+								} else if (chunk.expression.type === 'Literal') {
+									value += `\${${snip_expression(chunk)}}`;
 								} else {
-									value += `\${${state.str
-										.snip(
-											/** @type {number} */ (chunk.expression.start),
-											/** @type {number} */ (chunk.expression.end)
-										)
-										.toString()}}`;
+									const code = snip_expression(chunk);
+									const simple =
+										chunk.expression.type === 'Identifier' ||
+										chunk.expression.type === 'MemberExpression' ||
+										chunk.expression.type === 'CallExpression';
+									value += `\${${simple ? code : `(${code})`} ?? ''}`;
 								}
 							}
 							value += '`';
+						} else if (first.type === 'Text') {
+							value = state.str.snip(first.start - 1, first.end + 1).toString();
 						} else {
-							value = state.str
-								.snip(
-									first.type === 'Text'
-										? first.start - 1
-										: /** @type {number} */ (first.expression.start),
-									last.type === 'Text' ? last.end + 1 : /** @type {number} */ (last.expression.end)
-								)
-								.toString();
+							value = snip_expression(first);
 						}
 					}
 					slot_props += value === attr.name ? `${value}, ` : `${attr.name}: ${value}, `;
