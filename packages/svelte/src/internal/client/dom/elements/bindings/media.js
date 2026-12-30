@@ -86,7 +86,9 @@ export function bind_buffered(media, set) {
  * @param {(array: Array<{ start: number; end: number }>) => void} set
  */
 export function bind_seekable(media, set) {
-	listen(media, ['loadedmetadata', 'emptied'], () => set(time_ranges_to_array(media.seekable)));
+	listen(media, ['loadedmetadata', 'durationchange', 'emptied'], () =>
+		set(time_ranges_to_array(media.seekable))
+	);
 }
 
 /**
