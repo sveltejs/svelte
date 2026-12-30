@@ -2,8 +2,8 @@
 /** @import { Location } from 'locate-character' */
 /** @import { AST } from '#compiler' */
 /** @import { Parser } from '../index.js' */
-import { is_void, REGEX_VALID_TAG_NAME } from '../../../../utils.js';
-import read_expression from '../read/expression.js';
+import { is_reserved, is_void, REGEX_VALID_TAG_NAME } from '../../../../utils.js';
+import read_expression, { read_word } from '../read/expression.js';
 import { read_script } from '../read/script.js';
 import read_style from '../read/style.js';
 import { decode_character_references } from '../utils/html.js';
@@ -659,6 +659,21 @@ function read_attribute(parser) {
 
 		if (directive_name === '') {
 			e.directive_missing_name({ start, end: start + colon_index + 1 }, { type: tag.name });
+		}
+
+		// These shorthands are references to variables, not arbitrary expressions.
+		// Unlike binding names, references can be named "eval" or "arguments".
+		if (
+			!parser.loose &&
+			value === true &&
+			(type === 'ClassDirective' || type === 'StyleDirective') &&
+			(read_word(directive_name, 0) !== directive_name.length ||
+				(is_reserved(directive_name) &&
+					directive_name !== 'eval' &&
+					directive_name !== 'arguments'))
+		) {
+			const name_start = start + colon_index + 1;
+			e.directive_invalid_shorthand({ start: name_start, end: name_start + directive_name.length });
 		}
 
 		if (type === 'StyleDirective') {

@@ -1122,6 +1122,16 @@ export function declaration_tag_no_legacy_mode(node, values) {
 }
 
 /**
+ * Directive shorthand requires a JavaScript identifier. Use an explicit value instead
+ * @param {null | number | NodeLike} node
+ * @param {void} values
+ * @returns {never}
+ */
+export function directive_invalid_shorthand(node, values) {
+	e(node, 'directive_invalid_shorthand', `${`Directive shorthand requires a JavaScript identifier. Use an explicit value instead`}\nhttps://svelte.dev/e/${'directive_invalid_shorthand'}`);
+}
+
+/**
  * Directive value must be a JavaScript expression enclosed in curly braces
  * @param {null | number | NodeLike} node
  * @param {void} values
@@ -1809,16 +1819,6 @@ export function tag_invalid_name(node, values) {
  */
 export function tag_invalid_placement(node, values) {
 	e(node, 'tag_invalid_placement', `${`{@${values.name} ...} tag cannot be ${values.location}`}\nhttps://svelte.dev/e/${'tag_invalid_placement'}`);
-}
-
-/**
- * Template nesting exceeds the maximum depth of %limit% levels
- * @param {null | number | NodeLike} node
- * @param {{ "limit": string }} values
- * @returns {never}
- */
-export function template_too_deep(node, values) {
-	e(node, 'template_too_deep', `${`Template nesting exceeds the maximum depth of ${values.limit} levels`}\nhttps://svelte.dev/e/${'template_too_deep'}`);
 }
 
 /**
