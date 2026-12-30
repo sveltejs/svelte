@@ -1,5 +1,9 @@
+import { derived } from '../internal/client/reactivity/deriveds.js';
 import { render_effect, effect_root } from '../internal/client/reactivity/effects.js';
-import { flushSync } from '../index-client.js';
+import { get } from '../internal/client/runtime.js';
+import { push, pop } from '../internal/client/context.js';
+import { disable_async_mode_flag, enable_async_mode_flag } from '../internal/flags/index.js';
+import { flushSync, untrack } from '../index-client.js';
 import { SvelteSet } from './set.js';
 import { assert, test } from 'vitest';
 
@@ -157,3 +161,68 @@ test('not invoking reactivity when value is not in the set after changes', () =>
 test('Set.instanceOf', () => {
 	assert.equal(new SvelteSet() instanceof Set, true);
 });
+
+for (const async of [false, true]) {
+	test(`tracks SvelteSet created inside untrack when read outside untrack (async: ${async})`, () => {
+		if (async) enable_async_mode_flag();
+
+		let set: SvelteSet<string> | undefined;
+		let effect_set: SvelteSet<string> | undefined;
+		const derived_log: boolean[] = [];
+		const effect_log: boolean[] = [];
+		const mutate_log: boolean[] = [];
+
+		push({}, true);
+		const cleanup = effect_root(() => {
+			const d = derived(() => {
+				untrack(() => {
+					set ??= new SvelteSet(['a']);
+				});
+				return set!.has('a');
+			});
+
+			const d_mutate = derived(() => {
+				let local: SvelteSet<string>;
+				untrack(() => {
+					local = new SvelteSet();
+				});
+				local!.add('a');
+				return local!.has('a');
+			});
+
+			render_effect(() => {
+				derived_log.push(get(d));
+			});
+
+			render_effect(() => {
+				mutate_log.push(get(d_mutate));
+			});
+
+			render_effect(() => {
+				untrack(() => {
+					effect_set ??= new SvelteSet(['x']);
+				});
+				effect_log.push(effect_set!.has('x'));
+			});
+		});
+		pop();
+
+		try {
+			flushSync();
+			assert.deepEqual(derived_log, [true]);
+			assert.deepEqual(mutate_log, [true]);
+			assert.deepEqual(effect_log, [true]);
+
+			flushSync(() => {
+				set!.delete('a');
+				effect_set!.delete('x');
+			});
+
+			assert.deepEqual(derived_log, [true, false]);
+			assert.deepEqual(effect_log, [true, false]);
+		} finally {
+			cleanup();
+			if (async) disable_async_mode_flag();
+		}
+	});
+}

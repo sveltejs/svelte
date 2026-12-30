@@ -3666,5 +3666,139 @@ describe('signals', () => {
 				}
 			};
 		});
+
+		test(`tracks lazy proxy sources created inside untrack when read outside untrack (async: ${async})`, () => {
+			if (async) enable_async_mode_flag();
+
+			let cached_obj:
+				| { current?: string; nested: { value: number }; extra?: { count: number } }
+				| undefined;
+			let cached_arr: number[] | undefined;
+			let cached_in: { flag?: number } | undefined;
+			let effect_obj: { current: number } | undefined;
+
+			const derived_prop = derived(() => {
+				$.untrack(() => {
+					cached_obj ??= proxy({ current: undefined as string | undefined, nested: { value: 1 } });
+				});
+				return `${cached_obj!.current ?? 'none'}:${cached_obj!.nested.value}`;
+			});
+
+			const derived_arr = derived(() => {
+				$.untrack(() => {
+					cached_arr ??= proxy([10]);
+				});
+				return cached_arr![0];
+			});
+
+			const derived_in = derived(() => {
+				$.untrack(() => {
+					cached_in ??= proxy({});
+				});
+				return 'flag' in cached_in!;
+			});
+
+			const prop_log: string[] = [];
+			const arr_log: number[] = [];
+			const in_log: boolean[] = [];
+			const effect_log: number[] = [];
+
+			render_effect(() => {
+				prop_log.push($.get(derived_prop));
+			});
+
+			render_effect(() => {
+				arr_log.push($.get(derived_arr));
+			});
+
+			render_effect(() => {
+				in_log.push($.get(derived_in));
+			});
+
+			render_effect(() => {
+				$.untrack(() => {
+					effect_obj ??= proxy({ current: 1 });
+				});
+				effect_log.push(effect_obj!.current);
+			});
+
+			return () => {
+				try {
+					flushSync();
+					assert.deepEqual(prop_log, ['none:1']);
+					assert.deepEqual(arr_log, [10]);
+					assert.deepEqual(in_log, [false]);
+					assert.deepEqual(effect_log, [1]);
+
+					flushSync(() => {
+						cached_obj!.current = 'ready';
+						cached_obj!.nested.value = 2;
+						cached_arr![0] = 20;
+						cached_in!.flag = 1;
+						effect_obj!.current = 2;
+					});
+
+					assert.deepEqual(prop_log, ['none:1', 'ready:2']);
+					assert.deepEqual(arr_log, [10, 20]);
+					assert.deepEqual(in_log, [false, true]);
+					assert.deepEqual(effect_log, [1, 2]);
+				} finally {
+					if (async) disable_async_mode_flag();
+				}
+			};
+		});
+
+		test(`allows mutating proxy state created inside untrack within the same reaction (async: ${async})`, () => {
+			if (async) enable_async_mode_flag();
+
+			let cached_obj: { count: number; extra?: { value: number } } | undefined;
+			let effect_runs = 0;
+
+			const local_derived = derived(() => {
+				$.untrack(() => {
+					cached_obj ??= proxy({ count: 1 });
+				});
+				if (!cached_obj!.extra) {
+					cached_obj!.count = 2;
+					cached_obj!.extra = { value: 10 };
+				}
+				return cached_obj!.count + cached_obj!.extra.value;
+			});
+
+			const derived_log: number[] = [];
+
+			render_effect(() => {
+				derived_log.push($.get(local_derived));
+			});
+
+			if (!async) {
+				render_effect(() => {
+					effect_runs++;
+					let local: { count: number };
+					$.untrack(() => {
+						local = proxy({ count: 1 });
+					});
+					void local!.count;
+					local!.count = 2;
+				});
+			}
+
+			return () => {
+				try {
+					flushSync();
+					assert.deepEqual(derived_log, [12]);
+					if (!async) {
+						assert.equal(effect_runs, 1);
+					}
+
+					flushSync(() => {
+						cached_obj!.extra!.value = 20;
+					});
+					assert.deepEqual(derived_log, [12, 22]);
+				} finally {
+					if (async) disable_async_mode_flag();
+				}
+			};
+		});
 	}
 });

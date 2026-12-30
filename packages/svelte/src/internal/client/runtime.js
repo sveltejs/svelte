@@ -104,6 +104,11 @@ let updating_reaction = null;
 
 export let untracking = false;
 
+/** @param {boolean} value */
+export function set_untracking(value) {
+	untracking = value;
+}
+
 /** @param {null | Reaction} reaction */
 export function set_active_reaction(reaction) {
 	active_reaction = reaction;

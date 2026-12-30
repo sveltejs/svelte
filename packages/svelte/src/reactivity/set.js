@@ -8,7 +8,7 @@ import {
 	unchecked_increment
 } from '../internal/client/reactivity/sources.js';
 import { label, tag } from '../internal/client/dev/tracing.js';
-import { get, update_version } from '../internal/client/runtime.js';
+import { get, set_untracking, untracking, update_version } from '../internal/client/runtime.js';
 
 var read_methods = ['forEach', 'isDisjointFrom', 'isSubsetOf', 'isSupersetOf'];
 var set_like_methods = ['difference', 'intersection', 'symmetricDifference', 'union'];
@@ -56,12 +56,15 @@ export class SvelteSet extends Set {
 	#version = state(0);
 	#size = state(0);
 	#update_version = update_version || -1;
+	#untracking = false;
 
 	/**
 	 * @param {Iterable<T> | null | undefined} [value]
 	 */
 	constructor(value) {
 		super();
+
+		this.#untracking = untracking;
 
 		if (DEV) {
 			// If the value is invalid then the native exception will fire here
@@ -83,15 +86,27 @@ export class SvelteSet extends Set {
 
 	/**
 	 * If the source is being created inside the same reaction as the SvelteSet instance,
-	 * we use `state` so that it will not be a dependency of the reaction. Otherwise we
-	 * use `source` so it will be.
+	 * we use `state` (restoring the instance's creation-time `untracking` state) so it behaves
+	 * like an eagerly created source. Otherwise we use `source` so it will be a dependency.
 	 *
 	 * @template T
 	 * @param {T} value
 	 * @returns {Source<T>}
 	 */
 	#source(value) {
-		return update_version === this.#update_version ? state(value) : source(value);
+		if (update_version !== this.#update_version) {
+			return source(value);
+		}
+
+		if (untracking === this.#untracking) {
+			return state(value);
+		}
+
+		var previous_untracking = untracking;
+		set_untracking(this.#untracking);
+		var s = state(value);
+		set_untracking(previous_untracking);
+		return s;
 	}
 
 	// We init as part of the first instance so that we can treeshake this class
