@@ -90,7 +90,9 @@ export function flip(node, { from, to }, params = {}) {
 	return {
 		delay,
 		duration:
-			typeof duration === 'function' ? duration(distance ?? Math.sqrt(dx * dx + dy * dy)) : duration,
+			typeof duration === 'function'
+				? duration(distance ?? Math.sqrt(dx * dx + dy * dy))
+				: duration,
 		easing,
 		css: (t, u) => {
 			var x = u * dx;
