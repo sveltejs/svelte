@@ -59,6 +59,23 @@ export function bind_current_time(media, get, set = get) {
 
 /**
  * @param {HTMLVideoElement | HTMLAudioElement} media
+ * @param {(duration: number) => void} set
+ */
+export function bind_duration(media, set) {
+	listen(media, ['durationchange', 'emptied'], () => set(media.duration));
+}
+
+/**
+ * @param {HTMLVideoElement} video
+ * @param {'videoWidth' | 'videoHeight'} type
+ * @param {(size: number) => void} set
+ */
+export function bind_video_size(video, type, set) {
+	listen(video, ['resize', 'emptied'], () => set(video[type]));
+}
+
+/**
+ * @param {HTMLVideoElement | HTMLAudioElement} media
  * @param {(array: Array<{ start: number; end: number }>) => void} set
  */
 export function bind_buffered(media, set) {

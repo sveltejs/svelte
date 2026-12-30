@@ -59,6 +59,7 @@ export { bind_checked, bind_files, bind_group, bind_value } from './dom/elements
 export {
 	bind_buffered,
 	bind_current_time,
+	bind_duration,
 	bind_ended,
 	bind_muted,
 	bind_paused,
@@ -67,6 +68,7 @@ export {
 	bind_ready_state,
 	bind_seekable,
 	bind_seeking,
+	bind_video_size,
 	bind_volume
 } from './dom/elements/bindings/media.js';
 export { bind_online } from './dom/elements/bindings/navigator.js';
