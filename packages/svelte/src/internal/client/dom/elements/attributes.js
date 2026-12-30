@@ -555,7 +555,6 @@ function set_attributes(
 						}
 					} else {
 						if (prev_value != null && is_unreflected_property(name) && setters.has(name)) {
-							// the same property can come from keys with other casing, such as `srcobject`
 							let property_value = null;
 							let has_property = false;
 							let attribute_value = null;
@@ -573,8 +572,6 @@ function set_attributes(
 
 							if (attribute_value === null) {
 								remove_attribute(element, key);
-								// removing the attribute doesn't reset these, and a stale cache entry
-								// would make a later set_attribute skip restoring a surviving string
 								attributes[name] = null;
 							} else {
 								set_attribute(element, name, attribute_value, skip_warning);
@@ -583,7 +580,6 @@ function set_attributes(
 							if (has_property) {
 								// @ts-ignore
 								if (element[name] !== property_value) {
-									// another key still provides the property, so restore its value if this key overrode it
 									// @ts-ignore
 									element[name] = property_value;
 								}
@@ -591,7 +587,6 @@ function set_attributes(
 								// @ts-ignore
 								const property = element[name];
 								if (property !== false && property !== null) {
-									// strings are applied as attributes, so reset a property the removed key may have set
 									// @ts-ignore
 									element[name] = null;
 								}
