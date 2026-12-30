@@ -225,7 +225,7 @@ export function build_component(node, component_name, loc, context) {
 						b.stmt(
 							b.call(
 								'$$ownership_validator.binding',
-								b.literal(binding.node.name),
+								b.literal(binding.prop_alias ?? binding.node.name),
 								b.id(is_component_dynamic ? intermediate_name : component_name),
 								b.thunk(expression)
 							)
@@ -261,9 +261,11 @@ export function build_component(node, component_name, loc, context) {
 				if (attribute.name === 'this') {
 					bind_this = attribute.expression;
 				} else {
+					// `bind:foo={$store}` and `bind:foo={$store.a.b}` are both store bindings
+					const root = object(/** @type {Identifier | MemberExpression} */ (attribute.expression));
+
 					const is_store_sub =
-						attribute.expression.type === 'Identifier' &&
-						context.state.scope.get(attribute.expression.name)?.kind === 'store_sub';
+						root !== null && context.state.scope.get(root.name)?.kind === 'store_sub';
 
 					const get = is_store_sub
 						? b.get(attribute.name, [b.stmt(b.call('$.mark_store_binding')), b.return(expression)])

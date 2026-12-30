@@ -64,9 +64,7 @@ When [opening a new issue](https://github.com/sveltejs/svelte/issues/new/choose)
 
 ### Proposing a change
 
-If you would like to request a new feature or enhancement but are not yet thinking about opening a pull request, you can also file an issue with [feature template](https://github.com/sveltejs/svelte/issues/new?template=feature_request.yml).
-
-If you're only fixing a bug, it's fine to submit a pull request right away, but we still recommend that you file an issue detailing what you're fixing. This is helpful in case we don't accept that specific fix but want to keep track of the issue.
+Pull requests MUST fix an existing issue, or they will be closed. This is to prevent the PR queue from filling up with trivial drive-by PRs from agents and automated accounts.
 
 Small pull requests are much easier to review and more likely to get merged.
 

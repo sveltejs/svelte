@@ -48,6 +48,7 @@ export const STYLE = Symbol('style');
 
 const IS_CUSTOM_ELEMENT = Symbol('is custom element');
 const IS_HTML = Symbol('is html');
+const NO_VALUE = Symbol('no value');
 
 const LINK_TAG = IS_XHTML ? 'link' : 'LINK';
 const INPUT_TAG = IS_XHTML ? 'input' : 'INPUT';
@@ -75,11 +76,16 @@ export function remove_input_defaults(input) {
 		if (already_removed) return;
 		already_removed = true;
 
-		// Remove the attributes but preserve the values
 		if (has_attribute(input, 'value')) {
 			var value = input.value;
+			var preserve_selection = /^(email|number|password|search|tel|text|url)$/.test(input.type);
+
+			// Mark text fields dirty first so removing the attribute doesn't clear the selection.
+			// Other inputs need the value restored afterwards, e.g. checkboxes reflect the
+			// attribute directly and range inputs may need to snap to a new step base.
+			if (preserve_selection) input.value = value;
 			set_attribute(input, 'value', null);
-			input.value = value;
+			if (!preserve_selection) input.value = value;
 		}
 
 		if (has_attribute(input, 'checked')) {
@@ -96,13 +102,35 @@ export function remove_input_defaults(input) {
 
 /**
  * @param {Element} element
+ * @param {string} property
  * @param {any} value
  */
-export function set_value(element, value) {
+export function set_property(element, property, value) {
 	var attributes = get_attributes(element);
 
-	// Treat null and undefined the same for the initial value.
-	if (attributes.value === (attributes.value = value ?? undefined)) return;
+	// Even `undefined` must be assigned on the first call, since DOM setters
+	// can coerce it to a different value (e.g. defaultValue becomes "undefined").
+	if (property in attributes && attributes[property] === value) return;
+	attributes[property] = value;
+
+	// @ts-expect-error
+	element[property] = value;
+}
+
+/**
+ * @param {Element} element
+ * @param {any} value
+ * @param {boolean} [has_default]
+ */
+export function set_value(element, value, has_default = false) {
+	var attributes = get_attributes(element);
+
+	var previous = attributes.value;
+
+	// Remember an absent input value even if its type hasn't been set yet.
+	// Hydration cleanup can also write null into the attribute cache.
+	var next = value ?? (!has_default && node_name(element) === INPUT_TAG ? NO_VALUE : undefined);
+	if (previous === (attributes.value = next)) return;
 
 	if (is_checkable_input(element)) {
 		// A checkbox or radio without a value submits "on". Assigning '' would submit an empty string.
@@ -111,11 +139,13 @@ export function set_value(element, value) {
 			return;
 		}
 	} else if (
+		// Leave other inputs alone on the first nullish update.
+		(previous === undefined && value == null) ||
 		// Numeric getters like `progress.value` and `meter.value` can match even when
 		// the underlying attribute is stale or missing.
-		current_renderer == null &&
-		typeof value === 'string' &&
-		/** @type {any} */ (element).value === value
+		(current_renderer == null &&
+			typeof value === 'string' &&
+			/** @type {any} */ (element).value === value)
 	) {
 		return;
 	}
@@ -147,6 +177,33 @@ export function set_checked(element, checked) {
 	}
 
 	set_element_checked(element, checked);
+}
+
+/**
+ * @param {HTMLSelectElement} select
+ * @param {any} value
+ */
+export function set_multiple(select, value) {
+	var multiple = typeof value === 'string' || !!value;
+	var attributes = get_attributes(select);
+	if (attributes.multiple === multiple) return;
+
+	var initial = !hydrating && attributes.multiple === undefined;
+	attributes.multiple = multiple;
+
+	if (select.multiple === multiple) return;
+
+	// Removing `multiple` can keep the first selection, whereas parsing a
+	// single select keeps the last. Only reconcile this on initial creation.
+	var options = initial && !multiple ? select.selectedOptions : null;
+	var last = options && options.length > 1 ? options[options.length - 1] : null;
+	select.multiple = multiple;
+
+	if (last && !last.selected) {
+		// Don't dirty the option — a subsequent defaultValue must still win.
+		last.defaultSelected = false;
+		last.defaultSelected = true;
+	}
 }
 
 /**
@@ -214,16 +271,11 @@ export function set_attribute(element, attribute, value, skip_warning) {
 	) {
 		set_attribute_op(element, attribute, value);
 	}
-}
 
-/**
- * @param {Element} dom
- * @param {string} attribute
- * @param {string} value
- */
-export function set_xlink_attribute(dom, attribute, value) {
-	// custom renderer safe since we never emit this
-	dom.setAttributeNS('http://www.w3.org/1999/xlink', attribute, value);
+	// The value may have been cleared while this was still a hidden or text input.
+	if (attribute === 'type' && attributes.value === NO_VALUE && is_checkable_input(element)) {
+		remove_attribute(element, 'value');
+	}
 }
 
 /**
@@ -356,6 +408,8 @@ function set_attributes(
 			}
 		}
 
+		var multiple;
+
 		// since key is captured we use const
 		for (const key in next) {
 			// let instead of var because referenced in a closure
@@ -380,6 +434,11 @@ function set_attributes(
 				continue;
 			}
 
+			if (is_select_element && current_renderer == null && key.toLowerCase() === 'multiple') {
+				multiple = value;
+				continue;
+			}
+
 			if (key === 'class') {
 				var is_html = current_renderer == null && element.namespaceURI === NAMESPACE_HTML;
 				set_class(element, is_html, value, css_hash, prev?.[CLASS], next[CLASS]);
@@ -398,7 +457,12 @@ function set_attributes(
 			var prev_value = current[key];
 
 			// Skip if value is unchanged, unless it's `undefined` and the element still has the attribute
-			if (value === prev_value && !(value === undefined && has_attribute(element, key))) {
+			if (
+				value === prev_value &&
+				(value !== undefined ||
+					!has_attribute(element, key) ||
+					(prev && key === 'value' && next.defaultValue != null && is_checkable_input(element)))
+			) {
 				continue;
 			}
 
@@ -545,6 +609,11 @@ function set_attributes(
 					set_attribute(element, name, value, skip_warning);
 				}
 			}
+		}
+
+		if (is_select_element && current_renderer == null) {
+			// The template includes `multiple` even when the spread omits it.
+			set_multiple(/** @type {HTMLSelectElement} */ (element), multiple);
 		}
 	} finally {
 		if (is_hydrating_custom_element) {
@@ -719,11 +788,11 @@ function check_src_in_dev_hydration(element, attribute, value) {
 	if (attribute === 'srcset' && srcset_url_equal(element, value)) return;
 	if (src_url_equal(get_attribute(element, attribute) ?? '', value)) return;
 
-	w.hydration_attribute_changed(
+	w.hydration_attribute_changed({
 		attribute,
-		element.outerHTML.replace(element.innerHTML, element.innerHTML && '...'),
-		String(value)
-	);
+		html: element.outerHTML.replace(element.innerHTML, element.innerHTML && '...'),
+		value: String(value)
+	});
 }
 
 /**

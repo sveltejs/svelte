@@ -1,0 +1,7 @@
+{
+	"prSummary": {
+		"pkg": "svelte",
+		"docs": true,
+		"playground": true
+	}
+}

@@ -197,9 +197,13 @@ export class SvelteURL extends URL {
 	}
 
 	get origin() {
-		get(this.#protocol);
-		get(this.#hostname);
-		get(this.#port);
+		if (get(this.#protocol) === 'blob:') {
+			// A blob URL embeds its origin in the pathname.
+			get(this.#pathname);
+		} else {
+			get(this.#hostname);
+			get(this.#port);
+		}
 		return super.origin;
 	}
 
