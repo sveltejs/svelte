@@ -527,6 +527,7 @@ export class Boundary {
 					if (this.#is_destroyed() || this.#main_effect !== main_effect) return;
 
 					const retry_batch = Batch.ensure();
+					retry_batch.is_real_world = true;
 
 					// Re-arm once the retried content has settled cleanly, so that a later
 					// independent error in a batch view can recover too. Until then (and on

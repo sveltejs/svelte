@@ -389,6 +389,11 @@ export class Batch {
 	is_fork = false;
 
 	/**
+	 * Whether this batch's view is the real world rather than a view that undoes other batches' writes
+	 */
+	is_real_world = false;
+
+	/**
 	 * The batch that this one was merged into, if any (see `#merge`). Its async work that is still in flight
 	 * continues as part of that one
 	 * @type {Batch | null}
@@ -1518,7 +1523,7 @@ export class Batch {
 
 		this.folded = [];
 
-		if (!this.is_fork && this.prev === null && this.next === null) {
+		if (this.is_real_world || (!this.is_fork && this.prev === null && this.next === null)) {
 			// this batch's view is the real world
 			batch_values = view_cache = null;
 			return;
