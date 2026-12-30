@@ -745,18 +745,23 @@ function attribute_matches(node, name, expected_value, operator, case_insensitiv
 		const chunks = get_attribute_chunks(attribute.value);
 
 		// Whitespace in the rendered attribute can differ from the source: parts are joined together,
-		// and `class` and `style` can be normalized or added to. We can't rule out a match that depends on it
-		if ((is_class_or_style || chunks.length > 1) && regex_whitespaces.test(expected_value)) {
+		// and `class` and `style` can be normalized or added to. We can't rule out a match that depends
+		// on it, except with `~=`, which compares whitespace-separated words
+		if (
+			operator !== '~=' &&
+			(is_class_or_style || chunks.length > 1) &&
+			regex_whitespaces.test(expected_value)
+		) {
 			return true;
 		}
 
 		if (is_text_attribute(attribute)) {
-			const matches = test_attribute(
-				operator,
-				expected_value,
-				case_insensitive,
-				attribute.value[0].data
-			);
+			const { data } = attribute.value[0];
+			const matches =
+				test_attribute(operator, expected_value, case_insensitive, data) ||
+				// `class` and `style` are trimmed during SSR
+				(is_class_or_style &&
+					test_attribute(operator, expected_value, case_insensitive, data.trim()));
 			// continue if we still may match against a class/style directive
 			if (!matches && is_class_or_style) continue;
 			return matches;

@@ -25,6 +25,7 @@ fé"] { color: green; }
 	[data-trailing=a\ ] { color: green; }
 	[data-invalid="\0"] { color: green; }
 	[data-invalid="\d800"] { color: green; }
+	[data-invalid="\ffffff"] { color: green; }
 
 	[class~="md\:grid"] { color: red; }
 	[title="\ffffff"] { color: red; }

@@ -18,6 +18,7 @@ fé"].svelte-xyz { color: green; }
 	[data-trailing=a\ ].svelte-xyz { color: green; }
 	[data-invalid="\0"].svelte-xyz { color: green; }
 	[data-invalid="\d800"].svelte-xyz { color: green; }
+	[data-invalid="\ffffff"].svelte-xyz { color: green; }
 
 	/* (unused) [class~="md\:grid"] { color: red; }*/
 	/* (unused) [title="\ffffff"] { color: red; }*/
