@@ -370,13 +370,6 @@ export class Batch {
 	is_fork = false;
 
 	/**
-	 * Pending work of this fork, per boundary, that `$effect.pending()` doesn't include yet.
-	 * It's added when the fork is committed (see `increment_pending`)
-	 * @type {Map<Boundary, number> | null}
-	 */
-	uncommitted_pending = null;
-
-	/**
 	 * The batch that this one was merged into, if any (see `#merge`). Its async work that is still in flight
 	 * continues as part of that one
 	 * @type {Batch | null}
@@ -639,19 +632,7 @@ export class Batch {
 	#process_step() {
 		current_batch = processing_batch = this;
 
-		if (this.#decremented.length > 0) {
-			for (const effect of this.#decremented) {
-				var count = this.#pending.get(effect) ?? 0;
-
-				if (count <= 1) {
-					this.#pending.delete(effect);
-				} else {
-					this.#pending.set(effect, count - 1);
-				}
-			}
-
-			this.#decremented.length = 0;
-		}
+		this.#drain_decremented();
 
 		// A different batch view may apply, even when processing continues within the same flush.
 		teardown_context?.derived_cache.clear();
@@ -1404,6 +1385,40 @@ export class Batch {
 				this.flush();
 			}
 		});
+	}
+
+	/**
+	 * Removes async work that settled from `#pending`
+	 */
+	#drain_decremented() {
+		if (this.#decremented.length === 0) return;
+
+		for (const effect of this.#decremented) {
+			var count = this.#pending.get(effect) ?? 0;
+
+			if (count <= 1) {
+				this.#pending.delete(effect);
+			} else {
+				this.#pending.set(effect, count - 1);
+			}
+		}
+
+		this.#decremented.length = 0;
+	}
+
+	/**
+	 * Turns this fork into a regular batch. Its work that is still in flight
+	 * counts towards `$effect.pending()` from now on (see `increment_pending`)
+	 */
+	commit_fork() {
+		if (!async_mode_flag) return;
+
+		this.is_fork = false;
+		this.#drain_decremented();
+
+		for (const [effect, count] of this.#pending) {
+			effect.b?.update_effect_pending(count);
+		}
 	}
 
 	/** @param {(batch: Batch) => void} fn */
@@ -2310,15 +2325,7 @@ export function fork(fn) {
 			}
 
 			committed = true;
-			batch.is_fork = false;
-
-			if (batch.uncommitted_pending !== null) {
-				for (const [boundary, count] of batch.uncommitted_pending) {
-					boundary.update_effect_pending(count);
-				}
-
-				batch.uncommitted_pending = null;
-			}
+			batch.commit_fork();
 
 			// Apply the changes to the real world. They keep the versions they had in the fork,
 			// so that everything the fork computed remains valid (processing the batch

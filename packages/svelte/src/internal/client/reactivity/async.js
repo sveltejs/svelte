@@ -528,27 +528,12 @@ export function increment_pending() {
 
 	batch.increment(effect);
 
-	if (batch.is_fork) {
-		// A fork's work only shows up in `$effect.pending()` once the fork is committed (see `fork`)
-		if (boundary) {
-			var uncommitted_pending = (batch.uncommitted_pending ??= new Map());
-			uncommitted_pending.set(boundary, (uncommitted_pending.get(boundary) ?? 0) + 1);
-		}
-	} else {
-		boundary?.update_effect_pending(1);
-	}
+	// A fork's work only shows up in `$effect.pending()` once the fork is committed (see `Batch#commit_fork`)
+	if (!batch.is_fork) boundary?.update_effect_pending(1);
 
 	return () => {
-		var uncommitted = boundary ? (batch.uncommitted_pending?.get(boundary) ?? 0) : 0;
-
-		if (boundary && uncommitted > 0) {
-			// the fork hasn't been committed (it may have been discarded), so `$effect.pending()` never included this work
-			batch.uncommitted_pending?.set(boundary, uncommitted - 1);
-		} else {
-			// Update the pending source before the batch can flush and commit the resolved content.
-			boundary?.update_effect_pending(-1);
-		}
-
+		// Update the pending source before the batch can flush and commit the resolved content.
+		if (!batch.is_fork) boundary?.update_effect_pending(-1);
 		merge_target(batch).decrement(effect);
 	};
 }
