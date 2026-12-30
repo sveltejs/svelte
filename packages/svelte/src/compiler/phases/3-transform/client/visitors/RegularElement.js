@@ -5,38 +5,42 @@
 import {
 	cannot_be_set_statically,
 	is_dom_property,
-	is_load_error_element
-} from '../../../../../utils.js';
-import { is_ignored, custom_renderer } from '../../../../state.js';
+	is_load_error_element,
+} from "../../../../../utils.js";
+import { is_ignored, custom_renderer } from "../../../../state.js";
 import {
 	get_attribute_chunks,
 	is_event_attribute,
-	is_text_attribute
-} from '../../../../utils/ast.js';
-import * as b from '#compiler/builders';
+	is_text_attribute,
+} from "../../../../utils/ast.js";
+import * as b from "#compiler/builders";
 import {
 	create_attribute,
 	is_custom_element_node,
-	is_customizable_select_element
-} from '../../../nodes.js';
-import { clean_nodes, determine_namespace_for_children } from '../../utils.js';
-import { build_getter, get_transform } from '../utils.js';
+	is_customizable_select_element,
+} from "../../../nodes.js";
+import { clean_nodes, determine_namespace_for_children } from "../../utils.js";
+import { build_getter, get_transform } from "../utils.js";
 import {
 	get_attribute_name,
 	build_attribute_value,
 	build_attribute_effect,
 	build_set_class,
-	build_set_style
-} from './shared/element.js';
-import { process_children, is_static_element } from './shared/fragment.js';
-import { build_render_statement, build_template_chunk, Memoizer } from './shared/utils.js';
-import { visit_event_attribute } from './shared/events.js';
-import { Template } from '../transform-template/template.js';
+	build_set_style,
+} from "./shared/element.js";
+import { process_children, is_static_element } from "./shared/fragment.js";
+import {
+	build_render_statement,
+	build_template_chunk,
+	Memoizer,
+} from "./shared/utils.js";
+import { visit_event_attribute } from "./shared/events.js";
+import { Template } from "../transform-template/template.js";
 import {
 	build_hydration_locations_statement,
-	transform_template
-} from '../transform-template/index.js';
-import { TEMPLATE_FRAGMENT } from '../../../../../constants.js';
+	transform_template,
+} from "../transform-template/index.js";
+import { TEMPLATE_FRAGMENT } from "../../../../../constants.js";
 
 /**
  * @param {AST.RegularElement} node
@@ -44,11 +48,13 @@ import { TEMPLATE_FRAGMENT } from '../../../../../constants.js';
  */
 export function RegularElement(node, context) {
 	const is_html =
-		context.state.metadata.namespace === 'html' && node.name !== 'svg' && !custom_renderer;
+		context.state.metadata.namespace === "html" &&
+		node.name !== "svg" &&
+		!custom_renderer;
 	const name = is_html ? node.name.toLowerCase() : node.name;
 	context.state.template.push_element(name, node.start, is_html);
 
-	if (name === 'noscript') {
+	if (name === "noscript") {
 		context.state.template.pop_element();
 		return;
 	}
@@ -56,7 +62,7 @@ export function RegularElement(node, context) {
 	// we never treat elements as custom element in custom renderers, since we don't want to apply special handling to them (e.g. class merging)
 	const is_custom_element = is_custom_element_node(node) && !custom_renderer;
 
-	context.state.template.contains_script_tag ||= name === 'script';
+	context.state.template.contains_script_tag ||= name === "script";
 
 	/** @type {Array<AST.Attribute | AST.SpreadAttribute>} */
 	const attributes = [];
@@ -86,17 +92,20 @@ export function RegularElement(node, context) {
 
 	for (const attribute of node.attributes) {
 		switch (attribute.type) {
-			case 'AnimateDirective':
+			case "AnimateDirective":
 				other_directives.push(attribute);
 				break;
 
-			case 'Attribute':
+			case "Attribute":
 				// `is` attributes need to be part of the template, otherwise they break
-				if (attribute.name === 'is' && context.state.metadata.namespace === 'html') {
+				if (
+					attribute.name === "is" &&
+					context.state.metadata.namespace === "html"
+				) {
 					const { value } = build_attribute_value(attribute.value, context);
 
-					if (value.type === 'Literal' && typeof value.value === 'string') {
-						context.state.template.set_prop('is', value.value);
+					if (value.type === "Literal" && typeof value.value === "string") {
+						context.state.template.set_prop("is", value.value);
 						continue;
 					}
 				}
@@ -105,42 +114,42 @@ export function RegularElement(node, context) {
 				lookup.set(attribute.name, attribute);
 				break;
 
-			case 'BindDirective':
+			case "BindDirective":
 				bindings.set(attribute.name, attribute);
 				other_directives.push(attribute);
 				break;
 
-			case 'ClassDirective':
+			case "ClassDirective":
 				class_directives.push(attribute);
 				break;
 
-			case 'LetDirective':
+			case "LetDirective":
 				// visit let directives before everything else, to set state
 				context.visit(attribute, { ...context.state, let_directives: lets });
 				break;
 
-			case 'OnDirective':
+			case "OnDirective":
 				other_directives.push(attribute);
 				break;
 
-			case 'SpreadAttribute':
+			case "SpreadAttribute":
 				attributes.push(attribute);
 				break;
 
-			case 'StyleDirective':
+			case "StyleDirective":
 				style_directives.push(attribute);
 				break;
 
-			case 'TransitionDirective':
+			case "TransitionDirective":
 				other_directives.push(attribute);
 				break;
 
-			case 'UseDirective':
+			case "UseDirective":
 				has_use = true;
 				other_directives.push(attribute);
 				break;
 
-			case 'AttachTag':
+			case "AttachTag":
 				other_directives.push(attribute);
 				break;
 		}
@@ -150,11 +159,11 @@ export function RegularElement(node, context) {
 	const element_state = { ...context.state, init: [], after_update: [] };
 
 	for (const attribute of other_directives) {
-		if (attribute.type === 'OnDirective') {
+		if (attribute.type === "OnDirective") {
 			const handler = /** @type {Expression} */ (context.visit(attribute));
 
 			if (has_use) {
-				element_state.init.push(b.stmt(b.call('$.effect', b.thunk(handler))));
+				element_state.init.push(b.stmt(b.call("$.effect", b.thunk(handler))));
 			} else {
 				element_state.after_update.push(b.stmt(handler));
 			}
@@ -163,41 +172,46 @@ export function RegularElement(node, context) {
 		}
 	}
 
-	if (name === 'input') {
+	if (name === "input") {
 		const has_value_attribute = attributes.some(
 			(attribute) =>
-				attribute.type === 'Attribute' &&
-				(attribute.name === 'value' || attribute.name === 'checked') &&
-				!is_text_attribute(attribute)
+				attribute.type === "Attribute" &&
+				(attribute.name === "value" || attribute.name === "checked") &&
+				!is_text_attribute(attribute),
 		);
 		const has_default_value_attribute = attributes.some(
 			(attribute) =>
-				attribute.type === 'Attribute' &&
-				(attribute.name === 'defaultValue' || attribute.name === 'defaultChecked')
+				attribute.type === "Attribute" &&
+				(attribute.name === "defaultValue" ||
+					attribute.name === "defaultChecked"),
 		);
 		if (
 			!has_default_value_attribute &&
 			(has_spread ||
-				bindings.has('value') ||
-				bindings.has('checked') ||
-				bindings.has('group') ||
-				(!bindings.has('group') && has_value_attribute))
+				bindings.has("value") ||
+				bindings.has("checked") ||
+				bindings.has("group") ||
+				(!bindings.has("group") && has_value_attribute))
 		) {
 			if (has_spread) {
 				// remove_input_defaults will be called inside set_attributes
 				should_remove_defaults = true;
 			} else {
-				context.state.init.push(b.stmt(b.call('$.remove_input_defaults', context.state.node)));
+				context.state.init.push(
+					b.stmt(b.call("$.remove_input_defaults", context.state.node)),
+				);
 			}
 		}
 	}
 
-	if (name === 'textarea') {
-		const attribute = lookup.get('value') ?? lookup.get('checked');
+	if (name === "textarea") {
+		const attribute = lookup.get("value") ?? lookup.get("checked");
 		const needs_content_reset = attribute && !is_text_attribute(attribute);
 
-		if (has_spread || bindings.has('value') || needs_content_reset) {
-			context.state.init.push(b.stmt(b.call('$.remove_textarea_child', context.state.node)));
+		if (has_spread || bindings.has("value") || needs_content_reset) {
+			context.state.init.push(
+				b.stmt(b.call("$.remove_textarea_child", context.state.node)),
+			);
 		}
 	}
 
@@ -209,12 +223,15 @@ export function RegularElement(node, context) {
 	/** If true, needs `__value` for inputs */
 	const needs_special_value_handling =
 		!custom_renderer &&
-		(name === 'option' || name === 'select' || bindings.has('group') || bindings.has('checked'));
+		(name === "option" ||
+			name === "select" ||
+			bindings.has("group") ||
+			bindings.has("checked"));
 
 	if (has_spread) {
-		if (is_html && name === 'select') {
+		if (is_html && name === "select") {
 			// A spread can contain `multiple` — see build_isolated_attribute_update.
-			context.state.template.set_prop('multiple', '');
+			context.state.template.set_prop("multiple", "");
 		}
 
 		build_attribute_effect(
@@ -224,7 +241,7 @@ export function RegularElement(node, context) {
 			context,
 			node,
 			node_id,
-			should_remove_defaults
+			should_remove_defaults,
 		);
 	} else {
 		for (const attribute of /** @type {AST.Attribute[]} */ (attributes)) {
@@ -233,7 +250,7 @@ export function RegularElement(node, context) {
 				continue;
 			}
 
-			if (needs_special_value_handling && attribute.name === 'value') {
+			if (needs_special_value_handling && attribute.name === "value") {
 				continue;
 			}
 
@@ -241,8 +258,8 @@ export function RegularElement(node, context) {
 			// as selected, so it is handled after the children, alongside `value`
 			if (
 				!custom_renderer &&
-				node.name === 'select' &&
-				get_attribute_name(node, attribute) === 'defaultValue'
+				node.name === "select" &&
+				get_attribute_name(node, attribute) === "defaultValue"
 			) {
 				continue;
 			}
@@ -252,71 +269,106 @@ export function RegularElement(node, context) {
 			if (
 				!is_custom_element &&
 				!cannot_be_set_statically(attribute.name) &&
-				(name !== 'value' || node.name !== 'textarea') &&
+				(name !== "value" || node.name !== "textarea") &&
 				(attribute.value === true || is_text_attribute(attribute)) &&
-				(name !== 'class' || class_directives.length === 0) &&
-				(name !== 'style' || style_directives.length === 0)
+				(name !== "class" || class_directives.length === 0) &&
+				(name !== "style" || style_directives.length === 0)
 			) {
-				let value = is_text_attribute(attribute) ? attribute.value[0].data : true;
+				let value = is_text_attribute(attribute)
+					? attribute.value[0].data
+					: true;
 
-				if (name === 'class' && node.metadata.scoped && context.state.analysis.css.hash) {
-					if (value === true || value === '') {
+				if (
+					name === "class" &&
+					node.metadata.scoped &&
+					context.state.analysis.css.hash
+				) {
+					if (value === true || value === "") {
 						value = context.state.analysis.css.hash;
 					} else {
-						value += ' ' + context.state.analysis.css.hash;
+						value += " " + context.state.analysis.css.hash;
 					}
 				}
 
-				if (name !== 'class' || value) {
-					context.state.template.set_prop(attribute.name, value === true ? '' : value);
+				if (name !== "class" || value) {
+					context.state.template.set_prop(
+						attribute.name,
+						value === true ? "" : value,
+					);
 				}
-			} else if (name === 'autofocus' && !custom_renderer) {
+			} else if (name === "autofocus" && !custom_renderer) {
 				let { value } = build_attribute_value(attribute.value, context);
-				context.state.init.push(b.stmt(b.call('$.autofocus', node_id, value)));
-			} else if (name === 'class') {
-				build_set_class(node, node_id, attribute, class_directives, context, is_html);
-			} else if (name === 'style') {
+				context.state.init.push(b.stmt(b.call("$.autofocus", node_id, value)));
+			} else if (name === "class") {
+				build_set_class(
+					node,
+					node_id,
+					attribute,
+					class_directives,
+					context,
+					is_html,
+				);
+			} else if (name === "style") {
 				build_set_style(node_id, attribute, style_directives, context);
-			} else if (is_custom_element || (is_html && node.name === 'select' && name === 'multiple')) {
+			} else if (
+				is_custom_element ||
+				(is_html && node.name === "select" && name === "multiple")
+			) {
 				async_multiple = build_isolated_attribute_update(
 					node_id,
 					attribute,
 					context,
-					is_custom_element
+					is_custom_element,
 				);
 			} else {
 				const { value, has_state } = build_attribute_value(
 					attribute.value,
 					context,
-					(value, metadata) => context.state.memoizer.add(value, metadata)
+					(value, metadata) => context.state.memoizer.add(value, metadata),
 				);
 
-				const update = build_element_attribute_update(node, node_id, name, value, attributes);
+				const update = build_element_attribute_update(
+					node,
+					node_id,
+					name,
+					value,
+					attributes,
+				);
 
-				(has_state ? context.state.update : context.state.init).push(b.stmt(update));
+				(has_state ? context.state.update : context.state.init).push(
+					b.stmt(update),
+				);
 			}
 		}
 	}
 
 	if (
 		is_load_error_element(name) &&
-		(has_spread || has_use || lookup.has('onload') || lookup.has('onerror'))
+		(has_spread || has_use || lookup.has("onload") || lookup.has("onerror"))
 	) {
-		context.state.after_update.push(b.stmt(b.call('$.replay_events', node_id)));
+		context.state.after_update.push(b.stmt(b.call("$.replay_events", node_id)));
 	}
 
 	const metadata = {
 		...context.state.metadata,
-		namespace: determine_namespace_for_children(node, context.state.metadata.namespace)
+		namespace: determine_namespace_for_children(
+			node,
+			context.state.metadata.namespace,
+		),
 	};
 
-	if (bindings.has('innerHTML') || bindings.has('innerText') || bindings.has('textContent')) {
-		const contenteditable = lookup.get('contenteditable');
+	if (
+		bindings.has("innerHTML") ||
+		bindings.has("innerText") ||
+		bindings.has("textContent")
+	) {
+		const contenteditable = lookup.get("contenteditable");
 
 		if (
 			contenteditable &&
 			(contenteditable.value === true ||
-				(is_text_attribute(contenteditable) && contenteditable.value[0].data === 'true'))
+				(is_text_attribute(contenteditable) &&
+					contenteditable.value[0].data === "true"))
 		) {
 			metadata.bound_contenteditable = true;
 		}
@@ -330,7 +382,10 @@ export function RegularElement(node, context) {
 		metadata,
 		scope,
 		transform: get_transform(scope, context.state),
-		preserve_whitespace: context.state.preserve_whitespace || name === 'pre' || name === 'textarea'
+		preserve_whitespace:
+			context.state.preserve_whitespace ||
+			name === "pre" ||
+			name === "textarea",
 	};
 
 	const { hoisted, trimmed } = clean_nodes(
@@ -339,13 +394,14 @@ export function RegularElement(node, context) {
 		context.path,
 		state.metadata.namespace,
 		state,
-		name === 'script' || state.preserve_whitespace,
-		state.options.preserveComments
+		name === "script" || state.preserve_whitespace,
+		state.options.preserveComments,
 	);
 
 	const has_declarations = !node.fragment.metadata.transparent;
 	const needs_block =
-		has_declarations || node.fragment.nodes.some((node) => node.type === 'SnippetBlock');
+		has_declarations ||
+		node.fragment.nodes.some((node) => node.type === "SnippetBlock");
 
 	/** @type {typeof state} */
 	const child_state = {
@@ -357,7 +413,7 @@ export function RegularElement(node, context) {
 		consts: has_declarations ? [] : state.consts,
 		async_consts: has_declarations ? undefined : state.async_consts,
 		// Separate template effects must not evaluate the parent's expressions again.
-		memoizer: needs_block ? new Memoizer() : state.memoizer
+		memoizer: needs_block ? new Memoizer() : state.memoizer,
 	};
 
 	for (const node of hoisted) {
@@ -372,23 +428,27 @@ export function RegularElement(node, context) {
 	// and updates it via the renderer instead)
 	const use_text_content =
 		!custom_renderer &&
-		trimmed.every((node) => node.type === 'Text' || node.type === 'ExpressionTag') &&
+		trimmed.every(
+			(node) => node.type === "Text" || node.type === "ExpressionTag",
+		) &&
 		trimmed.every(
 			(node) =>
-				node.type === 'Text' ||
+				node.type === "Text" ||
 				(!node.metadata.expression.has_state &&
 					!node.metadata.expression.has_await &&
-					!node.metadata.expression.has_blockers())
+					!node.metadata.expression.has_blockers()),
 		) &&
-		trimmed.some((node) => node.type === 'ExpressionTag');
+		trimmed.some((node) => node.type === "ExpressionTag");
 
 	if (use_text_content) {
 		const { value } = build_template_chunk(trimmed, context, child_state);
-		const empty_string = value.type === 'Literal' && value.value === '';
+		const empty_string = value.type === "Literal" && value.value === "";
 
 		if (!empty_string) {
 			child_state.init.push(
-				b.stmt(b.assignment('=', b.member(context.state.node, 'textContent'), value))
+				b.stmt(
+					b.assignment("=", b.member(context.state.node, "textContent"), value),
+				),
 			);
 		}
 	} else if (is_customizable_select_element(node) && !custom_renderer) {
@@ -402,8 +462,8 @@ export function RegularElement(node, context) {
 		context.state.template.push_comment();
 
 		// Create a separate template for the rich content
-		const fragment_id = b.id(context.state.scope.generate('fragment'));
-		const anchor_id = b.id(context.state.scope.generate('anchor'));
+		const fragment_id = b.id(context.state.scope.generate("fragment"));
+		const anchor_id = b.id(context.state.scope.generate("anchor"));
 
 		// Create state with a new template for the rich content
 		/** @type {typeof state} */
@@ -413,40 +473,48 @@ export function RegularElement(node, context) {
 			update: [],
 			after_update: [],
 			memoizer: new Memoizer(),
-			template: new Template()
+			template: new Template(),
 		};
 
 		process_children(
 			trimmed,
-			(is_text) => b.call('$.first_child', fragment_id, is_text && b.true),
+			(is_text) => b.call("$.first_child", fragment_id, is_text && b.true),
 			false,
 			{
 				...context,
-				state: select_state
-			}
+				state: select_state,
+			},
 		);
 
 		// Transform the template to $.from_html(...) and hoist it (deduplicating in production)
-		const template_name = transform_template(select_state, `${name}_content`, TEMPLATE_FRAGMENT);
+		const template_name = transform_template(
+			select_state,
+			`${name}_content`,
+			TEMPLATE_FRAGMENT,
+		);
 		const hydrate_locations = build_hydration_locations_statement(
 			select_state,
 			template_name,
-			fragment_id
+			fragment_id,
 		);
 
 		// Build the rich content function body
 		// The anchor is the child of the element (a hydration marker during hydration)
 		const body = b.block([
-			b.var(anchor_id, b.call('$.child', element_node)),
+			b.var(anchor_id, b.call("$.child", element_node)),
 			b.var(fragment_id, b.call(template_name)),
 			...select_state.init,
-			...(select_state.update.length > 0 ? [build_render_statement(select_state)] : []),
+			...(select_state.update.length > 0
+				? [build_render_statement(select_state)]
+				: []),
 			...select_state.after_update,
 			...(hydrate_locations ? [hydrate_locations] : []),
-			b.stmt(b.call('$.append', anchor_id, fragment_id))
+			b.stmt(b.call("$.append", anchor_id, fragment_id)),
 		]);
 
-		child_state.init.push(b.stmt(b.call('$.customizable_select', element_node, b.arrow([], body))));
+		child_state.init.push(
+			b.stmt(b.call("$.customizable_select", element_node, b.arrow([], body))),
+		);
 	} else {
 		/** @type {Expression} */
 		let arg = context.state.node;
@@ -454,33 +522,46 @@ export function RegularElement(node, context) {
 		// If `hydrate_node` is set inside the element, we need to reset it
 		// after the element has been hydrated. We need to check if any child
 		// would actually advance the hydrate_node cursor - static elements don't.
-		let needs_reset = trimmed.some((node) => node.type !== 'Text' && !is_static_element(node));
+		let needs_reset = trimmed.some(
+			(node) => node.type !== "Text" && !is_static_element(node),
+		);
 
 		// The same applies if it's a `<template>` element, since we need to
 		// set the value of `hydrate_node` to `node.content`
-		if (name === 'template' && !custom_renderer) {
+		if (name === "template" && !custom_renderer) {
 			needs_reset = true;
-			child_state.init.push(b.stmt(b.call('$.hydrate_template', arg)));
-			arg = b.member(arg, 'content');
+			child_state.init.push(b.stmt(b.call("$.hydrate_template", arg)));
+			arg = b.member(arg, "content");
 		}
 
-		process_children(trimmed, (is_text) => b.call('$.child', arg, is_text && b.true), true, {
-			...context,
-			state: child_state
-		});
+		process_children(
+			trimmed,
+			(is_text) => b.call("$.child", arg, is_text && b.true),
+			true,
+			{
+				...context,
+				state: child_state,
+			},
+		);
 
-		if (needs_reset && !fold_reset_into_child(child_state.init, context.state.node)) {
-			child_state.init.push(b.stmt(b.call('$.reset', context.state.node)));
+		if (
+			needs_reset &&
+			!fold_reset_into_child(child_state.init, context.state.node)
+		) {
+			child_state.init.push(b.stmt(b.call("$.reset", context.state.node)));
 		}
 	}
 
 	if (needs_block) {
-		if (child_state.async_consts && child_state.async_consts.thunks.length > 0) {
+		if (
+			child_state.async_consts &&
+			child_state.async_consts.thunks.length > 0
+		) {
 			child_state.consts.push(
 				b.var(
 					child_state.async_consts.id,
-					b.call('$.run', b.array(child_state.async_consts.thunks))
-				)
+					b.call("$.run", b.array(child_state.async_consts.thunks)),
+				),
 			);
 		}
 
@@ -491,61 +572,81 @@ export function RegularElement(node, context) {
 				...child_state.consts,
 				...child_state.init,
 				...element_state.init,
-				child_state.update.length > 0 ? build_render_statement(child_state) : b.empty,
+				child_state.update.length > 0
+					? build_render_statement(child_state)
+					: b.empty,
 				...child_state.after_update,
-				...element_state.after_update
-			])
+				...element_state.after_update,
+			]),
 		);
 	} else if (node.fragment.metadata.dynamic) {
 		context.state.init.push(...child_state.init, ...element_state.init);
 		context.state.update.push(...child_state.update);
-		context.state.after_update.push(...child_state.after_update, ...element_state.after_update);
+		context.state.after_update.push(
+			...child_state.after_update,
+			...element_state.after_update,
+		);
 	} else {
 		context.state.init.push(...element_state.init);
 		context.state.after_update.push(...element_state.after_update);
 	}
 
-	if (name === 'selectedcontent' && !custom_renderer) {
+	if (name === "selectedcontent" && !custom_renderer) {
 		context.state.init.push(
 			b.stmt(
 				b.call(
-					'$.selectedcontent',
+					"$.selectedcontent",
 					context.state.node,
-					b.arrow([b.id('$$element')], b.assignment('=', context.state.node, b.id('$$element')))
-				)
-			)
+					b.arrow(
+						[b.id("$$element")],
+						b.assignment("=", context.state.node, b.id("$$element")),
+					),
+				),
+			),
 		);
 	}
 
-	if (lookup.has('dir')) {
+	if (lookup.has("dir")) {
 		// This fixes an issue with Chromium where updates to text content within an element
 		// does not update the direction when set to auto. If we just re-assign the dir, this fixes it.
-		const dir = b.member(node_id, 'dir');
-		context.state.update.push(b.stmt(b.assignment('=', dir, dir)));
+		const dir = b.member(node_id, "dir");
+		context.state.update.push(b.stmt(b.assignment("=", dir, dir)));
 	}
 
 	if (!has_spread && needs_special_value_handling) {
 		if (node.metadata.synthetic_value_node) {
 			const synthetic_node = node.metadata.synthetic_value_node;
 			const synthetic_attribute = create_attribute(
-				'value',
+				"value",
 				null,
 				synthetic_node.start,
 				synthetic_node.end,
-				[synthetic_node]
+				[synthetic_node],
 			);
 			// this node is an `option` that didn't have a `value` attribute, but had
 			// a single-expression child, so we treat the value of that expression as
 			// the value of the option
-			build_element_special_value_attribute(name, node_id, synthetic_attribute, context, {
-				synthetic: true
-			});
+			build_element_special_value_attribute(
+				name,
+				node_id,
+				synthetic_attribute,
+				context,
+				{
+					synthetic: true,
+				},
+			);
 		} else {
 			for (const attribute of /** @type {AST.Attribute[]} */ (attributes)) {
-				if (attribute.name === 'value') {
-					build_element_special_value_attribute(name, node_id, attribute, context, {
-						async_multiple
-					});
+				if (attribute.name === "value") {
+					build_element_special_value_attribute(
+						name,
+						node_id,
+						attribute,
+						context,
+						{
+							async_multiple,
+						},
+					);
 					break;
 				}
 			}
@@ -554,32 +655,36 @@ export function RegularElement(node, context) {
 
 	// deferred from the attribute loop above, so that the options it selects from
 	// have been created and had their values assigned
-	if (!custom_renderer && !has_spread && name === 'select') {
+	if (!custom_renderer && !has_spread && name === "select") {
 		const default_value = /** @type {AST.Attribute[]} */ (attributes).find(
-			(attribute) => get_attribute_name(node, attribute) === 'defaultValue'
+			(attribute) => get_attribute_name(node, attribute) === "defaultValue",
 		);
 
 		if (default_value) {
-			const { value, has_state } = build_attribute_value(default_value.value, context, (v, m) =>
-				context.state.memoizer.add(v, m)
+			const { value, has_state } = build_attribute_value(
+				default_value.value,
+				context,
+				(v, m) => context.state.memoizer.add(v, m),
 			);
 
-			const update = b.stmt(b.call('$.set_default_select_value', node_id, value));
+			const update = b.stmt(
+				b.call("$.set_default_select_value", node_id, value),
+			);
 			if (has_state) {
 				context.state.update.push(update);
 			} else {
-				init_value(context.state, update, async_multiple, '__defaultValue');
+				init_value(context.state, update, async_multiple, "__defaultValue");
 			}
 		}
 
-		const value_attribute = lookup.get('value');
+		const value_attribute = lookup.get("value");
 		const dynamic_value =
 			value_attribute !== undefined &&
 			value_attribute.value !== true &&
 			!is_text_attribute(value_attribute);
 
-		if (default_value || dynamic_value || bindings.has('value')) {
-			context.state.init.push(b.stmt(b.call('$.init_select', node_id)));
+		if (default_value || dynamic_value || bindings.has("value")) {
+			context.state.init.push(b.stmt(b.call("$.init_select", node_id)));
 		}
 	}
 
@@ -594,13 +699,15 @@ export function RegularElement(node, context) {
 export function build_class_directives_object(
 	class_directives,
 	context,
-	memoizer = context.state.memoizer
+	memoizer = context.state.memoizer,
 ) {
 	let properties = [];
 
 	for (const d of class_directives) {
 		const expression = /** @type Expression */ (context.visit(d.expression));
-		properties.push(b.init(d.name, memoizer.add(expression, d.metadata.expression)));
+		properties.push(
+			b.init(d.name, memoizer.add(expression, d.metadata.expression)),
+		);
 	}
 
 	return b.object(properties);
@@ -614,7 +721,7 @@ export function build_class_directives_object(
 export function build_style_directives_object(
 	style_directives,
 	context,
-	memoizer = context.state.memoizer
+	memoizer = context.state.memoizer,
 ) {
 	const normal = b.object([]);
 	const important = b.object([]);
@@ -625,8 +732,10 @@ export function build_style_directives_object(
 				? build_getter(b.id(d.name), context.state)
 				: build_attribute_value(d.value, context).value;
 
-		const object = d.modifiers.includes('important') ? important : normal;
-		object.properties.push(b.init(d.name, memoizer.add(expression, d.metadata.expression)));
+		const object = d.modifiers.includes("important") ? important : normal;
+		object.properties.push(
+			b.init(d.name, memoizer.add(expression, d.metadata.expression)),
+		);
 	}
 
 	return important.properties.length ? b.array([normal, important]) : normal;
@@ -641,17 +750,23 @@ export function build_style_directives_object(
  * @param {Expression} value
  * @param {Array<AST.Attribute | AST.SpreadAttribute>} attributes
  */
-function build_element_attribute_update(element, node_id, name, value, attributes) {
-	if (name === 'value') {
-		return b.call('$.set_value', node_id, value);
+function build_element_attribute_update(
+	element,
+	node_id,
+	name,
+	value,
+	attributes,
+) {
+	if (name === "value") {
+		return b.call("$.set_value", node_id, value);
 	}
 
-	if (name === 'checked') {
-		return b.call('$.set_checked', node_id, value);
+	if (name === "checked") {
+		return b.call("$.set_checked", node_id, value);
 	}
 
-	if (name === 'selected') {
-		return b.call('$.set_selected', node_id, value);
+	if (name === "selected") {
+		return b.call("$.set_selected", node_id, value);
 	}
 
 	if (
@@ -659,35 +774,41 @@ function build_element_attribute_update(element, node_id, name, value, attribute
 		// because it is set in the template which implicitly means it's also setting the default value,
 		// and if one updates the default value while the input is pristine it will also update the
 		// current value, which is not what we want, which is why we need to do some extra work.
-		name === 'defaultValue' &&
+		name === "defaultValue" &&
 		(attributes.some(
-			(attr) => attr.type === 'Attribute' && attr.name === 'value' && is_text_attribute(attr)
+			(attr) =>
+				attr.type === "Attribute" &&
+				attr.name === "value" &&
+				is_text_attribute(attr),
 		) ||
-			(element.name === 'textarea' && element.fragment.nodes.length > 0))
+			(element.name === "textarea" && element.fragment.nodes.length > 0))
 	) {
-		return b.call('$.set_default_value', node_id, value);
+		return b.call("$.set_default_value", node_id, value);
 	}
 
 	if (
 		// See defaultValue comment
-		name === 'defaultChecked' &&
+		name === "defaultChecked" &&
 		attributes.some(
-			(attr) => attr.type === 'Attribute' && attr.name === 'checked' && attr.value === true
+			(attr) =>
+				attr.type === "Attribute" &&
+				attr.name === "checked" &&
+				attr.value === true,
 		)
 	) {
-		return b.call('$.set_default_checked', node_id, value);
+		return b.call("$.set_default_checked", node_id, value);
 	}
 
 	if (is_dom_property(name) && !custom_renderer) {
-		return b.call('$.set_property', node_id, b.literal(name), value);
+		return b.call("$.set_property", node_id, b.literal(name), value);
 	}
 
 	return b.call(
-		'$.set_attribute',
+		"$.set_attribute",
 		node_id,
 		b.literal(name),
 		value,
-		is_ignored(element, 'hydration_attribute_changed') && b.true
+		is_ignored(element, "hydration_attribute_changed") && b.true,
 	);
 }
 
@@ -699,27 +820,40 @@ function build_element_attribute_update(element, node_id, name, value, attribute
  * @param {ComponentContext} context
  * @param {boolean} is_custom_element
  */
-function build_isolated_attribute_update(node_id, attribute, context, is_custom_element) {
+function build_isolated_attribute_update(
+	node_id,
+	attribute,
+	context,
+	is_custom_element,
+) {
 	const async_multiple =
 		!is_custom_element &&
 		get_attribute_chunks(attribute.value).some(
-			(chunk) => chunk.type === 'ExpressionTag' && chunk.metadata.expression.is_async()
+			(chunk) =>
+				chunk.type === "ExpressionTag" && chunk.metadata.expression.is_async(),
 		);
 	const memoizer = async_multiple ? context.state.memoizer : new Memoizer();
-	const { value, has_state } = build_attribute_value(attribute.value, context, (value, metadata) =>
-		memoizer.add(value, metadata)
+	const { value, has_state } = build_attribute_value(
+		attribute.value,
+		context,
+		(value, metadata) => memoizer.add(value, metadata),
 	);
 
 	let call;
 	if (is_custom_element) {
 		// Custom element setters are case-sensitive and may not be idempotent.
-		call = b.call('$.set_custom_element_data', node_id, b.literal(attribute.name), value);
+		call = b.call(
+			"$.set_custom_element_data",
+			node_id,
+			b.literal(attribute.name),
+			value,
+		);
 	} else {
 		// Parse in multiple mode so the browser neither implicitly selects the first
 		// option nor discards earlier selections. Set the actual mode before `value`.
-		context.state.template.set_prop('multiple', '');
-		if (value.type === 'Literal' && value.value === true) return false;
-		call = b.call('$.set_multiple', node_id, value);
+		context.state.template.set_prop("multiple", "");
+		if (value.type === "Literal" && value.value === true) return false;
+		call = b.call("$.set_multiple", node_id, value);
 
 		if (async_multiple) {
 			// Keep the mode and selection in the same effect so they wait for the same blockers.
@@ -730,11 +864,11 @@ function build_isolated_attribute_update(node_id, attribute, context, is_custom_
 
 	const update = has_state
 		? b.call(
-				'$.template_effect',
+				"$.template_effect",
 				b.arrow(memoizer.apply(), call),
 				memoizer.sync_values(),
 				memoizer.async_values(),
-				memoizer.blockers()
+				memoizer.blockers(),
 			)
 		: call;
 
@@ -757,28 +891,34 @@ function build_element_special_value_attribute(
 	node_id,
 	attribute,
 	context,
-	{ synthetic, async_multiple } = {}
+	{ synthetic, async_multiple } = {},
 ) {
 	const state = context.state;
 	const is_select_with_value =
 		// attribute.metadata.dynamic would give false negatives because even if the value does not change,
 		// the inner options could still change, so we need to always treat it as reactive
-		element === 'select' && attribute.value !== true && !is_text_attribute(attribute);
+		element === "select" &&
+		attribute.value !== true &&
+		!is_text_attribute(attribute);
 
-	const { value, has_state } = build_attribute_value(attribute.value, context, (value, metadata) =>
-		state.memoizer.add(value, metadata)
+	const { value, has_state } = build_attribute_value(
+		attribute.value,
+		context,
+		(value, metadata) => state.memoizer.add(value, metadata),
 	);
 
 	const evaluated = context.state.scope.evaluate(value);
 
 	/** @param {Expression} value */
 	const build_update = (value) => {
-		const assignment = b.assignment('=', b.member(node_id, '__value'), value);
+		const assignment = b.assignment("=", b.member(node_id, "__value"), value);
 
 		const set_value_assignment = b.assignment(
-			'=',
-			b.member(node_id, 'value'),
-			evaluated.is_defined ? assignment : b.logical('??', assignment, b.literal(''))
+			"=",
+			b.member(node_id, "value"),
+			evaluated.is_defined
+				? assignment
+				: b.logical("??", assignment, b.literal("")),
 		);
 
 		return b.stmt(
@@ -788,10 +928,15 @@ function build_element_special_value_attribute(
 					// because the select value is not reflected as an attribute, so the
 					// mutation observer wouldn't notice. During hydration a selection the
 					// user already made wins over the server value.
-					b.call('$.set_select_value_preserving_user_selection', node_id, value)
+					b.call(
+						"$.set_select_value_preserving_user_selection",
+						node_id,
+						value,
+						has_state && b.true,
+					)
 				: synthetic
 					? assignment
-					: set_value_assignment
+					: set_value_assignment,
 		);
 	};
 
@@ -801,17 +946,22 @@ function build_element_special_value_attribute(
 		// `<option>` is a special case: The value property reflects to the DOM. If the value is set to undefined,
 		// that means the value should be set to the empty string. To be able to do that when the value is
 		// initially undefined, we need to set a value that is guaranteed to be different.
-		const init = element === 'option' ? b.object([]) : undefined;
+		// A `<select>` has to run once regardless, to notice what the user selected before hydration.
+		const init =
+			element === "option" || is_select_with_value ? b.object([]) : undefined;
 
 		state.init.push(b.var(id, init));
 
 		// the guard already evaluated `value` into `id`, so read that back rather than
 		// evaluating the same expression (and its signal reads) a second time
 		state.update.push(
-			b.if(b.binary('!==', id, b.assignment('=', id, value)), b.block([build_update(id)]))
+			b.if(
+				b.binary("!==", id, b.assignment("=", id, value)),
+				b.block([build_update(id)]),
+			),
 		);
 	} else {
-		init_value(state, build_update(value), async_multiple, '__value');
+		init_value(state, build_update(value), async_multiple, "__value");
 	}
 }
 
@@ -825,7 +975,10 @@ function init_value(state, statement, async_multiple, property) {
 	if (async_multiple) {
 		// Wait for `multiple`, but don't reapply static values on subsequent toggles.
 		state.update.push(
-			b.if(b.unary('!', b.binary('in', b.literal(property), state.node)), b.block([statement]))
+			b.if(
+				b.unary("!", b.binary("in", b.literal(property), state.node)),
+				b.block([statement]),
+			),
 		);
 	} else {
 		state.init.push(statement);
@@ -844,8 +997,8 @@ function fold_reset_into_child(init, node_id) {
 	const last = init.at(-1);
 
 	if (
-		node_id?.type !== 'Identifier' ||
-		last?.type !== 'VariableDeclaration' ||
+		node_id?.type !== "Identifier" ||
+		last?.type !== "VariableDeclaration" ||
 		last.declarations.length !== 1
 	) {
 		return false;
@@ -854,16 +1007,16 @@ function fold_reset_into_child(init, node_id) {
 	const call = last.declarations[0].init;
 
 	if (
-		call?.type !== 'CallExpression' ||
-		call.callee.type !== 'Identifier' ||
-		call.callee.name !== '$.child' ||
-		call.arguments[0]?.type !== 'Identifier' ||
+		call?.type !== "CallExpression" ||
+		call.callee.type !== "Identifier" ||
+		call.callee.name !== "$.child" ||
+		call.arguments[0]?.type !== "Identifier" ||
 		call.arguments[0].name !== node_id.name
 	) {
 		return false;
 	}
 
-	call.callee = b.id('$.only_child');
+	call.callee = b.id("$.only_child");
 
 	return true;
 }
