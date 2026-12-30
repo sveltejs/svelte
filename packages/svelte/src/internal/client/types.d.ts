@@ -198,6 +198,8 @@ export type Raf = {
 	now: () => number;
 	/** A set of tasks that will run to completion, unless aborted */
 	tasks: Set<TaskEntry>;
+	/** Whether a frame that runs the tasks has been requested */
+	running: boolean;
 };
 
 export interface Task {

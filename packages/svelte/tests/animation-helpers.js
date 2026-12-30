@@ -19,6 +19,7 @@ export const raf = {
 		};
 		svelte_raf.now = () => raf.time;
 		svelte_raf.tasks.clear();
+		svelte_raf.running = false;
 	}
 };
 
