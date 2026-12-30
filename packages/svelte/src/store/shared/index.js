@@ -165,6 +165,7 @@ export function derived(stores, fn, initial_value) {
 				cleanup = typeof result === 'function' ? result : noop;
 			}
 		};
+		/** @type {Unsubscriber[]} */
 		const unsubscribers = [];
 
 		try {
