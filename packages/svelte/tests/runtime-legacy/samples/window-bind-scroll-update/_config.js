@@ -23,8 +23,9 @@ export default test({
 		original_scrollTo = window.scrollTo;
 
 		// @ts-ignore
-		window.scrollTo = ({ top }) => {
-			window.pageYOffset = top;
+		window.scrollTo = (x, y) => {
+			window.scrollX = x;
+			window.pageYOffset = y;
 		};
 	},
 

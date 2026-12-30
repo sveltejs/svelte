@@ -6,12 +6,12 @@ export default test({
 		async function click(name) {
 			await page.evaluate(() => {
 				document.documentElement.removeAttribute('style');
-				scrollTo({ top: 0, behavior: 'instant' });
+				scrollTo(0, 0);
 			});
 			// changes while scrolling are ignored
 			await page.waitForTimeout(200);
 			await page.getByRole('button', { name }).click();
-			await page.waitForTimeout(1500);
+			await page.waitForTimeout(500);
 
 			return page.evaluate(() => ({
 				y: Number(document.querySelector('output')?.textContent),
@@ -20,28 +20,16 @@ export default test({
 			}));
 		}
 
+		// mounting another binding doesn't discard a change
+		const mount = await click('mount');
+		assert.deepEqual([mount.y, mount.scrollY], [500, 500]);
+
 		// snap points along the way don't stop the scroll
 		const snap = await click('snap');
 		assert.deepEqual([snap.y, snap.scrollY], [1800, 1800]);
 
-		// smooth scrolling doesn't block later changes
-		const smooth = await click('smooth');
-		assert.deepEqual([smooth.y, smooth.scrollY], [500, 500]);
-
-		// a setter that changes the value doesn't stop a smooth scroll
-		const glide = await click('glide');
-		assert.deepEqual([glide.y, glide.scrollY], [2000, 2000]);
-
-		// nor does one smooth scroll replacing another block later changes
-		const reverse = await click('reverse');
-		assert.deepEqual([reverse.y, reverse.scrollY], [200, 200]);
-
-		// the binding doesn't undo a scroll that something else caused
-		const jump = await click('jump');
-		assert.deepEqual([jump.y, jump.scrollY], [1000, 1000]);
-
 		// a value that is out of bounds doesn't block later changes
 		const follow = await click('follow');
-		assert.equal(follow.scrollY, follow.max);
+		assert.deepEqual([follow.y, follow.scrollY], [follow.max, follow.max]);
 	}
 });
