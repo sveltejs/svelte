@@ -64,9 +64,7 @@ When [opening a new issue](https://github.com/sveltejs/svelte/issues/new/choose)
 
 ### Proposing a change
 
-If you would like to request a new feature or enhancement but are not yet thinking about opening a pull request, you can also file an issue with [feature template](https://github.com/sveltejs/svelte/issues/new?template=feature_request.yml).
-
-If you're only fixing a bug, it's fine to submit a pull request right away, but we still recommend that you file an issue detailing what you're fixing. This is helpful in case we don't accept that specific fix but want to keep track of the issue.
+Pull requests MUST fix an existing issue, or they will be closed. This is to prevent the PR queue from filling up with trivial drive-by PRs from agents and automated accounts.
 
 Small pull requests are much easier to review and more likely to get merged.
 
@@ -112,6 +110,10 @@ Test samples are kept in `/tests/xxx/samples` folders.
    ```
 
    (You can also do `FILTER=<test-name> pnpm test <suite-name>` which removes other tests rather than simply skipping them — this will result in faster and more compact test results, but it's non-idiomatic. Choose your fighter.)
+
+The `runtime-*` and `server-side-rendering` suites only recompile a test's components if the test's files, its compile options or the compiler itself changed since it was last compiled (see `_output/{client,server}/info.json`). To always recompile, run `NO_COMPILE_CACHE=true pnpm test`.
+
+1. The `runtime-runes` and `runtime-legacy` suites are split into several shards that run in parallel (see `vitest.config.js`), which is why their results are labelled like `|runtime-runes (2/4)|`. To run a single shard, use e.g. `pnpm test --project "runtime-runes (2/4)"`. Samples using `$inspect.trace` must be named `inspect-trace-*`, so that they run in a shard of their own (`$inspect.trace` turns on tracing mode for all subsequent tests).
 
 ##### Updating `.expected` files
 

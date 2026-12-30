@@ -1,5 +1,8 @@
 /** @import { Effect, TemplateNode } from '#client' */
-import { Batch, current_batch } from '../../reactivity/batch.js';
+/** @import { Renderer } from '../../custom-renderer/types.js' */
+/** @import { Batch } from '../../reactivity/batch.js' */
+import { active_effect } from '../../runtime.js';
+import { current_batch } from '../../reactivity/batch.js';
 import {
 	branch,
 	destroy_effect,
@@ -8,9 +11,21 @@ import {
 	resume_effect
 } from '../../reactivity/effects.js';
 import { HMR_ANCHOR } from '../../constants.js';
+import { DIRTY, EFFECT_OFFSCREEN } from '#client/constants';
+import { set_signal_status } from '../../reactivity/status.js';
 import { hydrate_node, hydrating } from '../hydration.js';
-import { create_text, should_defer_append } from '../operations.js';
+import {
+	create_anchor,
+	should_defer_append,
+	create_fragment,
+	append_child,
+	insert_before,
+	remove_node,
+	get_last_child
+} from '../operations.js';
 import { DEV } from 'esm-env';
+import { push_renderer, current_renderer, pop_renderer } from '../../custom-renderer/state.js';
+import { async_mode_flag, custom_renderers_flag } from '../../../flags/index.js';
 
 /**
  * @typedef {{ effect: Effect, fragment: DocumentFragment }} Branch
@@ -62,111 +77,128 @@ export class BranchManager {
 	#transition = true;
 
 	/**
+	 * The renderer that was active when this BranchManager was created.
+	 * Needed so that #commit can push the correct renderer when doing DOM operations
+	 * outside of an effect context (e.g. as a batch commit callback).
+	 * @type {Renderer | null}
+	 */
+	#renderer = null;
+
+	/** @type {((batch: Batch) => void) | null} */
+	#oncommit = null;
+
+	/**
 	 * @param {TemplateNode} anchor
 	 * @param {boolean} transition
 	 */
 	constructor(anchor, transition = true) {
 		this.anchor = anchor;
 		this.#transition = transition;
+		this.#renderer = current_renderer;
+	}
+
+	/**
+	 * @param {Effect | null} block The controlling block for deferred commits
+	 * @param {Batch} batch
+	 */
+	#commit(block, batch) {
+		// if this batch was made obsolete, bail
+		if (!this.#batches.has(batch)) return;
+
+		// A later eager block run may have deselected an ancestor before we commit.
+		if (block && batch.is_skipped(block)) {
+			// If the outro reverses, rerun the block even if its inputs haven't changed.
+			set_signal_status(block, DIRTY);
+			this.#discard(batch);
+			return;
+		}
+
+		var previous_renderer = custom_renderers_flag ? push_renderer(this.#renderer) : null;
+
+		try {
+			var key = /** @type {Key} */ (this.#batches.get(batch));
+
+			var onscreen = this.#onscreen.get(key);
+
+			if (onscreen) {
+				// effect is already in the DOM — abort any current outro
+				resume_effect(onscreen);
+				this.#outroing.delete(key);
+			} else {
+				// effect is currently offscreen. put it in the DOM
+				var offscreen = this.#offscreen.get(key);
+
+				if (offscreen) {
+					this.#onscreen.set(key, offscreen.effect);
+					this.#offscreen.delete(key);
+
+					if (DEV) {
+						// Tell hmr.js about the anchor it should use for updates,
+						// since the initial one will be removed
+						/** @type {any} */ (get_last_child(offscreen.fragment))[HMR_ANCHOR] = this.anchor;
+					}
+
+					// remove the anchor...
+					remove_node(/** @type {ChildNode} */ (get_last_child(offscreen.fragment)));
+
+					// ...and append the fragment
+					insert_before(this.anchor, offscreen.fragment);
+					onscreen = offscreen.effect;
+					onscreen.f &= ~EFFECT_OFFSCREEN;
+					resume_effect(onscreen);
+				}
+			}
+
+			// other batches can still commit (in any order), so their selections remain
+			this.#discard(batch);
+
+			// outro/destroy all onscreen effects...
+			for (const [k, effect] of this.#onscreen) {
+				// ...except the one that was just committed
+				//    or those that are already outroing (else the transition is aborted and the effect destroyed right away)
+				if (k === key || this.#outroing.has(k)) continue;
+
+				const on_destroy = () => {
+					const keys = Array.from(this.#batches.values());
+
+					if (keys.includes(k)) {
+						// keep the effect offscreen, as another batch will need it
+						var fragment = create_fragment();
+						move_effect(effect, fragment);
+						effect.f |= EFFECT_OFFSCREEN;
+						resume_effect(effect);
+
+						append_child(fragment, create_anchor()); // TODO can we avoid this?
+
+						this.#offscreen.set(k, { effect, fragment });
+					} else {
+						destroy_effect(effect);
+					}
+
+					this.#outroing.delete(k);
+					this.#onscreen.delete(k);
+				};
+
+				if (this.#transition || !onscreen) {
+					this.#outroing.add(k);
+					pause_effect(effect, on_destroy, false);
+				} else {
+					on_destroy();
+				}
+			}
+		} finally {
+			if (custom_renderers_flag) pop_renderer(previous_renderer);
+		}
 	}
 
 	/**
 	 * @param {Batch} batch
 	 */
-	#commit = (batch) => {
-		// if this batch was made obsolete, bail
-		if (!this.#batches.has(batch)) return;
-
-		var key = /** @type {Key} */ (this.#batches.get(batch));
-
-		var onscreen = this.#onscreen.get(key);
-
-		if (onscreen) {
-			// effect is already in the DOM — abort any current outro
-			resume_effect(onscreen);
-			this.#outroing.delete(key);
-		} else {
-			// effect is currently offscreen. put it in the DOM
-			var offscreen = this.#offscreen.get(key);
-
-			if (offscreen) {
-				// effect could have been outro'ed before through a prior batch — resume if necessary
-				resume_effect(offscreen.effect);
-				this.#onscreen.set(key, offscreen.effect);
-				this.#offscreen.delete(key);
-
-				if (DEV) {
-					// Tell hmr.js about the anchor it should use for updates,
-					// since the initial one will be removed
-					/** @type {any} */ (offscreen.fragment.lastChild)[HMR_ANCHOR] = this.anchor;
-				}
-
-				// remove the anchor...
-				/** @type {TemplateNode} */ (offscreen.fragment.lastChild).remove();
-
-				// ...and append the fragment
-				this.anchor.before(offscreen.fragment);
-				onscreen = offscreen.effect;
-			}
-		}
-
-		for (const [b, k] of this.#batches) {
-			this.#batches.delete(b);
-
-			if (b === batch) {
-				// keep values for newer batches
-				break;
-			}
-
-			const offscreen = this.#offscreen.get(k);
-
-			if (offscreen) {
-				// for older batches, destroy offscreen effects
-				// as they will never be committed
-				destroy_effect(offscreen.effect);
-				this.#offscreen.delete(k);
-			}
-		}
-
-		// outro/destroy all onscreen effects...
-		for (const [k, effect] of this.#onscreen) {
-			// ...except the one that was just committed
-			//    or those that are already outroing (else the transition is aborted and the effect destroyed right away)
-			if (k === key || this.#outroing.has(k)) continue;
-
-			const on_destroy = () => {
-				const keys = Array.from(this.#batches.values());
-
-				if (keys.includes(k)) {
-					// keep the effect offscreen, as another batch will need it
-					var fragment = document.createDocumentFragment();
-					move_effect(effect, fragment);
-
-					fragment.append(create_text()); // TODO can we avoid this?
-
-					this.#offscreen.set(k, { effect, fragment });
-				} else {
-					destroy_effect(effect);
-				}
-
-				this.#outroing.delete(k);
-				this.#onscreen.delete(k);
-			};
-
-			if (this.#transition || !onscreen) {
-				this.#outroing.add(k);
-				pause_effect(effect, on_destroy, false);
-			} else {
-				on_destroy();
-			}
-		}
-	};
-
-	/**
-	 * @param {Batch} batch
-	 */
 	#discard = (batch) => {
-		this.#batches.delete(batch);
+		for (const b of this.#batches.keys()) {
+			// (batches that were merged into another one don't select anything anymore)
+			if (b === batch || !b.linked) this.#batches.delete(b);
+		}
 
 		const keys = Array.from(this.#batches.values());
 
@@ -189,15 +221,18 @@ export class BranchManager {
 
 		if (fn && !this.#onscreen.has(key) && !this.#offscreen.has(key)) {
 			if (defer) {
-				var fragment = document.createDocumentFragment();
-				var target = create_text();
+				var fragment = create_fragment();
+				var target = create_anchor();
 
-				fragment.append(target);
+				append_child(fragment, target);
 
-				this.#offscreen.set(key, {
-					effect: branch(() => fn(target)),
-					fragment
-				});
+				var effect = branch(() => fn(target));
+
+				// until it is committed, the branch only exists for the batches that select it
+				effect.f |= EFFECT_OFFSCREEN;
+				batch.unskip_new_effect(effect);
+
+				this.#offscreen.set(key, { effect, fragment });
 			} else {
 				this.#onscreen.set(
 					key,
@@ -208,7 +243,13 @@ export class BranchManager {
 
 		this.#batches.set(batch, key);
 
-		if (defer) {
+		if (hydrating) {
+			this.anchor = hydrate_node;
+		}
+
+		// A block created during traversal can be inside an offscreen branch. Even on
+		// its first run, keep its selection until the batch commits or is discarded.
+		if (defer || (async_mode_flag && batch?.started)) {
 			for (const [k, effect] of this.#onscreen) {
 				if (k === key) {
 					batch.unskip_effect(effect);
@@ -225,14 +266,20 @@ export class BranchManager {
 				}
 			}
 
-			batch.oncommit(this.#commit);
+			this.#oncommit ??= this.#commit.bind(this, active_effect);
+			batch.oncommit(this.#oncommit);
 			batch.ondiscard(this.#discard);
 		} else {
-			if (hydrating) {
-				this.anchor = hydrate_node;
-			}
+			this.#commit(null, batch);
 
-			this.#commit(batch);
+			// Sync mode only (remove once non-async mode is removed): an earlier eager block run
+			// during `flush_queued_effects` ran with `defer = true` and may have skipped this branch
+			if (!async_mode_flag && batch !== null && batch.has_skipped_branches) {
+				var selected = this.#onscreen.get(key);
+				if (selected !== undefined) {
+					batch.unskip_effect(selected);
+				}
+			}
 		}
 	}
 }

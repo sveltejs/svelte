@@ -31,7 +31,7 @@ function loadHandler() {
   doc = frame.contentDocument;
   // import styles
   Array.from(document.querySelectorAll('style, link[rel="stylesheet"]'))
-    .forEach(node => doc.head.appendChild(node.cloneNode(true)));
+    .forEach(node => doc.head.appendChild(doc.importNode(node, true)));
 }
 
 onMount(async () => {

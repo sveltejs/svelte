@@ -1,3 +1,4 @@
+import 'svelte/internal/init-operations';
 import 'svelte/internal/disclose-version';
 import * as $ from 'svelte/internal/client';
 import TextInput from './Child.svelte';
@@ -24,7 +25,7 @@ export default function Bind_component_snippet($$anchor) {
 		},
 
 		set value($$value) {
-			$.set(value, $$value, true);
+			$.set(value, $.proxy($$value));
 		}
 	});
 
