@@ -1,6 +1,4 @@
-/** @import { Blocker } from '../../reactivity/async.js' */
 import { teardown } from '../../reactivity/effects.js';
-import { run_after_blockers } from '../../reactivity/async.js';
 import { array_from, define_property } from '../../../shared/utils.js';
 import { is_passive_event } from '../../../../utils.js';
 import { hydrating } from '../hydration.js';
@@ -127,10 +125,8 @@ export function on(element, type, handler, options = {}) {
  * @param {EventListener} [handler]
  * @param {boolean} [capture]
  * @param {boolean} [passive]
- * @param {Blocker[]} [blockers] blockers of the bindings that must run before the handler
- * @returns {void}
  */
-export function event(event_name, dom, handler, capture, passive, blockers) {
+function attach_event(event_name, dom, handler, capture, passive) {
 	var options = { capture, passive };
 	var target_handler = create_event(event_name, dom, handler, options);
 
@@ -150,14 +146,39 @@ export function event(event_name, dom, handler, capture, passive, blockers) {
 		});
 	}
 
-	if (blockers?.some((blocker) => !blocker.settled)) {
-		// The bindings are only attached once their blockers have settled. Listen right away so that
-		// no event is missed, then move the listener so that it runs after those of the bindings
-		run_after_blockers(blockers, () => {
-			remove_event_listener(dom, event_name, target_handler, options);
-			add_event_listener(dom, event_name, target_handler, options);
-		});
-	}
+	return target_handler;
+}
+
+/**
+ * @param {string} event_name
+ * @param {Element} dom
+ * @param {EventListener} [handler]
+ * @param {boolean} [capture]
+ * @param {boolean} [passive]
+ * @returns {void}
+ */
+export function event(event_name, dom, handler, capture, passive) {
+	attach_event(event_name, dom, handler, capture, passive);
+}
+
+/**
+ * Like `event`, but returns a function that moves the listener behind all others that have been
+ * attached to the element in the meantime, so that the handler runs after those of the bindings
+ * @param {string} event_name
+ * @param {Element} dom
+ * @param {EventListener} [handler]
+ * @param {boolean} [capture]
+ * @param {boolean} [passive]
+ * @returns {() => void}
+ */
+export function movable_event(event_name, dom, handler, capture, passive) {
+	var options = { capture, passive };
+	var target_handler = attach_event(event_name, dom, handler, capture, passive);
+
+	return () => {
+		remove_event_listener(dom, event_name, target_handler, options);
+		add_event_listener(dom, event_name, target_handler, options);
+	};
 }
 
 /**

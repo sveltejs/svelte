@@ -17,10 +17,9 @@ import * as b from '#compiler/builders';
 import {
 	create_attribute,
 	is_custom_element_node,
-	is_customizable_select_element,
-	ExpressionMetadata
+	is_customizable_select_element
 } from '../../../nodes.js';
-import { binding_properties } from '../../../bindings.js';
+import { binding_listens_to } from '../../../bindings.js';
 import { clean_nodes, determine_namespace_for_children } from '../../utils.js';
 import { build_getter, get_transform } from '../utils.js';
 import {
@@ -149,12 +148,25 @@ export function RegularElement(node, context) {
 	}
 
 	/** @type {typeof state} */
-	const element_state = { ...context.state, init: [], after_update: [] };
+	const element_state = { ...context.state, init: [], after_update: [], movable_events: new Map() };
 
-	// event attributes that a binding of this element also listens to are attached after the
-	// bindings, but outside the block created for its children, where a snippet could shadow the handler
-	/** @type {typeof state} */
-	const event_state = { ...context.state, after_update: [] };
+	// With a spread the listeners are attached inside `$.attribute_effect`, and
+	// with an action the bindings are deferred until after the action has run
+	if (!has_spread && !has_use) {
+		for (const attribute of /** @type {AST.Attribute[]} */ (attributes)) {
+			if (!is_event_attribute(attribute) || attribute.metadata.delegated) continue;
+
+			const event_name = attribute.name.slice(2);
+
+			if ([...bindings.keys()].some((name) => binding_listens_to(name, event_name))) {
+				// Attach the listener before any binding is initialised, as that could already trigger
+				// the event. Each binding that listens to the event then moves the listener behind its own
+				const id = b.id(context.state.scope.generate(`move_${attribute.name}`));
+				element_state.movable_events?.set(event_name, id);
+				visit_event_attribute(attribute, context, id);
+			}
+		}
+	}
 
 	for (const attribute of other_directives) {
 		if (attribute.type === 'OnDirective') {
@@ -236,19 +248,7 @@ export function RegularElement(node, context) {
 	} else {
 		for (const attribute of /** @type {AST.Attribute[]} */ (attributes)) {
 			if (is_event_attribute(attribute)) {
-				const event_name = attribute.name.slice(2);
-				const event_bindings = has_use
-					? [] // bindings are deferred until after the actions have run
-					: [...bindings.values()].filter((binding) => listens_to(binding, event_name));
-
-				if (event_bindings.length > 0) {
-					const metadata = new ExpressionMetadata();
-					for (const binding of event_bindings) metadata.merge(binding.metadata.expression);
-
-					visit_event_attribute(attribute, { ...context, state: event_state }, metadata);
-				} else {
-					// other events keep the parent-before-child order, as initialising
-					// the bindings of the children could already trigger them
+				if (!element_state.movable_events?.has(attribute.name.slice(2))) {
 					visit_event_attribute(attribute, context);
 				}
 
@@ -526,8 +526,6 @@ export function RegularElement(node, context) {
 		context.state.init.push(...element_state.init);
 		context.state.after_update.push(...element_state.after_update);
 	}
-
-	context.state.after_update.push(...event_state.after_update);
 
 	if (name === 'selectedcontent' && !custom_renderer) {
 		context.state.init.push(
@@ -916,14 +914,4 @@ function fold_reset_into_child(init, node_id) {
 	call.callee = b.id('$.only_child');
 
 	return true;
-}
-
-/**
- * Whether the runtime implementation of the binding listens to the given event on the element
- * @param {AST.BindDirective} binding
- * @param {string} event_name
- */
-function listens_to(binding, event_name) {
-	const property = binding_properties[binding.name];
-	return property?.event === event_name || !!property?.listens_to?.includes(event_name);
 }

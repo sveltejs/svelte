@@ -1,4 +1,4 @@
-/** @import { Expression } from 'estree' */
+/** @import { Expression, Identifier } from 'estree' */
 /** @import { AST } from '#compiler' */
 /** @import { ComponentContext } from '../../types' */
 /** @import { ExpressionMetadata } from '../../../../nodes.js' */
@@ -9,9 +9,9 @@ import * as b from '#compiler/builders';
 /**
  * @param {AST.Attribute} node
  * @param {ComponentContext} context
- * @param {ExpressionMetadata} [bindings] metadata of the bindings that must run before the handler
+ * @param {Identifier} [move_id] if set, declares a function with this name that moves the listener behind all others
  */
-export function visit_event_attribute(node, context, bindings) {
+export function visit_event_attribute(node, context, move_id) {
 	let capture = false;
 
 	let event_name = node.name.slice(2);
@@ -31,17 +31,22 @@ export function visit_event_attribute(node, context, bindings) {
 		context.state.events.add(event_name);
 	}
 
-	const statement = b.stmt(
-		build_event(
-			context,
-			event_name,
-			handler,
-			capture,
-			is_passive_event(event_name) ? true : undefined,
-			node.metadata.delegated,
-			!node.metadata.delegated && bindings?.has_blockers() ? bindings.blockers() : undefined
-		)
+	const call = build_event(
+		context,
+		event_name,
+		handler,
+		capture,
+		is_passive_event(event_name) ? true : undefined,
+		node.metadata.delegated,
+		move_id !== undefined
 	);
+
+	if (move_id) {
+		context.state.init.push(b.var(move_id, call));
+		return;
+	}
+
+	const statement = b.stmt(call);
 
 	const type = /** @type {AST.SvelteNode} */ (context.path.at(-1)).type;
 
@@ -61,9 +66,17 @@ export function visit_event_attribute(node, context, bindings) {
  * @param {boolean} capture
  * @param {boolean | undefined} passive
  * @param {boolean | undefined} delegated
- * @param {Expression} [blockers] blockers of the bindings that must run before the handler
+ * @param {boolean} [movable] whether the call should return a function that moves the listener behind all others
  */
-export function build_event(context, event_name, handler, capture, passive, delegated, blockers) {
+export function build_event(
+	context,
+	event_name,
+	handler,
+	capture,
+	passive,
+	delegated,
+	movable = false
+) {
 	let fn = handler;
 
 	if (dev && handler.type === 'ArrowFunctionExpression') {
@@ -79,13 +92,12 @@ export function build_event(context, event_name, handler, capture, passive, dele
 	}
 
 	return b.call(
-		delegated ? '$.delegated' : '$.event',
+		delegated ? '$.delegated' : movable ? '$.movable_event' : '$.event',
 		b.literal(event_name),
 		context.state.node,
 		fn,
 		capture && b.true,
-		passive === undefined ? undefined : b.literal(passive),
-		blockers
+		passive === undefined ? undefined : b.literal(passive)
 	);
 }
 

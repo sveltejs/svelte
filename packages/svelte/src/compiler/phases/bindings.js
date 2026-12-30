@@ -64,6 +64,7 @@ export const binding_properties = {
 	},
 	playbackRate: {
 		valid_elements: ['audio', 'video'],
+		listens_to: ['ratechange'],
 		omit_in_ssr: true,
 		bidirectional: true
 	},
@@ -247,3 +248,13 @@ export const binding_properties = {
 		bidirectional: true
 	}
 };
+
+/**
+ * Whether the runtime implementation of the binding listens to the given event on the element
+ * @param {string} name
+ * @param {string} event_name
+ */
+export function binding_listens_to(name, event_name) {
+	const property = binding_properties[name];
+	return property?.event === event_name || !!property?.listens_to?.includes(event_name);
+}

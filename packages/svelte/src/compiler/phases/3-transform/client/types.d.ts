@@ -54,6 +54,11 @@ export interface ComponentClientTransformState extends ClientTransformState {
 	readonly update: Statement[];
 	/** Stuff that happens after the render effect (control blocks, dynamic elements, bindings, actions, etc) */
 	readonly after_update: Statement[];
+	/**
+	 * The non-delegated event attributes of the current element that its bindings also listen to,
+	 * mapped to the function that moves the listener behind those of the bindings
+	 */
+	readonly movable_events?: Map<string, Identifier>;
 	/** Transformed `{#snippets }` declarations */
 	readonly snippets: Statement[];
 	/** Transformed `{@const }` declarations */
