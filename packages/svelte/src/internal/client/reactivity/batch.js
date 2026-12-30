@@ -2318,6 +2318,18 @@ function reset_branch(effect, min_version) {
 }
 
 /**
+ * Whether `effect` is inside a branch that an ongoing batch removes once it commits
+ * @param {Effect} effect
+ */
+export function is_pending_removal(effect) {
+	for (var batch = first_batch; batch !== null; batch = batch.next) {
+		if (!batch.is_fork && batch.is_skipped(effect)) return true;
+	}
+
+	return false;
+}
+
+/**
  * Creates a 'fork', in which state changes are evaluated but not applied to the DOM.
  * This is useful for speculatively loading data (for example) when you suspect that
  * the user is about to take some action.

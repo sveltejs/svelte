@@ -1,6 +1,8 @@
 /** @import { Effect } from '#client' */
 import { render_effect, teardown } from '../../../reactivity/effects.js';
-import { INERT } from '#client/constants';
+import { is_pending_removal } from '../../../reactivity/batch.js';
+import { set_signal_status } from '../../../reactivity/status.js';
+import { DIRTY, EFFECT_PRESERVED, INERT } from '#client/constants';
 import { untrack } from '../../../runtime.js';
 import { is_focused, listen } from './shared.js';
 
@@ -82,12 +84,15 @@ export function bind_dialog_open(dialog, get, set = get) {
 	var effect;
 
 	var update = () => {
-		// An outgoing dialog's queued events must not reach the binding, which may already
-		// point at the dialog that replaced it
-		if ((effect.f & INERT) !== 0) return;
+		if (open === dialog.open) return;
+		open = dialog.open;
 
-		if (open !== dialog.open) {
-			set((open = dialog.open));
+		// An outgoing dialog's queued events must not reach the binding, which may already
+		// point at something else. If the dialog is kept after all, it gets the bound value again
+		if ((effect.f & INERT) !== 0 || is_pending_removal(effect)) {
+			set_signal_status(effect, DIRTY);
+		} else {
+			set(open);
 		}
 	};
 
@@ -122,7 +127,7 @@ export function bind_dialog_open(dialog, get, set = get) {
 		if (value !== open) {
 			untrack(() => set(open));
 		}
-	});
+	}, EFFECT_PRESERVED); // `INERT` is only set on effects that stay in the tree
 }
 
 /**
