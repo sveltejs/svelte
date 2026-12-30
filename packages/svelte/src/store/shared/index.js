@@ -89,10 +89,10 @@ export function writable(value, start = noop) {
 			}
 		};
 		try {
-				if (subscribers.size === 1) {
-					stop = start(set, update) || noop;
-				}
-				run(/** @type {T} */ (value));
+			if (subscribers.size === 1) {
+				stop = start(set, update) || noop;
+			}
+			run(/** @type {T} */ (value));
 		} catch (error) {
 			// The caller never receives the unsubscribe function, so roll back
 			// the subscription instead of leaking it. Preserve the original
