@@ -1,4 +1,4 @@
-import { flip } from 'svelte/animate';
+import { flip } from '../../../../src/animate/index.js';
 import { flushSync } from 'svelte';
 import { assert_ok, test } from '../../assert';
 
