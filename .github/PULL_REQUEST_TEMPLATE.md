@@ -1,8 +1,8 @@
 ### Before submitting the PR, please make sure you do the following
 
-- [ ] PRs from external contributors MUST reference an existing issue that they fix, or they will be automatically closed — in many cases, features are absent for a reason.
+- [ ] PRs from external contributors MUST reference an existing issue that they fix, or they will be automatically closed. Opening an issue just to give your PR something to reference doesn't count.
 - [ ] Prefix your PR title with `feat:`, `fix:`, `chore:`, or `docs:`.
-- [ ] This message body should clearly illustrate what problems it solves.
+- [ ] Explain what problem this solves and who it affects. [If you use AI, use it to help solve a specific problem, not to go looking for one.](https://github.com/sveltejs/svelte/blob/main/CONTRIBUTING.md#using-ai-agents)
 - [ ] Ideally, include a test that fails without this PR but passes with it.
 - [ ] If this PR changes code within `packages/svelte/src`, add a changeset (`npx changeset`).
 
