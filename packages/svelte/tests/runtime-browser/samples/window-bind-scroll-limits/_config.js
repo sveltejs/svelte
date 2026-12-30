@@ -20,6 +20,10 @@ export default test({
 			}));
 		}
 
+		// mounting another binding during a scroll doesn't interrupt the pause
+		const scroll = await click('scroll');
+		assert.deepEqual([scroll.y, scroll.scrollY], [310, 300]);
+
 		// mounting another binding doesn't discard a change
 		const mount = await click('mount');
 		assert.deepEqual([mount.y, mount.scrollY], [500, 500]);

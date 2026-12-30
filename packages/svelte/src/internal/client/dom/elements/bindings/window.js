@@ -6,6 +6,7 @@ import { listen, without_reactive_context } from './shared.js';
  * @type {{ scrollX?: number, scrollY?: number }}
  */
 var last_known = {};
+var bindings = 0;
 
 /** When something other than a binding last scrolled the window */
 var scrolled_at = -Infinity;
@@ -59,6 +60,11 @@ export function bind_window_scroll(type, get, set = get) {
 			set((position = next_position));
 		});
 
+	// A binding mounted inside an earlier scroll listener must not hide a pending scroll.
+	if (bindings++ === 0) {
+		last_known = { scrollX: window.scrollX, scrollY: window.scrollY };
+	}
+
 	addEventListener('scroll', target_handler, {
 		passive: true
 	});
@@ -111,11 +117,11 @@ export function bind_window_scroll(type, get, set = get) {
 	// Browsers don't fire the scroll event for the initial scroll position when scroll style isn't set to smooth
 	effect(() => {
 		pause();
-		last_known = { scrollX: window.scrollX, scrollY: window.scrollY };
 		without_reactive_context(() => set((position = window[property])));
 	});
 
 	teardown(() => {
+		bindings--;
 		removeEventListener('scroll', target_handler);
 	});
 }

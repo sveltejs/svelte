@@ -5,6 +5,14 @@
 	let y = $state(0);
 	let height = $state(600);
 	let show = $state(false);
+	let progress = $state(false);
+
+	function onscroll() {
+		if (!progress) {
+			progress = true;
+			requestAnimationFrame(() => (y += 10));
+		}
+	}
 
 	$effect(() => {
 		if (show) y = 500;
@@ -26,14 +34,19 @@
 	}
 </script>
 
-<svelte:window bind:scrollY={y} />
+<svelte:window {onscroll} bind:scrollY={y} />
 
 <div style="position: fixed">
 	<output>{y}</output>
+	<button onclick={() => scrollTo(0, 300)}>scroll</button>
 	<button onclick={() => (show = true)}>mount</button>
 	<button onclick={snap}>snap</button>
 	<button onclick={follow}>follow</button>
 </div>
+
+{#if progress}
+	<Child />
+{/if}
 
 {#if show}
 	<Child />
