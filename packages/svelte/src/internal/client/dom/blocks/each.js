@@ -868,19 +868,26 @@ function move(effect, next, anchor) {
 			? /** @type {EffectNodes} */ (next.nodes).start
 			: anchor;
 
-	if (!current_renderer && end && node.parentNode === dest.parentNode) {
-		var parent = node.parentNode;
-		var root = /** @type {Document | ShadowRoot | undefined} */ (parent?.getRootNode());
-		var active = root?.activeElement;
+	var parent = !current_renderer && node.parentNode;
+	var preserve = false;
+	if (parent && end && parent === dest.parentNode) {
+		var active = /** @type {Document | ShadowRoot} */ (parent.getRootNode()).activeElement;
 
-		if (
-			parent &&
-			active &&
-			(node === active ||
-				node.compareDocumentPosition(active) & Node.DOCUMENT_POSITION_FOLLOWING) &&
-			(end.contains(active) ||
-				end.compareDocumentPosition(active) & Node.DOCUMENT_POSITION_PRECEDING)
-		) {
+		// Only inspect the row's own nodes. Comparing every row's document
+		// position to a distant focused element can make a reorder quadratic.
+		var part = node;
+		while (part && active) {
+			if (part.contains(active)) {
+				preserve = true;
+				break;
+			}
+			if (part === end) break;
+			part = /** @type {TemplateNode} */ (get_next_sibling(part));
+		}
+
+		// Without an atomic move, don't detach an iframe to keep another row
+		// focused. Reinserting the frame would discard its document.
+		if (preserve && !parent.moveBefore && !parent.querySelector('iframe')) {
 			// Keep the focused row connected by moving the nodes it crosses around it.
 			var forward = node.compareDocumentPosition(dest) & Node.DOCUMENT_POSITION_FOLLOWING;
 			var after = get_next_sibling(end);
@@ -899,7 +906,11 @@ function move(effect, next, anchor) {
 
 	while (node !== null) {
 		var next_node = /** @type {TemplateNode} */ (get_next_sibling(node));
-		insert_before(dest, node);
+		if (preserve && parent && parent.moveBefore) {
+			parent.moveBefore(node, dest);
+		} else {
+			insert_before(dest, node);
+		}
 
 		if (node === end) {
 			return;
