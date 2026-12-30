@@ -2,7 +2,8 @@
 
 /** @type {Equals} */
 export function equals(value) {
-	return value === this.v;
+	// Treat NaN as equal to itself, matching safe_not_equal and Object.is semantics.
+	return value === this.v || (value !== value && this.v !== this.v);
 }
 
 /**

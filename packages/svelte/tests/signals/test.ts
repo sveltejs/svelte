@@ -3867,4 +3867,24 @@ describe('signals', () => {
 			flushSync();
 		}
 	});
+
+	// Regression test for https://github.com/sveltejs/svelte/issues/10061
+	test('reassigning NaN to an already NaN state does not trigger an update', () => {
+		const value = state(NaN);
+		let runs = 0;
+
+		effect(() => {
+			$.get(value);
+			runs += 1;
+		});
+
+		return () => {
+			flushSync();
+			assert.equal(runs, 1);
+
+			set(value, NaN);
+			flushSync();
+			assert.equal(runs, 1);
+		};
+	});
 });
