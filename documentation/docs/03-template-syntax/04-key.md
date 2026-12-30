@@ -23,3 +23,11 @@ It's also useful if you want a transition to play whenever a value changes:
 	<div transition:fade>{value}</div>
 {/key}
 ```
+
+You can track multiple values via an array — this component will be recreated when any of `a`, `b` or `c` change, because they will cause the array itself to be recomputed:
+
+```svelte
+{#key [a, b, c]}
+	<Component />
+{/key}
+```

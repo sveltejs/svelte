@@ -18,7 +18,7 @@ export default test({
 		<div>foo</div>
    	    `
 		);
-		const content = /** @type {DocumentFragment} */ (template.content.cloneNode(true));
+		const content = template.ownerDocument.importNode(template.content, true);
 		const div = content.children[0];
 		assert.htmlEqual(
 			div.outerHTML,
