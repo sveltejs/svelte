@@ -186,6 +186,14 @@ export function bind_group(inputs, group_index, input, get, set = get) {
 		if (index !== -1) {
 			binding_group.splice(index, 1);
 		}
+
+		if (is_checkbox && input.checked) {
+			var value = get();
+
+			if (value != null) {
+				set(value.filter((item) => !is(item, input.__value)));
+			}
+		}
 	});
 
 	if (!pending.has(binding_group)) {
