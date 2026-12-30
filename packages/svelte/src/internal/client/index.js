@@ -15,7 +15,7 @@ export { await_block as await } from './dom/blocks/await.js';
 export { if_block as if } from './dom/blocks/if.js';
 export { key } from './dom/blocks/key.js';
 export { css_props } from './dom/blocks/css-props.js';
-export { index, each, store_prop } from './dom/blocks/each.js';
+export { index, each } from './dom/blocks/each.js';
 export { html } from './dom/blocks/html.js';
 export { sanitize_slots, slot } from './dom/blocks/slot.js';
 export {
@@ -153,6 +153,7 @@ export {
 	invalidate_store,
 	store_mutate,
 	setup_stores,
+	each_selector,
 	store_get,
 	store_set,
 	store_unsub,

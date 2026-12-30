@@ -2,6 +2,7 @@
 /** @import { Batch } from '../../reactivity/batch.js'; */
 import {
 	EACH_HAS_PROP,
+	EACH_HAS_SELECTOR,
 	EACH_INDEX_REACTIVE,
 	EACH_IS_ANIMATED,
 	EACH_IS_CONTROLLED,
@@ -45,6 +46,7 @@ import { array_from, is_array } from '../../../shared/utils.js';
 import { BRANCH_EFFECT, COMMENT_NODE, DESTROYED, EFFECT_OFFSCREEN, INERT } from '#client/constants';
 import { queue_micro_task } from '../task.js';
 import { get } from '../../runtime.js';
+import { has_store_dependency, read_collection } from '../../reactivity/store.js';
 import { DEV } from 'esm-env';
 import { derived_safe_equal } from '../../reactivity/deriveds.js';
 import { batch_value, current_batch } from '../../reactivity/batch.js';
@@ -57,23 +59,6 @@ import { async_mode_flag, custom_renderers_flag } from '../../../flags/index.js'
 // When making substantive changes to this file, validate them with the each block stress test:
 // https://svelte.dev/playground/1972b2cf46564476ad8c8c6405b23b7b
 // This test also exists in this repo, as `packages/svelte/tests/manual/each-stress-test`
-
-/**
- * Store-backed values read while evaluating the current each block's collection.
- * @type {Set<unknown> | null}
- */
-let store_props = null;
-
-/**
- * A parent may pass a store's value or one of its properties to an each block.
- * @template T
- * @param {T} value
- * @returns {T}
- */
-export function store_prop(value) {
-	store_props?.add(value);
-	return value;
-}
 
 /**
  * @param {any} _
@@ -288,35 +273,24 @@ export function each(node, flags, get_collection, get_key, render_fn, fallback_f
 	/** @type {Effect | null} */
 	var fallback = null;
 
-	var from_prop = (flags & EACH_HAS_PROP) !== 0;
-
 	// TODO: ideally we could use derived for runes mode but because of the ability
 	// to use a store which can be mutated, we can't do that here as mutating a store
 	// will still result in the collection array being the same from the store
 	var each_array = derived_safe_equal(() => {
 		var collection;
-		var mutable = false;
-
-		if (from_prop) {
-			var previous = store_props;
-			store_props = new Set();
-
-			try {
-				collection = get_collection();
-				// A different store may just control which list is shown.
-				mutable = store_props.has(collection);
-			} finally {
-				store_props = previous;
-			}
+		var mutable;
+		if ((flags & EACH_HAS_SELECTOR) !== 0) {
+			({ collection, mutable } = read_collection(get_collection));
 		} else {
 			collection = get_collection();
+			mutable = (flags & EACH_HAS_PROP) !== 0 && has_store_dependency?.(collection, true);
 		}
 
 		var array = /** @type {V[]} */ (
 			is_array(collection) ? collection : collection == null ? [] : array_from(collection)
 		);
 
-		// Keep the result with the array so concurrent batches can disagree.
+		// Keep the origin with the array, as overlapping batches can disagree.
 		return mutable ? { array } : array;
 	});
 
@@ -425,9 +399,9 @@ export function each(node, flags, get_collection, get_key, render_fn, fallback_f
 		var collection = get(each_array);
 		var array = is_array(collection) ? collection : collection.array;
 		var length = array.length;
-		// Prop rows use mutable sources because their origin can change between
-		// updates. Keep reference equality for a regular array in this batch.
-		var skip_unchanged = from_prop && array === collection;
+		// A prop may switch between a store and an ordinary array. For the
+		// latter, preserve reference equality for retained rows.
+		var skip_unchanged = (flags & EACH_HAS_PROP) !== 0 && array === collection;
 
 		/** `true` if there was a hydration mismatch. Needs to be a `let` or else it isn't treeshaken out */
 		let mismatch = false;

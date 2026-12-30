@@ -1,4 +1,4 @@
-/** @import { StoreReferencesContainer } from '#client' */
+/** @import { StoreReferencesContainer, Value } from '#client' */
 /** @import { Store } from '#shared' */
 import { subscribe_to_store } from '../../../store/utils.js';
 import { get as get_store } from '../../../store/shared/index.js';
@@ -7,6 +7,8 @@ import { get } from '../runtime.js';
 import { teardown } from './effects.js';
 import { mutable_source, set } from './sources.js';
 import { DEV } from 'esm-env';
+import { STORE_SUB } from '#client/constants';
+import { check_store_dependency } from './deriveds.js';
 
 /**
  * We set this to `true` when updating a store so that we correctly
@@ -23,6 +25,53 @@ let is_store_binding = false;
 
 let IS_UNMOUNTED = Symbol('unmounted');
 
+// Only needed for each blocks with selectors. Nested reads must leave the
+// outer collection's store dependencies alone.
+/** @type {{ selecting: boolean, stores?: Map<Value, boolean> } | null} */
+let capture = null;
+
+/**
+ * @param {Record<string, any>} props
+ * @param {string} key
+ */
+export function each_selector(props, key) {
+	if (!capture) return props[key];
+	var previous = capture.selecting;
+	try {
+		capture.selecting = true;
+		return props[key];
+	} finally {
+		capture.selecting = previous;
+	}
+}
+
+/**
+ * @template V
+ * @param {() => V} fn
+ */
+export function read_collection(fn) {
+	var previous = capture;
+	try {
+		capture = { selecting: false };
+		var collection = fn();
+		var mutable = has_store_dependency?.(collection, true, capture.stores);
+		return { collection, mutable };
+	} finally {
+		capture = previous;
+	}
+}
+
+// Lets bundlers drop store dependency tracking in apps that don't use stores.
+/** @type {typeof check_store_dependency | undefined} */
+export let has_store_dependency;
+
+function store_source() {
+	has_store_dependency = check_store_dependency;
+	var signal = mutable_source(undefined);
+	signal.f |= STORE_SUB;
+	return signal;
+}
+
 /**
  * Gets the current value of a store. If the store isn't subscribed to yet, it will create a proxy
  * signal that will be updated when the store is. The store references container is needed to
@@ -36,7 +85,7 @@ let IS_UNMOUNTED = Symbol('unmounted');
 export function store_get(store, store_name, stores) {
 	const entry = (stores[store_name] ??= {
 		store: null,
-		source: mutable_source(undefined),
+		source: store_source(),
 		unsubscribe: noop
 	});
 
@@ -74,6 +123,15 @@ export function store_get(store, store_name, stores) {
 	// and it will keep the value consistent
 	if (store && IS_UNMOUNTED in stores) {
 		return get_store(store);
+	}
+
+	if (capture) {
+		// A store can supply both the predicate and the rows. A read outside
+		// the predicate takes precedence, independent of the order of reads.
+		var selectors = (capture.stores ??= new Map());
+		if (!capture.selecting || !selectors.has(entry.source)) {
+			selectors.set(entry.source, capture.selecting);
+		}
 	}
 
 	return get(entry.source);

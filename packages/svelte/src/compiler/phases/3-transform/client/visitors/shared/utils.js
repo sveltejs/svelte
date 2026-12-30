@@ -17,7 +17,7 @@ import { async_arrow } from '../../../shared/transform-async.js';
  * from templates and replacing them with `$0`, `$1` etc
  */
 export class Memoizer {
-	/** @type {Array<{ id: Identifier, expression: Expression }>} */
+	/** @type {Array<{ id: Identifier, expression: Expression, metadata: ExpressionMetadata }>} */
 	#sync = [];
 
 	/** @type {Array<{ id: Identifier, expression: Expression }>} */
@@ -44,7 +44,8 @@ export class Memoizer {
 
 		const id = b.id('#'); // filled in later
 
-		(metadata.has_await ? this.#async : this.#sync).push({ id, expression });
+		const memo = { id, expression, metadata };
+		(metadata.has_await ? this.#async : this.#sync).push(memo);
 
 		return id;
 	}
@@ -71,10 +72,15 @@ export class Memoizer {
 		return this.#blockers.size > 0 ? b.array([...this.#blockers]) : undefined;
 	}
 
-	deriveds(runes = true) {
-		return this.#sync.map((memo) =>
-			b.let(memo.id, b.call(runes ? '$.derived' : '$.derived_safe_equal', b.thunk(memo.expression)))
-		);
+	deriveds(runes = true, props = false) {
+		return this.#sync.map(({ id, expression, metadata }) => {
+			// A memoized prop can switch to a store without changing its reference,
+			// e.g. items={use_store ? $items : initial}.
+			const mutable =
+				!runes ||
+				(props && [...metadata.dependencies].some((binding) => binding.kind === 'store_sub'));
+			return b.let(id, b.call(mutable ? '$.derived_safe_equal' : '$.derived', b.thunk(expression)));
+		});
 	}
 
 	async_ids() {

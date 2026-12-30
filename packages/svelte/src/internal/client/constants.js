@@ -66,6 +66,9 @@ export const ERROR_VALUE = 1 << 23;
 /** A run of the reaction asked for an abort signal (see `getAbortSignal`) */
 export const HAS_ABORT_CONTROLLER = 1 << 27;
 
+// Flags exclusive to sources
+export const STORE_SUB = 1 << 3;
+
 // Flags exclusive to deriveds
 /** The global state of the derived is a value that was assigned to it, rather than a run of it */
 export const ASSIGNED = 1 << 26;
