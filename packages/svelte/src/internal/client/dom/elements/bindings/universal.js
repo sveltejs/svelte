@@ -100,6 +100,9 @@ export function bind_dialog_open(dialog, get, set = get) {
 	effect = render_effect(() => {
 		var value = !!get();
 
+		// If the value is unchanged but the dialog isn't, its event has yet to fire
+		if (value === open && !initial) return;
+
 		if (value !== dialog.open) {
 			if (!value) {
 				dialog.close();
