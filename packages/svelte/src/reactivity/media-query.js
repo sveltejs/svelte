@@ -1,7 +1,7 @@
 import { on } from '../events/index.js';
 import { ReactiveValue } from './reactive-value.js';
 
-const parenthesis_regex = /\(.+\)/;
+const parenthesis_regex = /^\s*\(/;
 
 // these keywords are valid media queries but they need to be without parenthesis
 //
