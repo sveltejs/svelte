@@ -1,4 +1,4 @@
-/** @import { Effect } from '#client' */
+/** @import { Effect, InputState } from '#client' */
 /** @import { Blocker } from '../../reactivity/async.js' */
 import { DEV } from 'esm-env';
 import { hydrating, set_hydrating } from '../hydration.js';
@@ -6,7 +6,7 @@ import { get_descriptors, get_prototype_of } from '../../../shared/utils.js';
 import { create_event, delegate, delegated } from './events.js';
 import { add_form_reset_listener, autofocus } from './misc.js';
 import * as w from '../../warnings.js';
-import { ATTRIBUTES_CACHE, FORM_RESET_HANDLER, IS_XHTML } from '#client/constants';
+import { ATTRIBUTES_CACHE, FORM_RESET_HANDLER, INPUT_STATE, IS_XHTML } from '#client/constants';
 import { queue_micro_task } from '../task.js';
 import { is_capture_event, can_delegate_event, normalize_attribute } from '../../../../utils.js';
 import {
@@ -74,29 +74,56 @@ export function remove_input_defaults(input) {
 	var remove_defaults = () => {
 		if (already_removed) return;
 		already_removed = true;
-
-		if (has_attribute(input, 'value')) {
-			var value = input.value;
-			var preserve_selection = /^(email|number|password|search|tel|text|url)$/.test(input.type);
-
-			// Mark text fields dirty first so removing the attribute doesn't clear the selection.
-			// Other inputs need the value restored afterwards, e.g. checkboxes reflect the
-			// attribute directly and range inputs may need to snap to a new step base.
-			if (preserve_selection) input.value = value;
-			set_attribute(input, 'value', null);
-			if (!preserve_selection) input.value = value;
-		}
-
-		if (has_attribute(input, 'checked')) {
-			var checked = input.checked;
-			set_attribute(input, 'checked', null);
-			input.checked = checked;
-		}
+		remove_default_attributes(input);
 	};
 
 	/** @type {any} */ (input)[FORM_RESET_HANDLER] = remove_defaults;
 	queue_micro_task(remove_defaults);
 	add_form_reset_listener();
+}
+
+/**
+ * @param {HTMLInputElement} input
+ */
+function remove_default_attributes(input) {
+	if (has_attribute(input, 'value')) {
+		var value = input.value;
+		var preserve_selection = /^(email|number|password|search|tel|text|url)$/.test(input.type);
+
+		// Mark text fields dirty first so removing the attribute doesn't clear the selection.
+		// Other inputs need the value restored afterwards, e.g. checkboxes reflect the
+		// attribute directly and range inputs may need to snap to a new step base.
+		if (preserve_selection) input.value = value;
+		set_attribute(input, 'value', null);
+		if (!preserve_selection) input.value = value;
+	}
+
+	if (has_attribute(input, 'checked')) {
+		var checked = input.checked;
+		set_attribute(input, 'checked', null);
+		input.checked = checked;
+	}
+}
+
+/**
+ * Records what the user changed on a server-rendered input before it was hydrated. Its spread
+ * attributes and its bindings can be applied later, when the input itself may no longer tell
+ * @param {HTMLInputElement} input
+ * @returns {void}
+ */
+export function capture_input_state(input) {
+	if (!hydrating) return;
+
+	/** @type {InputState} */
+	var state = {
+		checked: input.checked !== input.defaultChecked ? input.checked : null,
+		pending: null
+	};
+
+	// the binding may not be listening yet
+	input.addEventListener('change', () => (state.checked = input.checked));
+
+	/** @type {any} */ (input)[INPUT_STATE] = state;
 }
 
 /**
@@ -318,7 +345,6 @@ export function set_custom_element_data(node, prop, value) {
  * @param {string} [css_hash]
  * @param {boolean} [should_remove_defaults]
  * @param {boolean} [skip_warning]
- * @param {boolean} [preserve_checked]
  * @returns {Record<string, any>}
  */
 function set_attributes(
@@ -327,8 +353,7 @@ function set_attributes(
 	next,
 	css_hash,
 	should_remove_defaults = false,
-	skip_warning = false,
-	preserve_checked = false
+	skip_warning = false
 ) {
 	if (hydrating && should_remove_defaults && node_name(element) === INPUT_TAG) {
 		if (!('defaultValue' in next || 'defaultChecked' in next)) {
@@ -546,13 +571,9 @@ function set_attributes(
 							set_element_value(input, (input.__value = use_default ? previous : null));
 						} else {
 							let previous = input.defaultChecked;
-							let current_checked = input.checked;
 							remove_attribute(input, name);
 							set_element_default_checked(input, previous);
-							set_element_checked(
-								input,
-								use_default ? (preserve_checked ? current_checked : previous) : false
-							);
+							set_element_checked(input, use_default ? previous : false);
 						}
 					} else {
 						remove_attribute(element, key);
@@ -575,7 +596,6 @@ function set_attributes(
 					is_default ||
 					((is_custom_element || typeof value !== 'string') && setters.has(name))
 				) {
-					if (name === 'checked' && preserve_checked) continue;
 					// @ts-ignore
 					element[name] = value;
 					// remove it from attributes's cache
@@ -625,7 +645,10 @@ export function attribute_effect(
 ) {
 	// a server-rendered element already has its attributes, and bindings must see `hydrating`
 	var bind_immediately = hydrating;
-	var preserve_checked = bind_immediately && init_bindings !== undefined;
+	var input_state = /** @type {InputState | undefined} */ (
+		/** @type {any} */ (element)[INPUT_STATE]
+	);
+	var applied = false;
 
 	flatten(blockers, sync, async, (values) => {
 		/** @type {Record<string | symbol, any> | undefined} */
@@ -639,6 +662,17 @@ export function attribute_effect(
 
 		managed(() => {
 			var next = fn(...values.map(get));
+
+			// too late for `set_attributes` to remove the server-rendered defaults as part of hydration
+			if (
+				prev === undefined &&
+				input_state?.pending &&
+				should_remove_defaults &&
+				!('defaultValue' in next || 'defaultChecked' in next)
+			) {
+				remove_default_attributes(/** @type {HTMLInputElement} */ (element));
+			}
+
 			/** @type {Record<string | symbol, any>} */
 			var current = set_attributes(
 				element,
@@ -646,8 +680,7 @@ export function attribute_effect(
 				next,
 				css_hash,
 				should_remove_defaults,
-				skip_warning,
-				preserve_checked && prev === undefined
+				skip_warning
 			);
 
 			if (inited && is_select) {
@@ -703,7 +736,20 @@ export function attribute_effect(
 			}
 		}
 		inited = true;
+		applied = true;
+
+		var pending = input_state?.pending;
+
+		if (pending) {
+			/** @type {InputState} */ (input_state).pending = null;
+			for (var after_attributes of pending) after_attributes();
+		}
 	});
+
+	// bindings that are created before the attributes are applied have to look again afterwards
+	if (!applied && input_state) {
+		input_state.pending = [];
+	}
 
 	if (bind_immediately && init_bindings) {
 		if (binding_blockers) {

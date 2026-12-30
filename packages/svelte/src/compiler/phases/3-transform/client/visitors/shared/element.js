@@ -18,6 +18,7 @@ import { build_expression, build_template_chunk, Memoizer } from './utils.js';
  * @param {Identifier} element_id
  * @param {boolean} [should_remove_defaults]
  * @param {boolean} [defer_bindings]
+ * @param {boolean} [async_bindings] whether a binding has to wait for its value
  */
 export function build_attribute_effect(
 	attributes,
@@ -27,7 +28,8 @@ export function build_attribute_effect(
 	element,
 	element_id,
 	should_remove_defaults = false,
-	defer_bindings = false
+	defer_bindings = false,
+	async_bindings = false
 ) {
 	/** @type {ObjectExpression['properties']} */
 	const values = [];
@@ -89,7 +91,8 @@ export function build_attribute_effect(
 	const ids = memoizer.apply();
 	const async_values = memoizer.async_values();
 	const blockers = memoizer.blockers();
-	const bindings = defer_bindings && (async_values || blockers) ? b.block([]) : null;
+	const bindings =
+		defer_bindings && (async_values || blockers || async_bindings) ? b.block([]) : null;
 	const call = b.call(
 		'$.attribute_effect',
 		element_id,

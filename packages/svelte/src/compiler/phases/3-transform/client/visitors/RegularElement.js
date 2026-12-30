@@ -206,6 +206,14 @@ export function RegularElement(node, context) {
 			context.state.template.set_prop('multiple', '');
 		}
 
+		const input_bindings = [bindings.get('checked'), bindings.get('files')].filter(Boolean);
+
+		if (input_bindings.length > 0) {
+			// the spread and these bindings can be applied after hydration, so record what
+			// the user changed on the input before then
+			context.state.init.push(b.stmt(b.call('$.capture_input_state', node_id)));
+		}
+
 		deferred_bindings = build_attribute_effect(
 			attributes,
 			class_directives,
@@ -214,7 +222,8 @@ export function RegularElement(node, context) {
 			node,
 			node_id,
 			should_remove_defaults,
-			bindings.has('checked') || bindings.has('files')
+			input_bindings.length > 0,
+			input_bindings.some((binding) => binding?.metadata.expression.is_async())
 		);
 	}
 
