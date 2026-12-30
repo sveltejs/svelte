@@ -16,6 +16,7 @@ import {
 	is_text_attribute
 } from '../utils/ast.js';
 import { migrate_svelte_ignore } from '../utils/extract_svelte_ignore.js';
+import { sanitize_template_string } from '../utils/sanitize_template_string.js';
 import { validate_component_options } from '../validate-options.js';
 import { is_reserved, is_svg, is_void } from '../../utils.js';
 import { regex_is_valid_identifier } from '../phases/patterns.js';
@@ -1314,7 +1315,7 @@ const template = {
 							value = '`';
 							for (const chunk of attr_value) {
 								if (chunk.type === 'Text') {
-									value += chunk.data.replace(/[`\\]|\$\{/g, '\\$&');
+									value += sanitize_template_string(chunk.data);
 								} else {
 									value += `\${${state.str
 										.snip(
