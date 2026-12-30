@@ -10,12 +10,12 @@ import {
 } from './utils.js';
 
 /**
- * In dev, we keep track of which properties could not be cloned. In prod
- * we don't bother, but we keep a dummy array around so that the
- * signature stays the same
- * @type {string[]}
+ * State shared by everything inside a `null`-prototype object
+ * @typedef {{
+ *   serialized: boolean;
+ *   collections: Array<{ source: Map<any, any> | Set<any>, copy: any, path: string }>;
+ * }} Detached
  */
-const empty = [];
 
 /**
  * @template T
@@ -47,7 +47,7 @@ export function snapshot(value, skip_warning = false, no_tojson = false) {
 		return copy;
 	}
 
-	return clone(value, new Map(), '', empty, null, no_tojson);
+	return clone(value, new Map(), '', null, null, no_tojson);
 }
 
 /**
@@ -55,55 +55,38 @@ export function snapshot(value, skip_warning = false, no_tojson = false) {
  * @param {T} value
  * @param {Map<T, Snapshot<T>>} cloned
  * @param {string} path
- * @param {string[]} paths
+ * @param {string[] | null} paths In dev, the properties that could not be cloned. `null` if we don't need to warn about them
  * @param {null | T} [original] The original value, if `value` was produced from a `toJSON` call
  * @param {boolean} [no_tojson]
- * @param {boolean} [detach] Whether `value` is inside a `null`-prototype object that `structuredClone`
- *   rejected. Like `structuredClone`, we then have to detach everything, or warn if we can't
+ * @param {null | Detached} [detached] Set if `value` is inside a `null`-prototype object, in which
+ *   case we have to detach everything, or warn if we can't
  * @returns {Snapshot<T>}
  */
-function clone(value, cloned, path, paths, original = null, no_tojson = false, detach = false) {
+function clone(value, cloned, path, paths, original = null, no_tojson = false, detached = null) {
 	if (typeof value === 'object' && value !== null) {
 		var unwrapped = cloned.get(value);
 		if (unwrapped !== undefined) return unwrapped;
 
 		/** @type {Snapshot<any>} */
 		var copy;
-		var i = 0;
 
-		if (value instanceof Map) {
-			if (!detach) return /** @type {Snapshot<T>} */ (new Map(value));
+		if (value instanceof Map || value instanceof Set) {
+			var is_map = value instanceof Map;
 
-			copy = register(cloned, value, original, new Map());
-
-			for (var [k, v] of value) {
-				var entry_path = DEV ? `${path}.entries()[${i++}]` : path;
-				copy.set(
-					clone(k, cloned, DEV ? `${entry_path}[0]` : path, paths, null, no_tojson, detach),
-					clone(v, cloned, DEV ? `${entry_path}[1]` : path, paths, null, no_tojson, detach)
-				);
+			if (detached === null) {
+				return /** @type {Snapshot<any>} */ (is_map ? new Map(value) : new Set(value));
 			}
 
-			return copy;
-		}
-
-		if (value instanceof Set) {
-			if (!detach) return /** @type {Snapshot<T>} */ (new Set(value));
-
-			copy = register(cloned, value, original, new Set());
-
-			for (var item of value) {
-				var item_path = DEV ? `${path}.values()[${i++}]` : path;
-				copy.add(clone(item, cloned, item_path, paths, null, no_tojson, detach));
-			}
-
+			// The entries are added by `clone_null_prototype`
+			copy = register(cloned, value, original, is_map ? new Map() : new Set());
+			detached.collections.push({ source: value, copy, path });
 			return copy;
 		}
 
 		if (is_array(value)) {
 			copy = register(cloned, value, original, Array(value.length));
 
-			for (; i < value.length; i += 1) {
+			for (var i = 0; i < value.length; i += 1) {
 				var element = value[i];
 				if (i in value) {
 					copy[i] = clone(
@@ -113,56 +96,38 @@ function clone(value, cloned, path, paths, original = null, no_tojson = false, d
 						paths,
 						null,
 						no_tojson,
-						detach
+						detached
 					);
 				}
 			}
 
 			// Keep properties like `index` and `input` on regex matches
-			if (detach) clone_properties(value, copy, cloned, path, paths, no_tojson, detach);
+			if (detached !== null) {
+				clone_properties(value, copy, cloned, path, paths, no_tojson, detached);
+			}
 
 			return copy;
 		}
 
 		var prototype = get_prototype_of(value);
 
-		if (prototype === object_prototype) {
-			copy = register(cloned, value, original, {});
-			clone_properties(value, copy, cloned, path, paths, no_tojson, detach);
-			return copy;
-		}
-
 		if (
-			prototype === null &&
-			(no_tojson || typeof (/** @type {T & { toJSON?: any } } */ (value).toJSON) !== 'function')
+			prototype === object_prototype ||
+			(prototype === null &&
+				(no_tojson || typeof (/** @type {T & { toJSON?: any } } */ (value).toJSON) !== 'function'))
 		) {
-			var cloned_size = cloned.size;
-			var paths_length = paths.length;
-
-			try {
-				// `structuredClone` detaches everything inside a `null`-prototype object (such as
-				// the result of `Object.groupBy`)...
-				if (!detach) return register(cloned, value, original, structuredClone(value));
-			} catch (e) {
-				// ...but throws if it contains a proxy or something uncloneable, in which case we
-				// copy it like a plain object. Other errors come from getters, so don't retry those
-				if (/** @type {any} */ (e)?.name !== 'DataCloneError') {
-					if (DEV) paths.push(path);
-					return /** @type {Snapshot<T>} */ (value);
-				}
+			if (prototype === null && detached === null) {
+				return register(
+					cloned,
+					value,
+					original,
+					clone_null_prototype(value, path, paths, no_tojson)
+				);
 			}
 
-			try {
-				copy = register(cloned, value, original, {});
-				clone_properties(value, copy, cloned, path, paths, no_tojson, true);
-				return copy;
-			} catch {
-				// A getter threw. Forget the partial copies and return the original
-				for (var key of [...cloned.keys()].slice(cloned_size)) cloned.delete(key);
-				paths.length = paths_length;
-				if (DEV) paths.push(path);
-				return /** @type {Snapshot<T>} */ (value);
-			}
+			copy = register(cloned, value, original, {});
+			clone_properties(value, copy, cloned, path, paths, no_tojson, detached);
+			return copy;
 		}
 
 		if (value instanceof Date) {
@@ -172,6 +137,8 @@ function clone(value, cloned, path, paths, original = null, no_tojson = false, d
 			typeof (/** @type {T & { toJSON?: any } } */ (value).toJSON) === 'function' &&
 			!no_tojson
 		) {
+			if (detached !== null) detached.serialized = true;
+
 			return clone(
 				/** @type {T & { toJSON(): any } } */ (value).toJSON(),
 				cloned,
@@ -180,29 +147,87 @@ function clone(value, cloned, path, paths, original = null, no_tojson = false, d
 				// Associate the instance with the toJSON clone
 				value,
 				no_tojson,
-				detach
+				detached
 			);
 		}
 	}
 
 	if (value instanceof EventTarget) {
 		// can't be cloned
-		if (DEV && detach) paths.push(path);
+		if (DEV && detached !== null) paths?.push(path);
 		return /** @type {Snapshot<T>} */ (value);
 	}
 
 	try {
 		var result = /** @type {Snapshot<T>} */ (structuredClone(value));
-		if (detach && typeof value === 'object' && value !== null) {
+		if (detached !== null && typeof value === 'object' && value !== null) {
 			register(cloned, value, original, result);
 		}
 		return result;
 	} catch (e) {
 		if (DEV) {
-			paths.push(path);
+			paths?.push(path);
 		}
 
 		return /** @type {Snapshot<T>} */ (value);
+	}
+}
+
+/**
+ * Clone a `null`-prototype object, such as the result of `Object.groupBy`. Unlike in other objects,
+ * everything inside is detached, including `Map` and `Set` entries and extra array properties. It has
+ * its own cache, because copies made outside of it are not necessarily detached
+ * @param {any} value
+ * @param {string} path
+ * @param {string[] | null} paths
+ * @param {boolean} no_tojson
+ */
+function clone_null_prototype(value, path, paths, no_tojson) {
+	/** @type {Map<any, any>} */
+	var cloned = new Map();
+
+	/** @type {Detached} */
+	var detached = { serialized: false, collections: [] };
+
+	var paths_length = paths?.length;
+
+	try {
+		var copy = clone(value, cloned, path, paths, null, no_tojson, detached);
+
+		// `Snapshot<T>` doesn't change the types of `Map` and `Set` entries, so we can't use `toJSON`
+		// for them, nor reuse copies that contain the result of a `toJSON` call. We only know if there
+		// are any once everything outside of the collections is cloned
+		if (detached.serialized) {
+			cloned = new Map(detached.collections.map(({ source, copy }) => [source, copy]));
+		}
+
+		// Nested collections are added to the array while we iterate over it
+		for (var { source, copy: target, path: base } of detached.collections) {
+			var i = 0;
+
+			for (var entry of source) {
+				if (source instanceof Map) {
+					var entry_path = DEV ? `${base}.entries()[${i++}]` : base;
+					target.set(
+						clone(entry[0], cloned, DEV ? `${entry_path}[0]` : base, paths, null, true, detached),
+						clone(entry[1], cloned, DEV ? `${entry_path}[1]` : base, paths, null, true, detached)
+					);
+				} else {
+					var item_path = DEV ? `${base}.values()[${i++}]` : base;
+					target.add(clone(entry, cloned, item_path, paths, null, true, detached));
+				}
+			}
+		}
+
+		return copy;
+	} catch {
+		// A getter threw. Discard the partial copy and return the original
+		if (DEV && paths !== null) {
+			paths.length = /** @type {number} */ (paths_length);
+			paths.push(path);
+		}
+
+		return value;
 	}
 }
 
@@ -225,11 +250,11 @@ function register(cloned, value, original, copy) {
  * @param {any} copy
  * @param {Map<any, any>} cloned
  * @param {string} path
- * @param {string[]} paths
+ * @param {string[] | null} paths
  * @param {boolean} no_tojson
- * @param {boolean} detach
+ * @param {null | Detached} detached
  */
-function clone_properties(value, copy, cloned, path, paths, no_tojson, detach) {
+function clone_properties(value, copy, cloned, path, paths, no_tojson, detached) {
 	for (var key of Object.keys(value)) {
 		if (has_own_property.call(copy, key)) continue;
 
@@ -242,7 +267,7 @@ function clone_properties(value, copy, cloned, path, paths, no_tojson, detach) {
 				paths,
 				null,
 				no_tojson,
-				detach
+				detached
 			),
 			writable: true,
 			enumerable: true,

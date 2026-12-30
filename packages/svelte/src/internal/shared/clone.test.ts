@@ -261,6 +261,113 @@ test('failed null-prototype snapshot does not leave partial copies behind', () =
 	assert.notEqual(copy.shared, shared);
 });
 
+test('null-prototype object is detached from rows that were already visited', () => {
+	const item = proxy({ n: 1 });
+	const rows = proxy([{ id: 'a', selected: new Set([item]) }]);
+	const by_id = Object.assign(Object.create(null), { a: [rows[0]] });
+
+	for (const value of [
+		{ rows, by_id },
+		{ by_id, rows }
+	]) {
+		item.n = 1;
+
+		const warnings = capture_warnings();
+		const copy = snapshot(value);
+
+		item.n = 2;
+		assert.deepEqual(warnings(), []);
+		assert.deepEqual([...copy.by_id.a[0].selected], [{ n: 1 }]);
+		structuredClone(copy.by_id);
+	}
+});
+
+test('null-prototype object keeps array properties of matches that were already visited', () => {
+	const matches = proxy([...'one two one'.matchAll(/\w+/g)]);
+	const grouped = Object.assign(Object.create(null), {
+		one: matches.filter((match) => match[0] === 'one')
+	});
+
+	assert.equal(snapshot({ matches, grouped }).grouped.one[1].index, 8);
+	assert.equal(snapshot({ grouped, matches }).grouped.one[1].index, 8);
+});
+
+test('null-prototype object uses nested toJSON methods with and without proxies', () => {
+	class Product {
+		name = 'apple';
+
+		toJSON() {
+			return { name: this.name.toUpperCase() };
+		}
+	}
+
+	const rows = [{ product: new Product() }];
+
+	for (const a of [rows, proxy(rows)]) {
+		const grouped = Object.assign(Object.create(null), { a });
+
+		assert.deepEqual(snapshot(grouped), { a: [{ product: { name: 'APPLE' } }] });
+
+		// `$inspect` opts out of `toJSON`
+		assert.deepEqual(snapshot(grouped, false, true), { a: [{ product: { name: 'apple' } }] });
+	}
+});
+
+test('null-prototype object preserves the types of Map and Set entries', () => {
+	const a = new URL('https://svelte.dev/docs');
+	const b = new URL('https://svelte.dev/docs');
+	const link = { url: a };
+
+	for (const extra of [{}, { state: proxy({ n: 1 }) }]) {
+		const object = Object.assign(Object.create(null), {
+			// `toJSON` applies here, but must not affect the same objects inside `map` and `set`
+			link,
+			map: new Map<any, any>([
+				[a, 'a'],
+				[b, 'b'],
+				['link', link]
+			]),
+			set: new Set([a, b]),
+			...extra
+		});
+
+		const warnings = capture_warnings();
+		const copy = snapshot(object) as any;
+
+		assert.equal(warnings().length, 1);
+		assert.deepEqual(copy.link, { url: a.href });
+		assert.equal(copy.map.get(a), 'a');
+		assert.equal(copy.map.get(b), 'b');
+		assert.notEqual(copy.map.get('link'), link);
+		assert.equal(copy.map.get('link').url, a);
+		assert.deepEqual([...copy.set], [a, b]);
+	}
+});
+
+test('null-prototype object does not collect paths when warnings are skipped', () => {
+	const jobs = proxy([{ signal: new EventTarget(), callback: () => {} }]);
+	const grouped = Object.assign(Object.create(null), { pending: jobs });
+
+	const collected: string[] = [];
+	const push = Array.prototype.push;
+
+	Array.prototype.push = function (...items) {
+		for (const item of items) {
+			if (typeof item === 'string') collected[collected.length] = item;
+		}
+
+		return push.apply(this, items);
+	};
+
+	try {
+		snapshot(grouped, true, true);
+	} finally {
+		Array.prototype.push = push;
+	}
+
+	assert.deepEqual(collected, []);
+});
+
 test('cycles', () => {
 	const object: { self?: any } = {};
 	object.self = object;
