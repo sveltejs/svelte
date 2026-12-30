@@ -68,16 +68,16 @@ function clone(value, cloned, path, paths, original = null, no_tojson = false) {
 				cloned.set(original, /** @type {Snapshot<T>} */ (map_copy));
 			}
 
-			for (var [key, entry] of value) {
+			for (var [map_key, entry] of value) {
 				map_copy.set(
-					clone(key, cloned, DEV ? `${path}.keys()` : path, paths, null, no_tojson),
+					clone(map_key, cloned, DEV ? `${path}.keys()` : path, paths, null, no_tojson),
 					clone(
 						entry,
 						cloned,
 						DEV
 							? `${path}.get(${
-									typeof key === 'string' || typeof key === 'number' || typeof key === 'boolean'
-										? JSON.stringify(key)
+									typeof map_key === 'string' || typeof map_key === 'number' || typeof map_key === 'boolean'
+										? JSON.stringify(map_key)
 										: '...'
 								})`
 							: path,
