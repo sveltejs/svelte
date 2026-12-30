@@ -31,7 +31,10 @@ test.each([
 	['ONLY PRINT, SCREEN', 'ONLY PRINT, SCREEN'],
 	['min-width: 800px', '(min-width: 800px)'],
 	['min-width: calc(100px + 100px)', '(min-width: calc(100px + 100px))'],
-	[' (min-width: 800px)', ' (min-width: 800px)']
+	[' (min-width: 800px)', ' (min-width: 800px)'],
+	['/* phones */ (width < 600px), (height < 450px)', '/* phones */ (width < 600px), (height < 450px)'],
+	['handheld, (max-width: 600px)', 'handheld, (max-width: 600px)'],
+	['width: min(100px, 50vw)', '(width: min(100px, 50vw))']
 ])('MediaQuery passes %s to matchMedia as %s', (query, expected) => {
 	new MediaQuery(query);
 	expect(window.matchMedia).toHaveBeenLastCalledWith(expected);
