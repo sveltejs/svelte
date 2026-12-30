@@ -31,6 +31,21 @@ export default test({
 			graphic.remove();
 		}
 
+		const rect = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
+		svg.append(rect);
+		// A concurrent fly transition owns transform. FLIP must compose with it.
+		const intro = rect.animate([{ transform: 'translateX(12px)' }, { transform: 'none' }], 1000);
+		intro.pause();
+		intro.currentTime = 200;
+		const offset = flip(rect, {
+			from: new DOMRect(20, 0, 9.99993896, 10),
+			to: new DOMRect(40, 0, 10, 10)
+		});
+		assert_ok(offset.css);
+		assert.equal(offset.css(0, 1), 'translate: -10px 0px;');
+		intro.cancel();
+		rect.remove();
+
 		for (let i = 0; i < 2; i++) {
 			const before = item.getBoundingClientRect();
 			button.click();

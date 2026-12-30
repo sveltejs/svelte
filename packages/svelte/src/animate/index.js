@@ -58,12 +58,11 @@ export function flip(node, { from, to }, params = {}) {
 		same_extent(from.top, from.bottom, from.height, to.top, to.bottom, to.height) &&
 		!has_projective_transform(node, style)
 	) {
-		// WebKit can report 'none' for a presentation transform. Animate the
-		// individual translate in parent coordinates to leave that transform intact.
+		// Compose with running transitions and preserve the full precision of SVG
+		// transforms instead of copying a computed matrix into each keyframe.
 		var parent = /** @type {SVGGraphicsElement | null} */ (node.parentElement);
 		var use_translate =
-			!transform &&
-			node.hasAttribute('transform') &&
+			(transform !== '' || node.hasAttribute('transform')) &&
 			style.translate === 'none' &&
 			typeof parent?.getScreenCTM === 'function';
 		var matrix = use_translate && parent ? parent.getScreenCTM() : graphics.getScreenCTM();
@@ -122,16 +121,17 @@ function same_extent(a_start, a_end, a_size, b_start, b_end, b_size) {
 
 	// Bounding rects may be derived from single-precision edge coordinates.
 	// Cap that allowance so large coordinates cannot disguise a genuine resize.
+	var magnitude = Math.max(
+		Math.abs(a_start),
+		Math.abs(a_end),
+		Math.abs(b_start),
+		Math.abs(b_end),
+		a_size,
+		b_size
+	);
+	// Edges can also be rounded before subtracting an offset viewBox origin.
 	var tolerance = Math.min(
-		Math.max(
-			Math.abs(a_start),
-			Math.abs(a_end),
-			Math.abs(b_start),
-			Math.abs(b_end),
-			a_size,
-			b_size
-		) *
-			2 ** -22,
+		Math.max(0.0001, magnitude * 2 ** -22),
 		0.25,
 		Math.min(a_size, b_size) / 1024
 	);
