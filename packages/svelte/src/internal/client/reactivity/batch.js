@@ -2272,6 +2272,11 @@ export function eager(fn) {
 }
 
 /**
+ * Whether we are currently running inside `in_real_world` (used by `capture` in `async.js`)
+ */
+export let in_real_world_context = false;
+
+/**
  * Run `fn` with the real world (i.e. the latest values) as the active view, regardless of which batch is active
  * @template T
  * @param {() => T} fn
@@ -2280,9 +2285,11 @@ export function in_real_world(fn) {
 	var previous_batch_values = batch_values;
 	var previous_view_cache = view_cache;
 	var previous_view_batch = view_batch;
+	var previous_real_world_context = in_real_world_context;
 
 	// the real world doesn't belong to a batch, so what runs in it doesn't touch the active batch's records
 	view_batch = null;
+	in_real_world_context = true;
 	if (async_mode_flag) batch_values = view_cache = null;
 
 	try {
@@ -2293,6 +2300,7 @@ export function in_real_world(fn) {
 			view_cache = previous_view_cache;
 		}
 		view_batch = previous_view_batch;
+		in_real_world_context = previous_real_world_context;
 	}
 }
 
