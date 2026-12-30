@@ -689,6 +689,11 @@ export class Batch {
 			this.#unprocessed.clear();
 		}
 
+		// Collect held effects along with those of this batch, so that they run in tree order
+		if (held_effects !== null) {
+			for (const e of held_effects) this.#add(e, DIRTY);
+		}
+
 		if (DEV) {
 			// track all the values that were updated during this flush,
 			// so that they can be reset afterwards
@@ -876,11 +881,8 @@ export class Batch {
 			teardown_blocks = previous_teardown_blocks;
 		}
 
-		// the blocks that held these up are now up to date, and those that are still wanted can run
-		if (held_effects !== null) {
-			effects = [...held_effects, ...effects];
-			held_effects = null;
-		}
+		// those that still exist were collected during traversal
+		held_effects = null;
 
 		var was_flushing_effects = is_flushing_effects;
 		var previous_captured_writes = captured_writes;
@@ -1337,6 +1339,11 @@ export class Batch {
 
 			// these belong to a batch that is already committed, so they run in the real world
 			this.deactivate();
+
+			for (const effect of effects) {
+				// the pending batch may have reset the branch, if it skips it (see `reset_branch`)
+				if ((effect.f & (REACTION_RAN | DESTROYED)) === 0) set_signal_status(effect, DIRTY);
+			}
 
 			var was_flushing_effects = is_flushing_effects;
 			var previous_captured_writes = captured_writes;

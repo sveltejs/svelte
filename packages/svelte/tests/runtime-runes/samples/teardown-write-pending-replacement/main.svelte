@@ -1,4 +1,6 @@
 <script lang="ts">
+	import Child from './Child.svelte';
+
 	let editing = $state(true);
 	let preview = $state(true);
 	const deferred = Promise.withResolvers<string>();
@@ -17,7 +19,7 @@
 	{/if}
 	{#if preview}
 		{#if !editing}
-			<b {@attach log}>preview</b>
+			<b {@attach log}><Child value={preview} /></b>
 		{/if}
 	{:else}
 		{await deferred.promise}

@@ -11,13 +11,13 @@ export default test({
 		close.click();
 		await tick();
 		// The preview stays visible until its replacement is ready, so its effects have to run
-		assert.htmlEqual(output.innerHTML, '<b>preview</b>');
-		assert.deepEqual(logs.splice(0), ['mount']);
+		assert.htmlEqual(output.innerHTML, '<b>true</b>');
+		assert.deepEqual(logs.splice(0), ['mount child', 'mount']);
 
 		resolve.click();
 		await tick();
 		await tick();
 		assert.htmlEqual(output.innerHTML, 'done');
-		assert.deepEqual(logs.splice(0), ['destroy']);
+		assert.deepEqual(logs.splice(0), ['destroy child', 'destroy']);
 	}
 });
