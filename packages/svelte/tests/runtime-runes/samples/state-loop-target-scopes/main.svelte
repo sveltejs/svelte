@@ -43,12 +43,25 @@
 		}
 	}
 
-	function last(items: string[]) {
-		for (let value = $state('none'), i = 0; i < 1; i++) {
-			for (value of items);
-			return value;
+	let kind = $state('');
+	for (kind of ['a']);
+
+	function outer() {
+		switch (kind) {
+			case 'a':
+				const kind = 'found';
+				return kind;
+			default:
+				return 'missing';
 		}
+	}
+
+	const readers: Array<() => string> = [];
+
+	for (let i = 0, value = $state(''); i < 2; i++) {
+		for (value of [['a'], ['b']][i]) break;
+		readers.push(() => value);
 	}
 </script>
 
-<output>{selected instanceof Item} {found.id} {choose([])} {last([])} {last(['x'])} {shadow()}</output>
+<output>{selected instanceof Item} {found.id} {choose([])} {shadow()} {outer()} {readers.map((read) => read()).join(',')}</output>

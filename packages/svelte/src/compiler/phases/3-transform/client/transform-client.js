@@ -70,7 +70,8 @@ const visitors = {
 	_: function set_scope(node, { next, state }) {
 		const scope = state.scopes.get(node);
 
-		if (scope && scope !== state.scope) {
+		// a switch's discriminant is outside its scope, so `SwitchStatement` enters it for the cases
+		if (scope && scope !== state.scope && node.type !== 'SwitchStatement') {
 			next({ ...state, transform: get_transform(scope, state), scope });
 		} else {
 			next();
@@ -99,7 +100,6 @@ const visitors = {
 	ExpressionTag,
 	ForInStatement: visit_for_of_statement,
 	ForOfStatement,
-	ForStatement: StaticBlock,
 	Fragment,
 	FunctionDeclaration,
 	FunctionExpression,

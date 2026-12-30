@@ -1,5 +1,5 @@
 import { test } from '../../test';
 
 export default test({
-	html: '<output>true a none none x 2</output>'
+	html: '<output>true a none 2 found a,b</output>'
 });

@@ -973,6 +973,13 @@ export function create_scopes(ast, root, allow_reactive_declarations, parent) {
 	const loop_updates = [];
 
 	/**
+	 * `let` declarations in a classic `for` initializer. Each iteration gets its own copy of these,
+	 * which a single signal can't model, so loop targets don't mark them as reassigned
+	 * @type {Set<Identifier>}
+	 */
+	const per_iteration = new Set();
+
+	/**
 	 * An array of reactive declarations, i.e. the `a` in `$: a = b * 2`
 	 * @type {Identifier[]}
 	 */
@@ -1205,7 +1212,14 @@ export function create_scopes(ast, root, allow_reactive_declarations, parent) {
 			next({ scope });
 		},
 
-		ForStatement: create_block_scope,
+		ForStatement(node, context) {
+			if (node.init?.type === 'VariableDeclaration' && node.init.kind === 'let') {
+				for (const declarator of node.init.declarations) {
+					for (const id of extract_identifiers(declarator.id)) per_iteration.add(id);
+				}
+			}
+			create_block_scope(node, context);
+		},
 		ForInStatement(node, context) {
 			if (node.left.type !== 'VariableDeclaration') {
 				loop_updates.push([context.state.scope, node.left, b.id('$$value')]);
@@ -1458,8 +1472,11 @@ export function create_scopes(ast, root, allow_reactive_declarations, parent) {
 		scope.reference(node, path);
 	}
 
-	/** @param {[Scope, Pattern | MemberExpression, Expression][]} updates */
-	function apply(updates) {
+	/**
+	 * @param {[Scope, Pattern | MemberExpression, Expression][]} updates
+	 * @param {boolean} loop
+	 */
+	function apply(updates, loop) {
 		for (const [scope, node, value] of updates) {
 			for (const expression of unwrap_pattern(node)) {
 				const left = object(expression);
@@ -1467,7 +1484,7 @@ export function create_scopes(ast, root, allow_reactive_declarations, parent) {
 
 				if (binding !== null && left !== binding.node) {
 					if (left === expression) {
-						binding.reassigned = true;
+						if (!loop || !per_iteration.has(binding.node)) binding.reassigned = true;
 						binding.touches.push({ value, scope });
 					} else {
 						binding.mutated = true;
@@ -1477,13 +1494,13 @@ export function create_scopes(ast, root, allow_reactive_declarations, parent) {
 		}
 	}
 
-	apply(updates);
+	apply(updates, false);
 
 	return {
 		has_await,
 		scope,
 		scopes,
-		apply_loop_updates: () => apply(loop_updates)
+		apply_loop_updates: () => apply(loop_updates, true)
 	};
 }
 
