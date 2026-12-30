@@ -3,7 +3,7 @@
 import { subscribe_to_store } from '../../../store/utils.js';
 import { get as get_store } from '../../../store/shared/index.js';
 import { define_property, noop } from '../../shared/utils.js';
-import { get } from '../runtime.js';
+import { get, is_destroying_effect } from '../runtime.js';
 import { teardown } from './effects.js';
 import { mutable_source, set } from './sources.js';
 import { DEV } from 'esm-env';
@@ -44,8 +44,11 @@ export function store_get(store, store_name, stores) {
 		entry.source.label = store_name;
 	}
 
-	// if the component that setup this is already unmounted we don't want to register a subscription
-	if ((entry.store !== store || entry.unsubscribe === null) && !(IS_UNMOUNTED in stores)) {
+	// A teardown can read the previous store. Only resubscribe on a live read.
+	if (
+		(entry.store !== store || (entry.unsubscribe === null && !is_destroying_effect)) &&
+		!(IS_UNMOUNTED in stores)
+	) {
 		entry.unsubscribe?.();
 		entry.unsubscribe = noop;
 		entry.store = store ?? null;
@@ -92,10 +95,10 @@ export function store_unsub(store, store_name, stores) {
 	let entry = stores[store_name];
 
 	if (entry && entry.store !== store) {
-		// Don't reset store yet, but mark it as unsubscribed, so that store_get above can
-		// resubscribe if necessary, even if the variable is set back to the same store
-		entry.unsubscribe?.();
+		// The cleanup can read $store and subscribe to the new store.
+		const unsubscribe = entry.unsubscribe;
 		entry.unsubscribe = null;
+		unsubscribe?.();
 	}
 
 	return store;
