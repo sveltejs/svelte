@@ -305,6 +305,57 @@ describe('writable', () => {
 		assert.deepEqual(nested, [1, 2]);
 	});
 
+	it('delivers a NaN catch-up update to a subscriber registered during start', () => {
+		const nested: number[] = [];
+		const triggering: number[] = [];
+
+		const store = writable(1, () => {
+			store.subscribe((value) => nested.push(value));
+			return () => {};
+		});
+
+		store.subscribe((value) => {
+			triggering.push(value);
+
+			if (value === 1) {
+				store.set(NaN);
+			}
+		});
+
+		assert.deepEqual(triggering, [1, NaN]);
+		assert.deepEqual(nested, [1, NaN]);
+	});
+
+	it('does not duplicate a same-reference object update during initial delivery', () => {
+		const object = { count: 1 };
+		const nested: number[] = [];
+		const triggering: number[] = [];
+
+		const store = writable(object, () => {
+			store.subscribe((value) => {
+				nested.push(value.count);
+
+				if (nested.length === 1) {
+					object.count = 3;
+					store.set(object);
+				}
+			});
+			return () => {};
+		});
+
+		store.subscribe((value) => {
+			triggering.push(value.count);
+
+			if (triggering.length === 1) {
+				object.count = 2;
+				store.set(object);
+			}
+		});
+
+		assert.deepEqual(triggering, [1, 2, 3]);
+		assert.deepEqual(nested, [2, 3]);
+	});
+
 	it('no error even if unsubscribe calls twice', () => {
 		let num = 0;
 		const store = writable(num, (set) => set((num += 1)));

@@ -47,6 +47,12 @@ export function writable(value, start = noop) {
 	let pending_initial = null;
 	let pending_initial_changed = false;
 
+	// Bumped on every accepted `set`, so activation can tell whether the
+	// store changed during a subscriber's initial delivery without
+	// comparing values — `NaN !== NaN` would drop a catch-up delivery,
+	// and a mutated same-reference object would duplicate one.
+	let version = 0;
+
 	/**
 	 * @param {T} new_value
 	 * @returns {void}
@@ -54,6 +60,7 @@ export function writable(value, start = noop) {
 	function set(new_value) {
 		if (safe_not_equal(value, new_value)) {
 			value = new_value;
+			version += 1;
 			if (stop) {
 				// store is ready
 				const run_queue = !subscriber_queue.length;
@@ -147,7 +154,7 @@ export function writable(value, start = noop) {
 
 			pending_delivery.delete(current);
 			const changed_before = pending_initial_changed;
-			const latest_before = value;
+			const version_before = version;
 
 			try {
 				current[0](/** @type {T} */ (initial_value));
@@ -157,7 +164,7 @@ export function writable(value, start = noop) {
 				// the latest value now, after its initial value. If this
 				// subscriber updated the store itself, the queue already
 				// delivered that value.
-				if (subscribers.has(current) && changed_before && value === latest_before) {
+				if (subscribers.has(current) && changed_before && version === version_before) {
 					current[1]();
 					current[0](/** @type {T} */ (value));
 				}
