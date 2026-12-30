@@ -523,6 +523,28 @@ describe('derived', () => {
 		assert.deepEqual(values, [{ total: 3 }, { total: 12 }]);
 	});
 
+	it('rolls back every input when an input teardown throws during a failed start', () => {
+		let a_stops = 0;
+		let b_stops = 0;
+
+		const a = writable(1, () => () => {
+			a_stops += 1;
+			throw new Error('teardown');
+		});
+
+		const b = writable(2, () => () => {
+			b_stops += 1;
+		});
+
+		const sum = derived([a, b], () => {
+			throw new Error('boom');
+		});
+
+		assert.throws(() => sum.subscribe(() => {}), /boom/);
+		assert.equal(a_stops, 1);
+		assert.equal(b_stops, 1);
+	});
+
 	it('passes optional set function', () => {
 		const number = writable(1);
 		const evens = derived(

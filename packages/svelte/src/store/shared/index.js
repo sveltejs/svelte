@@ -194,9 +194,11 @@ export function derived(stores, fn, initial_value) {
 			// acquired — otherwise a retry would leak duplicates.
 			started = false;
 
-			try {
-				run_all(unsubscribers);
-			} catch {}
+			for (const unsubscribe of unsubscribers) {
+				try {
+					unsubscribe();
+				} catch {}
+			}
 
 			try {
 				cleanup();
