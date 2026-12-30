@@ -41,6 +41,20 @@ export function add_form_reset_listener() {
 	listen_to_form_reset(handle_form_reset);
 }
 
+/**
+ * Catches resets of elements that were moved into a shadow root after they were mounted.
+ * There's no need to track these listeners, because adding the same one twice has no effect
+ * @param {Element} element
+ */
+export function add_root_reset_listener(element) {
+	var root = Node.prototype.getRootNode.call(element);
+
+	if (root !== document) {
+		// if the element is detached the root can be a form, whose controls can shadow `addEventListener`
+		Node.prototype.addEventListener.call(root, 'reset', handle_form_reset, true);
+	}
+}
+
 /** @param {Event} evt */
 function handle_form_reset(evt) {
 	// The same event can pass through several roots, e.g. `document` and a `mount` target

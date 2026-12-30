@@ -8,7 +8,7 @@ import {
 	set_active_reaction
 } from '../../../runtime.js';
 import { FORM_RESET_HANDLER } from '../../../constants.js';
-import { add_form_reset_listener } from '../misc.js';
+import { add_form_reset_listener, add_root_reset_listener } from '../misc.js';
 
 /**
  * Fires the handler once immediately (unless corresponding arg is set to `false`),
@@ -60,7 +60,11 @@ export function without_reactive_context(fn) {
  * @param {(is_reset?: true) => void} [on_reset]
  */
 export function listen_to_event_and_reset_event(element, event, handler, on_reset = handler) {
-	element.addEventListener(event, () => without_reactive_context(handler));
+	element.addEventListener(event, () => {
+		// the element may have moved to a different root
+		add_root_reset_listener(element);
+		without_reactive_context(handler);
+	});
 	const prev = /** @type {any} */ (element)[FORM_RESET_HANDLER];
 	if (prev) {
 		// special case for checkbox that can have multiple binds (group & checked)
