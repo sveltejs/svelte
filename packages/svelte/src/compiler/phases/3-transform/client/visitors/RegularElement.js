@@ -385,15 +385,20 @@ export function RegularElement(node, context) {
 		// this node is an `option` that doesn't have a `value` attribute, but has a single-expression
 		// child, so we treat the value of that expression as the value of the option. The value is
 		// assigned where the text is set, so that the expression is only evaluated once
+		const { bound_contenteditable } = child_state.metadata;
+
+		// the text of a bound contenteditable is only set once, outside of any effect,
+		// so its expressions are not memoized: there is no effect to declare them
 		const { value, has_state } = build_attribute_value(
 			[synthetic_value_node],
 			{ ...context, state: child_state },
-			(value, metadata) => child_state.memoizer.add(value, metadata)
+			(value, metadata) =>
+				bound_contenteditable ? value : child_state.memoizer.add(value, metadata)
 		);
 
 		const assignment = b.assignment('=', b.member(node_id, '__value'), value);
 
-		if (has_state) {
+		if (has_state && !bound_contenteditable) {
 			const text_id = b.id(child_state.scope.generate('text'));
 
 			child_state.template.push_text([{ type: 'Text', data: ' ', raw: ' ', start: -1, end: -1 }]);
