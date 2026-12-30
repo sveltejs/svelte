@@ -3,7 +3,12 @@
 /** @import { ComponentAnalysis } from '../../types.js' */
 import MagicString from 'magic-string';
 import { walk } from 'zimmerframe';
-import { is_keyframes_node, regex_css_name_boundary, remove_css_prefix } from '../../css.js';
+import {
+	is_keyframes_node,
+	is_lone_global_block,
+	regex_css_name_boundary,
+	remove_css_prefix
+} from '../../css.js';
 import { merge_with_preprocessor_map } from '../../../utils/mapped_code.js';
 import { dev } from '../../../state.js';
 
@@ -199,31 +204,23 @@ const visitors = {
 			return;
 		}
 
-		if (node.metadata.is_global_block) {
-			const selector = node.prelude.children[0];
+		if (is_lone_global_block(node.prelude)) {
+			// `:global {...}`
+			if (state.minify) {
+				state.code.remove(node.start, node.block.start + 1);
+				state.code.remove(node.block.end - 1, node.end);
+			} else {
+				state.code.prependRight(node.start, '/* ');
+				state.code.appendLeft(node.block.start + 1, '*/');
+				escape_comment_close({ start: node.start, end: node.block.start + 1 }, state.code);
 
-			if (
-				node.prelude.children.length === 1 &&
-				selector.children.length === 1 &&
-				selector.children[0].selectors.length === 1
-			) {
-				// `:global {...}`
-				if (state.minify) {
-					state.code.remove(node.start, node.block.start + 1);
-					state.code.remove(node.block.end - 1, node.end);
-				} else {
-					state.code.prependRight(node.start, '/* ');
-					state.code.appendLeft(node.block.start + 1, '*/');
-					escape_comment_close({ start: node.start, end: node.block.start + 1 }, state.code);
-
-					state.code.prependRight(node.block.end - 1, '/*');
-					state.code.appendLeft(node.block.end, '*/');
-				}
-
-				// don't recurse into selectors but visit the body
-				visit(node.block);
-				return;
+				state.code.prependRight(node.block.end - 1, '/*');
+				state.code.appendLeft(node.block.end, '*/');
 			}
+
+			// don't recurse into selectors but visit the body
+			visit(node.block);
+			return;
 		}
 
 		next();

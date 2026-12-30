@@ -48,6 +48,22 @@
 		src: url(x);
 	}
 
+	@font-face {
+		/* font-style: normal */;
+		font-family: y;
+		src: url(y);
+	}
+
+	@page {
+		;
+		margin: 1cm;
+
+		@top-left {
+			;
+			content: 'x';
+		};
+	}
+
 	@keyframes spin {
 		from {
 			opacity: 0;;
