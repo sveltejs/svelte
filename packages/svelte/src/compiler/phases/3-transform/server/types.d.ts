@@ -1,10 +1,4 @@
-import type {
-	Expression,
-	Statement,
-	ModuleDeclaration,
-	LabeledStatement,
-	Identifier
-} from 'estree';
+import type { Expression, Statement, LabeledStatement, Identifier } from 'estree';
 import type { AST, Namespace, ValidatedCompileOptions } from '#compiler';
 import type { TransformState } from '../types.js';
 import type { ComponentAnalysis } from '../../types.js';
@@ -19,8 +13,6 @@ export interface ComponentServerTransformState extends ServerTransformState {
 	readonly options: ValidatedCompileOptions;
 
 	readonly init: Statement[];
-
-	readonly hoisted: Array<Statement | ModuleDeclaration>;
 
 	/** The SSR template  */
 	readonly template: Array<Statement | Expression>;

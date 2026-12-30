@@ -12,7 +12,14 @@ export default function Async_in_derived($$anchor, $$props) {
 
 	var $$promises = $.run([
 		async () => yes1 = await $.async_derived(() => 1),
-		async () => yes2 = await $.async_derived(async () => foo(await 1)),
+		async () => yes2 = await $.async_derived(async () => {
+			try {
+				return foo((await $.save(1))());
+			} finally {
+				$.unsave();
+			}
+		}),
+
 		() => {
 			no1 = $.derived(async () => {
 				return await 1;
@@ -35,33 +42,14 @@ export default function Async_in_derived($$anchor, $$props) {
 			let no2;
 
 			var promises = $.run([
-				async () => {
+				async () => yes1 = await $.async_derived(() => 1),
+				async () => yes2 = await $.async_derived(async () => {
 					try {
-						return yes1 = (await $.save($.async_derived(async () => {
-							try {
-								return (await $.save(1))();
-							} finally {
-								$.unsave();
-							}
-						})))();
+						return foo((await $.save(1))());
 					} finally {
 						$.unsave();
 					}
-				},
-
-				async () => {
-					try {
-						return yes2 = (await $.save($.async_derived(async () => {
-							try {
-								return foo((await $.save(1))());
-							} finally {
-								$.unsave();
-							}
-						})))();
-					} finally {
-						$.unsave();
-					}
-				},
+				}),
 
 				() => no1 = $.derived(() => (async () => {
 					return await 1;

@@ -104,6 +104,10 @@ Note that this will evaluate to `color`, ignoring `size`.
 
 > %name% cannot appear more than once within a block
 
+## block_invalid_await
+
+> Cannot use `await` in a block binding pattern
+
 ## block_invalid_continuation_placement
 
 > {:...} block is invalid at this position (did you forget to close the preceding element or block?)
@@ -198,6 +202,12 @@ The same applies to components:
 ## declaration_tag_no_legacy_mode
 
 > Declaration tags cannot be used in legacy mode
+
+## directive_invalid_shorthand
+
+> Directive shorthand requires a JavaScript identifier. Use an explicit value instead
+
+The `class:name` and `style:name` shorthands reference a variable with the same name. For names that are not JavaScript identifiers, specify the value explicitly (for example, `class:some-class={enabled}` or `style:--color={color}`).
 
 ## directive_invalid_value
 
