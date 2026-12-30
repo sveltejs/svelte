@@ -69,6 +69,25 @@ function invalidate_presence(s) {
 	}
 }
 
+/**
+ * A teardown can repeat an insertion or deletion already made by the batch.
+ * The property's write clears the derived cache. In views where membership
+ * changed, its version must also stop reverting to the one before the flush.
+ * @param {Source} s
+ */
+function teardown_presence(s) {
+	var version = membership.get(s);
+	if (version === undefined) return;
+
+	var present = batch_value(s) !== UNINITIALIZED;
+	for (var context = teardown_context; context !== null; context = context.parent) {
+		var previous = context.reverted_values.get(s);
+		if (previous !== undefined && (previous.v !== UNINITIALIZED) !== present) {
+			context.reverted_values.delete(version);
+		}
+	}
+}
+
 /** @param {Source} s */
 function is_present(s) {
 	if (current_sources?.has(s) || (!effect_tracking() && !membership.has(s))) {
@@ -231,6 +250,7 @@ export function proxy(value) {
 				});
 			} else {
 				var added = batch_value(s) === UNINITIALIZED;
+				if (is_destroying_effect && !added) teardown_presence(s);
 				unchecked_set(s, proxy(descriptor.value));
 				if (added && !is_proxied_array) invalidate_presence(s);
 			}
@@ -251,7 +271,10 @@ export function proxy(value) {
 				sources.set(prop, s);
 			} else if (batch_value(s) === UNINITIALIZED) {
 				// The teardown may still see the key, even though the batch already deleted it
-				if (is_destroying_effect) teardown_write(s, version);
+				if (is_destroying_effect) {
+					teardown_presence(s);
+					teardown_write(s, version);
+				}
 				return true;
 			}
 
@@ -424,6 +447,7 @@ export function proxy(value) {
 				}
 			} else {
 				var p = with_parent(() => proxy(value));
+				if (is_destroying_effect && has) teardown_presence(s);
 				unchecked_set(s, p);
 			}
 

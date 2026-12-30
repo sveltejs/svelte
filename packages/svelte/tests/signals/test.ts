@@ -2441,6 +2441,7 @@ describe('signals', () => {
 
 	test('a teardown sees its own deletion when the same flush already deleted the property', () => {
 		const value = proxy<{ x?: number; y?: number }>({ x: 1, y: 2 });
+		const has_x = derived(() => 'x' in value);
 		const owns_x = derived(() => Object.hasOwn(value, 'x'));
 		const keys = derived(() => Reflect.ownKeys(value));
 		const enumerable_keys = derived(() => Object.keys(value));
@@ -2454,12 +2455,15 @@ describe('signals', () => {
 
 		render_effect(() => {
 			if ('x' in value) {
-				// Cache a derived that tracks only the proxy's key version.
+				// Cache both versions without using the derived to trigger the teardown.
+				$.get(has_x);
 				$.get(keys);
 				return () => {
+					assert.equal($.get(has_x), true);
 					log.push(value.x, $.get(owns_x), $.get(keys));
 					delete value.x;
 					const remaining = $.get(keys);
+					assert.equal($.get(has_x), false);
 					log.push(value.x, $.get(owns_x), remaining, $.get(enumerable_keys));
 
 					delete value.x;
@@ -2481,15 +2485,18 @@ describe('signals', () => {
 
 	test('deleting a key absent from both views preserves cached keys in a teardown', () => {
 		const value = proxy<{ x?: number }>({});
+		const membership = derived(() => ({ present: 'x' in value }));
 		const keys = derived(() => Reflect.ownKeys(value));
 		const trigger = state(false);
 
 		render_effect(() => {
 			if (!$.get(trigger)) {
 				const before = $.get(keys);
+				const cached = $.get(membership);
 				return () => {
 					delete value.x;
 					assert.strictEqual($.get(keys), before);
+					assert.strictEqual($.get(membership), cached);
 				};
 			}
 		});
@@ -2500,6 +2507,34 @@ describe('signals', () => {
 				delete value.x;
 				set(trigger, true);
 			});
+		};
+	});
+
+	test('a teardown sees its own write when the same flush added the property', () => {
+		const value = proxy<{ x?: number; y?: number }>({});
+		const has_x = derived(() => 'x' in value);
+		const has_y = derived(() => 'y' in value);
+		const log: boolean[] = [];
+
+		render_effect(() => {
+			if (!('x' in value)) {
+				$.get(has_x);
+				$.get(has_y);
+				return () => {
+					log.push($.get(has_x), $.get(has_y));
+					value.x = 1;
+					Object.defineProperty(value, 'y', { value: 2 });
+					log.push($.get(has_x), $.get(has_y));
+				};
+			}
+		});
+
+		return () => {
+			flushSync(() => {
+				value.x = 1;
+				value.y = 2;
+			});
+			assert.deepEqual(log, [false, false, true, true]);
 		};
 	});
 
