@@ -1,0 +1,26 @@
+[
+	{
+		"code": "state_referenced_locally",
+		"message": "This reference only captures the initial value of `value`. Did you mean to reference it inside a `$derived(...)` instead?",
+		"start": {
+			"column": 17,
+			"line": 4
+		},
+		"end": {
+			"column": 22,
+			"line": 4
+		}
+	},
+	{
+		"code": "state_referenced_locally",
+		"message": "This reference only captures the initial value of `count`. Did you mean to reference it inside a `$derived(...)` instead?",
+		"start": {
+			"column": 19,
+			"line": 5
+		},
+		"end": {
+			"column": 24,
+			"line": 5
+		}
+	}
+]
