@@ -93,8 +93,7 @@ export function check_element(node, context) {
 		}
 	}
 
-	const has_aria_label =
-		attribute_map.has('aria-label') || attribute_map.has('aria-labelledby');
+	const has_aria_label = attribute_map.has('aria-label') || attribute_map.has('aria-labelledby');
 	const is_labelled = has_aria_label || attribute_map.has('title');
 
 	const element = a11y_elements.get(node.name);
