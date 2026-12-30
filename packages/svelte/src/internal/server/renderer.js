@@ -547,14 +547,8 @@ export class Renderer {
 		copy.type = this.type;
 		copy.local = { select_value: this.local.select_value, multiple: this.local.multiple };
 		copy.#is_title = this.#is_title;
-
-		if (this.global.mode === 'sync') {
-			// the retry loop is the only writer here, so what was rendered before it can
-			// stay in place and the copy starts empty. Copying it would be O(page) per retry
-			return copy;
-		}
-
-		copy.#out = this.#out.map((item) => (item instanceof Renderer ? item.copy() : item));
+		// The retry loop is synchronous and is the only writer, so the content before it stays
+		// in place and the copy starts empty. A full copy costs O(page) on each retry.
 		copy.promise = this.promise;
 		return copy;
 	}
@@ -575,7 +569,7 @@ export class Renderer {
 
 		this.local = other.local;
 
-		if (this.global.mode === 'sync') {
+		if (other.#copy_of === this) {
 			for (const item of other.#out) this.#out.push(item);
 		} else {
 			this.#out = other.#out.map((item, i) => {
