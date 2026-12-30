@@ -425,6 +425,7 @@ export class Boundary {
 
 	reveal() {
 		this.is_pending = false;
+		this.#has_retried = false;
 		if (async_mode_flag) pending_boundaries.delete(this);
 
 		if (this.#pending_effect) {
@@ -526,6 +527,16 @@ export class Boundary {
 					if (this.#is_destroyed() || this.#main_effect !== main_effect) return;
 
 					const retry_batch = Batch.ensure();
+
+					// Re-arm once the retried content has settled cleanly, so that a later
+					// independent error in a batch view can recover too. Until then (and on
+					// failure, when `#clear_effects` resets `#main_effect`) the guard stays in
+					// place so a rejecting retry doesn't loop back into recovery.
+					retry_batch.oncommit(() => {
+						if (!this.#is_destroyed() && !this.is_pending && this.#main_effect !== null) {
+							this.#has_retried = false;
+						}
+					});
 
 					retry_batch.with_view(() => {
 						in_real_world(() => {
