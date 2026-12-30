@@ -226,10 +226,11 @@ export function transition(flags, element, get_fn, get_params) {
 
 	/**
 	 * The default overflow styles, stashed so we can revert changes during the transition
-	 * that are necessary to work around a Safari <18 bug. We stash the longhands, because
-	 * restoring the shorthand would wipe e.g. an inline `overflow-x`
+	 * that are necessary to work around a Safari <18 bug. The shorthand is empty if only
+	 * `overflow-x` or `overflow-y` is set, the longhands are empty if it contains a `var()`
 	 * TODO 6.0 remove this, if older versions of Safari have died out enough
 	 */
+	var overflow = element.style.overflow;
 	var overflow_x = element.style.overflowX;
 	var overflow_y = element.style.overflowY;
 
@@ -283,8 +284,12 @@ export function transition(flags, element, get_fn, get_params) {
 					intro?.abort();
 					intro = current_options = undefined;
 
-					element.style.overflowX = overflow_x;
-					element.style.overflowY = overflow_y;
+					if (overflow) {
+						element.style.overflow = overflow;
+					} else {
+						element.style.overflowX = overflow_x;
+						element.style.overflowY = overflow_y;
+					}
 				}
 			);
 		},
