@@ -269,6 +269,13 @@ export function enqueue_detached_root(effect) {
 export class Batch {
 	id = uid++;
 
+	/**
+	 * Pending edits to bound controls. True if the edit is still the latest update,
+	 * in which case the binding should not echo it back to the control.
+	 * @type {Map<() => void, boolean> | null}
+	 */
+	bindings = null;
+
 	/** True as soon as `#process` was called */
 	started = false;
 
@@ -882,6 +889,7 @@ export class Batch {
 
 			flush_queued_effects(effects, earlier_writes);
 		} finally {
+			this.bindings = null;
 			is_flushing_effects = was_flushing_effects;
 			captured_writes = previous_captured_writes;
 		}
@@ -1125,11 +1133,23 @@ export class Batch {
 
 		if (batch.#unprocessed !== null) {
 			for (const [effect, status] of batch.#unprocessed) {
-				this.#add_dirty_effect(effect, status);
+				// The DOM changed even if a derived binding returns to its previous value.
+				var binding = effect.fn !== null && this.bindings?.has(effect.fn);
+				this.#add_dirty_effect(effect, binding ? DIRTY : status);
 			}
 
 			batch.#unprocessed.clear();
 		}
+
+		// A merge can replace or mutate the bound value. Keep earlier edits marked
+		// as pending for older renders, but let this batch update the control.
+		if (this.bindings === null) {
+			this.bindings = batch.bindings;
+		} else {
+			for (const update of this.bindings.keys()) this.bindings.set(update, false);
+			batch.bindings?.forEach((value, update) => this.bindings?.set(update, value));
+		}
+		batch.bindings = null;
 
 		// What the merged batch did on its own (e.g. branches it selected) is obsolete once this batch is
 		// done — whether it commits or is discarded (e.g. because of an error)

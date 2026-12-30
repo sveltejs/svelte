@@ -9,6 +9,29 @@ import {
 } from '../../../runtime.js';
 import { FORM_RESET_HANDLER } from '../../../constants.js';
 import { add_form_reset_listener, add_root_reset_listener } from '../misc.js';
+import { current_batch, view_batch } from '../../../reactivity/batch.js';
+
+/** @param {() => void} update */
+export function mark_binding(update) {
+	if (current_batch !== null) {
+		(current_batch.bindings ??= new Map()).set(update, true);
+	}
+}
+
+/**
+ * Don't echo a control's own edit or overwrite a later edit whose async work is still pending.
+ * @param {() => void} update
+ */
+export function is_pending_binding(update) {
+	if (view_batch === null) return false;
+	if (view_batch.bindings?.get(update)) return true;
+
+	for (var batch = view_batch.next; batch !== null; batch = batch.next) {
+		if (batch.bindings?.has(update)) return true;
+	}
+
+	return false;
+}
 
 /**
  * Fires the handler once immediately (unless corresponding arg is set to `false`),
