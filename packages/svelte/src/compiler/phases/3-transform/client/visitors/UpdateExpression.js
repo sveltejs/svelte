@@ -1,6 +1,6 @@
 /** @import { AssignmentExpression, Expression, UpdateExpression } from 'estree' */
 /** @import { Context } from '../types' */
-import { get_state_field } from '../../../nodes.js';
+import { get_state_field, has_rebound_this } from '../../../nodes.js';
 import { object } from '../../../../utils/ast.js';
 import { visit_private_field } from '../../shared/assignments.js';
 import * as b from '#compiler/builders';
@@ -16,6 +16,7 @@ export function UpdateExpression(node, context) {
 	if (
 		argument.type === 'MemberExpression' &&
 		argument.property.type === 'PrivateIdentifier' &&
+		!(argument.object.type === 'ThisExpression' && has_rebound_this(context.path)) &&
 		get_state_field(context.state.state_fields, argument)
 	) {
 		let fn = '$.update';

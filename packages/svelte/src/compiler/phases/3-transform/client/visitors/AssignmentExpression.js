@@ -18,7 +18,7 @@ import {
 	visit_private_assignment
 } from '../../shared/assignments.js';
 import { validate_mutation } from './shared/utils.js';
-import { get_name, get_state_field } from '../../../nodes.js';
+import { get_name, get_state_field, has_rebound_this } from '../../../nodes.js';
 
 /**
  * @param {AssignmentExpression} node
@@ -66,7 +66,10 @@ function build_assignment(operator, left, right, context) {
 			}
 
 			// special case — assignment to private state field
-			if (left.property.type === 'PrivateIdentifier') {
+			if (
+				left.property.type === 'PrivateIdentifier' &&
+				!(left.object.type === 'ThisExpression' && has_rebound_this(context.path))
+			) {
 				return visit_private_assignment(operator, left, right, context, field.proxy);
 			}
 		}

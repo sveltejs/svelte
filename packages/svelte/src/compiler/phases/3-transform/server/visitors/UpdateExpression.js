@@ -1,6 +1,6 @@
 /** @import { UpdateExpression } from 'estree' */
 /** @import { Context } from '../types.js' */
-import { get_state_field } from '../../../nodes.js';
+import { get_state_field, has_rebound_this } from '../../../nodes.js';
 import { is_derived_rune } from '../../../../../utils.js';
 import * as b from '#compiler/builders';
 import { visit_private_field } from '../../shared/assignments.js';
@@ -12,7 +12,11 @@ import { visit_private_field } from '../../shared/assignments.js';
 export function UpdateExpression(node, context) {
 	const argument = node.argument;
 
-	if (argument.type === 'MemberExpression' && argument.property.type === 'PrivateIdentifier') {
+	if (
+		argument.type === 'MemberExpression' &&
+		argument.property.type === 'PrivateIdentifier' &&
+		!(argument.object.type === 'ThisExpression' && has_rebound_this(context.path))
+	) {
 		const field = get_state_field(context.state.state_fields, argument);
 		if (is_derived_rune(field?.type)) {
 			return b.call(

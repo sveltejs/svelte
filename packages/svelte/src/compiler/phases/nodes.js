@@ -215,6 +215,34 @@ export function get_state_field(fields, node) {
 }
 
 /**
+ * Whether a `this` expression is rebound by a nested non-arrow function
+ * between it and the enclosing class body, e.g. `this.#foo` inside a plain
+ * function declared in a class method, where `this` is the function's own
+ * receiver rather than the class instance. Arrow functions keep the class
+ * `this` and are not boundaries. The walk stops at the first enclosing
+ * class body, so a class method's own `this` is never rebound.
+ * @param {AST.SvelteNode[]} path
+ */
+export function has_rebound_this(path) {
+	let boundaries = 0;
+	for (let i = path.length - 1; i >= 0; i--) {
+		const node = path[i];
+		if (
+			node.type === 'ClassBody' ||
+			node.type === 'ClassDeclaration' ||
+			node.type === 'ClassExpression'
+		) {
+			return false;
+		}
+		if (node.type === 'FunctionDeclaration' || node.type === 'FunctionExpression') {
+			boundaries++;
+			if (boundaries > 1) return true;
+		}
+	}
+	return false;
+}
+
+/**
  * Checks if an <option>, <optgroup>, or <select> element has rich content that requires special hydration handling.
  * Rich content is anything beyond simple text, expressions, and comments for <option>,
  * anything beyond <option> children for <optgroup>,

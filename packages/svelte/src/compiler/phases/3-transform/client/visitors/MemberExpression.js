@@ -1,6 +1,6 @@
 /** @import { MemberExpression } from 'estree' */
 /** @import { Context } from '../types' */
-import { get_state_field } from '../../../nodes.js';
+import { get_state_field, has_rebound_this } from '../../../nodes.js';
 import { is_optional_chain } from '../../../../utils/ast.js';
 import { is_state_rune } from '../../../../../utils.js';
 import { visit_private_field } from '../../shared/assignments.js';
@@ -16,6 +16,10 @@ export function MemberExpression(node, context) {
 		const field = get_state_field(context.state.state_fields, node);
 
 		if (field) {
+			if (node.object.type === 'ThisExpression' && has_rebound_this(context.path)) {
+				context.next();
+				return;
+			}
 			node = visit_private_field(node, context);
 			if (
 				context.state.in_constructor &&

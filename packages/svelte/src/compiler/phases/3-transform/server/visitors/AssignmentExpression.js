@@ -4,7 +4,7 @@
 import { is_derived_rune, is_state_rune } from '../../../../../utils.js';
 import * as b from '#compiler/builders';
 import { build_assignment_value } from '../../../../utils/ast.js';
-import { get_state_field } from '../../../nodes.js';
+import { get_state_field, has_rebound_this } from '../../../nodes.js';
 import { get_rune } from '../../../scope.js';
 import {
 	assign_state_field,
@@ -46,7 +46,12 @@ function build_assignment(operator, left, right, context) {
 					? b.assignment(operator, left, value)
 					: assign_state_field(left, field.key, value, context);
 			}
-		} else if (field && is_derived_rune(field.type) && left.property.type === 'PrivateIdentifier') {
+		} else if (
+			field &&
+			is_derived_rune(field.type) &&
+			left.property.type === 'PrivateIdentifier' &&
+			!(left.object.type === 'ThisExpression' && has_rebound_this(context.path))
+		) {
 			return visit_private_assignment(operator, left, right, context);
 		}
 	}
