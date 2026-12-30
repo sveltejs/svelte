@@ -196,6 +196,16 @@ export const a11y_non_interactive_element_to_interactive_role_exceptions = {
 	fieldset: ['radiogroup', 'presentation']
 };
 
+/**
+ * Interactive elements that may take a non-interactive role.
+ * A focusable `separator` (e.g. a splitter handle) is a widget, and ARIA in HTML
+ * allows `role="separator"` on `button`: https://github.com/w3c/html-aria/pull/488
+ * @type {Record<string, string[]>}
+ */
+export const a11y_interactive_element_to_noninteractive_role_exceptions = {
+	button: ['separator']
+};
+
 // https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#autofilling-form-controls:-the-autocomplete-attribute
 export const address_type_tokens = ['shipping', 'billing'];
 

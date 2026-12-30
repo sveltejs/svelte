@@ -4,6 +4,7 @@ import {
 	a11y_distracting_elements,
 	a11y_elements,
 	a11y_interactive_handlers,
+	a11y_interactive_element_to_noninteractive_role_exceptions,
 	a11y_labelable,
 	a11y_nested_implicit_semantics,
 	a11y_non_interactive_element_to_interactive_role_exceptions,
@@ -238,7 +239,14 @@ export function check_element(node, context) {
 					}
 
 					// no-interactive-element-to-noninteractive-role
-					if (!has_spread && is_interactive && role?.kind === 'non-interactive') {
+					if (
+						!has_spread &&
+						is_interactive &&
+						role?.kind === 'non-interactive' &&
+						!a11y_interactive_element_to_noninteractive_role_exceptions[node.name]?.includes(
+							current_role
+						)
+					) {
 						w.a11y_no_interactive_element_to_noninteractive_role(node, {
 							element: node.name,
 							role: current_role
