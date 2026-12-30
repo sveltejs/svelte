@@ -23,14 +23,14 @@ test('event_capture returns inline attribute when csp is not enabled', () => {
 
 test('event_capture returns a marker and arms the head script under csp.hash', () => {
 	const renderer = new Renderer(new SSRState('sync', '', { hash: true }));
-	expect(event_capture(renderer, 'onload')).toBe(' data-svelte-onload');
-	expect(event_capture(renderer, 'onerror')).toBe(' data-svelte-onerror');
+	expect(event_capture(renderer, 'onload')).toBe(' data-svelte-onload=""');
+	expect(event_capture(renderer, 'onerror')).toBe(' data-svelte-onerror=""');
 	expect(renderer.global.needs_event_replay_script).toBe(true);
 });
 
 test('event_capture returns a marker and arms the head script under csp.nonce', () => {
 	const renderer = new Renderer(new SSRState('sync', '', { nonce: 'abc' }));
-	expect(event_capture(renderer, 'onload')).toBe(' data-svelte-onload');
+	expect(event_capture(renderer, 'onload')).toBe(' data-svelte-onload=""');
 	expect(renderer.global.needs_event_replay_script).toBe(true);
 });
 

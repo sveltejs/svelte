@@ -37,7 +37,8 @@ export function event_capture(renderer, name) {
 	const csp = renderer.global.csp;
 	if (csp.nonce || csp.hash) {
 		renderer.global.needs_event_replay_script = true;
-		return ` data-svelte-${name}`;
+		// the empty value is needed for XHTML
+		return ` data-svelte-${name}=""`;
 	}
 	return ` ${name}="this.__e=event"`;
 }

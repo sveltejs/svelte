@@ -22,27 +22,28 @@ const regex_hydration_comment = /<!--[a-z0-9]*-->/g;
 
 /** @typedef {'head' | 'body'} RendererType */
 /** @typedef {{ [key in RendererType]: string }} AccumulatedContent */
+/** @typedef {Omit<SyncRenderOutput, 'html'>} CompletedContent */
 
 /**
  * @typedef {string | Renderer} RendererItem
  */
 
 class RenderResult {
-	/** @type {() => AccumulatedContent & { hashes: { script: Sha256Source[] } }} */
+	/** @type {() => CompletedContent} */
 	#render;
 
-	/** @type {() => Promise<AccumulatedContent & { hashes: { script: Sha256Source[] } }>} */
+	/** @type {() => Promise<CompletedContent>} */
 	#render_async;
 
-	/** @type {(AccumulatedContent & { hashes: { script: Sha256Source[] } }) | undefined} */
+	/** @type {CompletedContent | undefined} */
 	#sync;
 
-	/** @type {Promise<AccumulatedContent & { hashes: { script: Sha256Source[] } }> | undefined} */
+	/** @type {Promise<CompletedContent> | undefined} */
 	#promise;
 
 	/**
-	 * @param {() => AccumulatedContent & { hashes: { script: Sha256Source[] } }} render
-	 * @param {() => Promise<AccumulatedContent & { hashes: { script: Sha256Source[] } }>} render_async
+	 * @param {() => CompletedContent} render
+	 * @param {() => Promise<CompletedContent>} render_async
 	 */
 	constructor(render, render_async) {
 		this.#render = render;
@@ -669,12 +670,12 @@ export class Renderer {
 	 * @template {Record<string, any>} Props
 	 * @param {Component<Props>} component
 	 * @param {{ props?: Omit<Props, '$$slots' | '$$events'>; context?: Map<any, any>; idPrefix?: string; csp?: Csp; transformError?: (error: unknown) => unknown }} options
-	 * @returns {AccumulatedContent & { hashes: { script: Sha256Source[] } }}
+	 * @returns {CompletedContent}
 	 */
 	static #render(component, options) {
 		var previous_context = ssr_context;
 		const renderer = Renderer.#create('sync', options);
-		/** @type {(AccumulatedContent & { hashes: { script: Sha256Source[] } }) | undefined} */
+		/** @type {CompletedContent | undefined} */
 		let result;
 		let render_error;
 		let failed = false;
@@ -691,7 +692,7 @@ export class Renderer {
 			renderer.#run_on_destroy(failed);
 			if (failed) throw render_error;
 
-			return /** @type {AccumulatedContent & { hashes: { script: Sha256Source[] } }} */ (result);
+			return /** @type {CompletedContent} */ (result);
 		} finally {
 			renderer.global.abort();
 			set_ssr_context(previous_context);
@@ -704,12 +705,12 @@ export class Renderer {
 	 * @template {Record<string, any>} Props
 	 * @param {Component<Props>} component
 	 * @param {{ props?: Omit<Props, '$$slots' | '$$events'>; context?: Map<any, any>; idPrefix?: string; csp?: Csp }} options
-	 * @returns {Promise<AccumulatedContent & { hashes: { script: Sha256Source[] } }>}
+	 * @returns {Promise<CompletedContent>}
 	 */
 	static async #render_async(component, options) {
 		const previous_context = ssr_context;
 		const renderer = Renderer.#create('async', options);
-		/** @type {(AccumulatedContent & { hashes: { script: Sha256Source[] } }) | undefined} */
+		/** @type {CompletedContent | undefined} */
 		let result;
 		let render_error;
 		let failed = false;
@@ -733,7 +734,7 @@ export class Renderer {
 			renderer.#run_on_destroy(failed);
 			if (failed) throw render_error;
 
-			return /** @type {AccumulatedContent & { hashes: { script: Sha256Source[] } }} */ (result);
+			return /** @type {CompletedContent} */ (result);
 		} finally {
 			set_ssr_context(previous_context);
 			renderer.global.abort();
@@ -861,7 +862,7 @@ export class Renderer {
 	/**
 	 * @param {AccumulatedContent} content
 	 * @param {Renderer} renderer
-	 * @returns {AccumulatedContent & { hashes: { script: Sha256Source[] } }}
+	 * @returns {CompletedContent}
 	 */
 	static #close_render(content, renderer) {
 		let head = content.head + renderer.global.title;
