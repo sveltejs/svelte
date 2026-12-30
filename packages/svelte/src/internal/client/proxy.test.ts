@@ -5,6 +5,75 @@ import { fork } from './reactivity/batch';
 import { tag_proxy } from './dev/tracing';
 import { PROXY_PATH_SYMBOL } from './constants';
 
+import { snapshot } from '../shared/clone.js';
+
+test('preserves ordinary object semantics for inherited property names', () => {
+	for (const prop of ['toString', 'valueOf', 'constructor', 'hasOwnProperty']) {
+		const state = proxy<Record<string, unknown>>({});
+		const inherited = state[prop];
+
+		delete state[prop];
+		assert.equal(state[prop], inherited);
+		assert.equal(prop in state, true);
+
+		state[prop] = 'own';
+		state.other = 'own';
+
+		assert.equal(state[prop], 'own');
+		assert.equal(Object.hasOwn(state, prop), true);
+		assert.deepEqual(Object.keys(state), [prop, 'other']);
+		assert.deepEqual({ ...state }, { [prop]: 'own', other: 'own' });
+
+		delete state[prop];
+
+		assert.equal(state[prop], inherited);
+		assert.equal(prop in state, true);
+		assert.equal(Object.hasOwn(state, prop), false);
+		assert.deepEqual(Object.keys(state), ['other']);
+	}
+});
+
+test('preserves ordinary object semantics for inherited array properties', () => {
+	const state = proxy([]);
+	const inherited = state.map;
+
+	Reflect.set(state, 'map', 'own');
+
+	assert.equal<unknown>(Reflect.get(state, 'map'), 'own');
+	assert.equal(Object.hasOwn(state, 'map'), true);
+	assert.deepEqual(Object.keys(state), ['map']);
+
+	Reflect.deleteProperty(state, 'map');
+
+	assert.equal(state.map, inherited);
+	assert.equal('map' in state, true);
+	assert.equal(Object.hasOwn(state, 'map'), false);
+	assert.deepEqual(Object.keys(state), []);
+});
+
+test('assigning an inherited accessor or read-only property adds no own property', () => {
+	const object = proxy({});
+	Reflect.set(object, '__proto__', { polluted: true });
+
+	assert.deepEqual(Object.keys(object), []);
+	assert.equal(Object.getPrototypeOf(snapshot(object)), Object.prototype);
+
+	const array = proxy([]);
+	Reflect.set(array, Symbol.unscopables, 'own');
+
+	assert.equal(Object.hasOwn(array, Symbol.unscopables), false);
+});
+
+test('assigning an inherited name to a non-extensible object adds no own property', () => {
+	for (const target of [Object.freeze({}), Object.preventExtensions({})]) {
+		const object = proxy(target);
+		Reflect.set(object, 'toString', 'own');
+
+		assert.equal(Object.hasOwn(object, 'toString'), false);
+		assert.deepEqual(Object.keys(object), []);
+	}
+});
+
 test('does not mutate the original object', () => {
 	const original = { x: 1 };
 	const state = proxy(original);
@@ -134,6 +203,30 @@ test('handles array length mutation', () => {
 	assert.deepEqual(state.length, 0);
 	assert.deepEqual(state, []);
 	assert.deepEqual(state[0], undefined);
+});
+
+test('array length ignores keys that are not array indices', () => {
+	const keys = ['', ' ', '05', '1e2', '1.0', '-0', '-1', '4294967295', '4294967296', 'foo'];
+
+	for (const key of keys) {
+		const plain: any[] = [];
+		const state: any[] = proxy([]);
+
+		plain[key as any] = 'x';
+		state[key as any] = 'x';
+
+		assert.equal(plain.length, 0, key);
+		assert.equal(state.length, 0, key);
+		assert.deepEqual(state, plain, key);
+	}
+
+	// canonical indices, including the highest valid one, still extend the length
+	const state: any[] = proxy([]);
+	state['3'] = 'x';
+	assert.equal(state.length, 4);
+
+	state['4294967294'] = 'x';
+	assert.equal(state.length, 4294967295);
 });
 
 test('deleting or truncating an accessor does not invoke its getter', () => {

@@ -53,6 +53,13 @@ export function SvelteElement(node, context) {
 		}
 	};
 
+	// visit let directives before everything else, so that the other attributes can use them
+	for (const attribute of node.attributes) {
+		if (attribute.type === 'LetDirective') {
+			context.visit(attribute);
+		}
+	}
+
 	for (const attribute of node.attributes) {
 		if (attribute.type === 'Attribute') {
 			if (attribute.name === 'xmlns' && !is_text_attribute(attribute)) {
@@ -65,12 +72,10 @@ export function SvelteElement(node, context) {
 			class_directives.push(attribute);
 		} else if (attribute.type === 'StyleDirective') {
 			style_directives.push(attribute);
-		} else if (attribute.type === 'LetDirective') {
-			statements.push(/** @type {ExpressionStatement} */ (context.visit(attribute)));
 		} else if (attribute.type === 'OnDirective') {
 			const handler = /** @type {Expression} */ (context.visit(attribute, inner_context.state));
 			inner_context.state.after_update.push(b.stmt(handler));
-		} else {
+		} else if (attribute.type !== 'LetDirective') {
 			context.visit(attribute, inner_context.state);
 		}
 	}

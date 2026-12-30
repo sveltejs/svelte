@@ -3,6 +3,7 @@
 /** @import { ComponentAnalysis } from '../../types' */
 import { walk } from 'zimmerframe';
 import * as b from '#compiler/builders';
+import { is_primitive } from '../../../utils/ast.js';
 
 /**
  * Wraps an async function body so that any `await` whose result is followed by
@@ -27,6 +28,9 @@ export function async_arrow(body, params = []) {
 	/** Whether a pickled await has already executed on the current control-flow path */
 	let has_pickled = false;
 
+	let in_loop = false;
+	let has_for_await = false;
+
 	function tag_pending() {
 		if (pending.size > 0) {
 			for (const node of pending) {
@@ -46,6 +50,18 @@ export function async_arrow(body, params = []) {
 		tag_pending();
 	}
 
+	/**
+	 * @param {ESTree.Node} _
+	 * @param {Context<ESTree.Node, null>} context
+	 */
+	function visit_loop(_, context) {
+		// A later iteration can use context or suspend before the previously visited await.
+		const was_in_loop = in_loop;
+		in_loop = true;
+		context.next();
+		in_loop = was_in_loop;
+	}
+
 	// Pass 1: walk in execution order to discover which awaits need `$.save`
 	walk(/** @type {ESTree.Node} */ (body), null, {
 		// don't cross into nested functions
@@ -58,8 +74,9 @@ export function async_arrow(body, params = []) {
 			// `await` synchronously reads `.then` on its argument (which can read state/context),
 			// and any await after a pickled await must also go through `$.save` to run `unsave()`
 			tag_pending();
-			if (has_pickled) {
+			if (has_pickled || in_loop) {
 				pickled.add(node);
+				has_pickled = true;
 			} else {
 				pending.add(node);
 			}
@@ -180,6 +197,19 @@ export function async_arrow(body, params = []) {
 			has_pickled ||= consequent_pickled;
 		},
 
+		DoWhileStatement: visit_loop,
+		ForInStatement: visit_loop,
+		ForOfStatement(node, context) {
+			if (node.await) {
+				tag_pending();
+				has_for_await = true;
+				has_pickled = true;
+			}
+			visit_loop(node, context);
+		},
+		ForStatement: visit_loop,
+		WhileStatement: visit_loop,
+
 		VariableDeclarator(node, context) {
 			if (node.init) context.visit(node.init);
 			if (node.id.type !== 'Identifier') {
@@ -196,9 +226,12 @@ export function async_arrow(body, params = []) {
 		UpdateExpression: visit_and_tag_pending
 	});
 
-	if (pickled.size === 0) {
+	if (pickled.size === 0 && !has_for_await) {
 		return b.arrow(params, body, true);
 	}
+
+	// A standalone loop has no continuation in this thunk. Its body handles cleanup.
+	const standalone = body.type === 'BlockStatement' && body.body.length === 1 ? body.body[0] : null;
 
 	// Pass 2: rewrite only the discovered awaits and wrap in `try { ... } finally { $.unsave(); }`
 	const transformed = /** @type {ESTree.Expression | ESTree.BlockStatement} */ (
@@ -206,6 +239,33 @@ export function async_arrow(body, params = []) {
 			FunctionDeclaration() {},
 			FunctionExpression() {},
 			ArrowFunctionExpression() {},
+
+			LabeledStatement(node, context) {
+				const body = /** @type {ESTree.Statement} */ (context.visit(node.body));
+				// Keep labels on the loop itself so labelled `continue` remains valid.
+				if (body.type === 'TryStatement' && node.body.type !== 'TryStatement') {
+					body.block.body[0] = { ...node, body: body.block.body[0] };
+					return body;
+				}
+				return { ...node, body };
+			},
+
+			ForOfStatement(node, context) {
+				const loop = /** @type {ESTree.ForOfStatement} */ (context.next() ?? node);
+				if (!node.await) return loop;
+
+				// Iterator methods and the loop body each run with context, but the
+				// implicit awaits between them must not leak it to other microtasks.
+				const { left, right, body } = loop;
+				const statements = [
+					b.stmt(b.call('$$restore')),
+					...(body.type === 'BlockStatement' ? body.body : [body])
+				];
+				const iteration = try_finally(b.block(statements), '$.unsave');
+				const iterable = b.call('$.for_await', right, b.id('$$restore'), b.id('$.unsave'));
+				const transformed = b.for_of(left, iterable, b.block([iteration]), true);
+				return node === standalone ? transformed : try_finally(b.block([transformed]), '$$restore');
+			},
 
 			AwaitExpression(node, context) {
 				const argument = /** @type {ESTree.Expression} */ (context.visit(node.argument));
@@ -221,51 +281,23 @@ export function async_arrow(body, params = []) {
 		})
 	);
 
-	const block = b.block([
-		{
-			type: 'TryStatement',
-			block: transformed.type === 'BlockStatement' ? transformed : b.block([b.return(transformed)]),
-			finalizer: b.block([b.stmt(b.call('$.unsave'))])
-		}
-	]);
-
-	return b.arrow(params, block, true);
+	const block =
+		transformed.type === 'BlockStatement' ? transformed : b.block([b.return(transformed)]);
+	const statements =
+		standalone?.type === 'ForOfStatement' && standalone.await && pickled.size === 0
+			? block
+			: b.block([try_finally(block, '$.unsave')]);
+	if (has_for_await) statements.body.unshift(b.const('$$restore', b.call('$.save_context')));
+	return b.arrow(params, statements, true);
 }
 
 /**
- * Returns `true` if `node` is statically guaranteed to evaluate to a primitive value
- * (so coercing operators cannot invoke `valueOf`, `toString`, or `Symbol.toPrimitive`).
- * @param {ESTree.Node} node
- * @returns {boolean}
+ * @param {ESTree.BlockStatement} block
+ * @param {string} cleanup
+ * @returns {ESTree.TryStatement}
  */
-function is_primitive(node) {
-	switch (node.type) {
-		case 'Literal':
-			return !('regex' in node);
-
-		case 'UnaryExpression':
-		case 'BinaryExpression':
-		case 'TemplateLiteral':
-		case 'UpdateExpression':
-			return true;
-
-		case 'AwaitExpression':
-			return is_primitive(node.argument);
-
-		case 'ConditionalExpression':
-			return is_primitive(node.consequent) && is_primitive(node.alternate);
-
-		case 'LogicalExpression':
-			return is_primitive(node.left) && is_primitive(node.right);
-
-		case 'SequenceExpression': {
-			const last = node.expressions.at(-1);
-			return last !== undefined && is_primitive(last);
-		}
-
-		default:
-			return false;
-	}
+function try_finally(block, cleanup) {
+	return { type: 'TryStatement', block, finalizer: b.block([b.stmt(b.call(cleanup))]) };
 }
 
 /**
@@ -349,12 +381,13 @@ export function transform_body(instance_body, runner, transform) {
 
 	// Thunks for the await expressions
 	if (instance_body.async.length > 0) {
+		const hoisted = new Set(instance_body.declarations.map((id) => id.name));
 		const thunks = instance_body.async.map((entry) => {
 			/** @type {ESTree.Statement[]} */
 			const entry_statements = [];
 
 			for (const node of entry.nodes) {
-				entry_statements.push(...transform_async_node(node, transform));
+				entry_statements.push(...transform_async_node(node, transform, hoisted));
 			}
 
 			if (entry_statements.length === 0) {
@@ -362,11 +395,12 @@ export function transform_body(instance_body, runner, transform) {
 				return b.thunk(b.void0, false);
 			}
 
-			if (entry_statements.length === 1 && entry_statements[0].type === 'ExpressionStatement') {
-				return b.thunk(entry_statements[0].expression, entry.has_await);
-			}
+			const body =
+				entry_statements.length === 1 && entry_statements[0].type === 'ExpressionStatement'
+					? entry_statements[0].expression
+					: b.block(entry_statements);
 
-			return b.thunk(b.block(entry_statements), entry.has_await);
+			return entry.has_await ? b.unthunk(async_arrow(body)) : b.thunk(body);
 		});
 
 		// TODO get the `$$promises` ID from scope
@@ -379,9 +413,10 @@ export function transform_body(instance_body, runner, transform) {
 /**
  * @param {ESTree.Statement | ESTree.VariableDeclarator} node
  * @param {(node: ESTree.Node) => ESTree.Node} transform
+ * @param {Set<string>} hoisted
  * @returns {ESTree.Statement[]}
  */
-function transform_async_node(node, transform) {
+function transform_async_node(node, transform, hoisted) {
 	if (node.type === 'VariableDeclarator') {
 		const visited = /** @type {ESTree.VariableDeclaration | ESTree.EmptyStatement} */ (
 			transform(b.var(node.id, node.init))
@@ -389,12 +424,8 @@ function transform_async_node(node, transform) {
 
 		return visited.type === 'VariableDeclaration'
 			? visited.declarations.map((node) => {
-					if (
-						node.id.type === 'Identifier' &&
-						(node.id.name.startsWith('$$d') || node.id.name.startsWith('$$array'))
-					) {
-						// This intermediate declaration is created in VariableDeclaration.js;
-						// subsequent statements may depend on it.
+					// Only the original bindings were hoisted. Keep destructuring temporaries local.
+					if (node.id.type === 'Identifier' && !hoisted.has(node.id.name)) {
 						return b.var(node.id, node.init);
 					}
 
@@ -404,15 +435,8 @@ function transform_async_node(node, transform) {
 	}
 
 	if (node.type === 'ClassDeclaration') {
-		return [
-			b.stmt(
-				b.assignment(
-					'=',
-					node.id,
-					/** @type {ESTree.ClassExpression} */ ({ ...node, type: 'ClassExpression' })
-				)
-			)
-		];
+		const visited = /** @type {ESTree.ClassDeclaration} */ (transform(node));
+		return [b.stmt(b.assignment('=', node.id, { ...visited, type: 'ClassExpression' }))];
 	}
 
 	if (node.type === 'ExpressionStatement') {

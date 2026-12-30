@@ -43,7 +43,7 @@ export class MediaQuery extends ReactiveValue {
 		let final_query =
 			parenthesis_regex.test(query) ||
 			// we need to use `some` here because technically this `window.matchMedia('random,screen')` still returns true
-			query.split(/[\s,]+/).some((keyword) => non_parenthesized_keywords.has(keyword.trim()))
+			query.split(/[\s,]+/).some((keyword) => non_parenthesized_keywords.has(keyword.toLowerCase()))
 				? query
 				: `(${query})`;
 		// Custom renderers can run where there's no `window` (e.g. Node with the `svelte-custom-renderer`

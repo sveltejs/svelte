@@ -1,13 +1,19 @@
 /** @import { CallExpression, Expression, Identifier, Literal, VariableDeclaration, VariableDeclarator } from 'estree' */
 /** @import { Binding } from '#compiler' */
 /** @import { ComponentContext } from '../types' */
+import {
+	is_derived_by_rune,
+	is_derived_deep_rune,
+	is_derived_rune,
+	is_state_rune
+} from '../../../../../utils.js';
 import { dev, is_ignored, locate_node } from '../../../../state.js';
-import { extract_paths } from '../../../../utils/ast.js';
+import { extract_paths, extract_paths_in_order } from '../../../../utils/ast.js';
 import * as b from '#compiler/builders';
 import * as assert from '../../../../utils/assert.js';
 import { get_rune, should_proxy } from '../../../scope.js';
 import { get_prop_source, is_prop_source, is_state_source } from '../utils.js';
-import { get_value } from './shared/declarations.js';
+import { build_deep_derived, get_value } from './shared/declarations.js';
 import { async_arrow } from '../../shared/transform-async.js';
 
 /**
@@ -20,21 +26,7 @@ export function VariableDeclaration(node, context) {
 
 	if (context.state.analysis.runes) {
 		for (const declarator of node.declarations) {
-			const init = /** @type {Expression} */ (declarator.init);
-			const rune = get_rune(init, context.state.scope);
-
-			if (
-				!rune ||
-				rune === '$effect.tracking' ||
-				rune === '$effect.root' ||
-				rune === '$inspect.trace' ||
-				rune === '$state.snapshot' ||
-				rune === '$state.eager' ||
-				rune === '$host'
-			) {
-				declarations.push(/** @type {VariableDeclarator} */ (context.visit(declarator)));
-				continue;
-			}
+			const rune = get_rune(declarator.init, context.state.scope);
 
 			if (rune === '$props.id') {
 				// skip
@@ -119,14 +111,13 @@ export function VariableDeclaration(node, context) {
 					}
 				}
 
-				// TODO
 				continue;
 			}
 
-			const args = /** @type {CallExpression} */ (init).arguments;
-			const value = /** @type {Expression} */ (args[0]) ?? b.void0; // TODO do we need the void 0? can we just omit it altogether?
+			if (is_state_rune(rune)) {
+				const init = /** @type {CallExpression} */ (declarator.init);
+				const value = /** @type {Expression} */ (init.arguments[0]) ?? b.void0;
 
-			if (rune === '$state' || rune === '$state.raw') {
 				/**
 				 * @param {Identifier} id
 				 * @param {Expression} value
@@ -138,7 +129,7 @@ export function VariableDeclaration(node, context) {
 					const is_state = is_state_source(binding, context.state.analysis);
 					const is_proxy = should_proxy(value, context.state.scope);
 
-					if (rune === '$state' && is_proxy) {
+					if (rune !== '$state.raw' && is_proxy) {
 						value = b.call('$.proxy', value);
 
 						if (dev && !is_state) {
@@ -147,7 +138,7 @@ export function VariableDeclaration(node, context) {
 					}
 
 					if (is_state) {
-						const callee = b.id('$.state', /** @type {CallExpression} */ (init).callee.loc);
+						const callee = b.id('$.state', init.callee.loc);
 						value = b.call(callee, value);
 
 						if (dev) {
@@ -166,24 +157,10 @@ export function VariableDeclaration(node, context) {
 					);
 				} else {
 					const tmp = b.id(context.state.scope.generate('tmp'));
-					const { inserts, paths } = extract_paths(declarator.id, tmp);
+					const paths = extract_paths_in_order(declarator.id, tmp, context.state.scope);
 
 					declarations.push(
 						b.declarator(tmp, /** @type {Expression} */ (context.visit(value))),
-						...inserts.map(({ id, value }) => {
-							id.name = context.state.scope.generate('$$array');
-							context.state.transform[id.name] = { read: get_value };
-
-							const expression = /** @type {Expression} */ (context.visit(b.thunk(value)));
-							let call = b.call('$.derived', expression);
-
-							if (dev) {
-								const label = `[$state ${declarator.id.type === 'ArrayPattern' ? 'iterable' : 'object'}]`;
-								call = b.call('$.tag', call, b.literal(label));
-							}
-
-							return b.declarator(id, call);
-						}),
 						...paths.map((path) => {
 							const value = /** @type {Expression} */ (context.visit(path.expression));
 							const binding = context.state.scope.get(/** @type {Identifier} */ (path.node).name);
@@ -200,15 +177,23 @@ export function VariableDeclaration(node, context) {
 				continue;
 			}
 
-			if (rune === '$derived' || rune === '$derived.by') {
-				const is_async = context.state.analysis.async_deriveds.has(
-					/** @type {CallExpression} */ (init)
-				);
-				const child_state =
-					rune === '$derived' ? { ...context.state, in_async: false } : context.state;
+			if (is_derived_rune(rune)) {
+				const init = /** @type {CallExpression} */ (declarator.init);
+				const value = /** @type {Expression} */ (init.arguments[0]);
+				const is_async = context.state.analysis.async_deriveds.has(init);
+				const is_by = is_derived_by_rune(rune);
+				const is_deep = is_derived_deep_rune(rune);
+				const child_state = !is_by ? { ...context.state, in_async: false } : context.state;
 
 				if (declarator.id.type === 'Identifier') {
 					let expression = /** @type {Expression} */ (context.visit(value, child_state));
+					if (is_deep) {
+						if (is_by) {
+							expression = build_deep_derived(expression);
+						} else if (should_proxy(value, context.state.scope)) {
+							expression = b.call('$.proxy', expression);
+						}
+					}
 
 					if (is_async) {
 						const location = dev && !is_ignored(init, 'await_waterfall') && locate_node(init);
@@ -223,7 +208,8 @@ export function VariableDeclaration(node, context) {
 
 						declarations.push(b.declarator(declarator.id, b.await(call)));
 					} else {
-						if (rune === '$derived') expression = b.thunk(expression);
+						// Don't unthunk `() => get()` — `get` may not be initialized yet.
+						if (!is_by) expression = b.arrow([], expression);
 
 						let call = b.call('$.derived', expression);
 						if (dev) call = b.call('$.tag', call, b.literal(declarator.id.name));
@@ -231,16 +217,15 @@ export function VariableDeclaration(node, context) {
 						declarations.push(b.declarator(declarator.id, call));
 					}
 				} else {
-					const init = /** @type {CallExpression} */ (declarator.init);
-					let expression = /** @type {Expression} */ (context.visit(value, child_state));
-
 					let rhs = value;
 
-					if (rune !== '$derived' || init.arguments[0].type !== 'Identifier') {
+					if (is_by || value.type !== 'Identifier') {
+						const expression = /** @type {Expression} */ (context.visit(value, child_state));
 						const id = b.id(context.state.scope.generate('$$d'));
+						const derived = is_by ? expression : b.arrow([], expression);
 
 						/** @type {Expression} */
-						let call = b.call('$.derived', rune === '$derived' ? b.thunk(expression) : expression);
+						let call = b.call('$.derived', derived);
 
 						rhs = b.call('$.get', id);
 
@@ -281,7 +266,8 @@ export function VariableDeclaration(node, context) {
 					}
 
 					for (const path of paths) {
-						const expression = /** @type {Expression} */ (context.visit(path.expression));
+						let expression = /** @type {Expression} */ (context.visit(path.expression));
+						if (is_deep) expression = b.call('$.proxy', expression);
 						const call = b.call('$.derived', b.thunk(expression));
 						declarations.push(
 							b.declarator(
@@ -296,6 +282,8 @@ export function VariableDeclaration(node, context) {
 
 				continue;
 			}
+
+			declarations.push(/** @type {VariableDeclarator} */ (context.visit(declarator)));
 		}
 	} else {
 		for (const declarator of node.declarations) {

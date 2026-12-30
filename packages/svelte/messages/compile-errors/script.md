@@ -18,6 +18,10 @@
 
 > Cannot declare a variable with the same name as an import from `<script module>`
 
+## derived_invalid_await
+
+> Cannot use `await` in the destructuring pattern of a derived declaration. Move the `await` into the derived expression instead
+
 ## derived_invalid_export
 
 > Cannot export derived state from a module. To expose the current derived value, export a function returning its value
