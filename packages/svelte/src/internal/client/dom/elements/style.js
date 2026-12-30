@@ -11,11 +11,11 @@ import {
 	set_css_text
 } from '../operations.js';
 
-/** @type {Map<string, { writes: string[], overlaps: string[] }>} */
+/** @type {Map<string, { removes: string[], writes: string[], overlaps: string[] }>} */
 var footprints = new Map();
 
 /**
- * Lists what a directive writes, and what it overlaps with if another directive writes it.
+ * Lists what removing or writing a directive affects, and what affects that directive in turn.
  * For example `background` writes `background-size`, and `padding-inline` overlaps `padding-left`
  * @param {string} name
  */
@@ -23,20 +23,26 @@ function get_footprint(name) {
 	var footprint = footprints.get(name);
 
 	if (footprint === undefined) {
+		footprints.set(name, (footprint = { removes: [], writes: [], overlaps: [] }));
+
+		// nothing resets these, not even `all`
+		if (/^(--|direction$|unicode-bidi$)/.test(name)) return footprint;
+
 		var { style } = document.createElement('p');
-		// `inherit` is valid for every property, and the browser expands shorthands for us
+		// `inherit` is valid for every property, and the browser expands shorthands for us (except `all`)
 		style.setProperty(name, 'inherit');
-		footprints.set(name, (footprint = { writes: [], overlaps: [] }));
 
 		for (var longhand of Array.from(style)) {
 			// `margin-left` and `margin-inline-start` both become `margin`, as they can be the same side
 			var group = longhand
-				.replace(/\b(top|right|bottom|left|block|inline|start|end|inset|x|y)\b|-/g, '')
-				.replace(/width|height/, 'size');
+				.replace('inline-size', 'width')
+				.replace('block-size', 'height')
+				.replace(/\b(top|right|bottom|left|block|inline|start|end|inset|x|y)\b|-/g, '');
 			var logical = /\b(block|inline|start|end)\b/.test(longhand);
 
-			footprint.writes.push(longhand, logical + group);
-			footprint.overlaps.push(longhand, !logical + group);
+			footprint.removes.push(longhand, '*');
+			footprint.writes.push(longhand, '*', logical + group);
+			footprint.overlaps.push(longhand, name === 'all' ? '*' : 'all', !logical + group);
 		}
 	}
 
@@ -64,17 +70,15 @@ function update_styles(dom, prev, next) {
 					prev[i]?.[key] !== value ||
 					(!removing &&
 						touched.length > 0 &&
-						// the browser doesn't expand `all`
-						(key === 'all' ||
-							touched.includes('all') ||
-							get_footprint(key).overlaps.some((name) => touched.includes(name))))
+						get_footprint(key).overlaps.some((name) => touched.includes(name)))
 				) {
 					if (removing) {
 						style_remove_property(dom, key);
+						touched.push(...get_footprint(key).removes);
 					} else {
 						style_set_property(dom, key, value, i === 1 ? 'important' : undefined);
+						touched.push(...get_footprint(key).writes);
 					}
-					touched.push(...get_footprint(key).writes);
 				}
 			}
 		}

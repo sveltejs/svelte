@@ -3,8 +3,9 @@ import { test } from '../../assert';
 
 export default test({
 	test({ assert, target }) {
-		const [color, border, top] = target.querySelectorAll('button');
-		const [background, borders, padding, logical, all] = target.querySelectorAll('div');
+		const [color, border, top, width] = target.querySelectorAll('button');
+		const [background, borders, padding, logical, all, resized, custom] =
+			target.querySelectorAll('div');
 
 		// not touched by any change, so this has to survive every update
 		padding.style.width = '50px';
@@ -24,5 +25,11 @@ export default test({
 		assert.equal(padding.style.width, '50px');
 		assert.equal(getComputedStyle(logical).paddingLeft, '20px');
 		assert.equal(getComputedStyle(all).paddingLeft, '0px');
+
+		resized.style.height = '80px';
+		custom.style.width = '80px';
+		flushSync(() => width.click());
+		assert.equal(getComputedStyle(resized).height, '80px');
+		assert.equal(custom.style.width, '80px');
 	}
 });
