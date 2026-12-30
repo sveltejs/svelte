@@ -42,7 +42,12 @@ export function set_style(dom, value, prev_styles, next_styles) {
 
 	// Custom renderers only deal in attributes, so rather than updating individual properties
 	// (which would mean parsing and editing the `style` attribute), always set the whole thing
-	if (hydrating || prev !== value || (custom_renderers_flag && current_renderer !== null)) {
+	if (
+		hydrating ||
+		prev !== value ||
+		(value != null && typeof value === 'object') ||
+		(custom_renderers_flag && current_renderer !== null)
+	) {
 		var next_style_attr = to_style(value, next_styles);
 
 		if (!hydrating || next_style_attr !== get_attribute(dom, 'style')) {

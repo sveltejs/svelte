@@ -214,7 +214,14 @@ function style_value_to_string(value) {
 		return array_result;
 	}
 	if (typeof value === 'object') {
-		return append_styles(value).trim();
+		var css = '';
+		for (var key of Object.keys(value)) {
+			var prop_value = value[key];
+			if (prop_value != null && prop_value !== '' && prop_value !== false) {
+				css += (css ? ' ' : '') + key + ': ' + prop_value + ';';
+			}
+		}
+		return css;
 	}
 	return String(value);
 }
@@ -327,5 +334,5 @@ export function to_style(value, styles) {
 		return new_style === '' ? null : new_style;
 	}
 
-	return value == null || value === '' ? null : value;
+	return value == null ? null : value;
 }
