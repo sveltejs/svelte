@@ -31,6 +31,9 @@ import {
 } from './deriveds.js';
 import { async_effect, block, branch } from './effects.js';
 
+/** The last dependency to settle while opening an async branch. @type {Runner | null} */
+var current_blocker = null;
+
 /**
  * @param {Blocker[]} blockers
  * @param {Array<() => any>} sync
@@ -65,24 +68,30 @@ export function flatten(blockers, sync, async, fn) {
 		var restore = capture(hydrating || hydrating_data);
 		// Waiting for blockers delays the batch but adds no promises of its own.
 		var decrement_pending = increment_pending(false);
-		var p = pending.length === 1 ? pending[0].promise : Promise.all(pending.map((b) => b.promise));
+		var remaining = pending.length;
+		for (const blocker of pending) {
+			blocker.promise.then(() => {
+				if (--remaining !== 0) return;
+				if ((parent.f & DESTROYED) !== 0) {
+					decrement_pending();
+					return;
+				}
 
-		p.then(() => {
-			if ((parent.f & DESTROYED) !== 0) {
-				return;
-			}
-
-			// Keep the caller's context, but use the script's batch to read its first values.
-			restore(pending[0].run.get_batch());
-
-			try {
-				run();
-			} catch (error) {
-				invoke_error_boundary(error, parent);
-			} finally {
-				unset_context();
-			}
-		}).finally(decrement_pending);
+				// Keep the caller's context, but use the script's batch to read its first values.
+				restore(pending[0].run.get_batch());
+				current_blocker = blocker.run;
+				try {
+					run();
+				} catch (error) {
+					invoke_error_boundary(error, parent);
+				} finally {
+					current_blocker = null;
+					unset_context();
+					// Let the script release its count before the batch commits.
+					queueMicrotask(decrement_pending);
+				}
+			});
+		}
 	} else {
 		run();
 	}
@@ -370,6 +379,9 @@ class Runner {
 	/** @type {Array<() => void>} */
 	continued = [];
 
+	/** @type {Array<() => void> | null} */
+	reruns = null;
+
 	/**
 	 * Async deriveds created during this run
 	 * @type {Source[]}
@@ -420,7 +432,6 @@ class Runner {
 	 * @param {Blocker[]} blockers
 	 */
 	wait(blockers, start = 0) {
-		if (this.#counter !== null && !(this.#counter instanceof Runner)) return;
 		for (let i = start; i < blockers.length; i++) {
 			const blocker = blockers[i];
 			if (blocker.settled) continue;
@@ -451,11 +462,19 @@ class Runner {
 
 	/**
 	 * @param {Array<() => void | Promise<void>>} thunks
-	 * @param {number} first_await
+	 * @param {number[]} [awaits]
 	 */
-	run(thunks, first_await) {
+	run(thunks, awaits) {
 		var active = /** @type {Effect} */ (active_effect);
-		if (first_await === 0) this.#counter = active.b;
+		var next = 0;
+		if (!awaits || awaits[0] === 0) {
+			this.#counter = active.b;
+			next++;
+		} else {
+			// All dependencies may already be settled when a branch opens.
+			// Extend the count that opened it through synchronous declarations.
+			this.#counter = current_blocker;
+		}
 
 		var promise = Promise.resolve(this.#invoke(thunks[0]));
 		var blockers = [new Blocker(this, promise)];
@@ -468,11 +487,12 @@ class Runner {
 
 				try {
 					this.restore();
-					if (i === first_await) {
-						// The declaration now starts async work of its own.
+					if (i === awaits?.[next]) {
+						// Resume independent work after any blocker-only steps.
 						this.#set_counter(active.b);
+						next++;
 					}
-					return this.#invoke(thunks[i]);
+					var result = this.#invoke(thunks[i]);
 				} finally {
 					// We gotta unset context directly in case the function returns a promise, in which case
 					// unset_context in .finally() would be too late
@@ -480,6 +500,10 @@ class Runner {
 					// Release buffered results now that the script has used the previous step's first values.
 					this.#continue();
 				}
+
+				// Synchronous statements still belong to the preceding step.
+				if (this.reruns !== null && result instanceof Promise) this.#count_reruns();
+				return result;
 			});
 
 			blockers.push(new Blocker(this, promise));
@@ -514,6 +538,7 @@ class Runner {
 					target.revalidate_branch(active);
 				}
 
+				this.#count_reruns();
 				decrement_pending();
 
 				this.running = false;
@@ -534,6 +559,12 @@ class Runner {
 
 	#continue() {
 		for (const fn of this.continued.splice(0)) fn();
+	}
+
+	#count_reruns() {
+		if (this.reruns === null) return;
+		for (const count of this.reruns) count();
+		this.reruns = null;
 	}
 
 	/**
@@ -574,10 +605,10 @@ export class Blocker {
 
 /**
  * @param {Array<() => void | Promise<void>>} thunks
- * @param {number} [first_await] Index of the first actual await, or -1 for synchronous declarations
+ * @param {number[]} [awaits] Steps that start their own async work. Scripts start immediately.
  */
-export function run(thunks, first_await = 0) {
-	return new Runner().run(thunks, first_await);
+export function run(thunks, awaits) {
+	return new Runner().run(thunks, awaits);
 }
 
 /**

@@ -77,7 +77,7 @@ export default function Async_in_derived($$anchor, $$props) {
 					() => $.wait([$$promises[2]]),
 					() => x = $.derived(() => $.get(no2))
 				],
-				-1
+				[]
 			);
 		};
 
