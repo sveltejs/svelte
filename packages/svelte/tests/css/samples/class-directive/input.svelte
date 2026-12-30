@@ -1,4 +1,6 @@
+<!-- svelte-ignore class_directive_deprecated -->
 <div class="zero" class:first={true}></div>
+<!-- svelte-ignore class_directive_deprecated -->
 <div class:second={true} class:third={true}></div>
 
 <style>

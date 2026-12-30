@@ -1,0 +1,7 @@
+	[data-state='"ready"'].svelte-xyz {
+		color: green;
+	}
+
+	[data-label="'pending'"].svelte-xyz {
+		color: orange;
+	}
