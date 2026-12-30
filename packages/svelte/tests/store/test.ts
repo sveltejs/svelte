@@ -545,6 +545,85 @@ describe('derived', () => {
 		assert.equal(b_stops, 1);
 	});
 
+	it('rolls back every input when an input teardown throws and the initial subscriber throws', () => {
+		const a = writable(1, () => () => {
+			throw new Error('teardown');
+		});
+
+		let b_stops = 0;
+		const b = writable(2, () => () => {
+			b_stops += 1;
+		});
+
+		const sum = derived([a, b], ([x, y]) => ({ total: x + y }));
+
+		assert.throws(
+			() =>
+				sum.subscribe(() => {
+					throw new Error('boom');
+				}),
+			/boom/
+		);
+		assert.equal(b_stops, 1);
+
+		const seen: number[] = [];
+		const unsubscribe = sum.subscribe((value) => seen.push(value.total));
+		b.set(3);
+
+		// the leaked input subscription must not deliver a second time
+		assert.deepEqual(seen, [3, 4]);
+
+		assert.throws(() => unsubscribe(), /teardown/);
+	});
+
+	it('attempts every teardown on unsubscribe and does not swallow teardown errors', () => {
+		let b_stops = 0;
+		let mapper_cleanups = 0;
+
+		const a = writable(1, () => () => {
+			throw new Error('teardown');
+		});
+		const b = writable(2, () => () => {
+			b_stops += 1;
+		});
+
+		const sum = derived([a, b], ([x, y], set) => {
+			set(x + y);
+			return () => {
+				mapper_cleanups += 1;
+			};
+		});
+
+		const unsubscribe = sum.subscribe(() => {});
+
+		assert.throws(() => unsubscribe(), /teardown/);
+		assert.equal(b_stops, 1);
+		assert.equal(mapper_cleanups, 1);
+	});
+
+	it('restarts when a retry subscribes from input cleanup after a failed start', () => {
+		const reconnect = writable(false);
+		let starts = 0;
+
+		const raw = writable('', (set) => {
+			if (++starts > 1) set('1');
+			return () => reconnect.set(true);
+		});
+
+		const parsed = derived(raw, (text) => JSON.parse(text));
+		const seen: string[] = [];
+
+		reconnect.subscribe((retry) => {
+			if (retry) parsed.subscribe((value) => seen.push(String(value)));
+		});
+
+		assert.throws(() => get(parsed));
+		raw.set('2');
+
+		assert.equal(starts, 2);
+		assert.deepEqual(seen, ['1', '2']);
+	});
+
 	it('passes optional set function', () => {
 		const number = writable(1);
 		const evens = derived(

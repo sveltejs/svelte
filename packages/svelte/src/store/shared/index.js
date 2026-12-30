@@ -1,6 +1,6 @@
 /** @import { Readable, StartStopNotifier, Subscriber, Unsubscriber, Updater, Writable } from '../public.js' */
 /** @import { Stores, StoresValues, SubscribeInvalidateTuple } from '../private.js' */
-import { noop, run_all } from '../../internal/shared/utils.js';
+import { noop } from '../../internal/shared/utils.js';
 import { safe_not_equal } from '../../internal/client/reactivity/equality.js';
 import { subscribe_to_store } from '../utils.js';
 
@@ -34,6 +34,8 @@ export function readable(value, start) {
 export function writable(value, start = noop) {
 	/** @type {Unsubscriber | null} */
 	let stop = null;
+
+	let starting = false;
 
 	/** @type {Set<SubscribeInvalidateTuple<T>>} */
 	const subscribers = new Set();
@@ -71,6 +73,96 @@ export function writable(value, start = noop) {
 	}
 
 	/**
+	 * Start the store and deliver the initial value to `subscriber` (if any)
+	 * and to subscribers that registered reentrantly while `start` was
+	 * running. The triggering subscriber is only added once `start` has
+	 * succeeded, so if `start` throws — including from a derived store
+	 * tearing down its inputs — a retry subscribed from that teardown sees
+	 * an inactive store and can start a fresh cycle instead of being left
+	 * registered with `stop === null`.
+	 *
+	 * @param {SubscribeInvalidateTuple<T> | null} subscriber
+	 * @returns {void}
+	 */
+	function activate(subscriber) {
+		const pending = new Set(subscribers);
+		starting = true;
+
+		try {
+			stop = start(set, update) || noop;
+		} catch (error) {
+			starting = false;
+			stop = null;
+
+			// Subscribers that were waiting on this attempt never received a
+			// value and cannot be activated by it. Keep only subscriptions
+			// made during the failed attempt (e.g. a reconnect from input
+			// teardown) and give them a fresh cycle.
+			for (const waiting of pending) {
+				subscribers.delete(waiting);
+			}
+
+			if (subscribers.size > 0) {
+				try {
+					activate(null);
+				} catch {}
+			}
+
+			throw error;
+		}
+
+		starting = false;
+
+		if (subscriber) {
+			subscribers.add(subscriber);
+		}
+
+		/** @type {unknown} */
+		let first_error;
+		let has_error = false;
+
+		const deliver = subscriber ? [subscriber, ...subscribers] : [...subscribers];
+
+		for (const current of new Set(deliver)) {
+			if (!subscribers.has(current)) {
+				continue;
+			}
+
+			try {
+				current[0](/** @type {T} */ (value));
+			} catch (error) {
+				// The caller never receives the unsubscribe function for a
+				// subscriber whose initial run throws, so roll it back
+				// instead of leaking it.
+				subscribers.delete(current);
+
+				if (!has_error) {
+					has_error = true;
+					first_error = error;
+				}
+			}
+		}
+
+		if (subscribers.size === 0 && stop) {
+			const cleanup = stop;
+			stop = null;
+
+			try {
+				cleanup();
+			} catch (error) {
+				if (!has_error) {
+					has_error = true;
+					first_error = error;
+				}
+			}
+		}
+
+		if (has_error) {
+			throw first_error;
+		}
+	}
+
+	/**
 	 * @param {Subscriber<T>} run
 	 * @param {() => void} [invalidate]
 	 * @returns {Unsubscriber}
@@ -78,9 +170,10 @@ export function writable(value, start = noop) {
 	function subscribe(run, invalidate = noop) {
 		/** @type {SubscribeInvalidateTuple<T>} */
 		const subscriber = [run, invalidate];
-		subscribers.add(subscriber);
+
 		const unsubscribe = () => {
 			subscribers.delete(subscriber);
+
 			if (subscribers.size === 0 && stop) {
 				// Cleanup can start a new subscription with its own stop function.
 				const cleanup = stop;
@@ -88,22 +181,37 @@ export function writable(value, start = noop) {
 				cleanup();
 			}
 		};
+
+		if (starting) {
+			// `start` is already running for another subscriber. Register
+			// now and let that activation deliver the initial value, rather
+			// than running with a possibly uninitialized value.
+			subscribers.add(subscriber);
+			return unsubscribe;
+		}
+
+		if (!stop) {
+			activate(subscriber);
+			return unsubscribe;
+		}
+
+		subscribers.add(subscriber);
+
 		try {
-			if (subscribers.size === 1) {
-				stop = start(set, update) || noop;
-			}
 			run(/** @type {T} */ (value));
 		} catch (error) {
-			// The caller never receives the unsubscribe function, so roll back
-			// the subscription instead of leaking it. Preserve the original
-			// error if cleanup throws as well.
+			// Roll back the subscription instead of leaking it. Preserve
+			// the original error if cleanup throws as well.
 			try {
 				unsubscribe();
 			} catch {}
+
 			throw error;
 		}
+
 		return unsubscribe;
 	}
+
 	return { set, update, subscribe };
 }
 
@@ -168,6 +276,49 @@ export function derived(stores, fn, initial_value) {
 		/** @type {Unsubscriber[]} */
 		const unsubscribers = [];
 
+		// Shared by failed-start rollback and normal unsubscribe: mark the
+		// instance stopped before calling user code, and attempt every
+		// input teardown and the mapper cleanup even if one throws. The
+		// first teardown error is rethrown so normal unsubscribe does not
+		// swallow it; rollback catches it to preserve the original error.
+		const teardown = () => {
+			// Callbacks can still happen despite having unsubscribed: they
+			// might already be placed in the queue which doesn't know it
+			// should no longer invoke this derived store.
+			started = false;
+
+			/** @type {unknown} */
+			let first_error;
+			let has_error = false;
+
+			for (const unsubscribe of unsubscribers) {
+				try {
+					unsubscribe();
+				} catch (error) {
+					if (!has_error) {
+						has_error = true;
+						first_error = error;
+					}
+				}
+			}
+
+			const mapper_cleanup = cleanup;
+			cleanup = noop;
+
+			try {
+				mapper_cleanup();
+			} catch (error) {
+				if (!has_error) {
+					has_error = true;
+					first_error = error;
+				}
+			}
+
+			if (has_error) {
+				throw first_error;
+			}
+		};
+
 		try {
 			stores_array.forEach((store, i) => {
 				let dirty = false;
@@ -202,29 +353,16 @@ export function derived(stores, fn, initial_value) {
 		} catch (error) {
 			// `stop` is never returned if subscribing to an input or the initial
 			// `sync()` throws, so release the input subscriptions already
-			// acquired — otherwise a retry would leak duplicates.
-			started = false;
-
-			for (const unsubscribe of unsubscribers) {
-				try {
-					unsubscribe();
-				} catch {}
-			}
-
+			// acquired — otherwise a retry would leak duplicates. Preserve
+			// the original error if teardown throws as well.
 			try {
-				cleanup();
+				teardown();
 			} catch {}
 
 			throw error;
 		}
-		return function stop() {
-			run_all(unsubscribers);
-			cleanup();
-			// We need to set this to false because callbacks can still happen despite having unsubscribed:
-			// Callbacks might already be placed in the queue which doesn't know it should no longer
-			// invoke this derived store.
-			started = false;
-		};
+
+		return teardown;
 	});
 }
 
