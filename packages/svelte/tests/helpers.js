@@ -324,7 +324,7 @@ export function normalise_inspect_logs(logs) {
 				.split('\n')
 				.filter((line) => !line.includes('at Module.get_stack'))[1];
 
-			const match = last_line && /(at .+) /.exec(last_line);
+			const match = last_line && /(at .+?) \(/.exec(last_line);
 
 			if (match) normalised.push(match[1]);
 		} else {
