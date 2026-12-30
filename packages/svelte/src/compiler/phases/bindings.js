@@ -22,7 +22,7 @@ export const binding_properties = {
 	},
 	duration: {
 		valid_elements: ['audio', 'video'],
-		event: 'durationchange',
+		listens_to: ['durationchange', 'emptied'],
 		omit_in_ssr: true
 	},
 	focused: {
@@ -31,23 +31,23 @@ export const binding_properties = {
 	},
 	paused: {
 		valid_elements: ['audio', 'video'],
-		listens_to: ['play', 'pause', 'canplay'],
+		listens_to: ['play', 'pause', 'canplay', 'emptied'],
 		omit_in_ssr: true,
 		bidirectional: true
 	},
 	buffered: {
 		valid_elements: ['audio', 'video'],
-		listens_to: ['loadedmetadata', 'progress', 'timeupdate', 'seeking'],
+		listens_to: ['loadedmetadata', 'progress', 'timeupdate', 'seeking', 'emptied'],
 		omit_in_ssr: true
 	},
 	seekable: {
 		valid_elements: ['audio', 'video'],
-		listens_to: ['loadedmetadata'],
+		listens_to: ['loadedmetadata', 'durationchange', 'emptied'],
 		omit_in_ssr: true
 	},
 	played: {
 		valid_elements: ['audio', 'video'],
-		listens_to: ['timeupdate'],
+		listens_to: ['timeupdate', 'emptied'],
 		omit_in_ssr: true
 	},
 	volume: {
@@ -70,7 +70,7 @@ export const binding_properties = {
 	},
 	seeking: {
 		valid_elements: ['audio', 'video'],
-		listens_to: ['seeking', 'seeked'],
+		listens_to: ['seeking', 'seeked', 'emptied'],
 		omit_in_ssr: true
 	},
 	ended: {
@@ -94,12 +94,12 @@ export const binding_properties = {
 	// video
 	videoHeight: {
 		valid_elements: ['video'],
-		event: 'resize',
+		listens_to: ['resize', 'emptied'],
 		omit_in_ssr: true
 	},
 	videoWidth: {
 		valid_elements: ['video'],
-		event: 'resize',
+		listens_to: ['resize', 'emptied'],
 		omit_in_ssr: true
 	},
 	// img

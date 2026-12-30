@@ -8,7 +8,7 @@ import {
 	set_active_reaction
 } from '../../../runtime.js';
 import { BOUND_EVENTS, FORM_RESET_HANDLER } from '../../../constants.js';
-import { add_form_reset_listener } from '../misc.js';
+import { add_form_reset_listener, add_root_reset_listener } from '../misc.js';
 
 /**
  * Adds the listener of a binding. If the element has an event attribute for the same event,
@@ -79,7 +79,7 @@ export function without_reactive_context(fn) {
 }
 
 /**
- * Listen to the given event, and then instantiate a global form reset listener if not already done,
+ * Listen to the given event, and then instantiate form reset listeners if not already done,
  * to notify all bindings when the form is reset
  * @param {HTMLElement} element
  * @param {string} event
@@ -87,7 +87,11 @@ export function without_reactive_context(fn) {
  * @param {(is_reset?: true) => void} [on_reset]
  */
 export function listen_to_event_and_reset_event(element, event, handler, on_reset = handler) {
-	element.addEventListener(event, () => without_reactive_context(handler));
+	element.addEventListener(event, () => {
+		// the element may have moved to a different root
+		add_root_reset_listener(element);
+		without_reactive_context(handler);
+	});
 	const prev = /** @type {any} */ (element)[FORM_RESET_HANDLER];
 	if (prev) {
 		// special case for checkbox that can have multiple binds (group & checked)

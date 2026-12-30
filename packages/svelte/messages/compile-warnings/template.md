@@ -65,6 +65,12 @@ If the element already has a `class` attribute, use an array to combine it with 
 <div ---class="card" class:selected--- +++class={['card', { selected }]}+++>...</div>
 ```
 
+To migrate `class:` directives automatically, run:
+
+```sh
+npx sv migrate class
+```
+
 ## component_name_lowercase
 
 > `<%name%>` will be treated as an HTML element unless it begins with a capital letter

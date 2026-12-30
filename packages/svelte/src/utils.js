@@ -433,6 +433,7 @@ const STATE_CREATION_RUNES = /** @type {const} */ ([
 	'$state.deep',
 	'$derived',
 	'$derived.deep',
+	'$derived.deep.by',
 	'$derived.by'
 ]);
 
@@ -481,7 +482,22 @@ export function is_state_rune(rune) {
 
 /** @param {RuneName | null | undefined} rune */
 export function is_derived_rune(rune) {
-	return rune === '$derived' || rune === '$derived.by' || rune === '$derived.deep';
+	return (
+		rune === '$derived' ||
+		rune === '$derived.by' ||
+		rune === '$derived.deep' ||
+		rune === '$derived.deep.by'
+	);
+}
+
+/** @param {RuneName | null | undefined} rune */
+export function is_derived_by_rune(rune) {
+	return rune === '$derived.by' || rune === '$derived.deep.by';
+}
+
+/** @param {RuneName | null | undefined} rune */
+export function is_derived_deep_rune(rune) {
+	return rune === '$derived.deep' || rune === '$derived.deep.by';
 }
 
 /** List of elements that require raw contents and should not have SSR comments put in them */
