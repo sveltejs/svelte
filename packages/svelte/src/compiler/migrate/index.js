@@ -575,7 +575,7 @@ const instance_script = {
 			state.str.remove(/** @type {number} */ (node.start), /** @type {number} */ (node.end));
 		}
 	},
-	VariableDeclaration(node, { state, path, visit, next }) {
+	VariableDeclaration(node, { state, path, visit }) {
 		if (state.scope !== state.analysis.instance.scope) {
 			return;
 		}
@@ -592,19 +592,20 @@ const instance_script = {
 				continue;
 			}
 
+			// migrate what the declarator reads, before it is wrapped in a rune or moved to the props
+			visit(declarator);
+
 			let bindings;
 			try {
 				bindings = state.scope.get_bindings(declarator);
 			} catch (e) {
 				// no bindings, so we can skip this
-				next();
 				continue;
 			}
 			const has_state = bindings.some((binding) => binding.kind === 'state');
 			const has_props = bindings.some((binding) => binding.kind === 'bindable_prop');
 
 			if (!has_state && !has_props) {
-				next();
 				continue;
 			}
 
@@ -651,7 +652,6 @@ const instance_script = {
 
 				const prop = state.props.find((prop) => prop.exported === (binding.prop_alias || name));
 				if (prop) {
-					next();
 					// $$Props type was used
 					prop.init = declarator.init
 						? state.str
@@ -665,7 +665,6 @@ const instance_script = {
 					prop.exported = binding.prop_alias || name;
 					prop.type_only = false;
 				} else {
-					next();
 					state.props.push({
 						local: name,
 						exported: binding.prop_alias ? binding.prop_alias : name,
@@ -1947,7 +1946,11 @@ function handle_identifier(node, state, path) {
 			) {
 				// `{ a }` becomes `{ a: props.a }`
 				const key = parent.type === 'Property' && parent.shorthand ? `${node.name}: ` : '';
-				state.str.prependLeft(/** @type {number} */ (node.start), `${key}${state.names.props}.`);
+				state.str.update(
+					/** @type {number} */ (node.start),
+					/** @type {number} */ (node.end),
+					`${key}${state.names.props}.${binding.prop_alias ?? node.name}`
+				);
 			}
 		}
 	} else if (node.name === '$$restProps' && state.analysis.uses_rest_props) {
