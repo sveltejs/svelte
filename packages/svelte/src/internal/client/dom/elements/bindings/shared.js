@@ -1,3 +1,4 @@
+/** @import { Effect } from '#client' */
 import { get_descriptor, is_array } from '../../../../shared/utils.js';
 import { get_proxied_value, proxy } from '../../../proxy.js';
 import { teardown } from '../../../reactivity/effects.js';
@@ -11,23 +12,25 @@ import { FORM_RESET_HANDLER } from '../../../constants.js';
 import { add_form_reset_listener, add_root_reset_listener } from '../misc.js';
 import { current_batch, view_batch } from '../../../reactivity/batch.js';
 
-/** @param {() => void} update */
-export function mark_binding(update) {
+/** @param {Effect} [binding] */
+export function mark_binding(binding = /** @type {Effect} */ (active_effect)) {
 	if (current_batch !== null) {
-		(current_batch.bindings ??= new Map()).set(update, true);
+		(current_batch.bindings ??= new Map()).set(binding, true);
 	}
 }
 
 /**
- * Don't echo a control's own edit or overwrite a later edit whose async work is still pending.
- * @param {() => void} update
+ * Don't echo a focused control's own edit. A later edit must be protected even
+ * while blurred, since focus can return before that edit commits.
+ * @param {HTMLElement} element
  */
-export function is_pending_binding(update) {
+export function is_pending_binding(element) {
+	var binding = /** @type {Effect} */ (active_effect);
 	if (view_batch === null) return false;
-	if (view_batch.bindings?.get(update)) return true;
+	if (view_batch.bindings?.get(binding) && element === document.activeElement) return true;
 
 	for (var batch = view_batch.next; batch !== null; batch = batch.next) {
-		if (batch.bindings?.has(update)) return true;
+		if (batch.bindings?.has(binding)) return true;
 	}
 
 	return false;

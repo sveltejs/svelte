@@ -272,7 +272,7 @@ export class Batch {
 	/**
 	 * Pending edits to bound controls. True if the edit is still the latest update,
 	 * in which case the binding should not echo it back to the control.
-	 * @type {Map<() => void, boolean> | null}
+	 * @type {Map<Effect, boolean> | null}
 	 */
 	bindings = null;
 
@@ -1133,9 +1133,7 @@ export class Batch {
 
 		if (batch.#unprocessed !== null) {
 			for (const [effect, status] of batch.#unprocessed) {
-				// The DOM changed even if a derived binding returns to its previous value.
-				var binding = effect.fn !== null && this.bindings?.has(effect.fn);
-				this.#add_dirty_effect(effect, binding ? DIRTY : status);
+				this.#add_dirty_effect(effect, status);
 			}
 
 			batch.#unprocessed.clear();
@@ -1146,8 +1144,16 @@ export class Batch {
 		if (this.bindings === null) {
 			this.bindings = batch.bindings;
 		} else {
-			for (const update of this.bindings.keys()) this.bindings.set(update, false);
-			batch.bindings?.forEach((value, update) => this.bindings?.set(update, value));
+			for (const effect of this.bindings.keys()) {
+				this.bindings.set(effect, false);
+
+				// The DOM changed even if an async derived returned to its previous
+				// value and didn't schedule the binding effect at all.
+				if (!batch.bindings?.get(effect) && (effect.f & DESTROYED) === 0) {
+					this.#add_dirty_effect(effect, DIRTY);
+				}
+			}
+			batch.bindings?.forEach((value, effect) => this.bindings?.set(effect, value));
 		}
 		batch.bindings = null;
 

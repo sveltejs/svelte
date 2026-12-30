@@ -207,16 +207,14 @@ export function bind_select_value(select, get, set = get) {
 
 		// @ts-ignore
 		select.__value = value;
-		mark_binding(update);
+		mark_binding(binding);
 	});
 
 	// Needs to be an effect, not a render_effect, so that in case of each loops the logic runs after the each block has updated
-	effect(update);
-
-	function update() {
+	var binding = effect(() => {
 		var value = get();
 
-		if (select === document.activeElement && is_pending_binding(update)) {
+		if (is_pending_binding(select)) {
 			// Still track mutations to the new selection without writing to the DOM.
 			if (select.multiple && is_array(value)) {
 				for (let i = 0; i < value.length; i++) void value[i];
@@ -224,7 +222,16 @@ export function bind_select_value(select, get, set = get) {
 			return;
 		}
 
-		select_option(select, value, mounting);
+		// A merge can rerun this effect without changing the value. Preserve the
+		// user's choice when several options have the same value.
+		var selected =
+			!mounting &&
+			!select.multiple &&
+			select === document.activeElement &&
+			select.options[select.selectedIndex];
+		if (!selected || !is(get_option_value(selected), value)) {
+			select_option(select, value, mounting);
+		}
 
 		// Mounting and value undefined -> take selection from dom
 		if (mounting && value === undefined) {
@@ -239,7 +246,7 @@ export function bind_select_value(select, get, set = get) {
 		// @ts-ignore
 		select.__value = value;
 		mounting = false;
-	}
+	});
 }
 
 /** @param {HTMLOptionElement} option */

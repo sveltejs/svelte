@@ -29,7 +29,7 @@ export function bind_value(input, get, set = get) {
 		var value = is_reset ? input.defaultValue : input.value;
 		value = is_numberlike_input(input) ? to_number(value) : value;
 		set(value);
-		mark_binding(update);
+		mark_binding(binding);
 
 		// Because `{#each ...}` blocks work by updating sources inside the flush,
 		// we need to wait a tick before checking to see if we should forcibly
@@ -60,6 +60,8 @@ export function bind_value(input, get, set = get) {
 		}
 	});
 
+	var initial = false;
+
 	if (
 		// If we are hydrating and the value has since changed,
 		// then use the updated value from the input instead.
@@ -69,12 +71,15 @@ export function bind_value(input, get, set = get) {
 		(untrack(get) == null && input.value)
 	) {
 		set(is_numberlike_input(input) ? to_number(input.value) : input.value);
-		mark_binding(update);
+		initial = true;
 	}
 
-	render_effect(update);
+	var binding = render_effect(() => {
+		if (initial) {
+			mark_binding();
+			initial = false;
+		}
 
-	function update() {
 		if (DEV && input.type === 'checkbox') {
 			// TODO should this happen in prod too?
 			e.bind_invalid_checkbox_value();
@@ -82,7 +87,7 @@ export function bind_value(input, get, set = get) {
 
 		var value = get();
 
-		if (input === document.activeElement && is_pending_binding(update)) {
+		if (is_pending_binding(input)) {
 			return;
 		}
 
@@ -103,7 +108,7 @@ export function bind_value(input, get, set = get) {
 			// @ts-expect-error the value is coerced on assignment
 			input.value = value ?? '';
 		}
-	}
+	});
 }
 
 /** @type {Set<HTMLInputElement[]>} */

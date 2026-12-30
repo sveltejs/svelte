@@ -66,9 +66,11 @@ export default test({
 		select.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
 		await tick();
 		await choose('ab');
+		select.blur();
 		a.click();
 		await tick();
 		assert.equal(select.value, 'ab');
+		select.focus();
 		ab.click();
 		await tick();
 		assert.equal(output.textContent, 'ab');
