@@ -554,33 +554,50 @@ function set_attributes(
 							set_element_checked(input, use_default ? previous : false);
 						}
 					} else {
-						remove_attribute(element, key);
 						if (prev_value != null && is_unreflected_property(name) && setters.has(name)) {
-							// the same property can come from a key with other casing, such as `srcobject`
-							let surviving_value = null;
+							// the same property can come from keys with other casing, such as `srcobject`
+							let property_value = null;
+							let has_property = false;
+							let attribute_value = null;
+
 							for (const k of object_keys(next)) {
-								if (next[k] != null && normalize_attribute(k) === name) {
-									surviving_value = next[k];
+								if (normalize_attribute(k) === name && next[k] != null) {
+									if (typeof next[k] === 'string') {
+										attribute_value = next[k];
+									} else {
+										property_value = next[k];
+										has_property = true;
+									}
 								}
 							}
 
-							if (surviving_value === null) {
-								// removing the attribute doesn't reset these
+							if (attribute_value === null) {
+								remove_attribute(element, key);
+								// removing the attribute doesn't reset these, and a stale cache entry
+								// would make a later set_attribute skip restoring a surviving string
+								attributes[name] = null;
+							} else {
+								set_attribute(element, name, attribute_value, skip_warning);
+							}
+
+							if (has_property) {
 								// @ts-ignore
-								element[name] = null;
-							} else if (is_custom_element || typeof surviving_value !== 'string') {
-								// @ts-ignore
-								if (element[name] !== surviving_value) {
+								if (element[name] !== property_value) {
 									// another key still provides the property, so restore its value if this key overrode it
 									// @ts-ignore
-									element[name] = surviving_value;
+									element[name] = property_value;
 								}
 							} else {
-								// strings are applied as attributes, so reset a property the removed key may have set
 								// @ts-ignore
-								element[name] = null;
-								set_attribute(element, name, surviving_value, skip_warning);
+								const property = element[name];
+								if (property !== false && property !== null) {
+									// strings are applied as attributes, so reset a property the removed key may have set
+									// @ts-ignore
+									element[name] = null;
+								}
 							}
+						} else {
+							remove_attribute(element, key);
 						}
 						if (name === 'value') {
 							// @ts-ignore
