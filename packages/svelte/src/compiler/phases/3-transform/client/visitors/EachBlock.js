@@ -11,7 +11,7 @@ import {
 } from '../../../../../constants.js';
 import { extract_paths_in_order } from '../../../../utils/ast.js';
 import * as b from '#compiler/builders';
-import { build_block_binding, get_value } from './shared/declarations.js';
+import { build_block_binding, get_value, untrack_mutation } from './shared/declarations.js';
 import { build_expression, add_svelte_meta } from './shared/utils.js';
 import { async_arrow } from '../../shared/transform-async.js';
 
@@ -168,8 +168,9 @@ export function EachBlock(node, context) {
 
 	/** @type {Expression[]} */
 	const sequence = [];
+	const { runes } = context.state.analysis;
 
-	if (!context.state.analysis.runes) {
+	if (!runes) {
 		/** @type {Set<Identifier>} */
 		const transitive_deps = new Set();
 
@@ -235,11 +236,11 @@ export function EachBlock(node, context) {
 					true
 				);
 
-				return b.sequence([b.assignment('=', left, value), ...sequence]);
+				return b.sequence([untrack_mutation(b.assignment('=', left, value)), ...sequence]);
 			},
 			mutate: (_, mutation) => {
 				uses_index = true;
-				return b.sequence([mutation, ...sequence]);
+				return b.sequence([runes ? mutation : untrack_mutation(mutation), ...sequence]);
 			}
 		};
 
@@ -257,9 +258,10 @@ export function EachBlock(node, context) {
 			const transform = child_state.transform[name];
 			transform.assign = (_, value) => {
 				const left = /** @type {Pattern} */ (context.visit(path.update_expression, child_state));
-				return b.sequence([b.assignment('=', left, value), ...sequence]);
+				return b.sequence([untrack_mutation(b.assignment('=', left, value)), ...sequence]);
 			};
-			transform.mutate = (_, mutation) => b.sequence([mutation, ...sequence]);
+			transform.mutate = (_, mutation) =>
+				b.sequence([runes ? mutation : untrack_mutation(mutation), ...sequence]);
 
 			delete key_state.transform[name];
 		}

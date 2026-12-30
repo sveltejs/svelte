@@ -1,4 +1,4 @@
-/** @import { Expression, Identifier, Statement } from 'estree' */
+/** @import { AssignmentExpression, Expression, Identifier, Pattern, Statement, UpdateExpression } from 'estree' */
 /** @import { ComponentClientTransformState, ComponentContext, Context } from '../../types' */
 /** @import { DestructuredAssignment } from '../../../../../utils/ast.js' */
 import { dev } from '../../../../../state.js';
@@ -11,6 +11,38 @@ import * as b from '#compiler/builders';
  */
 export function get_value(node) {
 	return b.call('$.get', node);
+}
+
+/**
+ * Turns `$.get(foo).bar.baz` into `$.untrack(() => $.get(foo)).bar.baz`
+ * @param {Expression} expression
+ * @returns {Expression}
+ */
+function untrack_object(expression) {
+	if (expression.type === 'MemberExpression') {
+		return {
+			...expression,
+			object: untrack_object(/** @type {Expression} */ (expression.object))
+		};
+	}
+
+	return expression.type === 'Identifier' ? expression : b.call('$.untrack', b.thunk(expression));
+}
+
+/**
+ * In legacy mode, mutating an object invalidates the source it came from. The object must be
+ * read without tracking it, otherwise an effect that causes the mutation —
+ * by writing to a binding, for example — depends on the source that it invalidates, and loops
+ * @param {AssignmentExpression | UpdateExpression} mutation
+ */
+export function untrack_mutation(mutation) {
+	return mutation.type === 'AssignmentExpression'
+		? b.assignment(
+				mutation.operator,
+				/** @type {Pattern} */ (untrack_object(/** @type {Expression} */ (mutation.left))),
+				mutation.right
+			)
+		: b.update(mutation.operator, untrack_object(mutation.argument), mutation.prefix);
 }
 
 /**
@@ -74,7 +106,7 @@ export function add_state_transformers(context) {
 						return mutation;
 					}
 
-					return b.call('$.mutate', node, mutation);
+					return b.call('$.mutate', node, untrack_mutation(mutation));
 				},
 				update: (node) => {
 					return b.call(

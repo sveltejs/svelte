@@ -1,8 +1,8 @@
-/** @import { Expression, ImportDeclaration, MemberExpression, Node, Program } from 'estree' */
+/** @import { Expression, ImportDeclaration, Node, Program } from 'estree' */
 /** @import { ComponentContext } from '../types' */
 import { build_getter, is_prop_source } from '../utils.js';
 import * as b from '#compiler/builders';
-import { add_state_transformers } from './shared/declarations.js';
+import { add_state_transformers, untrack_mutation } from './shared/declarations.js';
 import { transform_body } from '../../shared/transform-async.js';
 
 /**
@@ -30,7 +30,7 @@ export function Program(node, context) {
 
 					context.state.transform[name] = {
 						read: (_) => b.call(id),
-						mutate: (_, mutation) => b.call(id, mutation)
+						mutate: (_, mutation) => b.call(id, untrack_mutation(mutation))
 					};
 
 					context.state.legacy_reactive_imports.push(
@@ -55,39 +55,11 @@ export function Program(node, context) {
 				read: b.call,
 				assign: (_, value) => b.call('$.store_set', get_store(), value),
 				mutate: (node, mutation) => {
-					// We need to untrack the store read, for consistency with Svelte 4
-					const untracked = b.call('$.untrack', node);
-
-					/**
-					 *
-					 * @param {Expression} n
-					 * @returns {Expression}
-					 */
-					function replace(n) {
-						if (n.type === 'MemberExpression') {
-							return {
-								...n,
-								object: replace(/** @type {Expression} */ (n.object)),
-								property: n.property
-							};
-						}
-
-						return untracked;
-					}
-
 					return b.call(
 						'$.store_mutate',
 						get_store(),
-						mutation.type === 'AssignmentExpression'
-							? b.assignment(
-									mutation.operator,
-									/** @type {MemberExpression} */ (
-										replace(/** @type {MemberExpression} */ (mutation.left))
-									),
-									mutation.right
-								)
-							: b.update(mutation.operator, replace(mutation.argument), mutation.prefix),
-						untracked
+						untrack_mutation(mutation),
+						b.call('$.untrack', node)
 					);
 				},
 				update: (node) => {
