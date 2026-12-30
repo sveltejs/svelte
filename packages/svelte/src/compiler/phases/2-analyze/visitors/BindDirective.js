@@ -207,7 +207,7 @@ export function BindDirective(node, context) {
 
 	if (node.name === 'group') {
 		if (!binding) {
-			throw new Error('Cannot find declaration for bind:group');
+			e.bind_invalid_value(node.expression);
 		}
 
 		if (binding.kind === 'snippet') {
