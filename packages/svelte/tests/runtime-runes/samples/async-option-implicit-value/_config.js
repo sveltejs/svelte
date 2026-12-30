@@ -32,13 +32,13 @@ export default test({
 		logs.length = 0;
 
 		// the bound values are the numbers that are displayed, rather than their text
-		for (const index of [0, 1, 2, 3]) {
+		for (const index of [0, 1, 2, 3, 4]) {
 			select.selectedIndex = index;
 			select.dispatchEvent(new Event('change', { bubbles: true }));
 			await tick();
 			log_selected.click();
 		}
 
-		assert.deepEqual(logs, [3, 6, 9, Number(random.textContent)]);
+		assert.deepEqual(logs, [3, 6, 9, Number(random.textContent), 7]);
 	}
 });

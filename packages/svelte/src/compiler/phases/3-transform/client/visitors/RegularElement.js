@@ -14,11 +14,7 @@ import {
 	is_text_attribute
 } from '../../../../utils/ast.js';
 import * as b from '#compiler/builders';
-import {
-	create_attribute,
-	is_custom_element_node,
-	is_customizable_select_element
-} from '../../../nodes.js';
+import { is_custom_element_node, is_customizable_select_element } from '../../../nodes.js';
 import { clean_nodes, determine_namespace_for_children } from '../../utils.js';
 import { build_getter, get_transform } from '../utils.js';
 import {
@@ -382,29 +378,34 @@ export function RegularElement(node, context) {
 		) &&
 		trimmed.some((node) => node.type === 'ExpressionTag');
 
-	// an `<option>` without a `value` attribute, but with a single-expression child, uses the value
-	// of that expression as its own value. We assign it where the text is rendered, so that the
-	// expression is only evaluated once
-	let has_inline_value = false;
+	const synthetic_value_node =
+		needs_special_value_handling && !has_spread ? node.metadata.synthetic_value_node : null;
 
-	/** @param {Expression} value */
-	const assign_synthetic_value = (value) => {
-		// if the value is known, the text was already stringified, and it's safe to read it twice
-		if (
-			!needs_special_value_handling ||
-			has_spread ||
-			!node.metadata.synthetic_value_node ||
-			value.type === 'Literal'
-		) {
-			return value;
+	if (synthetic_value_node) {
+		// this node is an `option` that doesn't have a `value` attribute, but has a single-expression
+		// child, so we treat the value of that expression as the value of the option. The value is
+		// assigned where the text is set, so that the expression is only evaluated once
+		const { value, has_state } = build_attribute_value(
+			[synthetic_value_node],
+			{ ...context, state: child_state },
+			(value, metadata) => child_state.memoizer.add(value, metadata)
+		);
+
+		const assignment = b.assignment('=', b.member(node_id, '__value'), value);
+
+		if (has_state) {
+			const text_id = b.id(child_state.scope.generate('text'));
+
+			child_state.template.push_text([{ type: 'Text', data: ' ', raw: ' ', start: -1, end: -1 }]);
+			child_state.init.push(b.var(text_id, b.call('$.only_child', node_id, b.true)));
+			child_state.update.push(b.stmt(b.call('$.set_text', text_id, assignment)));
+		} else {
+			child_state.init.push(
+				b.stmt(b.assignment('=', b.member(node_id, 'textContent'), assignment))
+			);
 		}
-
-		has_inline_value = true;
-		return b.assignment('=', b.member(node_id, '__value'), value);
-	};
-
-	if (use_text_content) {
-		const value = assign_synthetic_value(build_template_chunk(trimmed, context, child_state).value);
+	} else if (use_text_content) {
+		const { value } = build_template_chunk(trimmed, context, child_state);
 		const empty_string = value.type === 'Literal' && value.value === '';
 
 		if (!empty_string) {
@@ -485,13 +486,10 @@ export function RegularElement(node, context) {
 			arg = b.member(arg, 'content');
 		}
 
-		process_children(
-			trimmed,
-			(is_text) => b.call('$.child', arg, is_text && b.true),
-			true,
-			{ ...context, state: child_state },
-			assign_synthetic_value
-		);
+		process_children(trimmed, (is_text) => b.call('$.child', arg, is_text && b.true), true, {
+			...context,
+			state: child_state
+		});
 
 		if (needs_reset && !fold_reset_into_child(child_state.init, context.state.node)) {
 			child_state.init.push(b.stmt(b.call('$.reset', context.state.node)));
@@ -548,30 +546,13 @@ export function RegularElement(node, context) {
 		context.state.update.push(b.stmt(b.assignment('=', dir, dir)));
 	}
 
-	if (!has_spread && needs_special_value_handling && !has_inline_value) {
-		if (node.metadata.synthetic_value_node) {
-			const synthetic_node = node.metadata.synthetic_value_node;
-			const synthetic_attribute = create_attribute(
-				'value',
-				null,
-				synthetic_node.start,
-				synthetic_node.end,
-				[synthetic_node]
-			);
-			// this node is an `option` that didn't have a `value` attribute, but had
-			// a single-expression child, so we treat the value of that expression as
-			// the value of the option
-			build_element_special_value_attribute(name, node_id, synthetic_attribute, context, {
-				synthetic: true
-			});
-		} else {
-			for (const attribute of /** @type {AST.Attribute[]} */ (attributes)) {
-				if (attribute.name === 'value') {
-					build_element_special_value_attribute(name, node_id, attribute, context, {
-						async_multiple
-					});
-					break;
-				}
+	if (!has_spread && needs_special_value_handling) {
+		for (const attribute of /** @type {AST.Attribute[]} */ (attributes)) {
+			if (attribute.name === 'value') {
+				build_element_special_value_attribute(name, node_id, attribute, context, {
+					async_multiple
+				});
+				break;
 			}
 		}
 	}
@@ -774,14 +755,14 @@ function build_isolated_attribute_update(node_id, attribute, context, is_custom_
  * @param {Identifier} node_id
  * @param {AST.Attribute} attribute
  * @param {ComponentContext} context
- * @param {{ synthetic?: boolean, async_multiple?: boolean }} [options]
+ * @param {{ async_multiple?: boolean }} [options]
  */
 function build_element_special_value_attribute(
 	element,
 	node_id,
 	attribute,
 	context,
-	{ synthetic, async_multiple } = {}
+	{ async_multiple } = {}
 ) {
 	const state = context.state;
 	const is_select_with_value =
@@ -815,9 +796,7 @@ function build_element_special_value_attribute(
 						// mutation observer wouldn't notice.
 						b.call('$.select_option', node_id, value)
 					])
-				: synthetic
-					? assignment
-					: set_value_assignment
+				: set_value_assignment
 		);
 	};
 

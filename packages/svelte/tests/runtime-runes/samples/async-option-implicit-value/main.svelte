@@ -37,4 +37,5 @@
 	<option>{double(n)}</option>
 	<option>{item.triple}</option>
 	<option>{Math.random()}</option>
+	<option>{3 + 4}</option>
 </select>
