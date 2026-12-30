@@ -44,13 +44,7 @@ import { queue_micro_task } from '../task.js';
 import * as e from '../../errors.js';
 import * as w from '../../warnings.js';
 import { DEV } from 'esm-env';
-import {
-	Batch,
-	batch_values,
-	current_batch,
-	in_real_world,
-	pending_boundaries
-} from '../../reactivity/batch.js';
+import { Batch, batch_values, current_batch, pending_boundaries } from '../../reactivity/batch.js';
 import { internal_set, source } from '../../reactivity/sources.js';
 import { tag } from '../../dev/tracing.js';
 import { createSubscriber } from '../../../../reactivity/create-subscriber.js';
@@ -391,9 +385,8 @@ export class Boundary {
 	/**
 	 * @template T
 	 * @param {() => T} fn
-	 * @param {boolean} [with_view]
 	 */
-	#run(fn, with_view = true) {
+	#run(fn) {
 		var previous_effect = active_effect;
 		var previous_reaction = active_reaction;
 		var previous_ctx = component_context;
@@ -407,7 +400,7 @@ export class Boundary {
 		try {
 			// This can run outside traversal. Initialize async effects in the batch's view,
 			// rather than recording a global run that its first traversal may supersede.
-			return with_view ? Batch.ensure().with_view(fn) : fn();
+			return Batch.ensure().with_view(fn);
 		} finally {
 			set_active_effect(previous_effect);
 			set_active_reaction(previous_reaction);
@@ -527,7 +520,7 @@ export class Boundary {
 					if (this.#is_destroyed() || this.#main_effect !== main_effect) return;
 
 					const retry_batch = Batch.ensure();
-					retry_batch.is_real_world = true;
+					retry_batch.includes_earlier = true;
 
 					// Re-arm once the retried content has settled cleanly, so that a later
 					// independent error in a batch view can recover too. Until then (and on
@@ -540,13 +533,11 @@ export class Boundary {
 					});
 
 					retry_batch.with_view(() => {
-						in_real_world(() => {
-							this.#has_retried = true;
-							this.#clear_effects();
+						this.#has_retried = true;
+						this.#clear_effects();
 
-							this.#run(() => {
-								this.#render(retry_batch);
-							}, false);
+						this.#run(() => {
+							this.#render(retry_batch);
 						});
 					});
 

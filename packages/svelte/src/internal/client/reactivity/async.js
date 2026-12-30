@@ -20,7 +20,7 @@ import {
 	set_active_effect,
 	set_active_reaction
 } from '../runtime.js';
-import { current_batch, in_real_world_context } from './batch.js';
+import { current_batch } from './batch.js';
 import {
 	reactivity_loss_tracker,
 	derived,
@@ -140,9 +140,7 @@ export function capture(hydrate_data = false) {
 	var previous_effect = /** @type {Effect} */ (active_effect);
 	var previous_reaction = active_reaction;
 	var previous_component_context = component_context;
-	// Work started in `in_real_world` continues in the real world rather than
-	// re-activating `current_batch`, whose view may undo other batches' writes
-	var previous_batch = /** @type {Batch} */ (in_real_world_context ? null : current_batch);
+	var previous_batch = /** @type {Batch} */ (current_batch);
 	var previous_renderer = custom_renderers_flag ? current_renderer : null;
 
 	if (DEV) {

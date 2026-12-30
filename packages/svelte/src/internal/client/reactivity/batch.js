@@ -389,9 +389,10 @@ export class Batch {
 	is_fork = false;
 
 	/**
-	 * Whether this batch's view is the real world rather than a view that undoes other batches' writes
+	 * Whether this batch treats earlier batches' writes as already applied rather than undoing them
+	 * in its view (used when retrying a boundary that errored because a batch view hid an earlier write)
 	 */
-	is_real_world = false;
+	includes_earlier = false;
 
 	/**
 	 * The batch that this one was merged into, if any (see `#merge`). Its async work that is still in flight
@@ -1523,7 +1524,7 @@ export class Batch {
 
 		this.folded = [];
 
-		if (this.is_real_world || (!this.is_fork && this.prev === null && this.next === null)) {
+		if (!this.is_fork && this.prev === null && this.next === null) {
 			// this batch's view is the real world
 			batch_values = view_cache = null;
 			return;
@@ -1543,7 +1544,7 @@ export class Batch {
 			// effects of the earlier batch in case they are merged.
 			// As a result you can think of batch_values as having the latest values of all intersecting
 			// batches up until this batch.
-			if (batch.id < this.id && batch.#intersects(this)) {
+			if (batch.id < this.id && (this.includes_earlier || batch.#intersects(this))) {
 				this.folded.push(batch);
 			} else {
 				for (const [source, previous] of batch.previous) {
@@ -2277,11 +2278,6 @@ export function eager(fn) {
 }
 
 /**
- * Whether we are currently running inside `in_real_world` (used by `capture` in `async.js`)
- */
-export let in_real_world_context = false;
-
-/**
  * Run `fn` with the real world (i.e. the latest values) as the active view, regardless of which batch is active
  * @template T
  * @param {() => T} fn
@@ -2290,11 +2286,9 @@ export function in_real_world(fn) {
 	var previous_batch_values = batch_values;
 	var previous_view_cache = view_cache;
 	var previous_view_batch = view_batch;
-	var previous_real_world_context = in_real_world_context;
 
 	// the real world doesn't belong to a batch, so what runs in it doesn't touch the active batch's records
 	view_batch = null;
-	in_real_world_context = true;
 	if (async_mode_flag) batch_values = view_cache = null;
 
 	try {
@@ -2305,7 +2299,6 @@ export function in_real_world(fn) {
 			view_cache = previous_view_cache;
 		}
 		view_batch = previous_view_batch;
-		in_real_world_context = previous_real_world_context;
 	}
 }
 
