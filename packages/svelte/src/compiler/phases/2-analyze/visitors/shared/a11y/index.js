@@ -100,6 +100,9 @@ export function check_element(node, context) {
 		}
 	}
 
+	const has_aria_label = attribute_map.has('aria-label') || attribute_map.has('aria-labelledby');
+	const is_labelled = has_aria_label || attribute_map.has('title');
+
 	const interactivity = element_interactivity(node.name, attribute_map);
 	const is_interactive = interactivity === ElementInteractivity.Interactive;
 	const is_non_interactive = interactivity === ElementInteractivity.NonInteractive;
@@ -171,31 +174,33 @@ export function check_element(node, context) {
 					// no-redundant-roles
 					var implicit_role = get_implicit_role(node.name, attribute_map);
 
-					// an `<img>` with an empty `alt` is exposed as `presentation`, not `img`
+					// An unnamed `<img>` with empty `alt` has the implicit role `presentation` or `none`.
 					const alt = get_static_value(attribute_map.get('alt'));
-					if (node.name === 'img' && (alt === '' || alt === true)) {
+					if (
+						node.name === 'img' &&
+						!has_aria_label &&
+						(alt === true || (typeof alt === 'string' && !regex_not_whitespace.test(alt)))
+					) {
 						implicit_role = 'presentation';
 					}
 
 					if (
-						current_role === implicit_role &&
+						(current_role === implicit_role ||
+							(implicit_role === 'presentation' && is_presentation_role(current_role))) &&
 						// <ul role="list"> is ok because CSS list-style:none removes the semantics and this is a way to bring them back
 						!['ul', 'ol', 'li', 'menu'].includes(node.name) &&
 						// <a role="link" /> and <area role="link" /> are ok because without href they don't have a role of link
 						!((node.name === 'a' || node.name === 'area') && !attribute_map.has('href')) &&
-						// <form> and <section> only have their landmark roles when they have
-						// an accessible name — without one the role is meaningful, not redundant
-						!(
-							(node.name === 'form' || node.name === 'section') &&
-							!attribute_map.has('aria-label') &&
-							!attribute_map.has('aria-labelledby') &&
-							!attribute_map.has('title')
-						) &&
-						// <aside> only has its implicit `complementary` role when it is not
-						// nested inside `article`, `aside`, `main`, `nav` or `section`
+						// Only unnamed asides scoped to sectioning content have no implicit complementary role
 						!(
 							node.name === 'aside' &&
-							is_parent(context.path, ['article', 'aside', 'main', 'nav', 'section'])
+							!is_labelled &&
+							context.path.some(
+								(parent) =>
+									parent.type === 'SvelteElement' ||
+									(parent.type === 'RegularElement' &&
+										['article', 'aside', 'nav', 'section'].includes(parent.name))
+							)
 						)
 					) {
 						w.a11y_no_redundant_roles(attribute, current_role);
@@ -416,11 +421,6 @@ export function check_element(node, context) {
 	}
 
 	// element-specific checks
-	const is_labelled =
-		attribute_map.has('aria-label') ||
-		attribute_map.has('aria-labelledby') ||
-		attribute_map.has('title');
-
 	switch (node.name) {
 		case 'a':
 		case 'button': {

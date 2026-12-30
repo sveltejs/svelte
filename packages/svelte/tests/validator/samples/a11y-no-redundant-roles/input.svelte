@@ -12,7 +12,6 @@
 <fieldset role="group"></fieldset>
 <figure role="figure"></figure>
 <form role="form" aria-label="a form">foo</form>
-<!-- no accessible name, so the landmark role is meaningful rather than redundant -->
 <form role="form">foo</form>
 <h1 role="heading">heading</h1>
 <h2 role="heading">heading</h2>
@@ -32,7 +31,6 @@
 <output role="status"></output>
 <progress role="progressbar"></progress>
 <section role="region" aria-label="a region"></section>
-<!-- no accessible name, so the landmark role is meaningful rather than redundant -->
 <section role="region"></section>
 <summary role="button"></summary>
 <table role="table"></table>
@@ -49,8 +47,14 @@
 
 <!-- area with href has an implicit role of link -->
 <area href="/" role="link" alt="foo" />
-<!-- nested asides have no implicit role, so the role is meaningful rather than redundant -->
+<!-- unnamed asides scoped to sectioning content have no implicit complementary role -->
 <article><aside role="complementary"></aside></article>
+<article><div><aside role="complementary"></aside></div></article>
+<main><aside role="complementary"></aside></main>
+<article><aside aria-label="Related" role="complementary"></aside></article>
+<article><aside title="Related" role="complementary"></aside></article>
+<article><aside aria-labelledby="related" role="complementary"></aside></article>
+<span id="related">Related</span>
 
 <!-- Allowed -->
 <!-- menu has same interactive role exceptions as ul/ol -->
@@ -62,3 +66,11 @@
 <img alt="" role="img" />
 <img alt="" role="presentation" />
 <img alt="a sunset" role="img" />
+<img alt="" role="none" />
+<img alt=" " role="presentation" />
+<img alt role="none" />
+<img alt="" aria-label="Sunset" role="img" />
+<img alt="" aria-labelledby="sunset" role="img" />
+<img alt="" aria-label="Sunset" role="presentation" />
+<img alt="" aria-labelledby="sunset" role="presentation" />
+<span id="sunset">Sunset</span>
