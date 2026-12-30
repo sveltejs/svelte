@@ -77,3 +77,20 @@
 <img alt="" title="Sunset" role="presentation" />
 <img alt="" title="Sunset" role="img" />
 <span id="sunset">Sunset</span>
+
+<!-- a spread can supply a non-empty alt or a name, so the implicit img role is uncertain -->
+<img alt="" {...image} role="presentation" />
+<img alt="" {...image} role="img" />
+<img alt="Sunset" {...image} role="img" />
+<!-- a non-empty alt after the spread still has the implicit img role -->
+<img {...image} alt="Sunset" role="img" />
+<!-- a whitespace only aria-label does not name an empty alt img, so it stays presentational -->
+<img alt="" aria-label=" " role="img" />
+<!-- an empty or whitespace only title or aria-label does not name a nested aside -->
+<article title="News"><aside title="" role="complementary">Related posts</aside></article>
+<article><aside title=" " role="complementary">Related</aside></article>
+<article><aside title role="complementary">Related</aside></article>
+<article><aside aria-label=" " role="complementary">Related</aside></article>
+<!-- a dynamic title or aria-label can name the aside, so role="complementary" is still redundant -->
+<article><aside title={label} role="complementary">Related</aside></article>
+<article><aside aria-label={label} role="complementary">Related</aside></article>

@@ -658,5 +658,41 @@
 			"column": 27,
 			"line": 77
 		}
+	},
+	{
+		"code": "a11y_no_redundant_roles",
+		"end": {
+			"column": 39,
+			"line": 86
+		},
+		"message": "Redundant role 'img'",
+		"start": {
+			"column": 29,
+			"line": 86
+		}
+	},
+	{
+		"code": "a11y_no_redundant_roles",
+		"end": {
+			"column": 50,
+			"line": 95
+		},
+		"message": "Redundant role 'complementary'",
+		"start": {
+			"column": 30,
+			"line": 95
+		}
+	},
+	{
+		"code": "a11y_no_redundant_roles",
+		"end": {
+			"column": 55,
+			"line": 96
+		},
+		"message": "Redundant role 'complementary'",
+		"start": {
+			"column": 35,
+			"line": 96
+		}
 	}
 ]
