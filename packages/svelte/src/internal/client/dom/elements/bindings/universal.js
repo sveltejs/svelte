@@ -1,3 +1,4 @@
+import { INERT } from '#client/constants';
 import { render_effect, teardown } from '../../../reactivity/effects.js';
 import { increment, source } from '../../../reactivity/sources.js';
 import { get as get_signal, untrack } from '../../../runtime.js';
@@ -49,21 +50,21 @@ export function bind_property(property, event_name, element, set, get) {
 	if (property === 'naturalWidth' || property === 'naturalHeight') {
 		var version = source(0);
 
-		// The initial read already covers an event captured before hydration.
-		listen(
-			element,
-			[event_name, 'error'],
-			(event) => {
-				// @ts-expect-error
-				if (event !== element.__e) increment(version);
-			},
-			false
-		);
+		// An outro pauses this effect. If the outro reverses, read the latest dimensions.
+		var effect = render_effect(() => {
+			if (get_signal(version) > 0) untrack(handler);
+		});
 
-		// Pause writes during an outro and read the current size if it reverses.
-		render_effect(() => {
-			get_signal(version);
-			untrack(handler);
+		listen(element, [event_name, 'error'], (event) => {
+			// The initial read covers a replayed error, but onload can replace the binding target.
+			// @ts-expect-error
+			if (event?.type === 'error' && event === element.__e) return;
+
+			if ((effect.f & INERT) !== 0) {
+				increment(version);
+			} else {
+				handler();
+			}
 		});
 		return;
 	}
