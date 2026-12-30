@@ -1,626 +1,662 @@
 [
 	{
 		"code": "a11y_no_redundant_roles",
+		"end": {
+			"column": 23,
+			"line": 1
+		},
 		"message": "Redundant role 'link'",
 		"start": {
-			"line": 1,
-			"column": 12
-		},
-		"end": {
-			"line": 1,
-			"column": 23
+			"column": 12,
+			"line": 1
 		}
 	},
 	{
 		"code": "a11y_no_redundant_roles",
+		"end": {
+			"column": 23,
+			"line": 2
+		},
 		"message": "Redundant role 'article'",
 		"start": {
-			"line": 2,
-			"column": 9
-		},
-		"end": {
-			"line": 2,
-			"column": 23
+			"column": 9,
+			"line": 2
 		}
 	},
 	{
 		"code": "a11y_no_redundant_roles",
+		"end": {
+			"column": 27,
+			"line": 3
+		},
 		"message": "Redundant role 'complementary'",
 		"start": {
-			"line": 3,
-			"column": 7
-		},
-		"end": {
-			"line": 3,
-			"column": 27
+			"column": 7,
+			"line": 3
 		}
 	},
 	{
 		"code": "a11y_no_redundant_roles",
+		"end": {
+			"column": 21,
+			"line": 4
+		},
 		"message": "Redundant role 'document'",
 		"start": {
-			"line": 4,
-			"column": 6
-		},
-		"end": {
-			"line": 4,
-			"column": 21
+			"column": 6,
+			"line": 4
 		}
 	},
 	{
 		"code": "a11y_no_redundant_roles",
+		"end": {
+			"column": 21,
+			"line": 5
+		},
 		"message": "Redundant role 'button'",
 		"start": {
-			"line": 5,
-			"column": 8
-		},
-		"end": {
-			"line": 5,
-			"column": 21
+			"column": 8,
+			"line": 5
 		}
 	},
 	{
 		"code": "a11y_no_redundant_roles",
+		"end": {
+			"column": 24,
+			"line": 6
+		},
 		"message": "Redundant role 'listbox'",
 		"start": {
-			"line": 6,
-			"column": 10
-		},
-		"end": {
-			"line": 6,
-			"column": 24
+			"column": 10,
+			"line": 6
 		}
 	},
 	{
 		"code": "a11y_no_redundant_roles",
+		"end": {
+			"column": 21,
+			"line": 7
+		},
 		"message": "Redundant role 'definition'",
 		"start": {
-			"line": 7,
-			"column": 4
-		},
-		"end": {
-			"line": 7,
-			"column": 21
+			"column": 4,
+			"line": 7
 		}
 	},
 	{
 		"code": "a11y_no_redundant_roles",
+		"end": {
+			"column": 16,
+			"line": 8
+		},
 		"message": "Redundant role 'term'",
 		"start": {
-			"line": 8,
-			"column": 5
-		},
-		"end": {
-			"line": 8,
-			"column": 16
+			"column": 5,
+			"line": 8
 		}
 	},
 	{
 		"code": "a11y_no_redundant_roles",
+		"end": {
+			"column": 21,
+			"line": 9
+		},
 		"message": "Redundant role 'group'",
 		"start": {
-			"line": 9,
-			"column": 9
-		},
-		"end": {
-			"line": 9,
-			"column": 21
+			"column": 9,
+			"line": 9
 		}
 	},
 	{
 		"code": "a11y_no_redundant_roles",
+		"end": {
+			"column": 21,
+			"line": 10
+		},
 		"message": "Redundant role 'dialog'",
 		"start": {
-			"line": 10,
-			"column": 8
-		},
-		"end": {
-			"line": 10,
-			"column": 21
+			"column": 8,
+			"line": 10
 		}
 	},
 	{
 		"code": "a11y_no_redundant_roles",
+		"end": {
+			"column": 15,
+			"line": 11
+		},
 		"message": "Redundant role 'term'",
 		"start": {
-			"line": 11,
-			"column": 4
-		},
-		"end": {
-			"line": 11,
-			"column": 15
+			"column": 4,
+			"line": 11
 		}
 	},
 	{
 		"code": "a11y_no_redundant_roles",
+		"end": {
+			"column": 22,
+			"line": 12
+		},
 		"message": "Redundant role 'group'",
 		"start": {
-			"line": 12,
-			"column": 10
-		},
-		"end": {
-			"line": 12,
-			"column": 22
+			"column": 10,
+			"line": 12
 		}
 	},
 	{
 		"code": "a11y_no_redundant_roles",
+		"end": {
+			"column": 21,
+			"line": 13
+		},
 		"message": "Redundant role 'figure'",
 		"start": {
-			"line": 13,
-			"column": 8
-		},
-		"end": {
-			"line": 13,
-			"column": 21
+			"column": 8,
+			"line": 13
 		}
 	},
 	{
 		"code": "a11y_no_redundant_roles",
+		"end": {
+			"column": 17,
+			"line": 14
+		},
 		"message": "Redundant role 'form'",
 		"start": {
-			"line": 14,
-			"column": 6
-		},
-		"end": {
-			"line": 14,
-			"column": 17
+			"column": 6,
+			"line": 14
 		}
 	},
 	{
 		"code": "a11y_no_redundant_roles",
+		"end": {
+			"column": 17,
+			"line": 15
+		},
 		"message": "Redundant role 'form'",
 		"start": {
-			"line": 15,
-			"column": 6
-		},
-		"end": {
-			"line": 15,
-			"column": 17
+			"column": 6,
+			"line": 15
 		}
 	},
 	{
 		"code": "a11y_no_redundant_roles",
+		"end": {
+			"column": 18,
+			"line": 16
+		},
 		"message": "Redundant role 'heading'",
 		"start": {
-			"line": 16,
-			"column": 4
-		},
-		"end": {
-			"line": 16,
-			"column": 18
+			"column": 4,
+			"line": 16
 		}
 	},
 	{
 		"code": "a11y_no_redundant_roles",
+		"end": {
+			"column": 18,
+			"line": 17
+		},
 		"message": "Redundant role 'heading'",
 		"start": {
-			"line": 17,
-			"column": 4
-		},
-		"end": {
-			"line": 17,
-			"column": 18
+			"column": 4,
+			"line": 17
 		}
 	},
 	{
 		"code": "a11y_no_redundant_roles",
+		"end": {
+			"column": 18,
+			"line": 18
+		},
 		"message": "Redundant role 'heading'",
 		"start": {
-			"line": 18,
-			"column": 4
-		},
-		"end": {
-			"line": 18,
-			"column": 18
+			"column": 4,
+			"line": 18
 		}
 	},
 	{
 		"code": "a11y_no_redundant_roles",
+		"end": {
+			"column": 18,
+			"line": 19
+		},
 		"message": "Redundant role 'heading'",
 		"start": {
-			"line": 19,
-			"column": 4
-		},
-		"end": {
-			"line": 19,
-			"column": 18
+			"column": 4,
+			"line": 19
 		}
 	},
 	{
 		"code": "a11y_no_redundant_roles",
+		"end": {
+			"column": 18,
+			"line": 20
+		},
 		"message": "Redundant role 'heading'",
 		"start": {
-			"line": 20,
-			"column": 4
-		},
-		"end": {
-			"line": 20,
-			"column": 18
+			"column": 4,
+			"line": 20
 		}
 	},
 	{
 		"code": "a11y_no_redundant_roles",
+		"end": {
+			"column": 18,
+			"line": 21
+		},
 		"message": "Redundant role 'heading'",
 		"start": {
-			"line": 21,
-			"column": 4
-		},
-		"end": {
-			"line": 21,
-			"column": 18
+			"column": 4,
+			"line": 21
 		}
 	},
 	{
 		"code": "a11y_no_redundant_roles",
+		"end": {
+			"column": 20,
+			"line": 22
+		},
 		"message": "Redundant role 'separator'",
 		"start": {
-			"line": 22,
-			"column": 4
-		},
-		"end": {
-			"line": 22,
-			"column": 20
+			"column": 4,
+			"line": 22
 		}
 	},
 	{
 		"code": "a11y_no_redundant_roles",
+		"end": {
+			"column": 17,
+			"line": 24
+		},
 		"message": "Redundant role 'link'",
 		"start": {
-			"line": 24,
-			"column": 6
-		},
-		"end": {
-			"line": 24,
-			"column": 17
+			"column": 6,
+			"line": 24
 		}
 	},
 	{
 		"code": "a11y_no_redundant_roles",
+		"end": {
+			"column": 17,
+			"line": 25
+		},
 		"message": "Redundant role 'main'",
 		"start": {
-			"line": 25,
-			"column": 6
-		},
-		"end": {
-			"line": 25,
-			"column": 17
+			"column": 6,
+			"line": 25
 		}
 	},
 	{
 		"code": "a11y_no_redundant_roles",
+		"end": {
+			"column": 22,
+			"line": 27
+		},
 		"message": "Redundant role 'navigation'",
 		"start": {
-			"line": 27,
-			"column": 5
-		},
-		"end": {
-			"line": 27,
-			"column": 22
+			"column": 5,
+			"line": 27
 		}
 	},
 	{
 		"code": "a11y_no_redundant_roles",
+		"end": {
+			"column": 22,
+			"line": 29
+		},
 		"message": "Redundant role 'group'",
 		"start": {
-			"line": 29,
-			"column": 10
-		},
-		"end": {
-			"line": 29,
-			"column": 22
+			"column": 10,
+			"line": 29
 		}
 	},
 	{
 		"code": "a11y_no_redundant_roles",
+		"end": {
+			"column": 21,
+			"line": 30
+		},
 		"message": "Redundant role 'option'",
 		"start": {
-			"line": 30,
-			"column": 8
-		},
-		"end": {
-			"line": 30,
-			"column": 21
+			"column": 8,
+			"line": 30
 		}
 	},
 	{
 		"code": "a11y_no_redundant_roles",
+		"end": {
+			"column": 21,
+			"line": 31
+		},
 		"message": "Redundant role 'status'",
 		"start": {
-			"line": 31,
-			"column": 8
-		},
-		"end": {
-			"line": 31,
-			"column": 21
+			"column": 8,
+			"line": 31
 		}
 	},
 	{
 		"code": "a11y_no_redundant_roles",
+		"end": {
+			"column": 28,
+			"line": 32
+		},
 		"message": "Redundant role 'progressbar'",
 		"start": {
-			"line": 32,
-			"column": 10
-		},
-		"end": {
-			"line": 32,
-			"column": 28
+			"column": 10,
+			"line": 32
 		}
 	},
 	{
 		"code": "a11y_no_redundant_roles",
+		"end": {
+			"column": 22,
+			"line": 33
+		},
 		"message": "Redundant role 'region'",
 		"start": {
-			"line": 33,
-			"column": 9
-		},
-		"end": {
-			"line": 33,
-			"column": 22
+			"column": 9,
+			"line": 33
 		}
 	},
 	{
 		"code": "a11y_no_redundant_roles",
+		"end": {
+			"column": 22,
+			"line": 34
+		},
 		"message": "Redundant role 'region'",
 		"start": {
-			"line": 34,
-			"column": 9
-		},
-		"end": {
-			"line": 34,
-			"column": 22
+			"column": 9,
+			"line": 34
 		}
 	},
 	{
 		"code": "a11y_no_redundant_roles",
+		"end": {
+			"column": 22,
+			"line": 35
+		},
 		"message": "Redundant role 'button'",
 		"start": {
-			"line": 35,
-			"column": 9
-		},
-		"end": {
-			"line": 35,
-			"column": 22
+			"column": 9,
+			"line": 35
 		}
 	},
 	{
 		"code": "a11y_no_redundant_roles",
+		"end": {
+			"column": 19,
+			"line": 36
+		},
 		"message": "Redundant role 'table'",
 		"start": {
-			"line": 36,
-			"column": 7
-		},
-		"end": {
-			"line": 36,
-			"column": 19
+			"column": 7,
+			"line": 36
 		}
 	},
 	{
 		"code": "a11y_no_redundant_roles",
+		"end": {
+			"column": 22,
+			"line": 37
+		},
 		"message": "Redundant role 'rowgroup'",
 		"start": {
-			"line": 37,
-			"column": 7
-		},
-		"end": {
-			"line": 37,
-			"column": 22
+			"column": 7,
+			"line": 37
 		}
 	},
 	{
 		"code": "a11y_no_redundant_roles",
+		"end": {
+			"column": 24,
+			"line": 38
+		},
 		"message": "Redundant role 'textbox'",
 		"start": {
-			"line": 38,
-			"column": 10
-		},
-		"end": {
-			"line": 38,
-			"column": 24
+			"column": 10,
+			"line": 38
 		}
 	},
 	{
 		"code": "a11y_no_redundant_roles",
+		"end": {
+			"column": 22,
+			"line": 39
+		},
 		"message": "Redundant role 'rowgroup'",
 		"start": {
-			"line": 39,
-			"column": 7
-		},
-		"end": {
-			"line": 39,
-			"column": 22
+			"column": 7,
+			"line": 39
 		}
 	},
 	{
 		"code": "a11y_no_redundant_roles",
+		"end": {
+			"column": 22,
+			"line": 40
+		},
 		"message": "Redundant role 'rowgroup'",
 		"start": {
-			"line": 40,
-			"column": 7
-		},
-		"end": {
-			"line": 40,
-			"column": 22
+			"column": 7,
+			"line": 40
 		}
 	},
 	{
 		"code": "a11y_no_redundant_roles",
+		"end": {
+			"column": 14,
+			"line": 41
+		},
 		"message": "Redundant role 'row'",
 		"start": {
-			"line": 41,
-			"column": 4
-		},
-		"end": {
-			"line": 41,
-			"column": 14
+			"column": 4,
+			"line": 41
 		}
 	},
 	{
 		"code": "a11y_no_redundant_roles",
+		"end": {
+			"column": 21,
+			"line": 45
+		},
 		"message": "Redundant role 'banner'",
 		"start": {
-			"line": 45,
-			"column": 8
-		},
-		"end": {
-			"line": 45,
-			"column": 21
+			"column": 8,
+			"line": 45
 		}
 	},
 	{
 		"code": "a11y_no_redundant_roles",
+		"end": {
+			"column": 26,
+			"line": 46
+		},
 		"message": "Redundant role 'contentinfo'",
 		"start": {
-			"line": 46,
-			"column": 8
-		},
-		"end": {
-			"line": 46,
-			"column": 26
+			"column": 8,
+			"line": 46
 		}
 	},
 	{
 		"code": "a11y_no_redundant_roles",
+		"end": {
+			"column": 26,
+			"line": 49
+		},
 		"message": "Redundant role 'link'",
 		"start": {
-			"line": 49,
-			"column": 15
-		},
-		"end": {
-			"line": 49,
-			"column": 26
+			"column": 15,
+			"line": 49
 		}
 	},
 	{
 		"code": "a11y_no_redundant_roles",
+		"end": {
+			"column": 33,
+			"line": 53
+		},
 		"message": "Redundant role 'complementary'",
 		"start": {
-			"line": 53,
-			"column": 13
-		},
-		"end": {
-			"line": 53,
-			"column": 33
+			"column": 13,
+			"line": 53
 		}
 	},
 	{
 		"code": "a11y_no_redundant_roles",
+		"end": {
+			"column": 57,
+			"line": 54
+		},
 		"message": "Redundant role 'complementary'",
 		"start": {
-			"line": 54,
-			"column": 37
-		},
-		"end": {
-			"line": 54,
-			"column": 57
+			"column": 37,
+			"line": 54
 		}
 	},
 	{
 		"code": "a11y_no_redundant_roles",
+		"end": {
+			"column": 52,
+			"line": 55
+		},
 		"message": "Redundant role 'complementary'",
 		"start": {
-			"line": 55,
-			"column": 32
-		},
-		"end": {
-			"line": 55,
-			"column": 52
+			"column": 32,
+			"line": 55
 		}
 	},
 	{
 		"code": "a11y_no_redundant_roles",
+		"end": {
+			"column": 62,
+			"line": 56
+		},
 		"message": "Redundant role 'complementary'",
 		"start": {
-			"line": 56,
-			"column": 42
-		},
-		"end": {
-			"line": 56,
-			"column": 62
+			"column": 42,
+			"line": 56
 		}
 	},
 	{
 		"code": "a11y_no_redundant_roles",
+		"end": {
+			"column": 31,
+			"line": 67
+		},
 		"message": "Redundant role 'presentation'",
 		"start": {
-			"line": 67,
-			"column": 12
-		},
-		"end": {
-			"line": 67,
-			"column": 31
+			"column": 12,
+			"line": 67
 		}
 	},
 	{
 		"code": "a11y_no_redundant_roles",
+		"end": {
+			"column": 30,
+			"line": 68
+		},
 		"message": "Redundant role 'img'",
 		"start": {
-			"line": 68,
-			"column": 20
-		},
-		"end": {
-			"line": 68,
-			"column": 30
+			"column": 20,
+			"line": 68
 		}
 	},
 	{
 		"code": "a11y_no_redundant_roles",
+		"end": {
+			"column": 23,
+			"line": 69
+		},
 		"message": "Redundant role 'none'",
 		"start": {
-			"line": 69,
-			"column": 12
-		},
-		"end": {
-			"line": 69,
-			"column": 23
+			"column": 12,
+			"line": 69
 		}
 	},
 	{
 		"code": "a11y_no_redundant_roles",
+		"end": {
+			"column": 32,
+			"line": 70
+		},
 		"message": "Redundant role 'presentation'",
 		"start": {
-			"line": 70,
-			"column": 13
-		},
-		"end": {
-			"line": 70,
-			"column": 32
+			"column": 13,
+			"line": 70
 		}
 	},
 	{
 		"code": "a11y_no_redundant_roles",
+		"end": {
+			"column": 20,
+			"line": 71
+		},
 		"message": "Redundant role 'none'",
 		"start": {
-			"line": 71,
-			"column": 9
-		},
-		"end": {
-			"line": 71,
-			"column": 20
+			"column": 9,
+			"line": 71
 		}
 	},
 	{
 		"code": "a11y_no_redundant_roles",
+		"end": {
+			"column": 42,
+			"line": 72
+		},
 		"message": "Redundant role 'img'",
 		"start": {
-			"line": 72,
-			"column": 32
-		},
-		"end": {
-			"line": 72,
-			"column": 42
+			"column": 32,
+			"line": 72
 		}
 	},
 	{
 		"code": "a11y_no_redundant_roles",
+		"end": {
+			"column": 47,
+			"line": 73
+		},
 		"message": "Redundant role 'img'",
 		"start": {
-			"line": 73,
-			"column": 37
-		},
+			"column": 37,
+			"line": 73
+		}
+	},
+	{
+		"code": "a11y_role_supports_aria_props",
 		"end": {
-			"line": 73,
-			"column": 47
+			"column": 31,
+			"line": 74
+		},
+		"message": "The attribute 'aria-label' is not supported by the role 'presentation'",
+		"start": {
+			"column": 12,
+			"line": 74
+		}
+	},
+	{
+		"code": "a11y_role_supports_aria_props",
+		"end": {
+			"column": 36,
+			"line": 75
+		},
+		"message": "The attribute 'aria-labelledby' is not supported by the role 'presentation'",
+		"start": {
+			"column": 12,
+			"line": 75
+		}
+	},
+	{
+		"code": "a11y_no_redundant_roles",
+		"end": {
+			"column": 46,
+			"line": 77
+		},
+		"message": "Redundant role 'presentation'",
+		"start": {
+			"column": 27,
+			"line": 77
 		}
 	}
 ]

@@ -73,4 +73,7 @@
 <img alt="" aria-labelledby="sunset" role="img" />
 <img alt="" aria-label="Sunset" role="presentation" />
 <img alt="" aria-labelledby="sunset" role="presentation" />
+<!-- title is only used when there is no alt, so an empty alt img stays presentational even with a title -->
+<img alt="" title="Sunset" role="presentation" />
+<img alt="" title="Sunset" role="img" />
 <span id="sunset">Sunset</span>
