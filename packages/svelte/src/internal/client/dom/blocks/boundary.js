@@ -1,6 +1,7 @@
 /** @import { Effect, Source, TemplateNode, } from '#client' */
 import {
 	BOUNDARY_EFFECT,
+	DERIVED,
 	DESTROYED,
 	DESTROYING,
 	DIRTY,
@@ -43,7 +44,13 @@ import { queue_micro_task } from '../task.js';
 import * as e from '../../errors.js';
 import * as w from '../../warnings.js';
 import { DEV } from 'esm-env';
-import { Batch, current_batch, pending_boundaries } from '../../reactivity/batch.js';
+import {
+	Batch,
+	batch_values,
+	current_batch,
+	in_real_world,
+	pending_boundaries
+} from '../../reactivity/batch.js';
 import { internal_set, source } from '../../reactivity/sources.js';
 import { tag } from '../../dev/tracing.js';
 import { createSubscriber } from '../../../../reactivity/create-subscriber.js';
@@ -339,7 +346,14 @@ export class Boundary {
 		});
 	}
 
-	#render() {
+	/**
+	 * We use `Batch.ensure()` rather than `current_batch` as the default because a Cartesian demon
+	 * might have called `flushSync()` while we created `#main_effect`, in which case
+	 * `current_batch` will either be `null` or (if an `$effect` was scheduled)
+	 * the next batch, in which the boundary will be revealed.
+	 * @param {Batch} [batch]
+	 */
+	#render(batch = Batch.ensure()) {
 		try {
 			this.local_pending_count = 0;
 
@@ -349,12 +363,6 @@ export class Boundary {
 
 			// avoid tracking `pending`, otherwise the children are appended whenever state in `pending` changes
 			const pending = async_mode_flag ? untrack(() => this.#props.pending) : undefined;
-
-			// We use `Batch.ensure()` rather than `current_batch` because a Cartesian demon
-			// might have called `flushSync()` while we created `#main_effect`, in which case
-			// `current_batch` will either be `null` or (if an `$effect` was scheduled)
-			// the next batch, in which the boundary will be revealed.
-			var batch = Batch.ensure();
 
 			if (pending && !this.is_ready(batch)) {
 				this.is_pending = true;
@@ -380,8 +388,9 @@ export class Boundary {
 	/**
 	 * @template T
 	 * @param {() => T} fn
+	 * @param {boolean} [with_view]
 	 */
-	#run(fn) {
+	#run(fn, with_view = true) {
 		var previous_effect = active_effect;
 		var previous_reaction = active_reaction;
 		var previous_ctx = component_context;
@@ -395,7 +404,7 @@ export class Boundary {
 		try {
 			// This can run outside traversal. Initialize async effects in the batch's view,
 			// rather than recording a global run that its first traversal may supersede.
-			return Batch.ensure().with_view(fn);
+			return with_view ? Batch.ensure().with_view(fn) : fn();
 		} finally {
 			set_active_effect(previous_effect);
 			set_active_reaction(previous_reaction);
@@ -489,19 +498,50 @@ export class Boundary {
 			current_batch.oncommit(() => {
 				if (!this.#is_destroyed()) this.#handle_error(error);
 			});
+		} else if (
+			async_mode_flag &&
+			current_batch !== null &&
+			current_batch.linked &&
+			has_view_overrides()
+		) {
+			// The error occurred in a batch view that undoes writes of other batches, rather
+			// than in the real world (like an earlier pending batch's value that is only
+			// temporarily hidden from this view). Don't tear down the boundary and latch
+			// into `failed` for an error that may not exist in the real world: once this
+			// batch commits, retry its content in the real world, which then handles any
+			// error that still occurs normally.
+			const batch = current_batch;
+			const main_effect = this.#main_effect;
+
+			if (this.#main_effect) batch.skip_effect(this.#main_effect);
+			if (this.#pending_effect) batch.skip_effect(this.#pending_effect);
+			if (this.#failed_effect) batch.skip_effect(this.#failed_effect);
+
+			batch.oncommit(() => {
+				queue_micro_task(() => {
+					if (this.#is_destroyed() || this.#main_effect !== main_effect) return;
+
+					const retry_batch = Batch.ensure();
+
+					retry_batch.with_view(() => {
+						in_real_world(() => {
+							this.#clear_effects();
+
+							this.#run(() => {
+								this.#render(retry_batch);
+							}, false);
+						});
+					});
+
+					retry_batch.flush();
+				});
+			});
 		} else {
 			this.#handle_error(error);
 		}
 	}
 
-	/**
-	 * @param {unknown} error
-	 */
-	#handle_error(error) {
-		// Only reachable from `error()` after the check above, so unreachable without `boundaries_used`.
-		// This guard exists so that bundlers can drop the body (rollup can't remove unused class members)
-		if (!boundaries_used) return;
-
+	#clear_effects() {
 		if (async_mode_flag && this.is_pending) {
 			this.is_pending = false;
 			pending_boundaries.delete(this);
@@ -521,6 +561,17 @@ export class Boundary {
 			destroy_effect(this.#failed_effect);
 			this.#failed_effect = null;
 		}
+	}
+
+	/**
+	 * @param {unknown} error
+	 */
+	#handle_error(error) {
+		// Only reachable from `error()` after the check above, so unreachable without `boundaries_used`.
+		// This guard exists so that bundlers can drop the body (rollup can't remove unused class members)
+		if (!boundaries_used) return;
+
+		this.#clear_effects();
 
 		if (hydrating) {
 			set_hydrate_node(/** @type {TemplateNode} */ (this.#hydrate_open));
@@ -593,6 +644,16 @@ export class Boundary {
 			}
 		});
 	}
+}
+
+function has_view_overrides() {
+	if (batch_values === null) return false;
+
+	for (const [source, entry] of batch_values) {
+		if ((source.f & DERIVED) === 0 && entry.wv !== source.wv) return true;
+	}
+
+	return false;
 }
 
 export function pending() {
