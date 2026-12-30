@@ -2,7 +2,7 @@
 /** @import { ComponentContext } from '../types' */
 import { build_getter, is_prop_source } from '../utils.js';
 import * as b from '#compiler/builders';
-import { add_state_transformers, untrack_mutation } from './shared/declarations.js';
+import { add_state_transformers } from './shared/declarations.js';
 import { transform_body } from '../../shared/transform-async.js';
 
 /**
@@ -30,7 +30,8 @@ export function Program(node, context) {
 
 					context.state.transform[name] = {
 						read: (_) => b.call(id),
-						mutate: (_, mutation) => b.call(id, untrack_mutation(mutation))
+						mutate: (_, mutation) => b.call(id, mutation),
+						invalidates: [binding]
 					};
 
 					context.state.legacy_reactive_imports.push(
@@ -58,10 +59,12 @@ export function Program(node, context) {
 					return b.call(
 						'$.store_mutate',
 						get_store(),
-						untrack_mutation(mutation),
+						mutation,
+						// We need to untrack the store read, for consistency with Svelte 4
 						b.call('$.untrack', node)
 					);
 				},
+				invalidates: [binding],
 				update: (node) => {
 					return b.call(
 						node.prefix ? '$.update_pre_store' : '$.update_store',

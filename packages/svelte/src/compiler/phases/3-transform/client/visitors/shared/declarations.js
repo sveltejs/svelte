@@ -1,5 +1,6 @@
-/** @import { AssignmentExpression, Expression, Identifier, Pattern, Statement, UpdateExpression } from 'estree' */
-/** @import { ComponentClientTransformState, ComponentContext, Context } from '../../types' */
+/** @import { Expression, Identifier, Statement } from 'estree' */
+/** @import { Binding } from '#compiler' */
+/** @import { ClientTransformState, ComponentClientTransformState, ComponentContext, Context } from '../../types' */
 /** @import { DestructuredAssignment } from '../../../../../utils/ast.js' */
 import { dev } from '../../../../../state.js';
 import { is_state_source } from '../../utils.js';
@@ -14,35 +15,50 @@ export function get_value(node) {
 }
 
 /**
- * Turns `$.get(foo).bar.baz` into `$.untrack(() => $.get(foo)).bar.baz`
+ * Turns `$.get(foo)` into `$.untrack(() => $.get(foo))`
  * @param {Expression} expression
- * @returns {Expression}
  */
-function untrack_object(expression) {
-	if (expression.type === 'MemberExpression') {
-		return {
-			...expression,
-			object: untrack_object(/** @type {Expression} */ (expression.object))
-		};
-	}
-
+function untrack(expression) {
 	return expression.type === 'Identifier' ? expression : b.call('$.untrack', b.thunk(expression));
 }
 
 /**
- * In legacy mode, mutating an object invalidates the source it came from. The object must be
- * read without tracking it, otherwise an effect that causes the mutation —
- * by writing to a binding, for example — depends on the source that it invalidates, and loops
- * @param {AssignmentExpression | UpdateExpression} mutation
+ * Like `untrack`, but turns `$.get(foo)[i]` into `$.untrack(() => $.get(foo))[i]`,
+ * so that it is still possible to assign to the result
+ * @param {Expression} expression
+ * @returns {Expression}
  */
-export function untrack_mutation(mutation) {
-	return mutation.type === 'AssignmentExpression'
-		? b.assignment(
-				mutation.operator,
-				/** @type {Pattern} */ (untrack_object(/** @type {Expression} */ (mutation.left))),
-				mutation.right
-			)
-		: b.update(mutation.operator, untrack_object(mutation.argument), mutation.prefix);
+export function untrack_target(expression) {
+	return expression.type === 'MemberExpression'
+		? { ...expression, object: untrack(/** @type {Expression} */ (expression.object)) }
+		: untrack(expression);
+}
+
+/**
+ * Mutating an object can invalidate the source it came from. The target of the mutation must
+ * read that source without tracking it, otherwise an effect that causes the mutation —
+ * by writing to a binding, for example — depends on the source that it invalidates, and loops
+ * @template {ClientTransformState} State
+ * @param {State} state
+ * @param {Iterable<Binding>} [bindings] the bindings that the mutation invalidates, if any
+ * @returns {State}
+ */
+export function untrack_reads(state, bindings) {
+	if (bindings === undefined) return state;
+
+	const transform = { ...state.transform };
+
+	for (const binding of bindings) {
+		const { name } = binding.node;
+
+		// ignore bindings that are shadowed, or that are not reactive
+		if (state.scope.get(name) === binding && Object.hasOwn(transform, name)) {
+			const { read } = transform[name];
+			transform[name] = { ...transform[name], read: (node) => untrack_target(read(node)) };
+		}
+	}
+
+	return { ...state, transform };
 }
 
 /**
@@ -106,8 +122,9 @@ export function add_state_transformers(context) {
 						return mutation;
 					}
 
-					return b.call('$.mutate', node, untrack_mutation(mutation));
+					return b.call('$.mutate', node, mutation);
 				},
+				invalidates: context.state.analysis.runes ? undefined : [binding],
 				update: (node) => {
 					return b.call(
 						node.prefix ? '$.update_pre' : '$.update',
