@@ -1,4 +1,4 @@
-import { render_effect, effect_root } from '../internal/client/reactivity/effects.js';
+import { eager_effect, render_effect, effect_root } from '../internal/client/reactivity/effects.js';
 import { flushSync } from '../index-client.js';
 import { SvelteURL } from './url.js';
 import { assert, test } from 'vitest';
@@ -207,6 +207,30 @@ test('url.searchParams.set updates url when duplicate values collapse to the sam
 
 	cleanup();
 });
+
+test.each([
+	['searchParams.set', (url: SvelteURL) => url.searchParams.set('page', '2')],
+	['href setter', (url: SvelteURL) => (url.href = 'https://svelte.dev/products?page=2')]
+] as const)(
+	'url.%s notifies eager href readers once when populating an empty query',
+	(_, update) => {
+		const url = new SvelteURL('https://svelte.dev/products?');
+		const log: string[] = [];
+
+		const cleanup = effect_root(() => {
+			eager_effect(() => {
+				log.push(url.href);
+			});
+		});
+
+		flushSync(() => {
+			update(url);
+		});
+
+		assert.deepEqual(log, ['https://svelte.dev/products?', 'https://svelte.dev/products?page=2']);
+		cleanup();
+	}
+);
 
 test('url.search normalizes value', () => {
 	const url = new SvelteURL('https://svelte.dev');

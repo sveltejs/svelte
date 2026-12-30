@@ -48,7 +48,7 @@ export class SvelteURL extends URL {
 	#pathname = state(super.pathname);
 	#hash = state(super.hash);
 	#search = state(super.search);
-	#empty_query = state(this.#has_empty_query());
+	#serialized_search = state(this.#read_serialized_search(super.search));
 	#searchParams;
 
 	/**
@@ -68,7 +68,7 @@ export class SvelteURL extends URL {
 			tag(this.#pathname, 'SvelteURL.pathname');
 			tag(this.#hash, 'SvelteURL.hash');
 			tag(this.#search, 'SvelteURL.search');
-			tag(this.#empty_query, 'SvelteURL.search (empty)');
+			tag(this.#serialized_search, 'SvelteURL serialized search');
 		}
 
 		current_url = this;
@@ -78,9 +78,18 @@ export class SvelteURL extends URL {
 
 	/**
 	 * `search` is an empty string for both `/path` and `/path?`, but `href` is different
+	 * @param {string} search
 	 */
-	#has_empty_query() {
-		return super.search === '' && super.href.split('#', 1)[0].endsWith('?');
+	#read_serialized_search(search) {
+		if (search) return search;
+		return super.href.split('#', 1)[0].endsWith('?') ? '?' : '';
+	}
+
+	#sync_search() {
+		const search = super.search;
+		unchecked_set(this.#search, search);
+		unchecked_set(this.#serialized_search, this.#read_serialized_search(search));
+		this.#searchParams[REPLACE](super.searchParams);
 	}
 
 	get hash() {
@@ -124,8 +133,7 @@ export class SvelteURL extends URL {
 		get(this.#port);
 		get(this.#pathname);
 		get(this.#hash);
-		get(this.#search);
-		get(this.#empty_query);
+		get(this.#serialized_search);
 		return super.href;
 	}
 
@@ -139,9 +147,7 @@ export class SvelteURL extends URL {
 		unchecked_set(this.#port, super.port);
 		unchecked_set(this.#pathname, super.pathname);
 		unchecked_set(this.#hash, super.hash);
-		unchecked_set(this.#search, super.search);
-		unchecked_set(this.#empty_query, this.#has_empty_query());
-		this.#searchParams[REPLACE](super.searchParams);
+		this.#sync_search();
 	}
 
 	get password() {
@@ -193,9 +199,7 @@ export class SvelteURL extends URL {
 	set search(value) {
 		check_mutation(this.#search);
 		super.search = value;
-		unchecked_set(this.#search, super.search);
-		unchecked_set(this.#empty_query, this.#has_empty_query());
-		this.#searchParams[REPLACE](super.searchParams);
+		this.#sync_search();
 	}
 
 	get username() {
