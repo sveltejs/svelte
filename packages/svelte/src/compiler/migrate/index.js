@@ -16,6 +16,7 @@ import {
 	is_text_attribute
 } from '../utils/ast.js';
 import { migrate_svelte_ignore } from '../utils/extract_svelte_ignore.js';
+import { determine_slot } from '../utils/slot.js';
 import { validate_component_options } from '../validate-options.js';
 import { is_reserved, is_svg, is_void } from '../../utils.js';
 import { regex_is_valid_identifier } from '../phases/patterns.js';
@@ -1133,8 +1134,8 @@ const template = {
 		state.has_svelte_self = true;
 		next();
 	},
-	EachBlock(node, { state, next }) {
-		const apply = migrate_each_item_assignments(node, state);
+	EachBlock(node, { state, path, next }) {
+		const apply = migrate_each_item_assignments(node, path, state);
 		next();
 		apply?.();
 	},
@@ -1449,12 +1450,12 @@ const template = {
  * a migration task is added instead. Returns a function that applies the rewrite,
  * to be called once the block's contents have been migrated
  * @param {AST.EachBlock} node
+ * @param {AST.SvelteNode[]} path
  * @param {State} state
  * @returns {(() => void) | undefined}
  */
-function migrate_each_item_assignments(node, state) {
-	const scopes = state.analysis.template.scopes;
-	const scope = scopes.get(node);
+function migrate_each_item_assignments(node, path, state) {
+	const scope = state.analysis.template.scopes.get(node);
 	if (!scope || !node.context) return;
 
 	/** @type {string | null} */
@@ -1509,6 +1510,16 @@ function migrate_each_item_assignments(node, state) {
 	if (name === null) return;
 
 	const root = get_static_member_root(node.expression);
+	const inner_names = get_inner_names(node, state);
+
+	/**
+	 * Whether `name` would refer to something else inside the block
+	 * @param {string} name
+	 */
+	const is_shadowed = (name) =>
+		scope.declarations.has(name) ||
+		inner_names.has(name) ||
+		path.some((parent) => get_snippet_names(parent).includes(name));
 
 	const add_task = () => {
 		const line_start = state.str.original.lastIndexOf('\n', node.start - 1) + 1;
@@ -1523,8 +1534,10 @@ function migrate_each_item_assignments(node, state) {
 	if (
 		!can_rewrite ||
 		root === null ||
-		is_declared_within(root, scope, scopes, true) ||
-		(node.index && is_declared_within(node.index, scope, scopes, false))
+		is_shadowed(root) ||
+		// `$store` also stops working if `store` is shadowed
+		(scope.get(root)?.kind === 'store_sub' && is_shadowed(root.slice(1))) ||
+		(node.index && inner_names.has(node.index))
 	) {
 		add_task();
 		return;
@@ -1553,7 +1566,9 @@ function migrate_each_item_assignments(node, state) {
 	}
 
 	const context = node.context;
-	const index = node.index ?? scope.generate('i');
+
+	let index = node.index ?? scope.generate('i');
+	while (!node.index && inner_names.has(index)) index = scope.generate('i');
 
 	return () => {
 		let array = state.str
@@ -1563,11 +1578,10 @@ function migrate_each_item_assignments(node, state) {
 			)
 			.toString();
 
+		const is_prop = scope.get(/** @type {string} */ (root))?.kind === 'bindable_prop';
+
 		// a prop becomes `props.x` when `$$props` is used, but that prefix is not part of the snip
-		if (
-			state.analysis.uses_props &&
-			scope.get(/** @type {string} */ (root))?.kind === 'bindable_prop'
-		) {
+		if (state.analysis.uses_props && is_prop) {
 			array = `${state.names.props}.${array}`;
 		}
 
@@ -1598,7 +1612,7 @@ function migrate_each_item_assignments(node, state) {
 		}
 
 		// the array is now mutated directly, so a prop needs to be bindable, as with `bind:value={items[0]}`
-		const prop = state.props.find((prop) => prop.local === root);
+		const prop = is_prop && state.props.find((prop) => prop.local === root);
 		if (prop) prop.bindable = true;
 
 		rewrite(state.str);
@@ -1620,25 +1634,69 @@ function get_static_member_root(node) {
 }
 
 /**
- * Whether `name` is declared in a scope inside `scope` (or in `scope` itself, if
- * `include_self` is set), where it would shadow the variable we refer to
- * @param {string} name
- * @param {Scope} scope
- * @param {Map<any, Scope>} scopes
- * @param {boolean} include_self
+ * Returns the names that are declared inside an `{#each}` block once it is migrated,
+ * not including the ones the block itself declares
+ * @param {AST.EachBlock} node
+ * @param {State} state
  */
-function is_declared_within(name, scope, scopes, include_self) {
-	for (const candidate of new Set(scopes.values())) {
-		if (!candidate.declarations.has(name)) continue;
-		if (candidate === scope) {
-			if (include_self) return true;
-			continue;
-		}
-		for (let parent = candidate.parent; parent; parent = parent.parent) {
-			if (parent === scope) return true;
-		}
+function get_inner_names(node, state) {
+	/** @type {Set<string>} */
+	const names = new Set();
+
+	const own_scope = state.analysis.template.scopes.get(node);
+
+	for (const child of [node.body, node.key]) {
+		if (!child) continue;
+
+		walk(/** @type {AST.SvelteNode} */ (child), null, {
+			_(node, { next }) {
+				const scopes = [state.analysis.template.scopes.get(node)];
+
+				if (
+					node.type === 'Component' ||
+					node.type === 'SvelteComponent' ||
+					node.type === 'SvelteSelf'
+				) {
+					// the scopes of `let:` directives
+					scopes.push(...Object.values(node.metadata.scopes));
+				}
+
+				for (const scope of scopes) {
+					if (!scope || scope === own_scope) continue;
+					for (const name of scope.declarations.keys()) names.add(name);
+				}
+
+				for (const name of get_snippet_names(node)) names.add(name);
+
+				next();
+			}
+		});
 	}
-	return false;
+
+	return names;
+}
+
+/**
+ * Returns the names of the snippets that the slotted content of a component is migrated to.
+ * These are visible everywhere inside the component
+ * @param {AST.SvelteNode} node
+ * @returns {string[]}
+ */
+function get_snippet_names(node) {
+	if (node.type !== 'Component' && node.type !== 'SvelteComponent') return [];
+
+	const names = [];
+
+	if (node.attributes.some((attribute) => attribute.type === 'LetDirective')) {
+		names.push('children');
+	}
+
+	for (const child of node.fragment.nodes) {
+		const slot = determine_slot(child) ?? (child.type === 'SvelteFragment' ? 'default' : null);
+		if (slot !== null) names.push(slot === 'default' ? 'children' : slot);
+	}
+
+	return names;
 }
 
 /**
