@@ -9,8 +9,9 @@ import * as b from '#compiler/builders';
 /**
  * @param {AST.Attribute} node
  * @param {ComponentContext} context
+ * @param {ExpressionMetadata} [bindings] metadata of the bindings that must run before the handler
  */
-export function visit_event_attribute(node, context) {
+export function visit_event_attribute(node, context, bindings) {
 	let capture = false;
 
 	let event_name = node.name.slice(2);
@@ -37,7 +38,8 @@ export function visit_event_attribute(node, context) {
 			handler,
 			capture,
 			is_passive_event(event_name) ? true : undefined,
-			node.metadata.delegated
+			node.metadata.delegated,
+			!node.metadata.delegated && bindings?.has_blockers() ? bindings.blockers() : undefined
 		)
 	);
 
@@ -59,8 +61,9 @@ export function visit_event_attribute(node, context) {
  * @param {boolean} capture
  * @param {boolean | undefined} passive
  * @param {boolean | undefined} delegated
+ * @param {Expression} [blockers] blockers of the bindings that must run before the handler
  */
-export function build_event(context, event_name, handler, capture, passive, delegated) {
+export function build_event(context, event_name, handler, capture, passive, delegated, blockers) {
 	let fn = handler;
 
 	if (dev && handler.type === 'ArrowFunctionExpression') {
@@ -81,7 +84,8 @@ export function build_event(context, event_name, handler, capture, passive, dele
 		context.state.node,
 		fn,
 		capture && b.true,
-		passive === undefined ? undefined : b.literal(passive)
+		passive === undefined ? undefined : b.literal(passive),
+		blockers
 	);
 }
 

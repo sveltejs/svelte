@@ -1,4 +1,6 @@
+/** @import { Blocker } from '../../reactivity/async.js' */
 import { teardown } from '../../reactivity/effects.js';
+import { run_after_blockers } from '../../reactivity/async.js';
 import { array_from, define_property } from '../../../shared/utils.js';
 import { is_passive_event } from '../../../../utils.js';
 import { hydrating } from '../hydration.js';
@@ -125,9 +127,10 @@ export function on(element, type, handler, options = {}) {
  * @param {EventListener} [handler]
  * @param {boolean} [capture]
  * @param {boolean} [passive]
+ * @param {Blocker[]} [blockers] blockers of the bindings that must run before the handler
  * @returns {void}
  */
-export function event(event_name, dom, handler, capture, passive) {
+export function event(event_name, dom, handler, capture, passive, blockers) {
 	var options = { capture, passive };
 	var target_handler = create_event(event_name, dom, handler, options);
 
@@ -144,6 +147,15 @@ export function event(event_name, dom, handler, capture, passive) {
 	) {
 		teardown(() => {
 			remove_event_listener(dom, event_name, target_handler, options);
+		});
+	}
+
+	if (blockers?.some((blocker) => !blocker.settled)) {
+		// The bindings are only attached once their blockers have settled. Listen right away so that
+		// no event is missed, then move the listener so that it runs after those of the bindings
+		run_after_blockers(blockers, () => {
+			remove_event_listener(dom, event_name, target_handler, options);
+			add_event_listener(dom, event_name, target_handler, options);
 		});
 	}
 }

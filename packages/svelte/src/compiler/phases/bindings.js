@@ -2,6 +2,7 @@
  * @typedef BindingProperty
  * @property {string} [event] This is set if the binding corresponds to the property name on the dom element it's bound to
  * 							  and there's an event that notifies of a change to that property
+ * @property {string[]} [listens_to] The non-delegated events the runtime binding listens to, if there's no single corresponding `event`
  * @property {boolean} [bidirectional] Set this to `true` if updates are written to the dom property
  * @property {boolean} [omit_in_ssr] Set this to true if the binding should not be included in SSR
  * @property {string[]} [valid_elements] If this is set, the binding is only valid on the given elements
@@ -15,6 +16,7 @@ export const binding_properties = {
 	// media
 	currentTime: {
 		valid_elements: ['audio', 'video'],
+		listens_to: ['timeupdate'],
 		omit_in_ssr: true,
 		bidirectional: true
 	},
@@ -24,32 +26,39 @@ export const binding_properties = {
 		omit_in_ssr: true
 	},
 	focused: {
+		listens_to: ['focus', 'blur'],
 		omit_in_ssr: true // no corresponding HTML attribute
 	},
 	paused: {
 		valid_elements: ['audio', 'video'],
+		listens_to: ['play', 'pause', 'canplay'],
 		omit_in_ssr: true,
 		bidirectional: true
 	},
 	buffered: {
 		valid_elements: ['audio', 'video'],
+		listens_to: ['loadedmetadata', 'progress', 'timeupdate', 'seeking'],
 		omit_in_ssr: true
 	},
 	seekable: {
 		valid_elements: ['audio', 'video'],
+		listens_to: ['loadedmetadata'],
 		omit_in_ssr: true
 	},
 	played: {
 		valid_elements: ['audio', 'video'],
+		listens_to: ['timeupdate'],
 		omit_in_ssr: true
 	},
 	volume: {
 		valid_elements: ['audio', 'video'],
+		listens_to: ['volumechange'],
 		omit_in_ssr: true,
 		bidirectional: true
 	},
 	muted: {
 		valid_elements: ['audio', 'video'],
+		listens_to: ['volumechange'],
 		omit_in_ssr: true,
 		bidirectional: true
 	},
@@ -60,14 +69,25 @@ export const binding_properties = {
 	},
 	seeking: {
 		valid_elements: ['audio', 'video'],
+		listens_to: ['seeking', 'seeked'],
 		omit_in_ssr: true
 	},
 	ended: {
 		valid_elements: ['audio', 'video'],
+		listens_to: ['timeupdate', 'ended'],
 		omit_in_ssr: true
 	},
 	readyState: {
 		valid_elements: ['audio', 'video'],
+		listens_to: [
+			'loadedmetadata',
+			'loadeddata',
+			'canplay',
+			'canplaythrough',
+			'playing',
+			'waiting',
+			'emptied'
+		],
 		omit_in_ssr: true
 	},
 	// video

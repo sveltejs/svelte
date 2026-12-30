@@ -17,8 +17,10 @@ import * as b from '#compiler/builders';
 import {
 	create_attribute,
 	is_custom_element_node,
-	is_customizable_select_element
+	is_customizable_select_element,
+	ExpressionMetadata
 } from '../../../nodes.js';
+import { binding_properties } from '../../../bindings.js';
 import { clean_nodes, determine_namespace_for_children } from '../../utils.js';
 import { build_getter, get_transform } from '../utils.js';
 import {
@@ -149,8 +151,8 @@ export function RegularElement(node, context) {
 	/** @type {typeof state} */
 	const element_state = { ...context.state, init: [], after_update: [] };
 
-	// event attributes are attached after the bindings of this element, but outside the
-	// block created for its children, where a snippet could shadow the handler
+	// event attributes that a binding of this element also listens to are attached after the
+	// bindings, but outside the block created for its children, where a snippet could shadow the handler
 	/** @type {typeof state} */
 	const event_state = { ...context.state, after_update: [] };
 
@@ -234,7 +236,22 @@ export function RegularElement(node, context) {
 	} else {
 		for (const attribute of /** @type {AST.Attribute[]} */ (attributes)) {
 			if (is_event_attribute(attribute)) {
-				visit_event_attribute(attribute, { ...context, state: event_state });
+				const event_name = attribute.name.slice(2);
+				const event_bindings = has_use
+					? [] // bindings are deferred until after the actions have run
+					: [...bindings.values()].filter((binding) => listens_to(binding, event_name));
+
+				if (event_bindings.length > 0) {
+					const metadata = new ExpressionMetadata();
+					for (const binding of event_bindings) metadata.merge(binding.metadata.expression);
+
+					visit_event_attribute(attribute, { ...context, state: event_state }, metadata);
+				} else {
+					// other events keep the parent-before-child order, as initialising
+					// the bindings of the children could already trigger them
+					visit_event_attribute(attribute, context);
+				}
+
 				continue;
 			}
 
@@ -899,4 +916,14 @@ function fold_reset_into_child(init, node_id) {
 	call.callee = b.id('$.only_child');
 
 	return true;
+}
+
+/**
+ * Whether the runtime implementation of the binding listens to the given event on the element
+ * @param {AST.BindDirective} binding
+ * @param {string} event_name
+ */
+function listens_to(binding, event_name) {
+	const property = binding_properties[binding.name];
+	return property?.event === event_name || !!property?.listens_to?.includes(event_name);
 }
