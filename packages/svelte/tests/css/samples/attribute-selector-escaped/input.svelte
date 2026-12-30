@@ -2,6 +2,7 @@
 <p title="café noir" data-double='"a:b"' data-single="'a:b'" data-leading='"a:b'>text</p>
 <p data-size="2xl" data-trailing="a ">text</p>
 <p data-other-size="2">text</p>
+<p data-invalid="&#xfffd;">text</p>
 
 <style>
 	[class~="md\:flex"] { color: green; }
@@ -22,6 +23,8 @@ fé"] { color: green; }
 	[data-size=\32 xl] { color: green; }
 	[data-size=\32 XL i] { color: green; }
 	[data-trailing=a\ ] { color: green; }
+	[data-invalid="\0"] { color: green; }
+	[data-invalid="\d800"] { color: green; }
 
 	[class~="md\:grid"] { color: red; }
 	[title="\ffffff"] { color: red; }

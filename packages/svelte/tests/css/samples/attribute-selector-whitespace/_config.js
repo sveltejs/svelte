@@ -5,15 +5,29 @@ export default test({
 		{
 			code: 'css_unused_selector',
 			end: {
-				character: 455,
-				column: 19,
-				line: 18
+				character: 670,
+				column: 8,
+				line: 22
 			},
-			message: 'Unused CSS selector "[data-static="a "]"',
+			message: 'Unused CSS selector "#nbsp.a"',
 			start: {
-				character: 437,
+				character: 663,
 				column: 1,
-				line: 18
+				line: 22
+			}
+		},
+		{
+			code: 'css_unused_selector',
+			end: {
+				character: 706,
+				column: 19,
+				line: 23
+			},
+			message: 'Unused CSS selector "#exact[title="a "]"',
+			start: {
+				character: 688,
+				column: 1,
+				line: 23
 			}
 		}
 	]

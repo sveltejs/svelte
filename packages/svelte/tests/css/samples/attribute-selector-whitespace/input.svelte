@@ -2,18 +2,23 @@
 	let active = true;
 </script>
 
-<p class={['button', 'icon-save']}>text</p>
-<p class="btn">text</p>
-<p style="color:  red">text</p>
-<p data-state="{active ? 'active' : 'idle'} primary">text</p>
-<p data-static=" a ">text</p>
+<p id="list" class={['button', 'icon-save']}>text</p>
+<p id="static" class="a  b">text</p>
+<p id="nbsp" class="a&nbsp;b">text</p>
+<p id="style" style="color:  red">text</p>
+<p id="state" data-state="{active ? 'active' : 'idle'} primary">text</p>
+<p id="exact" title=" a ">text</p>
 
 <style>
-	[class*=" icon-"] { color: green; }
-	[class*="btn "] { color: green; }
-	[style="color: red"] { color: green; }
-	[data-state^="active "] { color: green; }
-	[data-static=" a "] { color: green; }
+	#list[class*=" icon-"] { color: green; }
+	#static[class*="b "] { color: green; }
+	#static[class="a b"] { color: green; }
+	#static[class^="a  b "] { color: green; }
+	#nbsp.a\a0 b { color: green; }
+	#style[style="color: red"] { color: green; }
+	#state[data-state^="active "] { color: green; }
+	#exact[title=" a "] { color: green; }
 
-	[data-static="a "] { color: red; }
+	#nbsp.a { color: red; }
+	#exact[title="a "] { color: red; }
 </style>

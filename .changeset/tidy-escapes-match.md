@@ -2,4 +2,4 @@
 'svelte': patch
 ---
 
-fix: decode escape sequences when matching CSS attribute selectors
+fix: handle escape sequences and whitespace correctly when matching CSS attribute selectors

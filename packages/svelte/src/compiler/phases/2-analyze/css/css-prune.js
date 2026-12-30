@@ -698,7 +698,7 @@ function test_attribute(operator, expected_value, case_insensitive, value) {
 		case '=':
 			return value === expected_value;
 		case '~=':
-			return value.split(/[ \t\n\r\f]/).includes(expected_value);
+			return value.split(regex_whitespaces_strict).includes(expected_value);
 		case '|=':
 			return `${value}-`.startsWith(`${expected_value}-`);
 		case '^=':
@@ -742,30 +742,24 @@ function attribute_matches(node, name, expected_value, operator, case_insensitiv
 		if (attribute.value === true) return operator === null;
 		if (expected_value === null) return true;
 
+		const chunks = get_attribute_chunks(attribute.value);
+
+		// Whitespace in the rendered attribute can differ from the source: parts are joined together,
+		// and `class` and `style` can be normalized or added to. We can't rule out a match that depends on it
+		if ((is_class_or_style || chunks.length > 1) && regex_whitespaces.test(expected_value)) {
+			return true;
+		}
+
 		if (is_text_attribute(attribute)) {
-			const { data } = attribute.value[0];
-			const values = [data];
-
-			if (is_class_or_style) {
-				// whitespace is collapsed during SSR, and the scope class is added after a space
-				const collapsed = data.replace(regex_whitespaces_strict, ' ').trim();
-				values.push(collapsed, collapsed + ' ');
-			}
-
-			const matches = values.some((value) =>
-				test_attribute(operator, expected_value, case_insensitive, value)
+			const matches = test_attribute(
+				operator,
+				expected_value,
+				case_insensitive,
+				attribute.value[0].data
 			);
 			// continue if we still may match against a class/style directive
 			if (!matches && is_class_or_style) continue;
 			return matches;
-		}
-
-		const chunks = get_attribute_chunks(attribute.value);
-
-		// the values below are parts of the rendered attribute, so they
-		// can't rule out a match that depends on the whitespace between them
-		if ((is_class_or_style || chunks.length > 1) && regex_whitespaces.test(expected_value)) {
-			return true;
 		}
 
 		const possible_values = new Set();
