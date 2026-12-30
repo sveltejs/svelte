@@ -1,0 +1,8 @@
+[
+	{
+		"code": "action_deprecated",
+		"message": "Actions (`use:`) are deprecated. Use attachments (`{@attach ...}`) instead",
+		"start": { "line": 5, "column": 5 },
+		"end": { "line": 5, "column": 12 }
+	}
+]

@@ -29,6 +29,8 @@ You can also use `bind:property={get, set}`, where `get` and `set` are functions
 />
 ```
 
+`bind:group` doesn’t support function bindings. Svelte uses the binding expression to determine which inputs belong to the same group. Bind to a variable or an object property instead. If you need custom logic, use a property with a getter and setter, as in `bind:group={selection.value}`.
+
 In the case of readonly bindings like [dimension bindings](#Dimensions), the `get` value should be `null`:
 
 ```svelte
@@ -79,7 +81,7 @@ In the case of a numeric input (`type="number"` or `type="range"`), the value wi
 ```
 <!-- codeblock:end -->
 
-If the input is empty or invalid (in the case of `type="number"`), the value is `undefined`.
+Clearing a `type="number"` input sets the bound value to `null`, as does entering an incomplete number that the browser reports as an empty value. An initially `undefined` binding remains `undefined` on mount if the input has no initial value.
 
 Since 5.6.0, if an `<input>` has a `defaultValue` and is part of a form, it will revert to that value instead of the empty string when the form is reset. Note that for the initial render the value of the binding takes precedence unless it is `null` or `undefined`.
 
@@ -397,6 +399,22 @@ To get a reference to a DOM node, use `bind:this`. The value will be `undefined`
 
 <canvas bind:this={canvas}></canvas>
 ```
+
+If a [`$derived`]($derived) expression reads the reference before the element mounts, declare the reference with [`$state`]($state). In this example, `context` is initially `undefined`. When Svelte assigns the element to `canvas`, `context` updates and the button becomes enabled.
+
+<!-- codeblock:start {"title":"Using bind:this with $derived"} -->
+```svelte
+<!--- file: App.svelte --->
+<script>
+	/** @type {HTMLCanvasElement | undefined} */
+	let canvas = $state();
+	const context = $derived(canvas?.getContext('2d'));
+</script>
+
+<canvas bind:this={canvas}></canvas>
+<button disabled={!context} onclick={() => context?.fillRect(0, 0, 50, 50)}>Draw</button>
+```
+<!-- codeblock:end -->
 
 Components also support `bind:this`, allowing you to interact with component instances programmatically.
 
