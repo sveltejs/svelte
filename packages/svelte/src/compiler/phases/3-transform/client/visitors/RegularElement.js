@@ -196,7 +196,9 @@ export function RegularElement(node, context) {
 		const attribute = lookup.get('value') ?? lookup.get('checked');
 		const needs_content_reset = attribute && !is_text_attribute(attribute);
 
-		if (has_spread || bindings.has('value') || needs_content_reset) {
+		if (has_spread) {
+			should_remove_defaults = bindings.has('value');
+		} else if (bindings.has('value') || needs_content_reset) {
 			context.state.init.push(b.stmt(b.call('$.remove_textarea_child', context.state.node)));
 		}
 	}
@@ -661,7 +663,10 @@ function build_element_attribute_update(element, node_id, name, value, attribute
 		// current value, which is not what we want, which is why we need to do some extra work.
 		name === 'defaultValue' &&
 		(attributes.some(
-			(attr) => attr.type === 'Attribute' && attr.name === 'value' && is_text_attribute(attr)
+			(attr) =>
+				attr.type === 'Attribute' &&
+				get_attribute_name(element, attr) === 'value' &&
+				is_text_attribute(attr)
 		) ||
 			(element.name === 'textarea' && element.fragment.nodes.length > 0))
 	) {

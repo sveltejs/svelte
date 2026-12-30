@@ -112,17 +112,28 @@ export function SvelteElement(node, context) {
 		inner.push(build_render_statement(inner_context.state));
 	}
 	inner.push(...inner_context.state.after_update);
-	inner.push(
-		.../** @type {BlockStatement} */ (
-			context.visit(node.fragment, {
-				...context.state,
-				metadata: {
-					...context.state.metadata,
-					namespace: determine_namespace_for_children(node, context.state.metadata.namespace)
-				}
-			})
-		).body
-	);
+	const children = /** @type {BlockStatement} */ (
+		context.visit(node.fragment, {
+			...context.state,
+			metadata: {
+				...context.state.metadata,
+				namespace: determine_namespace_for_children(node, context.state.metadata.namespace)
+			}
+		})
+	).body;
+	inner.push(...children);
+
+	// Plain text can hydrate in place. Other children (e.g. blocks) need real
+	// DOM nodes, not the raw text parsed inside a textarea. Writing a textarea
+	// property can also replace the text or its anchor.
+	const rebuild =
+		children.length > 0 &&
+		(node.fragment.nodes.some((child) => child.type !== 'Text' && child.type !== 'ExpressionTag') ||
+			attributes.some(
+				(attr) =>
+					attr.type === 'SpreadAttribute' ||
+					['value', 'defaultvalue'].includes(attr.name.toLowerCase())
+			));
 
 	if (dev) {
 		statements.push(b.stmt(b.call('$.validate_dynamic_element_tag', get_tag)));
@@ -144,7 +155,8 @@ export function SvelteElement(node, context) {
 				dynamic_namespace
 					? b.thunk(build_attribute_value(dynamic_namespace, context).value)
 					: node.metadata.mathml && b.thunk(b.literal(NAMESPACE_MATHML)),
-				location && b.array([b.literal(location.line), b.literal(location.column)])
+				location && b.array([b.literal(location.line), b.literal(location.column)]),
+				rebuild && b.true
 			)
 		)
 	);
