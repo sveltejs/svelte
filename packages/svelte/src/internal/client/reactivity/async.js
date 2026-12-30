@@ -544,13 +544,11 @@ export function increment_pending() {
 	var batch = merge_target(/** @type {Batch} */ (current_batch));
 
 	batch.increment(effect);
-
-	// A fork's work only shows up in `$effect.pending()` once the fork is committed (see `Batch#commit_fork`)
-	if (!batch.is_fork) boundary?.update_effect_pending(1);
+	if (boundary) batch.update_effect_pending(boundary, 1);
 
 	return () => {
 		// Update the pending source before the batch can flush and commit the resolved content.
-		if (!batch.is_fork) boundary?.update_effect_pending(-1);
+		if (boundary) batch.update_effect_pending(boundary, -1);
 		merge_target(batch).decrement(effect);
 	};
 }

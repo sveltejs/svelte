@@ -389,6 +389,13 @@ export class Batch {
 	is_fork = false;
 
 	/**
+	 * Pending work of this fork, per boundary, that `$effect.pending()` includes once the fork is committed.
+	 * Not derived from `#pending`, because an effect loses its boundary when it's destroyed
+	 * @type {Map<Boundary, number> | null}
+	 */
+	#fork_pending = null;
+
+	/**
 	 * The batch that this one was merged into, if any (see `#merge`). Its async work that is still in flight
 	 * continues as part of that one
 	 * @type {Batch | null}
@@ -653,7 +660,19 @@ export class Batch {
 	#process_step() {
 		current_batch = processing_batch = this;
 
-		this.#drain_decremented();
+		if (this.#pending !== null && this.#decremented.length > 0) {
+			for (const effect of this.#decremented) {
+				var count = this.#pending.get(effect) ?? 0;
+
+				if (count <= 1) {
+					this.#pending.delete(effect);
+				} else {
+					this.#pending.set(effect, count - 1);
+				}
+			}
+
+			this.#decremented.length = 0;
+		}
 
 		// A different batch view may apply, even when processing continues within the same flush.
 		teardown_context?.derived_cache?.clear();
@@ -1420,38 +1439,35 @@ export class Batch {
 	}
 
 	/**
-	 * Removes async work that settled from `#pending`
+	 * Updates `$effect.pending()` inside `boundary`, or only keeps count while this is an uncommitted fork
+	 * @param {Boundary} boundary
+	 * @param {1 | -1} d
 	 */
-	#drain_decremented() {
-		if (this.#pending !== null && this.#decremented.length > 0) {
-			for (const effect of this.#decremented) {
-				var count = this.#pending.get(effect) ?? 0;
+	update_effect_pending(boundary, d) {
+		if (!async_mode_flag) return;
 
-				if (count <= 1) {
-					this.#pending.delete(effect);
-				} else {
-					this.#pending.set(effect, count - 1);
-				}
-			}
-
-			this.#decremented.length = 0;
+		if (this.is_fork) {
+			this.#fork_pending ??= new Map();
+			this.#fork_pending.set(boundary, (this.#fork_pending.get(boundary) ?? 0) + d);
+		} else {
+			boundary.update_effect_pending(d);
 		}
 	}
 
 	/**
-	 * Turns this fork into a regular batch. Its work that is still in flight
-	 * counts towards `$effect.pending()` from now on (see `increment_pending`)
+	 * Turns this fork into a regular batch, whose pending work shows up in `$effect.pending()`
 	 */
 	commit_fork() {
 		if (!async_mode_flag) return;
 
 		this.is_fork = false;
-		this.#drain_decremented();
 
-		if (this.#pending !== null) {
-			for (const [effect, count] of this.#pending) {
-				effect.b?.update_effect_pending(count);
+		if (this.#fork_pending !== null) {
+			for (const [boundary, count] of this.#fork_pending) {
+				if (count > 0) boundary.update_effect_pending(count);
 			}
+
+			this.#fork_pending = null;
 		}
 	}
 
