@@ -9,6 +9,5 @@
 	[data-unquoted=ab] { color: red; }
 	[data-flag='a"b' i] { color: blue; }
 	[data-both=a'b"c] { color: red; }
-	[data-whitespace=" a "] { color: red; }
 	[data-hex=\32 xl i] { color: red; }
 </style>

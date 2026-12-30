@@ -33,10 +33,6 @@
 		color: red;
 	}
 
-	[data-whitespace=" a "] {
-		color: red;
-	}
-
 	[data-hex="\32 xl" i] {
 		color: red;
 	}

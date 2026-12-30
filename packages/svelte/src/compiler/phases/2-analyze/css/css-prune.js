@@ -6,12 +6,7 @@ import {
 	is_outer_global,
 	is_unscoped_pseudo_class
 } from './utils.js';
-import {
-	regex_ends_with_whitespace,
-	regex_starts_with_whitespace,
-	regex_whitespaces,
-	regex_whitespaces_strict
-} from '../../patterns.js';
+import { regex_ends_with_whitespace, regex_starts_with_whitespace } from '../../patterns.js';
 import { get_attribute_chunks, is_text_attribute } from '../../../utils/ast.js';
 
 /** @typedef {typeof NODE_PROBABLY_EXISTS | typeof NODE_DEFINITELY_EXISTS} NodeExistsValue */
@@ -698,7 +693,7 @@ function test_attribute(operator, expected_value, case_insensitive, value) {
 		case '=':
 			return value === expected_value;
 		case '~=':
-			return value.split(regex_whitespaces_strict).includes(expected_value);
+			return value.split(/\s/).includes(expected_value);
 		case '|=':
 			return `${value}-`.startsWith(`${expected_value}-`);
 		case '^=':
@@ -721,7 +716,6 @@ function test_attribute(operator, expected_value, case_insensitive, value) {
  */
 function attribute_matches(node, name, expected_value, operator, case_insensitive) {
 	const name_lower = name.toLowerCase();
-	const is_class_or_style = name_lower === 'class' || name_lower === 'style';
 
 	for (const attribute of node.attributes) {
 		if (attribute.type === 'SpreadAttribute') return true;
@@ -742,31 +736,19 @@ function attribute_matches(node, name, expected_value, operator, case_insensitiv
 		if (attribute.value === true) return operator === null;
 		if (expected_value === null) return true;
 
-		const chunks = get_attribute_chunks(attribute.value);
-
-		// Whitespace in the rendered attribute can differ from the source: parts are joined together,
-		// and `class` and `style` can be normalized or added to. We can't rule out a match that depends
-		// on it, except with `~=`, which compares whitespace-separated words
-		if (
-			operator !== '~=' &&
-			(is_class_or_style || chunks.length > 1) &&
-			regex_whitespaces.test(expected_value)
-		) {
-			return true;
-		}
-
 		if (is_text_attribute(attribute)) {
-			const { data } = attribute.value[0];
-			const matches =
-				test_attribute(operator, expected_value, case_insensitive, data) ||
-				// `class` and `style` are trimmed during SSR
-				(is_class_or_style &&
-					test_attribute(operator, expected_value, case_insensitive, data.trim()));
+			const matches = test_attribute(
+				operator,
+				expected_value,
+				case_insensitive,
+				attribute.value[0].data
+			);
 			// continue if we still may match against a class/style directive
-			if (!matches && is_class_or_style) continue;
+			if (!matches && (name_lower === 'class' || name_lower === 'style')) continue;
 			return matches;
 		}
 
+		const chunks = get_attribute_chunks(attribute.value);
 		const possible_values = new Set();
 
 		/** @type {string[]} */

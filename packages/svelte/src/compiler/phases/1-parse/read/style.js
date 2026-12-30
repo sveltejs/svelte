@@ -601,7 +601,7 @@ function read_attribute_value(parser) {
 				parser.eat(quote_mark, true);
 			}
 
-			return value;
+			return value.trim();
 		} else {
 			value += char;
 		}

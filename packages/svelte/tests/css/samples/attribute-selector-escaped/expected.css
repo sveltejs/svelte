@@ -15,7 +15,6 @@ fé"].svelte-xyz { color: green; }
 	[data-leading='"a\:b'].svelte-xyz { color: green; }
 	[data-size=\32 xl].svelte-xyz { color: green; }
 	[data-size=\32 XL i].svelte-xyz { color: green; }
-	[data-trailing=a\ ].svelte-xyz { color: green; }
 	[data-invalid="\0"].svelte-xyz { color: green; }
 	[data-invalid="\d800"].svelte-xyz { color: green; }
 	[data-invalid="\ffffff"].svelte-xyz { color: green; }

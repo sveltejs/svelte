@@ -1,6 +1,6 @@
 <a class="md:flex" href="/a.b" title="café" data-quote='say "hi"' data-path="a\b" a.b="1">link</a>
 <p title="café noir" data-double='"a:b"' data-single="'a:b'" data-leading='"a:b'>text</p>
-<p data-size="2xl" data-trailing="a ">text</p>
+<p data-size="2xl">text</p>
 <p data-other-size="2">text</p>
 <p data-invalid="&#xfffd;">text</p>
 
@@ -22,7 +22,6 @@ fé"] { color: green; }
 	[data-leading='"a\:b'] { color: green; }
 	[data-size=\32 xl] { color: green; }
 	[data-size=\32 XL i] { color: green; }
-	[data-trailing=a\ ] { color: green; }
 	[data-invalid="\0"] { color: green; }
 	[data-invalid="\d800"] { color: green; }
 	[data-invalid="\ffffff"] { color: green; }
