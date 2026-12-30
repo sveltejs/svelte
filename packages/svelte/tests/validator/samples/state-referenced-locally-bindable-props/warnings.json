@@ -1,0 +1,50 @@
+[
+	{
+		"code": "state_referenced_locally",
+		"message": "This reference only captures the initial value of `test`. Did you mean to reference it inside a `$derived(...)` instead?",
+		"start": {
+			"line": 4,
+			"column": 18
+		},
+		"end": {
+			"line": 4,
+			"column": 22
+		}
+	},
+	{
+		"code": "state_referenced_locally",
+		"message": "This reference only captures the initial value of `test`. Did you mean to reference it inside a `$derived(...)` instead?",
+		"start": {
+			"line": 5,
+			"column": 27
+		},
+		"end": {
+			"line": 5,
+			"column": 31
+		}
+	},
+	{
+		"code": "state_referenced_locally",
+		"message": "This reference only captures the initial value of `test`. Did you mean to reference it inside a closure instead?",
+		"start": {
+			"line": 7,
+			"column": 13
+		},
+		"end": {
+			"line": 7,
+			"column": 17
+		}
+	},
+	{
+		"code": "state_referenced_locally",
+		"message": "This reference only captures the initial value of `test_derived`. Did you mean to reference it inside a closure instead?",
+		"start": {
+			"line": 8,
+			"column": 32
+		},
+		"end": {
+			"line": 8,
+			"column": 44
+		}
+	}
+]
