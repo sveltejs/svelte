@@ -4,7 +4,7 @@
 /** @import { Scope } from '../../../scope' */
 import {
 	EACH_HAS_PROP,
-	EACH_HAS_SELECTOR,
+	EACH_STORE,
 	EACH_INDEX_REACTIVE,
 	EACH_IS_ANIMATED,
 	EACH_IS_CONTROLLED,
@@ -13,7 +13,6 @@ import {
 } from '../../../../../constants.js';
 import { extract_paths_in_order } from '../../../../utils/ast.js';
 import * as b from '#compiler/builders';
-import { walk } from 'zimmerframe';
 import { build_block_binding, get_value } from './shared/declarations.js';
 import { build_expression, add_svelte_meta } from './shared/utils.js';
 import { async_arrow } from '../../shared/transform-async.js';
@@ -32,7 +31,7 @@ export function EachBlock(node, context) {
 		scope: /** @type {Scope} */ (context.state.scope.parent)
 	};
 
-	let collection = build_expression(
+	const collection = build_expression(
 		{
 			...context,
 			state: parent_scope_state
@@ -59,14 +58,16 @@ export function EachBlock(node, context) {
 	// if the each block expression references a store subscription, we need
 	// to use mutable stores internally
 	let uses_store = false;
-	let uses_prop = false;
+	// A helper or a snippet can read a prop without a direct reference here.
+	let uses_prop = context.state.analysis.needs_props && node.metadata.expression.has_call;
 
 	for (const binding of node.metadata.expression.dependencies) {
 		if (
 			binding.kind === 'prop' ||
 			binding.kind === 'bindable_prop' ||
 			binding.kind === 'rest_prop' ||
-			(binding.kind === 'derived' && context.state.analysis.needs_props)
+			((binding.kind === 'derived' || binding.kind === 'snippet') &&
+				context.state.analysis.needs_props)
 		) {
 			uses_prop = true;
 		}
@@ -93,7 +94,10 @@ export function EachBlock(node, context) {
 		}
 	}
 
-	if (context.state.analysis.runes && !uses_store) {
+	if (uses_store) {
+		// A legacy parent can forward a store row to a runes child too.
+		flags |= EACH_STORE;
+	} else if (context.state.analysis.runes) {
 		flags |= uses_prop ? EACH_HAS_PROP : EACH_ITEM_IMMUTABLE;
 	}
 
@@ -303,35 +307,6 @@ export function EachBlock(node, context) {
 	}
 
 	const has_await = node.metadata.expression.has_await;
-
-	// A prop read in a condition or comparison can filter an ordinary list
-	// without supplying any of its rows. Keep its getter in place.
-	if ((flags & EACH_HAS_PROP) !== 0 && !has_await) {
-		collection = walk(collection, null, {
-			MemberExpression(node, { path, next }) {
-				if (node.object.type !== 'Identifier' || node.object.name !== '$$props' || node.computed) {
-					return next();
-				}
-
-				let operand = node;
-				let i = path.length - 1;
-				let parent = path[i];
-				while (parent?.type === 'MemberExpression' && parent.object === operand) {
-					operand = parent;
-					parent = path[--i];
-				}
-
-				if (
-					parent?.type === 'BinaryExpression' ||
-					(parent?.type === 'ConditionalExpression' && parent.test === operand)
-				) {
-					flags |= EACH_HAS_SELECTOR;
-					const key = /** @type {Identifier} */ (node.property);
-					return b.call('$.each_selector', node.object, b.literal(key.name));
-				}
-			}
-		});
-	}
 
 	const get_collection = has_await ? async_arrow(collection) : b.thunk(collection);
 	const thunk = has_await ? b.thunk(b.call('$.get', b.id('$$collection'))) : get_collection;

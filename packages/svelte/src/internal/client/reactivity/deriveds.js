@@ -4,7 +4,6 @@ import { DEV } from 'esm-env';
 import {
 	DERIVED,
 	DIRTY,
-	STORE_SUB,
 	EFFECT_PRESERVED,
 	STALE_REACTION,
 	ASYNC,
@@ -46,16 +45,10 @@ import { async_effect, destroy_effect, destroy_effect_children, teardown } from 
 import { eager_effects, set_eager_effects, source } from './sources.js';
 import { get_error, invariant } from '../../shared/dev.js';
 import { async_mode_flag, tracing_mode_flag } from '../../flags/index.js';
+import { capture_async_stores, is_store_value } from './store-rows.js';
 import { component_context } from '../context.js';
 import { UNINITIALIZED } from '../../../constants.js';
-import {
-	batch_value,
-	batch_values,
-	current_batch,
-	next_mark_version,
-	view_batch,
-	view_cache
-} from './batch.js';
+import { batch_values, current_batch, view_batch, view_cache } from './batch.js';
 import { current_runner, increment_pending, merge_target, unset_context } from './async.js';
 import { deferred, includes, noop } from '../../shared/utils.js';
 import { update_derived_status } from './status.js';
@@ -207,6 +200,9 @@ export function async_expression(fn, label, location, onready) {
 			d.reject(error);
 		}
 
+		// Capture this invocation's inputs before a newer batch can replace them.
+		var capture = capture_async_stores?.(signal);
+
 		if (DEV) {
 			if (reactivity_loss_tracker) {
 				// Reused deps from previous run (indices 0 to skipped_deps-1)
@@ -289,6 +285,8 @@ export function async_expression(fn, label, location, onready) {
 					return;
 				}
 			}
+
+			if (!error && capture && Array.isArray(value)) capture(merge_target(batch));
 
 			var same = signal.equals(value) && !error && (signal.f & ERROR_VALUE) === 0;
 			merge_target(batch).capture(signal, error ?? value, same, !!error);
@@ -428,64 +426,15 @@ export function derived_safe_equal(fn) {
 }
 
 /**
- * Check the dependencies read by the current prop or each block. A cached
- * derived can hide a store read, even when it returns a different array
- * (e.g. a filtered list containing the same row objects).
- * @param {unknown} value
- * @param {boolean} [subscribe] Whether to also track stores behind cached getters
- * @param {Map<Value, boolean>} [selectors] Stores used only in conditions
+ * @template V
+ * @param {() => V} fn
  */
-export function check_store_dependency(value, subscribe, selectors) {
-	if (value === null || typeof value !== 'object') return false;
-
-	var mutable = false;
-	var version = next_mark_version();
-	var plain = false;
-
-	/**
-	 * @param {Value} dep
-	 * @param {boolean} indirect
-	 */
-	function visit(dep, indirect) {
-		if ((dep.f & STORE_SUB) !== 0) {
-			if (!indirect && selectors?.get(dep)) return;
-
-			// A primitive store value can select or filter rows but cannot supply them.
-			var stored = batch_value(dep);
-			if (stored === null || typeof stored !== 'object') return;
-
-			// Track the store directly so an intermediate derived which returns
-			// the same reference cannot hide a change from the each block.
-			if (subscribe && indirect) get(dep);
-			mutable = true;
-		} else if ((dep.f & DERIVED) !== 0) {
-			var d = /** @type {Derived} */ (dep);
-			var run = view_cache?.get(d) ?? d;
-
-			// A local assignment overrides the parent's value in this view.
-			if (!('deps' in run) || (run === d && (d.f & ASSIGNED) !== 0)) return;
-			if (run.deps === null || run.v === null || typeof run.v !== 'object') return;
-
-			if (d.mv === version) return;
-			d.mv = version;
-			for (var child of run.deps) visit(child, true);
-		} else if (batch_value(dep) === value) {
-			// Prefer the source of the array itself over incidental store reads.
-			plain = true;
-		}
-	}
-
-	// A run can reuse a prefix of its previous reads. Only visit the original
-	// reads, as get() can append more dependencies during the walk.
-	var skipped = get_skipped_deps();
-	var added = new_deps?.length ?? 0;
-	var previous = /** @type {Value[]} */ (active_reaction?.deps);
-	for (var i = 0; i < skipped; i++) visit(previous[i], false);
-	if (new_deps !== null) {
-		for (var j = 0; j < added; j++) visit(new_deps[j], false);
-	}
-
-	return mutable && !plain;
+export function derived_store_prop(fn) {
+	var d = user_derived(fn);
+	d.equals = function (value) {
+		return value === this.v && !is_store_value?.(value);
+	};
+	return d;
 }
 
 /**

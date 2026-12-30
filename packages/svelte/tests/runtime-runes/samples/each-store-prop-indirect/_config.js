@@ -2,6 +2,8 @@ import { flushSync } from 'svelte';
 import { test } from '../../test';
 
 export default test({
+	// Let the compiler detect a legacy parent and a runes child.
+	compileOptions: { runes: undefined },
 	test({ assert, target }) {
 		const [increment, clear] = target.querySelectorAll('button');
 		const counts = () => Array.from(target.querySelectorAll('output'), (node) => node.textContent);

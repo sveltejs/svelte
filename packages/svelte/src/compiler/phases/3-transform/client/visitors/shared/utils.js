@@ -76,10 +76,10 @@ export class Memoizer {
 		return this.#sync.map(({ id, expression, metadata }) => {
 			// A memoized prop can switch to a store without changing its reference,
 			// e.g. items={use_store ? $items : initial}.
-			const mutable =
-				!runes ||
-				(props && [...metadata.dependencies].some((binding) => binding.kind === 'store_sub'));
-			return b.let(id, b.call(mutable ? '$.derived_safe_equal' : '$.derived', b.thunk(expression)));
+			const store =
+				props && [...metadata.dependencies].some((binding) => binding.kind === 'store_sub');
+			const fn = !runes ? '$.derived_safe_equal' : store ? '$.derived_store_prop' : '$.derived';
+			return b.let(id, b.call(fn, b.thunk(expression)));
 		});
 	}
 

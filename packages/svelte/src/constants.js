@@ -5,7 +5,7 @@ export const EACH_IS_CONTROLLED = 1 << 2;
 export const EACH_IS_ANIMATED = 1 << 3;
 export const EACH_ITEM_IMMUTABLE = 1 << 4;
 export const EACH_HAS_PROP = 1 << 5;
-export const EACH_HAS_SELECTOR = 1 << 6;
+export const EACH_STORE = 1 << 6;
 
 export const PROPS_IS_IMMUTABLE = 1;
 export const PROPS_IS_RUNES = 1 << 1;
