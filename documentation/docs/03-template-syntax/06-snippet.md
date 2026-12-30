@@ -401,7 +401,7 @@ Snippets can also be created programmatically with the [`createRawSnippet`](svel
 	}));
 </script>
 
-{@render greeting(() => 'world')}
+{@render greeting('world')}
 ```
 
 The `render` function must return HTML for a single element. The resulting element is passed to `setup`, which can use the DOM API or Svelte client APIs to interact with it. If `setup` returns a function, that function is called when the snippet is destroyed.
