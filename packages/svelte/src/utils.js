@@ -142,9 +142,9 @@ export function can_delegate_event(event_name) {
 }
 
 /**
- * Attributes that are boolean, i.e. they are present or not present.
+ * Boolean attributes that can be set via a DOM property.
  */
-const DOM_BOOLEAN_ATTRIBUTES = [
+const DOM_BOOLEAN_PROPERTIES = [
 	'allowfullscreen',
 	'async',
 	'autofocus',
@@ -178,9 +178,18 @@ const DOM_BOOLEAN_ATTRIBUTES = [
 /**
  * Returns `true` if `name` is a boolean attribute
  * @param {string} name
+ * @param {string} [lower] Lowercase attribute name when preserving custom element property casing
  */
-export function is_boolean_attribute(name) {
-	return DOM_BOOLEAN_ATTRIBUTES.includes(name);
+export function is_boolean_attribute(name, lower = name) {
+	return is_non_reflected_boolean_attribute(lower) || DOM_BOOLEAN_PROPERTIES.includes(name);
+}
+
+/**
+ * Boolean attributes without a corresponding DOM property.
+ * @param {string} name
+ */
+export function is_non_reflected_boolean_attribute(name) {
+	return name === 'itemscope';
 }
 
 /**
@@ -214,7 +223,7 @@ export function normalize_attribute(name) {
 }
 
 const DOM_PROPERTIES = [
-	...DOM_BOOLEAN_ATTRIBUTES,
+	...DOM_BOOLEAN_PROPERTIES,
 	'formNoValidate',
 	'isMap',
 	'noModule',
