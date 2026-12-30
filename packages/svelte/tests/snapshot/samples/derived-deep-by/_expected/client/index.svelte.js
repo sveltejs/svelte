@@ -15,7 +15,7 @@ export default function Derived_deep_by($$anchor) {
 		}
 
 		set value(value) {
-			$.set(this.#value, value, true);
+			$.set(this.#value, $.proxy(value));
 		}
 	}
 }
