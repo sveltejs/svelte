@@ -4,7 +4,11 @@
 import { dev, locator } from '../../../../state.js';
 import { is_text_attribute } from '../../../../utils/ast.js';
 import * as b from '#compiler/builders';
-import { build_void_element_content_check, determine_namespace_for_children } from '../../utils.js';
+import {
+	build_has_snippet,
+	determine_namespace_for_children,
+	get_optional_snippets
+} from '../../utils.js';
 import {
 	build_attribute_value,
 	build_attribute_effect,
@@ -127,18 +131,18 @@ export function SvelteElement(node, context) {
 	if (dev) {
 		statements.push(b.stmt(b.call('$.validate_dynamic_element_tag', get_tag)));
 		if (node.fragment.nodes.length > 0) {
-			statements.push(
-				b.stmt(
-					b.call(
-						'$.validate_void_dynamic_element',
-						get_tag,
-						build_void_element_content_check(
-							node,
-							(n) => /** @type {Expression} */ (context.visit(n))
-						)
-					)
-				)
-			);
+			const snippets = get_optional_snippets(node);
+
+			if (snippets) {
+				// the snippets can show up later
+				const has_snippet = build_has_snippet(
+					snippets.map((snippet) => /** @type {Expression} */ (context.visit(snippet)))
+				);
+				const validate = b.call('$.validate_void_dynamic_element', get_tag, has_snippet);
+				statements.push(b.stmt(b.call('$.render_effect', b.thunk(validate))));
+			} else {
+				statements.push(b.stmt(b.call('$.validate_void_dynamic_element', get_tag)));
+			}
 		}
 	}
 
