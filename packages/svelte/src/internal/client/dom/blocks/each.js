@@ -868,6 +868,35 @@ function move(effect, next, anchor) {
 			? /** @type {EffectNodes} */ (next.nodes).start
 			: anchor;
 
+	if (!current_renderer && end && node.parentNode === dest.parentNode) {
+		var parent = node.parentNode;
+		var root = /** @type {Document | ShadowRoot | undefined} */ (parent?.getRootNode());
+		var active = root?.activeElement;
+
+		if (
+			parent &&
+			active &&
+			(node === active ||
+				node.compareDocumentPosition(active) & Node.DOCUMENT_POSITION_FOLLOWING) &&
+			(end.contains(active) ||
+				end.compareDocumentPosition(active) & Node.DOCUMENT_POSITION_PRECEDING)
+		) {
+			// Keep the focused row connected by moving the nodes it crosses around it.
+			var forward = node.compareDocumentPosition(dest) & Node.DOCUMENT_POSITION_FOLLOWING;
+			var after = get_next_sibling(end);
+			var sibling = forward ? after : dest;
+			var stop = forward ? dest : node;
+			var before = forward ? node : after;
+
+			while (sibling && sibling !== stop) {
+				var next_sibling = get_next_sibling(sibling);
+				parent.insertBefore(sibling, before);
+				sibling = next_sibling;
+			}
+			return;
+		}
+	}
+
 	while (node !== null) {
 		var next_node = /** @type {TemplateNode} */ (get_next_sibling(node));
 		insert_before(dest, node);
