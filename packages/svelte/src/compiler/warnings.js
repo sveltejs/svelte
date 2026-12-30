@@ -508,12 +508,12 @@ export function a11y_role_supports_aria_props_implicit(node, values) {
 }
 
 /**
- * `<svg role="img">` element should have a `<title>` child or an `aria-label`, `aria-labelledby` or `title` attribute
+ * `<svg role="img">` element should have a `<title>` child or an `aria-label` or `aria-labelledby` attribute
  * @param {null | NodeLike} node
  * @param {void} values
  */
 export function a11y_svg_img_missing_name(node, values) {
-	w(node, 'a11y_svg_img_missing_name', `${`\`<svg role="img">\` element should have a \`<title>\` child or an \`aria-label\`, \`aria-labelledby\` or \`title\` attribute`}\nhttps://svelte.dev/e/${'a11y_svg_img_missing_name'}`);
+	w(node, 'a11y_svg_img_missing_name', `${`\`<svg role="img">\` element should have a \`<title>\` child or an \`aria-label\` or \`aria-labelledby\` attribute`}\nhttps://svelte.dev/e/${'a11y_svg_img_missing_name'}`);
 }
 
 /**

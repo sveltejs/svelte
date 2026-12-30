@@ -552,21 +552,14 @@ export function check_element(node, context) {
 			if (
 				role_static_value !== 'img' ||
 				has_spread ||
-				is_labelled ||
+				attribute_map.has('aria-label') ||
+				attribute_map.has('aria-labelledby') ||
 				is_hidden_from_screen_reader(node.name, attribute_map)
 			) {
 				break;
 			}
 
-			const has_title = node.fragment.nodes.some(
-				(child) =>
-					(child.type === 'RegularElement' && child.name === 'title') ||
-					(child.type !== 'RegularElement' &&
-						child.type !== 'Text' &&
-						child.type !== 'Comment' &&
-						child.type !== 'ExpressionTag')
-			);
-			if (!has_title) {
+			if (!has_svg_title(node.fragment)) {
 				w.a11y_svg_img_missing_name(node);
 			}
 			break;
@@ -853,6 +846,51 @@ function has_content(element) {
 		// (e.g. an empty `{#if ...}{/if}`) but that's probably fine
 		return true;
 	}
+}
+
+/**
+ * Whether the fragment has (or might render) a direct `<title>` child with content
+ * @param {AST.Fragment | null | undefined} fragment
+ * @returns {boolean}
+ */
+function has_svg_title(fragment) {
+	if (!fragment) return false;
+
+	for (const node of fragment.nodes) {
+		switch (node.type) {
+			case 'RegularElement':
+				if (node.name === 'title' && has_content(node)) return true;
+				break;
+			case 'Text':
+			case 'Comment':
+			case 'ExpressionTag':
+			case 'ConstTag':
+			case 'DeclarationTag':
+			case 'DebugTag':
+			case 'SnippetBlock':
+				break;
+			case 'IfBlock':
+				if (has_svg_title(node.consequent) || has_svg_title(node.alternate)) return true;
+				break;
+			case 'EachBlock':
+				if (has_svg_title(node.body) || has_svg_title(node.fallback)) return true;
+				break;
+			case 'AwaitBlock':
+				if (has_svg_title(node.pending) || has_svg_title(node.then) || has_svg_title(node.catch)) {
+					return true;
+				}
+				break;
+			case 'KeyBlock':
+			case 'SvelteBoundary':
+				if (has_svg_title(node.fragment)) return true;
+				break;
+			default:
+				// components, render tags, `{@html}` etc could render a `<title>`
+				return true;
+		}
+	}
+
+	return false;
 }
 
 /**
