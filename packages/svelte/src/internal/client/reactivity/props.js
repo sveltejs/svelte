@@ -7,7 +7,13 @@ import {
 	PROPS_IS_RUNES,
 	PROPS_IS_UPDATED
 } from '../../../constants.js';
-import { get_descriptor, is_function, object_prototype } from '../../shared/utils.js';
+import {
+	get_descriptor,
+	get_prototype_of,
+	has_own_property,
+	is_function,
+	object_prototype
+} from '../../shared/utils.js';
 import { set, source, update } from './sources.js';
 import { derived, derived_safe_equal } from './deriveds.js';
 import { active_effect, get, set_active_effect, untrack } from '../runtime.js';
@@ -40,6 +46,44 @@ export function update_pre_prop(fn, d = 1) {
 }
 
 /**
+ * Like `key in p`, but ignores anything inherited from `Object.prototype` (e.g. `toString`),
+ * so that it doesn't shadow an earlier prop with the same name. Doesn't invoke getters
+ * @param {Record<string | symbol, unknown>} p
+ * @param {string | symbol} key
+ */
+function has_prop(p, key) {
+	if (!(key in p)) return false;
+	if (!(key in object_prototype)) return true;
+
+	/** @type {object | null} */
+	var object = p;
+
+	while (object !== null && object !== object_prototype) {
+		if (has_own_property.call(object, key)) return true;
+		object = get_prototype_of(object);
+	}
+
+	return false;
+}
+
+/**
+ * Property descriptor for a prop that is exposed through one of the proxies below
+ * @param {Record<string | symbol, unknown>} props
+ * @param {string | symbol} key
+ * @returns {PropertyDescriptor | undefined}
+ */
+function describe_prop(props, key) {
+	if (!has_prop(props, key)) return;
+
+	// `has_prop` reads descriptors for these keys, so don't run the getter here
+	if (key in object_prototype) {
+		return { enumerable: true, configurable: true, get: () => props[key] };
+	}
+
+	return { enumerable: true, configurable: true, value: props[key] };
+}
+
+/**
  * The proxy handler for rest props (i.e. `const { x, ...rest } = $props()`).
  * Is passed the full `$$props` object and excludes the named props.
  * @type {ProxyHandler<{ props: Record<string | symbol, unknown>, exclude: Set<string | symbol>, name?: string }>}}
@@ -59,13 +103,7 @@ const rest_props_handler = {
 	},
 	getOwnPropertyDescriptor(target, key) {
 		if (target.exclude.has(key)) return;
-		if (key in target.props) {
-			return {
-				enumerable: true,
-				configurable: true,
-				value: target.props[key]
-			};
-		}
+		return describe_prop(target.props, key);
 	},
 	has(target, key) {
 		if (target.exclude.has(key)) return false;
@@ -126,13 +164,7 @@ const legacy_rest_props_handler = {
 	},
 	getOwnPropertyDescriptor(target, key) {
 		if (target.exclude.includes(key)) return;
-		if (key in target.props) {
-			return {
-				enumerable: true,
-				configurable: true,
-				value: target.props[key]
-			};
-		}
+		return describe_prop(target.props, key);
 	},
 	deleteProperty(target, key) {
 		// Svelte 4 allowed for deletions on $$restProps
@@ -169,17 +201,6 @@ export function legacy_rest_props(props, exclude) {
 		},
 		legacy_rest_props_handler
 	);
-}
-
-/**
- * Like `key in p`, but ignores properties inherited from `Object.prototype` (such as `toString`),
- * so that they don't shadow a prop of the same name that was passed before them
- * @param {Record<string | symbol, unknown>} p
- * @param {string | symbol} key
- */
-function has_prop(p, key) {
-	// @ts-expect-error
-	return key in p && (!(key in object_prototype) || p[key] !== object_prototype[key]);
 }
 
 /**
@@ -224,6 +245,11 @@ const spread_props_handler = {
 					// not actually contain this property. If it is now described as non-configurable,
 					// the proxy throws a validation error. Setting it to true avoids that.
 					descriptor.configurable = true;
+				}
+				if (descriptor === undefined && key in object_prototype) {
+					// inherited from a class, e.g. a custom `toString` method. `has_prop`
+					// needs a descriptor to find it if these props are spread again
+					return describe_prop(p, key);
 				}
 				return descriptor;
 			}
