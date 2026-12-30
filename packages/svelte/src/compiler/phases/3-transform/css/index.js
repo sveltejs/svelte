@@ -82,14 +82,12 @@ const visitors = {
 	Atrule(node, { state, next, path }) {
 		if (is_keyframes_node(node)) {
 			let start = node.start + node.name.length + 1;
-			while (state.code.original[start] === ' ') start += 1;
-			let end = start;
-			while (state.code.original[end] !== '{' && state.code.original[end] !== ' ') end += 1;
+			while (/\s/.test(state.code.original[start])) start += 1;
 
 			if (node.prelude.startsWith('-global-')) {
 				state.code.remove(start, start + 8);
 			} else if (!is_in_global_block(path)) {
-				state.code.prependRight(start, `${state.hash}-`);
+				scope_keyframe_name(start, state);
 			}
 
 			return; // don't transform anything within
@@ -101,7 +99,9 @@ const visitors = {
 		const property = node.property && remove_css_prefix(node.property.toLowerCase());
 		if (property === 'animation' || property === 'animation-name') {
 			const source = state.code.original;
-			let index = node.start + node.property.length + 1;
+			let index = node.start + node.property.length;
+			while (/\s/.test(source[index])) index += 1;
+			if (source[index] === ':') index += 1;
 			let name = '';
 
 			while (index < source.length) {
@@ -130,7 +130,7 @@ const visitors = {
 
 				if (comment || character === '!' || regex_css_name_boundary.test(character)) {
 					if (state.keyframes.includes(name)) {
-						state.code.prependRight(index - name.length, `${state.hash}-`);
+						scope_keyframe_name(index - name.length, state);
 					}
 
 					// a `!` at this point can only be the start of `!important`,
@@ -418,6 +418,17 @@ const visitors = {
 		// Functional pseudo-element arguments are not scoped as selectors.
 	}
 };
+
+/**
+ * @param {number} start
+ * @param {State} state
+ */
+function scope_keyframe_name(start, state) {
+	const first = state.code.original[start];
+	if (first === '"' || first === "'") start++;
+
+	state.code.prependRight(start, `${state.hash}-`);
+}
 
 /**
  * @param {Array<AST.CSS.Node>} path

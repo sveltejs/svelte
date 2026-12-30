@@ -17,8 +17,8 @@ import {
 	node_type,
 	remove_node
 } from '../operations.js';
-import { block, teardown } from '../../reactivity/effects.js';
-import { set_should_intro } from '../../render.js';
+import { block } from '../../reactivity/effects.js';
+import { set_should_intro, should_intro } from '../../render.js';
 import { active_effect } from '../../runtime.js';
 import { component_context } from '../../context.js';
 import { DEV } from 'esm-env';
@@ -67,6 +67,7 @@ export function element(node, get_tag, is_svg, render_fn, get_namespace, locatio
 	var parent_effect = /** @type {Effect} */ (active_effect);
 
 	var branches = new BranchManager(anchor, false);
+	var has_element = false;
 
 	block(() => {
 		const next_tag = get_tag() || null;
@@ -77,10 +78,13 @@ export function element(node, get_tag, is_svg, render_fn, get_namespace, locatio
 				: undefined;
 
 		if (next_tag === null) {
+			has_element = false;
 			branches.ensure(null, null);
-			set_should_intro(true);
 			return;
 		}
+
+		var replacing = has_element;
+		has_element = true;
 
 		branches.ensure(next_tag, (anchor) => {
 			if (next_tag) {
@@ -138,11 +142,18 @@ export function element(node, get_tag, is_svg, render_fn, get_namespace, locatio
 					// need to call `render_fn` in order to run actions etc. If the element
 					// contains children, it's a user error (which is warned on elsewhere)
 					// and the DOM will be silently discarded
-					render_fn(element, child_anchor);
+					// A tag change skips intros only inside this element.
+					var previous_intro = should_intro;
+					if (replacing) set_should_intro(false);
+					try {
+						render_fn(element, child_anchor);
+					} finally {
+						set_should_intro(previous_intro);
+						set_animation_effect_override(null);
+					}
 					if (tmp_comment) {
 						remove_node(tmp_comment);
 					}
-					set_animation_effect_override(null);
 				}
 
 				// we do this after calling `render_fn` so that child effects don't override `nodes.end`
@@ -156,22 +167,7 @@ export function element(node, get_tag, is_svg, render_fn, get_namespace, locatio
 				set_hydrate_node(anchor);
 			}
 		});
-
-		// revert to the default state after the effect has been created
-		set_should_intro(true);
-
-		return () => {
-			if (next_tag) {
-				// if we're in this callback because we're re-running the effect,
-				// disable intros (unless no element is currently displayed)
-				set_should_intro(false);
-			}
-		};
 	}, EFFECT_TRANSPARENT);
-
-	teardown(() => {
-		set_should_intro(true);
-	});
 
 	if (was_hydrating) {
 		set_hydrating(true);
