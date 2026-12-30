@@ -217,6 +217,12 @@ export function await_block(node, get_input, pending_fn, then_fn, catch_fn) {
 				// Make sure we have a batch, since the branch manager expects one to exist
 				Batch.ensure();
 
+				// The batch that ran the block may still be waiting for other async work. It selected
+				// the pending branch while hydrating, and must not go back to it when it commits
+				/** @type {Batch} */ (current_batch).oncommit(() => {
+					if (current === run) branches.discard(batch);
+				});
+
 				try {
 					fn(internal_set);
 				} catch (error) {

@@ -211,6 +211,14 @@ export class BranchManager {
 	};
 
 	/**
+	 * Forget the branch that `batch` selected, because a newer selection replaced it
+	 * @param {Batch} batch
+	 */
+	discard(batch) {
+		this.#discard(batch);
+	}
+
+	/**
 	 *
 	 * @param {any} key
 	 * @param {null | ((target: TemplateNode) => void)} fn
