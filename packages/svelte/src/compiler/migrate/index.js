@@ -1910,33 +1910,12 @@ function get_node_range(source, node) {
 }
 
 /**
- * The innermost scope of an identifier, as the analysis recorded it
+ * The scope of an identifier that only a type is taken from, like `a` in `typeof a`
  * @param {Identifier} node
- * @param {any[]} path
  * @param {State} state
  */
-function get_scope(node, path, state) {
-	for (let i = path.length - 1; i >= 0; i--) {
-		// like the analysis, look up `items` in `{#each items as item}` outside the block
-		if (path[i].type === 'EachBlock' && path[i].expression === (path[i + 1] ?? node)) continue;
-		const scope =
-			state.analysis.instance.scopes.get(path[i]) ?? state.analysis.template.scopes.get(path[i]);
-		if (scope) return scope;
-	}
-	return state.scope;
-}
-
-/**
- * Whether an identifier whose parent is a TypeScript node is a value, like `a` in
- * `a as string`, `a!`, `typeof a` or `typeof a.b`, rather than part of a type
- * @param {Identifier} node
- * @param {any[]} path
- */
-function is_typescript_value(node, path) {
-	let child = node;
-	let i = path.length - 1;
-	while (path[i].type === 'TSQualifiedName' && path[i].left === child) child = path[i--];
-	return path[i].expression === child || path[i].exprName === child;
+function get_type_scope(node, { analysis }) {
+	return analysis.instance.scopes.get(node) ?? analysis.template.scopes.get(node);
 }
 
 /**
@@ -1962,12 +1941,9 @@ function handle_identifier(node, state, path) {
 				binding?.kind === 'bindable_prop' &&
 				binding.node !== node &&
 				// the analysis knows which identifiers refer to the prop, unlike a parameter,
-				// variable or object key of the same name, but leaves out those whose parent
-				// is a TypeScript node, like `a` in `a as string` or `typeof a`
+				// variable or object key of the same name
 				(binding.references.some((reference) => reference.node === node) ||
-					(parent.type.startsWith('TS') &&
-						is_typescript_value(node, path) &&
-						get_scope(node, path, state).get(node.name) === binding))
+					get_type_scope(node, state)?.get(node.name) === binding)
 			) {
 				// `{ a }` becomes `{ a: props.a }`
 				const key = parent.type === 'Property' && parent.shorthand ? `${node.name}: ` : '';

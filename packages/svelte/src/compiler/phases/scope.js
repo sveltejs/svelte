@@ -940,6 +940,40 @@ export class ScopeRoot {
 }
 
 /**
+ * Whether an identifier whose parent is a TypeScript node is a value, like `a` in `a as string`
+ * or `a!`, or a value that only its type is taken from, like `a` in `typeof a.b`, or neither
+ * @param {Identifier} node
+ * @param {any[]} path
+ * @returns {'value' | 'type' | null}
+ */
+function get_typescript_reference(node, path) {
+	/** @type {any} */
+	let child = node;
+	let i = path.length - 1;
+	while (path[i].type === 'TSQualifiedName' && path[i].left === child) child = path[i--];
+
+	const parent = path[i];
+	if (parent.type === 'TSTypeQuery') return parent.exprName === child ? 'type' : null;
+
+	switch (parent.type) {
+		case 'TSAsExpression':
+		case 'TSSatisfiesExpression':
+		case 'TSNonNullExpression':
+		case 'TSTypeAssertion':
+		case 'TSInstantiationExpression':
+		case 'TSExportAssignment':
+			return parent.expression === node ? 'value' : null;
+		case 'TSEnumMember':
+			return parent.initializer === node ? 'value' : null;
+		case 'TSPropertySignature':
+		case 'TSMethodSignature':
+			return parent.computed && parent.key === node ? 'type' : null;
+		default:
+			return null;
+	}
+}
+
+/**
  * @param {AST.SvelteNode} ast
  * @param {ScopeRoot} root
  * @param {boolean} allow_reactive_declarations
@@ -1080,14 +1114,17 @@ export function create_scopes(ast, root, allow_reactive_declarations, parent) {
 		// references
 		Identifier(node, { path, state }) {
 			const parent = path.at(-1);
-			if (
-				parent &&
-				is_reference(node, /** @type {Node} */ (parent)) &&
+			if (parent && is_reference(node, /** @type {Node} */ (parent))) {
 				// TSTypeAnnotation, TSInterfaceDeclaration etc - these are normally already filtered out,
 				// but for the migration they aren't, so we need to filter them out here
 				// TODO -> once migration script is gone we can remove this check
-				!parent.type.startsWith('TS')
-			) {
+				if (parent.type.startsWith('TS')) {
+					const type = get_typescript_reference(node, path);
+					// not a reference at runtime, but the migration needs to know what it refers to
+					if (type === 'type') scopes.set(node, state.scope);
+					if (type !== 'value') return;
+				}
+
 				references.push([state.scope, { node, path: path.slice() }]);
 			}
 		},
