@@ -22,6 +22,8 @@ export default test({
 		// `defaultValue` must not hide that the user changed the selection
 		get_select('default-bound').value = 'a';
 		get_select('default-oneway').value = 'a';
+		// this default is applied after the value, in the same effect
+		get_select('default-reactive').value = 'c';
 		get_select('default-multiple').options[2].selected = true;
 
 		get_select('initially-undefined').value = 'b';
@@ -39,7 +41,14 @@ export default test({
 			assert.equal(get_select(id).selectedIndex, -1);
 		}
 
-		assert.deepEqual(state().defaults, hydrated ? ['a', 'a', ['b', 'c']] : ['b', 'b', ['b']]);
+		assert.deepEqual(
+			state().defaults,
+			hydrated ? ['a', 'a', 'c', ['b', 'c']] : ['b', 'b', 'b', ['b']]
+		);
+		assert.equal(get_select('default-reactive').value, hydrated ? 'c' : 'b');
+		/** @type {HTMLButtonElement} */ (target.querySelector('#fallback')).click();
+		await tick();
+		assert.equal(get_select('default-reactive').value, hydrated ? 'c' : 'b');
 		assert.equal(state().initially_undefined, hydrated ? 'b' : 'undefined');
 		assert.equal(get_select('initially-undefined').selectedIndex, hydrated ? 1 : 0);
 

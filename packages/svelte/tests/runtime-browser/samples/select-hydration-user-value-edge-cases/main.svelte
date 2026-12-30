@@ -13,6 +13,8 @@
 	let default_bound = $state('b');
 	let default_oneway = $state('b');
 	let default_multiple = $state(['b']);
+	let default_reactive = $state('b');
+	let fallback = $state('a');
 
 	let initially_undefined = $state();
 </script>
@@ -70,6 +72,16 @@
 	<option value="b">B</option>
 	<option value="c">C</option>
 </select>
+<select
+	id="default-reactive"
+	value={default_reactive}
+	defaultValue={fallback}
+	onchange={(e) => (default_reactive = e.currentTarget.value)}
+>
+	<option value="a">A</option>
+	<option value="b">B</option>
+	<option value="c">C</option>
+</select>
 <select id="default-multiple" multiple bind:value={default_multiple} defaultValue={['a']}>
 	<option value="a">A</option>
 	<option value="b">B</option>
@@ -86,13 +98,14 @@
 </select>
 
 <button id="add" onclick={() => (extra = true)}>add</button>
+<button id="fallback" onclick={() => (fallback = 'b')}>fallback</button>
 <button id="clear" onclick={() => (focused = undefined)}>clear</button>
 
 <output
 	>{JSON.stringify({
 		disabled: [disabled_bound, disabled_fieldset, disabled_oneway, disabled_changes],
 		focused: String(focused),
-		defaults: [default_bound, default_oneway, default_multiple],
+		defaults: [default_bound, default_oneway, default_reactive, default_multiple],
 		initially_undefined: String(initially_undefined)
 	})}</output
 >

@@ -167,6 +167,12 @@ function select_selection_changed(select) {
  */
 var user_selections = new WeakMap();
 
+/**
+ * One-way selects whose missed `change` was replayed
+ * @type {WeakSet<HTMLSelectElement>}
+ */
+var replayed = new WeakSet();
+
 /** @param {HTMLSelectElement} select */
 function changed_before_hydration(select) {
 	if (!hydrating) return false;
@@ -190,9 +196,10 @@ function changed_before_hydration(select) {
  * @param {boolean} [reactive] whether this is called again when the value changes
  */
 export function set_select_value_preserving_user_selection(select, value, reactive = false) {
-	if (changed_before_hydration(select)) {
-		// The template effect can run again after this, and must not replay it twice
-		user_selections.set(select, false);
+	// The template effect can run again after this, and must not replay it twice.
+	// `user_selections` stays as it is, `defaultValue` may still have to look at it.
+	if (changed_before_hydration(select) && !replayed.has(select)) {
+		replayed.add(select);
 		// The template effect runs before the app's `change` handler is
 		// registered, so the replay has to wait for init to finish.
 		queueMicrotask(() => {
