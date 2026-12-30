@@ -14,6 +14,16 @@ export function get_value(node) {
 }
 
 /**
+ * @param {Expression} expression
+ */
+export function build_deep_derived(expression) {
+	const fn = b.id('$$fn');
+	const derived = b.arrow([], b.call('$.proxy', b.call(fn)));
+
+	return b.call(b.arrow([fn], derived), expression);
+}
+
+/**
  * Register each binding as we go, so that subsequent defaults in the same
  * snippet parameter or each block can read it, including inside temporaries.
  * @param {DestructuredAssignment} path
