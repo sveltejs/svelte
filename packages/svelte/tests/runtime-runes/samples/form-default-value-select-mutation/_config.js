@@ -58,14 +58,16 @@ export default test({
 		for (const select of [selects[0], selects[1]]) assert.deepEqual(selected(select), ['a', 'b']);
 		assert.deepEqual(selected(selects[2]), ['b']);
 
-		for (const select of [selects[0], selects[1]]) choose(select, 'c');
+		for (const select of [selects[0], selects[1], selects[3]]) choose(select, 'c');
 		button('remove').click();
 		flushSync();
+		assert.deepEqual(selected(selects[3]), ['c']);
 		for (const select of [selects[0], selects[1]]) {
 			assert.deepEqual(defaults(select), ['b']);
 			assert.deepEqual(selected(select), ['c']);
 		}
 		await form_reset();
+		assert.deepEqual(selected(selects[3]), ['b']);
 		for (const select of [selects[0], selects[1]]) assert.deepEqual(selected(select), ['b']);
 
 		for (const select of [selects[0], selects[1]]) choose(select, 'a');

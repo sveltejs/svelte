@@ -1,4 +1,5 @@
 <script>
+	const attrs = { value: ['a'] };
 	let defaults = $state(['a']);
 	let single = $state('a');
 	let className = $state('one');
@@ -19,6 +20,11 @@
 		<option value="a">A</option>
 		<option value="b">B</option>
 		<option value="c">C</option>
+	</select>
+	<select multiple {...attrs} defaultValue={defaults}>
+		<option>a</option>
+		<option>b</option>
+		<option>c</option>
 	</select>
 	<button type="button" class="push" onclick={() => defaults.push('b')}>Push</button>
 	<button type="button" class="remove" onclick={() => defaults.splice(0, 1)}>Remove</button>

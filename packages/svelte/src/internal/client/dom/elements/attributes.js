@@ -21,7 +21,7 @@ import { clsx } from '../../../shared/attributes.js';
 import { set_class } from './class.js';
 import { set_style } from './style.js';
 import { ATTACHMENT_KEY, NAMESPACE_HTML, UNINITIALIZED } from '../../../../constants.js';
-import { branch, destroy_effect, effect, managed } from '../../reactivity/effects.js';
+import { branch, destroy_effect, effect, managed, render_effect } from '../../reactivity/effects.js';
 import {
 	init_select,
 	select_option,
@@ -634,14 +634,18 @@ export function attribute_effect(
 				skip_warning
 			);
 
-			if (inited && is_select) {
+			if (is_select) {
 				var select = /** @type {HTMLSelectElement} */ (element);
 
 				if ('defaultValue' in next) {
-					set_default_select_value(select, next.defaultValue);
+					// Track array mutations separately so they never reapply the live value.
+					// On mount, wait for the options before setting their defaults.
+					var update_defaults = () => set_default_select_value(select, next.defaultValue);
+					if (inited) render_effect(update_defaults);
+					else effect(update_defaults);
 				}
 
-				if ('value' in next) {
+				if (inited && 'value' in next) {
 					select_option(select, next.value);
 				}
 			}
@@ -669,10 +673,6 @@ export function attribute_effect(
 
 			effect(() => {
 				var attrs = /** @type {Record<string | symbol, any>} */ (prev);
-
-				if ('defaultValue' in attrs) {
-					set_default_select_value(select, attrs.defaultValue);
-				}
 
 				select_option(select, attrs.value, true);
 				init_select(select);
