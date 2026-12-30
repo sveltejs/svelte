@@ -127,6 +127,7 @@ $effect(() => {
 
 	setTimeout(() => {
 		// ...and now this will also re-run when `size` changes
+		context.clearRect(0, 0, canvas.width, canvas.height);
 		context.fillRect(0, 0, size, size);
 	}, 0);
 });
@@ -147,6 +148,7 @@ declare let size: number;
 // ---cut---
 +++function draw(context, size) {+++
 	setTimeout(() => {
+		context.clearRect(0, 0, canvas.width, canvas.height);
 		context.fillRect(0, 0, size, size);
 	}, 0);
 }
