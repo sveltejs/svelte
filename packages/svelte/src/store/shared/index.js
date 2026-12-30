@@ -54,9 +54,21 @@ export function writable(value, start = noop) {
 						subscriber_queue.push(subscriber, value);
 					}
 					if (run_queue) {
+						let errored = false;
+						let first_error;
+
 						for (let i = 0; i < subscriber_queue.length; i += 2) {
-							subscriber_queue[i][0](subscriber_queue[i + 1]);
+							try {
+								subscriber_queue[i][0](subscriber_queue[i + 1]);
+							} catch (error) {
+								if (!errored) {
+									errored = true;
+									first_error = error;
+								}
+							}
 						}
+
+						if (errored) throw first_error;
 					}
 				} finally {
 					if (run_queue) subscriber_queue.length = 0;
