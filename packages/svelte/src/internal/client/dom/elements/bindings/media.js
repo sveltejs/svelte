@@ -102,7 +102,7 @@ export function bind_played(media, set) {
  * @param {(seeking: boolean) => void} set
  */
 export function bind_seeking(media, set) {
-	listen(media, ['seeking', 'seeked'], () => set(media.seeking));
+	listen(media, ['seeking', 'seeked', 'emptied'], () => set(media.seeking));
 }
 
 /**
@@ -164,9 +164,9 @@ export function bind_paused(media, get, set = get) {
 		}
 	};
 
-	// If someone switches the src while media is playing, the player will pause.
-	// Listen to the canplay event to get notified of this situation.
-	listen(media, ['play', 'pause', 'canplay'], update, paused == null);
+	// Changing the source can pause playback without a pause event. If the source is
+	// removed or fails to load, emptied fires but canplay may never follow.
+	listen(media, ['play', 'pause', 'canplay', 'emptied'], update, paused == null);
 
 	// Needs to be an effect to ensure media element is mounted: else, if paused is `false` (i.e. should play right away)
 	// a "The play() request was interrupted by a new load request" error would be thrown because the resource isn't loaded yet.
