@@ -1,0 +1,71 @@
+	@keyframes svelte-xyz-fade {
+		from { opacity: 0; }
+		to { opacity: 1; }
+	}
+
+	@keyframes svelte-xyz-important {
+		from { opacity: 1; }
+		to { opacity: 0; }
+	}
+
+	@keyframes svelte-xyz-a\!important {
+		from { opacity: 0; }
+		to { opacity: 1; }
+	}
+
+	/* every spelling of the flag */
+	.animated.svelte-xyz {
+		animation-name: svelte-xyz-fade!important;
+		animation-name: svelte-xyz-fade !important;
+		animation-name: svelte-xyz-fade! important;
+		animation-name: svelte-xyz-fade ! important;
+		animation-name: svelte-xyz-fade!IMPORTANT;
+		animation-name: svelte-xyz-fade!/* hi */important;
+		animation-name: svelte-xyz-fade/* hi */!important;
+		animation: 1s svelte-xyz-fade!important;
+		animation: svelte-xyz-fade 1s!important;
+		animation-name: svelte-xyz-fade, svelte-xyz-important!important;
+	}
+
+	/* the flag is never mistaken for `@keyframes important` */
+	.animated.svelte-xyz {
+		animation: 1s svelte-xyz-important !important;
+		animation: 1s svelte-xyz-important! important;
+		animation: 1s svelte-xyz-important ! important;
+		animation-name: svelte-xyz-important!important;
+		animation-name: none ! important;
+	}
+
+	/* an escaped `!` is part of the name */
+	.animated.svelte-xyz {
+		animation-name: svelte-xyz-a\!important;
+		animation-name: svelte-xyz-a\!important!important;
+		animation-name: fade\!important;
+	}
+
+	/* names that are not local keyframes */
+	.animated.svelte-xyz {
+		animation-name: other!important;
+		animation-name: other, svelte-xyz-fade!important;
+	}
+
+	/* comments are boundaries, and their contents are left alone */
+	.animated.svelte-xyz {
+		animation: /* hi! */ svelte-xyz-fade 1s;
+		animation: /* a; b */ svelte-xyz-fade 1s;
+		animation: /*x*/svelte-xyz-fade/*y*/ 1s;
+		animation: /* fade */ none;
+		animation: /* fade!important */ svelte-xyz-fade 1s !important;
+	}
+
+	/* strings are left alone, whatever they contain */
+	.animated.svelte-xyz {
+		animation: "a!b" 1s, svelte-xyz-fade 2s;
+		animation: 'a; /* b' 1s, svelte-xyz-fade 2s;
+		animation: "a\" fade" 1s, svelte-xyz-fade 2s;
+	}
+
+	/* no trailing semicolon */
+	.animated.svelte-xyz {
+		animation-name: svelte-xyz-fade!important
+	}
