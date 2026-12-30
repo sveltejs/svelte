@@ -3,8 +3,8 @@ import { test } from '../../test';
 
 export default test({
 	async test({ assert, target, raf }) {
-		const [hide, resolve] = target.querySelectorAll('button');
-		const [output] = target.querySelectorAll('output');
+		const [hide, resolve, hide_rejected, reject] = target.querySelectorAll('button');
+		const [output, rejected, message] = target.querySelectorAll('output');
 
 		// the branch waits for the outro of `loading`, which is cut short when the promise resolves
 		flushSync(() => hide.click());
@@ -17,5 +17,14 @@ export default test({
 		await Promise.resolve();
 		flushSync();
 		assert.htmlEqual(output.innerHTML, '');
+
+		// the same when the promise rejects inside a boundary, which must still report the error
+		flushSync(() => hide_rejected.click());
+		raf.tick(250);
+		reject.click();
+		for (let i = 0; i < 5; i++) await Promise.resolve();
+		flushSync();
+		assert.htmlEqual(message.innerHTML, 'failed');
+		assert.htmlEqual(rejected.innerHTML, '');
 	}
 });

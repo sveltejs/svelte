@@ -22,8 +22,9 @@ export default test({
 	async test({ assert, target }) {
 		transforms.length = 0;
 
-		const [hide_inner, hide_outer, hide_throws, hide_rejects] = target.querySelectorAll('button');
-		const [inner, outer, throws, rejects, errors] = target.querySelectorAll('output');
+		const [hide_inner, hide_outer, hide_throws, hide_rejects, hide_both] =
+			target.querySelectorAll('button');
+		const [inner, outer, throws, rejects, both, errors] = target.querySelectorAll('output');
 
 		async function settle() {
 			for (let i = 0; i < 5; i++) await Promise.resolve();
@@ -60,5 +61,11 @@ export default test({
 			errors.innerHTML,
 			'transformed: out failed, transform threw, transform rejected'
 		);
+
+		// once the first rejection makes the parent fail, the second one can't reach a boundary,
+		// but the branch still leaves
+		flushSync(() => hide_both.click());
+		await settle();
+		assert.htmlEqual(both.innerHTML, '');
 	}
 });

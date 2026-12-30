@@ -11,6 +11,31 @@ import { without_reactive_context } from './bindings/shared.js';
 import { invoke_error_boundary } from '../../error-handling.js';
 
 /**
+ * Callbacks of outros cut short inside `hold_outros`
+ * @type {Array<() => void> | null}
+ */
+var held_outros = null;
+
+/**
+ * Runs `fn` and returns the callbacks of the outros it cuts short, instead of calling them
+ * once it's over, so that the caller decides when those outros count as finished
+ * @param {() => void} fn
+ * @returns {Array<() => void>}
+ */
+export function hold_outros(fn) {
+	var previous = held_outros;
+	var held = (held_outros = /** @type {Array<() => void>} */ ([]));
+
+	try {
+		fn();
+	} finally {
+		held_outros = previous;
+	}
+
+	return held;
+}
+
+/**
  * @param {Element} element
  * @param {'introstart' | 'introend' | 'outrostart' | 'outroend'} type
  * @returns {void}
@@ -352,7 +377,8 @@ export function transition(flags, element, get_fn, get_params) {
 			// paused effect is destroyed, such as a boundary that fails while its branch leaves.
 			// Wait until the destruction is over, so that it isn't interrupted by another one
 			if (outro_callback !== undefined) {
-				queue_micro_task(outro_callback);
+				if (held_outros !== null) held_outros.push(outro_callback);
+				else queue_micro_task(outro_callback);
 				outro_callback = undefined;
 			}
 		}

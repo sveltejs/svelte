@@ -39,6 +39,7 @@ import {
 	set_hydrating
 } from '../hydration.js';
 import { queue_micro_task } from '../task.js';
+import { hold_outros } from '../elements/transitions.js';
 import * as e from '../../errors.js';
 import * as w from '../../warnings.js';
 import { DEV } from 'esm-env';
@@ -240,6 +241,12 @@ export class Boundary {
 		if (!failed) return;
 
 		this.#failed_effect = branch(() => {
+			// like a failed snippet rendered on the client, errors in it cause the boundary to error again
+			var effect = /** @type {Effect} */ (active_effect);
+
+			effect.b = this;
+			effect.f |= BOUNDARY_EFFECT;
+
 			failed(
 				this.#anchor,
 				() => error,
@@ -521,19 +528,32 @@ export class Boundary {
 			pending_boundaries.delete(this);
 		}
 
-		if (this.#main_effect) {
-			destroy_effect(this.#main_effect);
-			this.#main_effect = null;
-		}
+		// outros cut short here finish once the error is handled, so that a branch leaving around
+		// the boundary isn't destroyed, along with the boundary, before the boundary reports it
+		var outros = hold_outros(() => {
+			if (this.#main_effect) {
+				destroy_effect(this.#main_effect);
+				this.#main_effect = null;
+			}
 
-		if (this.#pending_effect) {
-			destroy_effect(this.#pending_effect);
-			this.#pending_effect = null;
-		}
+			if (this.#pending_effect) {
+				destroy_effect(this.#pending_effect);
+				this.#pending_effect = null;
+			}
 
-		if (this.#failed_effect) {
-			destroy_effect(this.#failed_effect);
-			this.#failed_effect = null;
+			if (this.#failed_effect) {
+				destroy_effect(this.#failed_effect);
+				this.#failed_effect = null;
+			}
+		});
+
+		if (outros.length > 0) {
+			var callback = handled;
+
+			handled = () => {
+				callback?.();
+				for (var outro of outros) outro();
+			};
 		}
 
 		if (hydrating) {

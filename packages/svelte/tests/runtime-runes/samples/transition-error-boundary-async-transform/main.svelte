@@ -3,6 +3,7 @@
 	let show_outer = $state(true);
 	let show_throws = $state(true);
 	let show_rejects = $state(true);
+	let show_both = $state(true);
 	let errors: string[] = $state([]);
 
 	function out_fails(node: Element): never {
@@ -26,6 +27,7 @@
 <button onclick={() => (show_outer = false)}>hide outer</button>
 <button onclick={() => (show_throws = false)}>hide throws</button>
 <button onclick={() => (show_rejects = false)}>hide rejects</button>
+<button onclick={() => (show_both = false)}>hide both</button>
 
 <output>
 	{#if show_inner}
@@ -66,6 +68,21 @@
 				<svelte:boundary onerror={push}>
 					<p out:out_rejects|global>shown</p>
 				</svelte:boundary>
+			</svelte:boundary>
+		</div>
+	{/if}
+</output>
+
+<output>
+	{#if show_both}
+		<div>
+			<svelte:boundary onerror={push}>
+				<svelte:boundary onerror={push}><p out:out_rejects|global>one</p></svelte:boundary>
+				<svelte:boundary onerror={push}><p out:out_rejects|global>two</p></svelte:boundary>
+
+				{#snippet failed(error)}
+					<p>{(error as Error).message}</p>
+				{/snippet}
 			</svelte:boundary>
 		</div>
 	{/if}

@@ -51,6 +51,7 @@ export function invoke_error_boundary(error, effect, handled) {
 	}
 
 	if (effect !== null && (effect.f & DESTROYED) !== 0) {
+		handled?.();
 		return;
 	}
 
