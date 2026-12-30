@@ -1,18 +1,18 @@
 /** @import { Batch } from '../../../reactivity/batch.js' */
-import { effect, teardown } from "../../../reactivity/effects.js";
-import { is_selected, listen_to_event_and_reset_event } from "./shared.js";
-import { is } from "../../../proxy.js";
-import { is_array } from "../../../../shared/utils.js";
-import * as w from "../../../warnings.js";
-import { current_batch, view_batch } from "../../../reactivity/batch.js";
+import { effect, teardown } from '../../../reactivity/effects.js';
+import { is_selected, listen_to_event_and_reset_event } from './shared.js';
+import { is } from '../../../proxy.js';
+import { is_array } from '../../../../shared/utils.js';
+import * as w from '../../../warnings.js';
+import { current_batch, view_batch } from '../../../reactivity/batch.js';
 import {
 	has_attribute,
 	remove_attribute,
 	set_attribute as set_attribute_op,
-	set_renderer_property,
-} from "../../operations.js";
-import { current_renderer } from "../../../custom-renderer/state.js";
-import { hydrating } from "../../hydration.js";
+	set_renderer_property
+} from '../../operations.js';
+import { current_renderer } from '../../../custom-renderer/state.js';
+import { hydrating } from '../../hydration.js';
 
 /**
  * Sets the `selected` attribute on an option so form reset can restore it.
@@ -21,18 +21,18 @@ import { hydrating } from "../../hydration.js";
  */
 export function set_selected(option, selected) {
 	if (current_renderer) {
-		set_renderer_property(current_renderer, option, "selected", selected);
+		set_renderer_property(current_renderer, option, 'selected', selected);
 		return;
 	}
 
 	if (selected) {
 		// The selected option could've changed via user selection, and
 		// setting the value without this check would set it back.
-		if (!has_attribute(option, "selected")) {
-			set_attribute_op(option, "selected", "");
+		if (!has_attribute(option, 'selected')) {
+			set_attribute_op(option, 'selected', '');
 		}
 	} else {
-		remove_attribute(option, "selected");
+		remove_attribute(option, 'selected');
 	}
 }
 
@@ -43,17 +43,14 @@ export function set_selected(option, selected) {
  * @param {any} value
  */
 export function set_default_select_value(select, value) {
-	var mounting = !("__defaultValue" in select);
+	var mounting = !('__defaultValue' in select);
 	// @ts-expect-error
 	if (!mounting && select.__defaultValue === value) return;
 	// @ts-expect-error
 	select.__defaultValue = value;
 	// This rewrites the `selected` attributes, so ask what the user did before they change
 	var changed = changed_before_hydration(select);
-	apply_default_select_value(
-		select,
-		!mounting || "__value" in select || changed,
-	);
+	apply_default_select_value(select, !mounting || '__value' in select || changed);
 }
 
 /**
@@ -77,9 +74,7 @@ function apply_default_select_value(select, preserve) {
 		var option_value = get_option_value(option);
 		set_selected(
 			option,
-			multiple
-				? is_selected(/** @type {any[]} */ (values), option_value)
-				: is(option_value, value),
+			multiple ? is_selected(/** @type {any[]} */ (values), option_value) : is(option_value, value)
 		);
 	}
 
@@ -152,20 +147,14 @@ function select_selection_changed(select) {
 	if (select.multiple) {
 		return options.some((option) => option.selected !== option.defaultSelected);
 	}
-	var index = options.reduce(
-		(index, option, i) => (option.defaultSelected ? i : index),
-		-1,
-	);
+	var index = options.reduce((index, option, i) => (option.defaultSelected ? i : index), -1);
 	// A single-row select implicitly selects its first enabled option. `:disabled` would
 	// also match every option of a disabled select, which the browser does select from.
 	if (index === -1 && select.size <= 1) {
 		index = options.findIndex(
 			(option) =>
 				!option.disabled &&
-				!(
-					/** @type {HTMLOptGroupElement | null} */ (option.closest("optgroup"))
-						?.disabled
-				),
+				!(/** @type {HTMLOptGroupElement | null} */ (option.closest('optgroup'))?.disabled)
 		);
 	}
 	return select.selectedIndex !== index;
@@ -200,26 +189,22 @@ function changed_before_hydration(select) {
  * @param {V} value
  * @param {boolean} [reactive] whether this is called again when the value changes
  */
-export function set_select_value_preserving_user_selection(
-	select,
-	value,
-	reactive = false,
-) {
+export function set_select_value_preserving_user_selection(select, value, reactive = false) {
 	if (changed_before_hydration(select)) {
 		// The template effect can run again after this, and must not replay it twice
 		user_selections.set(select, false);
 		// The template effect runs before the app's `change` handler is
 		// registered, so the replay has to wait for init to finish.
 		queueMicrotask(() => {
-			select.dispatchEvent(new Event("change", { bubbles: true }));
+			select.dispatchEvent(new Event('change', { bubbles: true }));
 		});
 		return;
 	}
 	// A reactive value that starts out undefined leaves the browser's own selection alone
-	if (reactive && value === undefined && !("__value" in select)) return;
+	if (reactive && value === undefined && !('__value' in select)) return;
 
 	// @ts-expect-error `__value` keeps `null` and `undefined`, for when the options change
-	select.value = (select.__value = value) ?? "";
+	select.value = (select.__value = value) ?? '';
 	select_option(select, value);
 }
 
@@ -238,11 +223,11 @@ export function init_select(select) {
 		// handler), which can happen before the `change` handler has updated `__value`
 		if (entries.every(is_selectedcontent_mutation)) return;
 
-		if ("__defaultValue" in select) {
+		if ('__defaultValue' in select) {
 			apply_default_select_value(select, false);
 		}
 
-		if ("__value" in select) {
+		if ('__value' in select) {
 			select_option(select, select.__value);
 		}
 		// Deliberately don't update the potential binding value,
@@ -257,7 +242,7 @@ export function init_select(select) {
 		// (doesn't get notified of select value changes,
 		// because that property is not reflected as an attribute)
 		attributes: true,
-		attributeFilter: ["value"],
+		attributeFilter: ['value']
 	});
 
 	teardown(() => {
@@ -277,7 +262,7 @@ export function bind_select_value(select, get, set = get) {
 
 	/** @param {true} [is_reset] */
 	var handler = (is_reset) => {
-		var query = is_reset ? "[selected]" : ":checked";
+		var query = is_reset ? '[selected]' : ':checked';
 		/** @type {unknown} */
 		var value;
 
@@ -288,7 +273,7 @@ export function bind_select_value(select, get, set = get) {
 			var selected_option =
 				select.querySelector(query) ??
 				// will fall back to first non-disabled option if no option is selected
-				select.querySelector("option:not([disabled])");
+				select.querySelector('option:not([disabled])');
 			value = selected_option && get_option_value(selected_option);
 		}
 
@@ -302,7 +287,7 @@ export function bind_select_value(select, get, set = get) {
 		}
 	};
 
-	listen_to_event_and_reset_event(select, "change", handler);
+	listen_to_event_and_reset_event(select, 'change', handler);
 
 	if (changed_before_hydration(select)) {
 		handler();
@@ -334,7 +319,7 @@ export function bind_select_value(select, get, set = get) {
 		// Mounting and value undefined -> take selection from dom
 		if (mounting && value === undefined) {
 			/** @type {HTMLOptionElement | null} */
-			var selected_option = select.querySelector(":checked");
+			var selected_option = select.querySelector(':checked');
 			if (selected_option !== null) {
 				value = get_option_value(selected_option);
 				set(value);
@@ -350,7 +335,7 @@ export function bind_select_value(select, get, set = get) {
 /** @param {HTMLOptionElement} option */
 function get_option_value(option) {
 	// __value only exists if the <option> has a value attribute
-	if ("__value" in option) {
+	if ('__value' in option) {
 		return option.__value;
 	} else {
 		return option.value;
@@ -364,18 +349,13 @@ function get_option_value(option) {
  * @param {MutationRecord} entry
  */
 function is_selectedcontent_mutation(entry) {
-	if (
-		/** @type {Element} */ (entry.target).closest("selectedcontent") !== null
-	) {
+	if (/** @type {Element} */ (entry.target).closest('selectedcontent') !== null) {
 		return true;
 	}
 
-	if (entry.type === "childList") {
+	if (entry.type === 'childList') {
 		var nodes = [...entry.addedNodes, ...entry.removedNodes];
-		return (
-			nodes.length > 0 &&
-			nodes.every((node) => node.nodeName === "SELECTEDCONTENT")
-		);
+		return nodes.length > 0 && nodes.every((node) => node.nodeName === 'SELECTEDCONTENT');
 	}
 
 	return false;
