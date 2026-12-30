@@ -92,7 +92,9 @@ export function add_async_declaration(context, metadata, ids, assignments, kind 
 		run.waiting = false;
 	}
 
-	const body = assignments.length === 1 ? assignments[0].expression : b.block(assignments);
+	// A synchronous assignment can store a promise without awaiting it.
+	const body =
+		has_await && assignments.length === 1 ? assignments[0].expression : b.block(assignments);
 	run.thunks.push(has_await ? async_arrow(body) : b.thunk(body));
 }
 

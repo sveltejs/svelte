@@ -411,6 +411,8 @@ class Runner {
 	/** @param {1 | -1} delta */
 	update_effect_pending(delta) {
 		this.#pending += delta;
+		// Nested synchronous declarations can outlive the script that supplied their value.
+		if (this.#pending === 0) this.#count_reruns();
 		if (this.#pending === (delta === 1 ? 1 : 0)) {
 			this.#counter?.update_effect_pending(delta);
 		}
@@ -501,9 +503,15 @@ class Runner {
 					this.#continue();
 				}
 
-				// Synchronous statements still belong to the preceding step.
-				if (this.reruns !== null && result instanceof Promise) this.#count_reruns();
-				return result;
+				if (this.reruns === null || result == null) return result;
+
+				// A standalone await can return a thenable. Reuse the method so that
+				// promise resolution doesn't read a stateful getter a second time.
+				var then = result.then;
+				if (typeof then === 'function') {
+					this.#count_reruns();
+					return { then: then.bind(result) };
+				}
 			});
 
 			blockers.push(new Blocker(this, promise));
@@ -538,7 +546,6 @@ class Runner {
 					target.revalidate_branch(active);
 				}
 
-				this.#count_reruns();
 				decrement_pending();
 
 				this.running = false;

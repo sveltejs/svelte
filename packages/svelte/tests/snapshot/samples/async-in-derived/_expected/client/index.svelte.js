@@ -51,13 +51,17 @@ export default function Async_in_derived($$anchor, $$props) {
 					}
 				}),
 
-				() => no1 = $.derived(() => (async () => {
-					return await 1;
-				})()),
+				() => {
+					no1 = $.derived(() => (async () => {
+						return await 1;
+					})());
+				},
 
-				() => no2 = $.derived(() => (async () => {
-					return await 1;
-				})())
+				() => {
+					no2 = $.derived(() => (async () => {
+						return await 1;
+					})());
+				}
 			]);
 		};
 
@@ -75,7 +79,9 @@ export default function Async_in_derived($$anchor, $$props) {
 			var promises_1 = $.run(
 				[
 					() => $.wait([$$promises[2]]),
-					() => x = $.derived(() => $.get(no2))
+					() => {
+						x = $.derived(() => $.get(no2));
+					}
 				],
 				[]
 			);
