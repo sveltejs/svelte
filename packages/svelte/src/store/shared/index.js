@@ -40,6 +40,13 @@ export function writable(value, start = noop) {
 	/** @type {Set<SubscribeInvalidateTuple<T>>} */
 	const subscribers = new Set();
 
+	// Subscribers still waiting for their initial value during activation.
+	// Updates skip them in `set` — activation delivers the initial value
+	// first, then the latest value, instead of the update twice.
+	/** @type {Set<SubscribeInvalidateTuple<T>> | null} */
+	let pending_initial = null;
+	let pending_initial_changed = false;
+
 	/**
 	 * @param {T} new_value
 	 * @returns {void}
@@ -51,6 +58,10 @@ export function writable(value, start = noop) {
 				// store is ready
 				const run_queue = !subscriber_queue.length;
 				for (const subscriber of subscribers) {
+					if (pending_initial?.has(subscriber)) {
+						pending_initial_changed = true;
+						continue;
+					}
 					subscriber[1]();
 					subscriber_queue.push(subscriber, value);
 				}
@@ -122,14 +133,34 @@ export function writable(value, start = noop) {
 		let has_error = false;
 
 		const deliver = subscriber ? [subscriber, ...subscribers] : [...subscribers];
+		const initial_value = value;
+		const pending_delivery = new Set(deliver);
+		const previous_pending = pending_initial;
+		const previous_changed = pending_initial_changed;
+		pending_initial = pending_delivery;
+		pending_initial_changed = false;
 
-		for (const current of new Set(deliver)) {
+		for (const current of pending_delivery) {
 			if (!subscribers.has(current)) {
 				continue;
 			}
 
+			pending_delivery.delete(current);
+			const changed_before = pending_initial_changed;
+			const latest_before = value;
+
 			try {
-				current[0](/** @type {T} */ (value));
+				current[0](/** @type {T} */ (initial_value));
+
+				// The store may have been updated while delivering to an
+				// earlier subscriber; `set` skipped this one, so deliver
+				// the latest value now, after its initial value. If this
+				// subscriber updated the store itself, the queue already
+				// delivered that value.
+				if (subscribers.has(current) && changed_before && value === latest_before) {
+					current[1]();
+					current[0](/** @type {T} */ (value));
+				}
 			} catch (error) {
 				// The caller never receives the unsubscribe function for a
 				// subscriber whose initial run throws, so roll it back
@@ -141,6 +172,16 @@ export function writable(value, start = noop) {
 					first_error = error;
 				}
 			}
+		}
+
+		pending_initial = previous_pending;
+		pending_initial_changed = previous_changed;
+
+		if (has_error && subscriber) {
+			// Activation failed, so the triggering caller never receives
+			// its unsubscribe function either — roll it back even if the
+			// error came from a subscriber registered during `start`.
+			subscribers.delete(subscriber);
 		}
 
 		if (subscribers.size === 0 && stop) {

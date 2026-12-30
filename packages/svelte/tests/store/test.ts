@@ -258,6 +258,53 @@ describe('writable', () => {
 		assert.equal(stops, 1);
 	});
 
+	it('rolls back the triggering subscription when a subscriber registered during start throws', () => {
+		let stops = 0;
+
+		const store = writable(1, () => {
+			store.subscribe(() => {
+				throw new Error('nested');
+			});
+
+			return () => {
+				stops += 1;
+			};
+		});
+
+		const seen: number[] = [];
+
+		assert.throws(() => store.subscribe((value) => seen.push(value)), /nested/);
+		assert.deepEqual(seen, [1]);
+		assert.equal(stops, 1);
+
+		store.set(2);
+
+		// the triggering caller never received an unsubscribe function, so
+		// its subscription must not stay registered
+		assert.deepEqual(seen, [1]);
+	});
+
+	it('delivers the initial value before an update from the triggering subscriber', () => {
+		const nested: number[] = [];
+		const triggering: number[] = [];
+
+		const store = writable(1, () => {
+			store.subscribe((value) => nested.push(value));
+			return () => {};
+		});
+
+		store.subscribe((value) => {
+			triggering.push(value);
+
+			if (value === 1) {
+				store.set(2);
+			}
+		});
+
+		assert.deepEqual(triggering, [1, 2]);
+		assert.deepEqual(nested, [1, 2]);
+	});
+
 	it('no error even if unsubscribe calls twice', () => {
 		let num = 0;
 		const store = writable(num, (set) => set((num += 1)));
