@@ -1,8 +1,8 @@
 import { test } from '../../test';
 import { vi } from 'vitest';
 
-/** @type {Window['scrollBy']} */
-let original_scrollBy;
+/** @type {Window['scrollTo']} */
+let original_scrollTo;
 
 export default test({
 	before_test() {
@@ -20,17 +20,17 @@ export default test({
 				writable: true
 			}
 		});
-		original_scrollBy = window.scrollBy;
+		original_scrollTo = window.scrollTo;
 
 		// @ts-ignore
-		window.scrollBy = ({ top }) => {
-			window.pageYOffset += top;
+		window.scrollTo = ({ top }) => {
+			window.pageYOffset = top;
 		};
 	},
 
 	after_test() {
 		vi.useRealTimers();
-		window.scrollBy = original_scrollBy;
+		window.scrollTo = original_scrollTo;
 	},
 
 	async test({ assert, component, window }) {

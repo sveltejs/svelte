@@ -2,10 +2,10 @@ import { effect, render_effect, teardown } from '../../../reactivity/effects.js'
 import { listen, without_reactive_context } from './shared.js';
 
 /**
- * The scroll positions that bindings last read from the window (on mount or on `scroll`)
- * @type {{ scrollX?: number, scrollY?: number }}
+ * Whether bindings are being updated from the window. Changes that follow from that
+ * (a rounded value, say, or `scrollX` derived from `scrollY`) shouldn't cause another scroll
  */
-var reported = {};
+var reporting = false;
 
 /**
  * @param {'x' | 'y'} type
@@ -17,6 +17,7 @@ export function bind_window_scroll(type, get, set = get) {
 	var is_scrolling_x = type === 'x';
 	/** @type {'scrollX' | 'scrollY'} */
 	var property = is_scrolling_x ? 'scrollX' : 'scrollY';
+	var side = is_scrolling_x ? 'left' : 'top';
 
 	/**
 	 * The scroll position that the bound value already reflects
@@ -24,19 +25,48 @@ export function bind_window_scroll(type, get, set = get) {
 	 */
 	var position;
 
+	// Where the binding last scrolled to, and how far from there the window can be for a `scroll`
+	// event to be part of that. If it gets further away, something else is scrolling the window
+	var target = 0;
+	var distance = -1;
+
+	/** @type {ScrollBehavior} */
+	var behavior = 'instant';
+	var last_change = -Infinity;
+	var settling = false;
+
 	var target_handler = () =>
 		without_reactive_context(() => {
 			var next_position = window[property];
 
 			// Ignore scrolls that the bound value already reflects, and those on the other axis
 			if (next_position === position) return;
-			position = reported[property] = next_position;
 
-			scrolling = true;
-			clearTimeout(timeout);
-			timeout = setTimeout(clear, 100); // TODO use scrollend event if supported (or when supported everywhere?)
+			var next_distance = Math.abs(next_position - target);
 
-			set(position);
+			// A smooth scroll that changes direction can move the wrong way at first
+			if ((settling && behavior === 'smooth') || next_distance <= distance) {
+				distance = next_distance;
+			} else {
+				// Something else is scrolling the window, so don't interrupt that
+				distance = -1;
+				settling = false;
+				scrolling = true;
+				clearTimeout(timeout);
+				timeout = setTimeout(clear, 100); // TODO use scrollend event if supported (or when supported everywhere?)
+			}
+
+			// Reporting the start of a smooth scroll would end an animation of the value
+			if (settling) return;
+
+			position = next_position;
+			reporting = true;
+
+			try {
+				set(position);
+			} finally {
+				queueMicrotask(() => (reporting = false)); // after the effects have run
+			}
 		});
 
 	addEventListener('scroll', target_handler, {
@@ -50,6 +80,18 @@ export function bind_window_scroll(type, get, set = get) {
 	var clear = () => {
 		scrolling = false;
 	};
+	var settle = () => {
+		settling = false;
+		// The last change interrupted a smooth scroll, so make sure that the window is in the right
+		// place, unless something else has scrolled it since
+		if (behavior === 'instant' && Math.abs(window[property] - target) <= distance) {
+			scrollTo({ [side]: target, behavior });
+			target = window[property];
+			distance = 0;
+		}
+		target_handler();
+	};
+
 	var first = true;
 
 	render_effect(() => {
@@ -61,21 +103,43 @@ export function bind_window_scroll(type, get, set = get) {
 			position = undefined;
 
 			// Don't interrupt a scroll that is reflected by the value (e.g. via another binding)
-			if (!scrolling) {
-				if (latest_value !== window[property]) {
-					reported[property] = undefined;
-					// Unlike `scrollTo`, this lets the user scroll during an animation in Firefox
-					scrollBy({ [is_scrolling_x ? 'left' : 'top']: latest_value - window[property] });
+			if (!scrolling && !reporting) {
+				var offset = window[property];
+				var now = performance.now();
+				var is_successive = now - last_change < 100;
+				last_change = now;
+
+				// If a smooth scroll is in progress, the window may only be passing by
+				if (latest_value !== offset || distance > 0) {
+					var { scrollBehavior, scrollSnapType } = getComputedStyle(document.documentElement);
+
+					// Respect `scroll-behavior: smooth`, except for changes in quick succession (e.g. an animation)
+					behavior = scrollBehavior === 'smooth' && !is_successive ? 'smooth' : 'instant';
+
+					if (behavior === 'smooth' || distance > 0 || scrollSnapType !== 'none') {
+						// `scrollBy` would add to a smooth scroll in progress, and stop at snap points along the way
+						scrollTo({ [side]: latest_value, behavior });
+					} else {
+						// Unlike `scrollTo`, this lets the user scroll during an animation in Firefox
+						scrollBy({ [side]: latest_value - offset, behavior });
+					}
+
+					if (behavior === 'smooth') {
+						settling = true;
+						clearTimeout(timeout);
+						timeout = setTimeout(settle, 100);
+					}
+
+					// Interrupting a smooth scroll can leave the window slightly off, until it has settled
+					distance = behavior === 'smooth' ? Math.abs(latest_value - offset) : settling ? 100 : 0;
 				}
 
+				target = behavior === 'smooth' ? latest_value : window[property];
+
 				// The browser may round the value to a device pixel. If the page is further off (because
-				// the value is out of bounds, say), or if another binding got the value from a
-				// `scroll` event, let that event reach this binding as well
+				// the value is out of bounds, say), let the next `scroll` event update the value
 				var next_position = window[property];
-				if (
-					next_position !== reported[property] &&
-					Math.abs(next_position - latest_value) < Math.max(1, 1 / devicePixelRatio)
-				) {
+				if (Math.abs(next_position - latest_value) < Math.max(1, 1 / devicePixelRatio)) {
 					position = next_position;
 				}
 			}
@@ -87,6 +151,7 @@ export function bind_window_scroll(type, get, set = get) {
 
 	teardown(() => {
 		removeEventListener('scroll', target_handler);
+		clearTimeout(timeout);
 	});
 }
 
