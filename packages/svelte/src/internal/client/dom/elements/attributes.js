@@ -531,7 +531,8 @@ function set_attributes(
 				if (is_select_element && name === 'defaultValue') continue;
 
 				if (value == null && !is_custom_element && !is_default) {
-					attributes[key] = null;
+					// Invalidate the same key that set_attribute caches below.
+					attributes[name] = null;
 					if ((name === 'value' || name === 'checked') && current_renderer == null) {
 						// removing value/checked also removes defaultValue/defaultChecked — preserve
 						let input = /** @type {HTMLInputElement} */ (element);

@@ -14,7 +14,7 @@ import is_reference from 'is-reference';
 import { is_inspect_tag, set_scope } from '../scope.js';
 import { custom_renderer, dev } from '../../state.js';
 import { is_custom_element_node } from '../nodes.js';
-import { is_dom_property, normalize_attribute } from '../../../utils.js';
+import { is_boolean_attribute, is_dom_property, normalize_attribute } from '../../../utils.js';
 import * as b from '#compiler/builders';
 
 /**
@@ -34,12 +34,32 @@ export function is_empty_dom_attribute(element, attribute) {
 	}
 
 	const name = attribute.name.toLowerCase();
-	return (
-		name !== 'class' &&
-		name !== 'style' &&
-		!name.startsWith('on') &&
-		!is_dom_property(normalize_attribute(name))
-	);
+	if (
+		name === 'class' ||
+		name === 'style' ||
+		name.startsWith('on') ||
+		name === 'autofocus' ||
+		name === 'value'
+	) {
+		return false;
+	}
+
+	if (element.metadata.svg || element.metadata.mathml) return true;
+
+	// Reflected booleans accept an empty attribute. Keep the property setter
+	// for aliased or differently cased names so spread overrides use the same
+	// cache key when the attribute is removed and restored.
+	const property = normalize_attribute(name);
+	if (is_boolean_attribute(name) && property === name && attribute.name === name) {
+		const tag = element.name.toLowerCase();
+		if (name === 'checked' || name === 'indeterminate') return tag !== 'input';
+		if (name === 'selected') return tag !== 'option';
+		if (name === 'muted') return tag !== 'audio' && tag !== 'video';
+		if (name === 'disabled') return tag !== 'style';
+		return true;
+	}
+
+	return !is_dom_property(property);
 }
 
 /**
