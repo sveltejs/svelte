@@ -136,6 +136,7 @@ Alternatively, you can extract the asynchronous logic into a separate function a
 
 ```ts
 // @filename: index.ts
+// @errors: 7006
 declare let canvas: {
 	width: number;
 	height: number;
@@ -144,17 +145,17 @@ declare let canvas: {
 declare let size: number;
 
 // ---cut---
++++function draw(context, size) {+++
+	setTimeout(() => {
+		context.fillRect(0, 0, size, size);
+	}, 0);
+}
+
 $effect(() => {
 	const context = canvas.getContext('2d');
-	
-	+++const draw = (size: number) => {+++
-		setTimeout(() => {
-			context.fillRect(0, 0, size, size);
-		}, 0);
-	};
 
 	// size is read synchronously when the function is called
-	+++draw(size);+++
+	+++draw(context, size);+++
 });
 ```
 

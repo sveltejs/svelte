@@ -92,7 +92,8 @@ let maxAge = $state(30);
 
 let query = $derived.by(() => {
 	+++// Read dependencies synchronously so they are tracked+++
-	+++void minAge, maxAge;+++
+	+++void minAge;+++
+	+++void maxAge;+++
 
 	return liveQuery(async () => {
 		// Values read inside this callback are not tracked automatically
@@ -123,6 +124,7 @@ declare module 'dexie' {
 }
 
 // @filename: index.js
+// @errors: 7006
 import { Dexie, liveQuery } from 'dexie';
 
 const db = new Dexie('UserDatabase');
