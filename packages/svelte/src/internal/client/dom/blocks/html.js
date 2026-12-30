@@ -116,7 +116,9 @@ export function html(
 		if (hydrating) {
 			// We're deliberately not trying to repair mismatches between server and client,
 			// as it's costly and error-prone (and it's an edge case to have a mismatch anyway)
-			var hash = get_node_value(hydrate_node);
+
+			// the content ends at the next comment that is identical to the opening one
+			var marker = get_node_value(hydrate_node);
 
 			/** @type {TemplateNode | null} */
 			var next = hydrate_next();
@@ -124,7 +126,10 @@ export function html(
 			/** @type {TemplateNode | null} */
 			var last = null;
 
-			while (next !== null && (node_type(next) !== COMMENT_NODE || get_node_value(next) !== '')) {
+			while (
+				next !== null &&
+				(node_type(next) !== COMMENT_NODE || get_node_value(next) !== marker)
+			) {
 				last = next;
 				next = get_next_sibling(next);
 			}
@@ -135,7 +140,7 @@ export function html(
 			}
 
 			if (DEV && !skip_warning) {
-				check_hash(hash, value, location);
+				check_hash(marker, value, location);
 			}
 
 			if (last !== null) {

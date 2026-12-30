@@ -16,6 +16,12 @@ import * as devalue from 'devalue';
 import { has_own_property, is_array, noop, push_array } from '../shared/utils.js';
 import { escape_html } from '../../escaping.js';
 
+/** `select_value` when nothing should be matched against it, unlike an explicit `value={undefined}` */
+const NO_SELECT_VALUE = Symbol();
+
+// matches empty comments and the hashes that `{@html ...}` puts around its content
+const regex_hydration_comment = /<!--[a-z0-9]*-->/g;
+
 /** @typedef {'head' | 'body'} RendererType */
 /** @typedef {{ [key in RendererType]: string }} AccumulatedContent */
 
@@ -185,7 +191,7 @@ export class Renderer {
 		this.#parent = parent;
 
 		this.global = global;
-		this.local = parent ? { ...parent.local } : { select_value: undefined, multiple: false };
+		this.local = parent ? { ...parent.local } : { select_value: NO_SELECT_VALUE, multiple: false };
 		this.type = parent ? parent.type : 'body';
 	}
 
@@ -434,7 +440,17 @@ export class Renderer {
 	 * @param {boolean | undefined} [is_rich]
 	 */
 	option(attrs, body, css_hash, classes, styles, flags, is_rich) {
-		this.#out.push(`<option${attributes(attrs, css_hash, classes, styles, flags)}`);
+		// Without a `value` attribute the value of an <option> is its text content. As on
+		// the client, render nullish values as an empty string to prevent that
+		const option_attrs =
+			has_own_property.call(attrs, 'value') && attrs.value == null
+				? { ...attrs, value: '' }
+				: attrs;
+
+		this.#out.push(`<option${attributes(option_attrs, css_hash, classes, styles, flags)}`);
+
+		// read now, `element` restores `this.local` before an async body has finished
+		const local = this.local;
 
 		/**
 		 * @param {Renderer} renderer
@@ -446,12 +462,12 @@ export class Renderer {
 				value = attrs.value;
 			}
 
-			var select_value = this.local.select_value;
+			var select_value = local.select_value;
 
 			if (
 				// Super edge-case, but theoretically someone could use arrays with non-multiple selects,
 				// so we gotta check for the multiple attribute presence, too.
-				this.local.multiple && is_array(select_value)
+				local.multiple && is_array(select_value)
 					? select_value.includes(value)
 					: Object.is(value, select_value)
 			) {
@@ -473,11 +489,11 @@ export class Renderer {
 
 				if (this.global.mode === 'async') {
 					return r.#collect_content_async().then((content) => {
-						close(renderer, content.body.replaceAll('<!---->', ''), content);
+						close(renderer, content.body.replace(regex_hydration_comment, ''), content);
 					});
 				} else {
 					const content = r.#collect_content();
-					close(renderer, content.body.replaceAll('<!---->', ''), content);
+					close(renderer, content.body.replace(regex_hydration_comment, ''), content);
 				}
 			});
 		} else {
@@ -512,6 +528,7 @@ export class Renderer {
 	 * @param {() => void} fn
 	 */
 	on_destroy(fn) {
+		this.global.may_have_cleanup = true;
 		(this.#on_destroy ??= []).push(fn);
 	}
 
@@ -537,6 +554,9 @@ export class Renderer {
 				"invariant: A renderer cannot switch modes. If you're seeing this, there's a compiler bug. File an issue!"
 			);
 		}
+
+		// Adopted children can register callbacks against a different render state.
+		if (this.global !== other.global) this.global.may_have_cleanup = true;
 
 		this.local = other.local;
 		this.#out = other.#out.map((item, i) => {
@@ -601,6 +621,8 @@ export class Renderer {
 	 * @param {boolean} suppress_errors so callback errors on a failed render do not mask the render error
 	 */
 	#run_on_destroy(suppress_errors) {
+		if (!this.global.may_have_cleanup) return;
+
 		let first_error;
 		let has_error = false;
 
@@ -927,6 +949,8 @@ export class Renderer {
 }
 
 export class SSRState {
+	may_have_cleanup = false;
+
 	/** @readonly @type {Csp & { script_hashes: Sha256Source[] }} */
 	csp;
 

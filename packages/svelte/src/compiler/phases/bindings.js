@@ -20,7 +20,6 @@ export const binding_properties = {
 	},
 	duration: {
 		valid_elements: ['audio', 'video'],
-		event: 'durationchange',
 		omit_in_ssr: true
 	},
 	focused: {
@@ -73,12 +72,10 @@ export const binding_properties = {
 	// video
 	videoHeight: {
 		valid_elements: ['video'],
-		event: 'resize',
 		omit_in_ssr: true
 	},
 	videoWidth: {
 		valid_elements: ['video'],
-		event: 'resize',
 		omit_in_ssr: true
 	},
 	// img
