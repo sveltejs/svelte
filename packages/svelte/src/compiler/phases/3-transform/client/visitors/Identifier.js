@@ -40,6 +40,7 @@ export function Identifier(node, context) {
 			}
 		}
 
-		return build_getter(node, context.state);
+		const getter = build_getter(node, context.state);
+		if (getter !== node) return getter;
 	}
 }

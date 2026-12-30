@@ -10,7 +10,7 @@ import { mark_subtree_dynamic } from './shared/fragment.js';
  */
 export function SvelteHead(node, context) {
 	if (custom_renderer) {
-		e.incompatible_with_custom_renderer(node, '`<svelte:head>`');
+		e.incompatible_with_custom_renderer(node, { message: '`<svelte:head>`' });
 	}
 
 	for (const attribute of node.attributes) {

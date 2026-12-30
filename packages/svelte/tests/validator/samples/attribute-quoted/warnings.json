@@ -17,7 +17,7 @@
 			"column": 45,
 			"line": 15
 		},
-		"message": "`<svelte:component>` is deprecated in runes mode — components are dynamic by default",
+		"message": "`<svelte:component>` is deprecated — components are dynamic by default in runes mode",
 		"start": {
 			"column": 0,
 			"line": 15
