@@ -140,7 +140,7 @@ export function event(event_name, dom, handler, capture, passive) {
 			// @ts-ignore
 			dom === document ||
 			// Firefox has quirky behavior, it can happen that we still get "canplay" events when the element is already removed
-			dom instanceof HTMLMediaElement)
+			(typeof HTMLMediaElement !== 'undefined' && dom instanceof HTMLMediaElement))
 	) {
 		teardown(() => {
 			remove_event_listener(dom, event_name, target_handler, options);
@@ -479,7 +479,7 @@ export function apply(
 		const description = `\`${event_name}\` handler${location}`;
 		const suggestion = remove_parens ? 'remove the trailing `()`' : 'add a leading `() =>`';
 
-		w.event_handler_invalid(description, suggestion);
+		w.event_handler_invalid({ handler: description, suggestion });
 
 		if (error) {
 			throw error;

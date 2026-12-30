@@ -1,5 +1,5 @@
 <script lang="ts">
-	let object = $state<Record<string, number>>({});
+	let object = $state<{ x?: number; y?: number }>({});
 	let count = $state(0);
 	let key = $state('');
 	let pending = false;
@@ -19,7 +19,7 @@
 
 <output>
 	<p>{await delay(key)}</p>
-	<p>{count} {JSON.stringify(Object.keys(object))}</p>
+	<p>{count} {Object.hasOwn(object, 'toString')} {JSON.stringify(Object.keys(object).sort())}</p>
 </output>
 
 <button
@@ -27,6 +27,7 @@
 		pending = true;
 		object.x = 1;
 		object.y = 2;
+		object.toString = () => 'own';
 		key = 'xy';
 	}}>add</button
 >

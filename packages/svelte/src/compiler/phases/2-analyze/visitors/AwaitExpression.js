@@ -1,9 +1,9 @@
-/** @import { AwaitExpression } from 'estree' */
+/** @import { AwaitExpression, ForOfStatement } from 'estree' */
 /** @import { Context } from '../types' */
 import * as e from '../../../errors.js';
 
 /**
- * @param {AwaitExpression} node
+ * @param {AwaitExpression | ForOfStatement} node
  * @param {Context} context
  */
 export function AwaitExpression(node, context) {

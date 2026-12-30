@@ -142,10 +142,31 @@ function read_declaration(parser) {
 	}
 
 	parser.index = /** @type {number} */ (declaration.end);
-	parser.allow_whitespace();
+	skip_trailing_comments(parser);
 	parser.eat('}', true);
 
 	return declaration;
+}
+
+/**
+ * Advances past whitespace and any comments that acorn found while looking for the token after
+ * a node. Only comments that directly follow `parser.index` are skipped: in loose mode, acorn may
+ * have read comments beyond the closing `}` before it failed
+ * @param {Parser} parser
+ */
+function skip_trailing_comments(parser) {
+	const comments = parser.root.comments;
+	let i = comments.length;
+	while (i > 0 && comments[i - 1].start >= parser.index) i -= 1;
+
+	parser.allow_whitespace();
+
+	for (; i < comments.length; i += 1) {
+		if (comments[i].start === parser.index) {
+			parser.index = comments[i].end;
+			parser.allow_whitespace();
+		}
+	}
 }
 
 /**
@@ -468,6 +489,7 @@ function open(parser) {
 			body: create_fragment(),
 			metadata: {
 				can_hoist: false,
+				parameters: new ExpressionMetadata(),
 				sites: new Set()
 			}
 		});
@@ -487,9 +509,9 @@ function next(parser) {
 	const block = parser.current(); // TODO type should not be TemplateNode, that's much too broad
 
 	if (block.type === 'IfBlock') {
-		if (!parser.eat('else')) e.expected_token(start, '{:else} or {:else if}');
+		if (!parser.eat('else')) e.expected_token(start, { token: '{:else} or {:else if}' });
 		if (parser.eat('if')) e.block_invalid_elseif(start);
-		if (block.alternate) e.block_duplicate_clause(start, '{:else}');
+		if (block.alternate) e.block_duplicate_clause(start, { name: '{:else}' });
 
 		parser.allow_whitespace();
 
@@ -537,8 +559,8 @@ function next(parser) {
 	}
 
 	if (block.type === 'EachBlock') {
-		if (!parser.eat('else')) e.expected_token(start, '{:else}');
-		if (block.fallback) e.block_duplicate_clause(start, '{:else}');
+		if (!parser.eat('else')) e.expected_token(start, { token: '{:else}' });
+		if (block.fallback) e.block_duplicate_clause(start, { name: '{:else}' });
 
 		parser.allow_whitespace();
 		parser.eat('}', true);
@@ -554,7 +576,7 @@ function next(parser) {
 	if (block.type === 'AwaitBlock') {
 		if (parser.eat('then')) {
 			if (block.then) {
-				e.block_duplicate_clause(start, '{:then}');
+				e.block_duplicate_clause(start, { name: '{:then}' });
 			}
 
 			if (!parser.eat('}')) {
@@ -573,7 +595,7 @@ function next(parser) {
 
 		if (parser.eat('catch')) {
 			if (block.catch) {
-				e.block_duplicate_clause(start, '{:catch}');
+				e.block_duplicate_clause(start, { name: '{:catch}' });
 			}
 
 			if (!parser.eat('}')) {
@@ -590,7 +612,7 @@ function next(parser) {
 			return;
 		}
 
-		e.expected_token(start, '{:then ...} or {:catch ...}');
+		e.expected_token(start, { token: '{:then ...} or {:catch ...}' });
 	}
 
 	e.block_invalid_continuation_placement(start);

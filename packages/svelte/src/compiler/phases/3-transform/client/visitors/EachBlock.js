@@ -9,10 +9,9 @@ import {
 	EACH_ITEM_IMMUTABLE,
 	EACH_ITEM_REACTIVE
 } from '../../../../../constants.js';
-import { dev } from '../../../../state.js';
-import { extract_paths } from '../../../../utils/ast.js';
+import { extract_paths_in_order } from '../../../../utils/ast.js';
 import * as b from '#compiler/builders';
-import { get_value } from './shared/declarations.js';
+import { build_block_binding, get_value } from './shared/declarations.js';
 import { build_expression, add_svelte_meta } from './shared/utils.js';
 import { async_arrow } from '../../shared/transform-async.js';
 
@@ -248,42 +247,19 @@ export function EachBlock(node, context) {
 	} else if (node.context) {
 		const unwrapped = (flags & EACH_ITEM_REACTIVE) !== 0 ? b.call('$.get', item) : item;
 
-		const { inserts, paths } = extract_paths(node.context, unwrapped);
-
-		for (const { id, value } of inserts) {
-			id.name = context.state.scope.generate('$$array');
-			child_state.transform[id.name] = { read: get_value };
-
-			const expression = /** @type {Expression} */ (context.visit(b.thunk(value), child_state));
-			declarations.push(b.var(id, b.call('$.derived', expression)));
-		}
+		const paths = extract_paths_in_order(node.context, unwrapped, context.state.scope);
 
 		for (const path of paths) {
+			build_block_binding(path, context, child_state, declarations);
+			if (path.is_intermediate) continue;
+
 			const name = /** @type {Identifier} */ (path.node).name;
-			const needs_derived = path.has_default_value; // to ensure that default value is only called once
-
-			const fn = b.thunk(/** @type {Expression} */ (context.visit(path.expression, child_state)));
-
-			declarations.push(b.let(path.node, needs_derived ? b.call('$.derived_safe_equal', fn) : fn));
-
-			const read = needs_derived ? get_value : b.call;
-
-			child_state.transform[name] = {
-				read,
-				assign: (_, value) => {
-					const left = /** @type {Pattern} */ (path.update_expression);
-					return b.sequence([b.assignment('=', left, value), ...sequence]);
-				},
-				mutate: (_, mutation) => {
-					return b.sequence([mutation, ...sequence]);
-				}
+			const transform = child_state.transform[name];
+			transform.assign = (_, value) => {
+				const left = /** @type {Pattern} */ (context.visit(path.update_expression, child_state));
+				return b.sequence([b.assignment('=', left, value), ...sequence]);
 			};
-
-			// we need to eagerly evaluate the expression in order to hit any
-			// 'Cannot access x before initialization' errors
-			if (dev) {
-				declarations.push(b.stmt(read(b.id(name))));
-			}
+			transform.mutate = (_, mutation) => b.sequence([mutation, ...sequence]);
 
 			delete key_state.transform[name];
 		}

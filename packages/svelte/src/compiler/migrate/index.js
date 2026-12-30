@@ -18,7 +18,7 @@ import {
 import { migrate_svelte_ignore } from '../utils/extract_svelte_ignore.js';
 import { validate_component_options } from '../validate-options.js';
 import { is_reserved, is_svg, is_void } from '../../utils.js';
-import { regex_is_valid_identifier } from '../phases/patterns.js';
+import { regex_is_valid_identifier, regex_not_whitespace } from '../phases/patterns.js';
 
 const regex_style_tags = /(<style[^>]+>)([\S\s]*?)(<\/style>)/g;
 const style_placeholder = '/*$$__STYLE_CONTENT__$$*/';
@@ -498,7 +498,8 @@ const instance_script = {
 	_(node, { state, next }) {
 		// @ts-expect-error
 		const comments = node.leadingComments;
-		if (comments) {
+		// Leading comments on the program are HTML comments handled by the template visitor.
+		if (comments && node.type !== 'Program') {
 			for (const comment of comments) {
 				if (comment.type === 'Line') {
 					const migrated = migrate_svelte_ignore(comment.value);
@@ -1205,9 +1206,12 @@ const template = {
 						state.str.original.lastIndexOf('\n', position) + 1,
 						position
 					);
+					// if something else precedes `position` on the same line, a line break could add
+					// whitespace to the markup, so we keep the tag on that line
+					const separator = regex_not_whitespace.test(indent) ? '' : `\n${indent}`;
 					state.str.appendRight(
 						position,
-						`{@const ${expression} = ${current_expression}}\n${indent}`
+						`{@const ${expression} = ${current_expression}}${separator}`
 					);
 					needs_derived = false;
 					break;
@@ -1250,7 +1254,7 @@ const template = {
 		next();
 	},
 	SlotElement(node, { state, path, next, visit }) {
-		migrate_slot_usage(node, path, state);
+		const snippet_end = migrate_slot_usage(node, path, state);
 
 		if (state.analysis.custom_element) return;
 		let name;
@@ -1388,6 +1392,8 @@ const template = {
 				`{@render ${state.analysis.uses_props ? `${state.names.props}.` : ''}${name}?.(${slot_props})}`
 			);
 		}
+
+		if (snippet_end) state.str.appendLeft(node.end, snippet_end);
 	},
 	Comment(node, { state }) {
 		const migrated = migrate_svelte_ignore(node.data);
@@ -1617,7 +1623,7 @@ function migrate_slot_usage(node, path, state) {
 		}
 	} else {
 		// Named slot or `svelte:fragment`: wrap element itself in a snippet
-		state.str.prependLeft(
+		state.str.appendLeft(
 			node.start,
 			`{#snippet ${snippet_name}(${props})}\n${state.indent.repeat(path.length - 2)}`
 		);
@@ -1627,13 +1633,13 @@ function migrate_slot_usage(node, path, state) {
 				[node.end, state.str.original.length]
 			]
 		});
-		const str = `\n${state.indent.repeat(path.length - 2)}{/snippet}`;
+		const snippet_end = `\n${state.indent.repeat(path.length - 2)}{/snippet}`;
 
-		if (node.type === 'SlotElement') {
-			state.str.appendRight(node.end, str);
-		} else {
-			state.str.appendLeft(node.end, str);
-		}
+		// Replacing a forwarded <slot> with a render tag can erase the closing snippet.
+		// Defer it until after the replacement, but keep it on the left of the next sibling.
+		if (node.type === 'SlotElement' && !state.analysis.custom_element) return snippet_end;
+
+		state.str.appendLeft(node.end, snippet_end);
 	}
 }
 

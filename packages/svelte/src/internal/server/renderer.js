@@ -16,6 +16,9 @@ import * as devalue from 'devalue';
 import { has_own_property, is_array, noop, push_array } from '../shared/utils.js';
 import { escape_html } from '../../escaping.js';
 
+// matches empty comments and the hashes that `{@html ...}` puts around its content
+const regex_hydration_comment = /<!--[a-z0-9]*-->/g;
+
 /** @typedef {'head' | 'body'} RendererType */
 /** @typedef {{ [key in RendererType]: string }} AccumulatedContent */
 
@@ -434,7 +437,14 @@ export class Renderer {
 	 * @param {boolean | undefined} [is_rich]
 	 */
 	option(attrs, body, css_hash, classes, styles, flags, is_rich) {
-		this.#out.push(`<option${attributes(attrs, css_hash, classes, styles, flags)}`);
+		// Without a `value` attribute the value of an <option> is its text content. As on
+		// the client, render nullish values as an empty string to prevent that
+		const option_attrs =
+			has_own_property.call(attrs, 'value') && attrs.value == null
+				? { ...attrs, value: '' }
+				: attrs;
+
+		this.#out.push(`<option${attributes(option_attrs, css_hash, classes, styles, flags)}`);
 
 		/**
 		 * @param {Renderer} renderer
@@ -453,7 +463,7 @@ export class Renderer {
 				// so we gotta check for the multiple attribute presence, too.
 				this.local.multiple && is_array(select_value)
 					? select_value.includes(value)
-					: value === select_value
+					: Object.is(value, select_value)
 			) {
 				renderer.#out.push(' selected=""');
 			}
@@ -473,11 +483,11 @@ export class Renderer {
 
 				if (this.global.mode === 'async') {
 					return r.#collect_content_async().then((content) => {
-						close(renderer, content.body.replaceAll('<!---->', ''), content);
+						close(renderer, content.body.replace(regex_hydration_comment, ''), content);
 					});
 				} else {
 					const content = r.#collect_content();
-					close(renderer, content.body.replaceAll('<!---->', ''), content);
+					close(renderer, content.body.replace(regex_hydration_comment, ''), content);
 				}
 			});
 		} else {
@@ -812,7 +822,10 @@ export class Renderer {
 		for (const [_, key] of ctx.unresolved_promises) {
 			// this is a problem -- it means we've finished the render but we're still waiting on a promise to resolve so we can
 			// serialize it, so we're blocking the response on useless content.
-			w.unresolved_hydratable(key, ctx.lookup.get(key)?.stack ?? '<missing stack trace>');
+			w.unresolved_hydratable({
+				key,
+				stack: ctx.lookup.get(key)?.stack ?? '<missing stack trace>'
+			});
 		}
 
 		for (const comparison of ctx.comparisons) {
