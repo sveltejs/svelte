@@ -1,3 +1,4 @@
+/** @import { Source } from '#client' */
 /** @import { Batch } from '../../../reactivity/batch.js' */
 import { DEV } from 'esm-env';
 import { render_effect, teardown } from '../../../reactivity/effects.js';
@@ -7,7 +8,8 @@ import { get_proxied_value, is } from '../../../proxy.js';
 import { is_array } from '../../../../shared/utils.js';
 import { queue_micro_task } from '../../task.js';
 import { hydrating } from '../../hydration.js';
-import { tick, untrack } from '../../../runtime.js';
+import { source, set as set_source } from '../../../reactivity/sources.js';
+import { get as get_source, tick, untrack } from '../../../runtime.js';
 import { current_batch, view_batch } from '../../../reactivity/batch.js';
 
 /**
@@ -120,16 +122,9 @@ export function bind_value(input, get, set = get) {
 /** @type {Set<HTMLInputElement[]>} */
 const pending = new Set();
 
-// Different checkbox groups can start with the same selection array.
-/** @type {WeakMap<HTMLInputElement[], WeakMap<unknown[], Set<unknown>>>} */
+// A setter may copy the array, and two groups can share the same initial array.
+/** @type {WeakMap<HTMLInputElement[], { seen: Set<unknown>, owner: Source<HTMLInputElement | null> }>} */
 const group_history = new WeakMap();
-
-/** @param {HTMLInputElement[]} group */
-function get_group_history(group) {
-	var history = group_history.get(group);
-	if (!history) group_history.set(group, (history = new WeakMap()));
-	return history;
-}
 
 /**
  * @param {HTMLInputElement[]} inputs
@@ -154,6 +149,16 @@ export function bind_group(inputs, group_index, input, get, set = get) {
 	}
 
 	binding_group.push(input);
+
+	if (is_checkbox) {
+		var history = group_history.get(binding_group);
+		if (!history) {
+			history = { seen: new Set(), owner: source(/** @type {HTMLInputElement | null} */ (input)) };
+			group_history.set(binding_group, history);
+		} else if (history.owner.v === null) {
+			set_source(history.owner, input);
+		}
+	}
 
 	listen_to_event_and_reset_event(
 		input,
@@ -182,19 +187,23 @@ export function bind_group(inputs, group_index, input, get, set = get) {
 			return;
 		}
 
-		if (is_checkbox) {
+		if (history) {
 			var values = /** @type {any[]} */ (value || []);
 			// @ts-ignore
 			var option = input.__value;
 			input.checked = is_selected(values, option);
 
-			if (input.checked && is_array(values)) {
-				var history = get_group_history(binding_group);
-				var key = get_proxied_value(values);
-				var seen = history.get(key);
-				if (!seen) history.set(key, (seen = new Set()));
-				seen.add(get_proxied_value(option));
+			var { seen, owner } = history;
+
+			if (get_source(owner) === input && is_array(values)) {
+				// Track the whole selection once per group, independently of DOM order.
+				// A deselected value can be preselected again while its input is hidden.
+				var selected = new Set(values.map(get_proxied_value));
+				for (var item of seen) {
+					if (!selected.has(item)) seen.delete(item);
+				}
 			}
+			if (input.checked) seen.add(get_proxied_value(option));
 		} else {
 			// @ts-ignore
 			input.checked = is(input.__value, value);
@@ -206,6 +215,9 @@ export function bind_group(inputs, group_index, input, get, set = get) {
 
 		if (index !== -1) {
 			binding_group.splice(index, 1);
+			if (history?.owner.v === input) {
+				set_source(history.owner, binding_group[0] ?? null);
+			}
 		}
 	});
 
@@ -275,11 +287,10 @@ export function bind_checked(input, get, set = get) {
 function get_binding_group_value(group, __value, checked, previous) {
 	/** @type {Set<V>} */
 	var value = new Set();
-	var history = get_group_history(group);
 
 	// Keep preselected options that haven't loaded yet.
 	if (is_array(previous)) {
-		var seen = history.get(get_proxied_value(previous));
+		var seen = group_history.get(group)?.seen;
 		var current;
 		for (var item of previous) {
 			var key = get_proxied_value(item);
@@ -305,11 +316,12 @@ function get_binding_group_value(group, __value, checked, previous) {
 
 	if (!checked) {
 		value.delete(__value);
+		rendered.delete(get_proxied_value(__value));
 	}
 
-	var result = Array.from(value);
-	history.set(result, rendered);
-	return result;
+	var history = group_history.get(group);
+	if (history) history.seen = rendered;
+	return Array.from(value);
 }
 
 /**
