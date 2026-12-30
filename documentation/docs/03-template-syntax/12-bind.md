@@ -317,6 +317,8 @@ Since 5.57.0, if a `<select>` has a `defaultValue` and is part of a form, it wil
 
 `<dialog>` elements also support binding to the `open` property. Setting it to `true` opens the dialog with [`show()`](https://developer.mozilla.org/en-US/docs/Web/API/HTMLDialogElement/show), which opens it non-modally like the `open` attribute does, and setting it to `false` closes it with [`close()`](https://developer.mozilla.org/en-US/docs/Web/API/HTMLDialogElement/close). The bound value is also updated when the dialog is opened or closed in other ways, for example with `showModal()`, the <kbd>Esc</kbd> key or a `<form method="dialog">`. As with `<details bind:open>`, the bound value decides whether the dialog starts open, also when the page is hydrated.
 
+> [!NOTE] Browsers without the `toggle` event for dialogs (before Chrome 132, Firefox 133 and Safari 26) only update the bound value when the dialog is closed, not when something other than the binding opens it.
+
 ```svelte
 <dialog bind:open={isOpen}>
 	<p>Hello!</p>

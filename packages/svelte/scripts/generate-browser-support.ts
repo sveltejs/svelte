@@ -104,6 +104,19 @@ register_extra_rules([
 	}
 ]);
 
+// Features whose requirements the detector can't see, because they depend on where
+// an API is used rather than on which one it is.
+const extra_rows: ConditionalRow[] = [
+	{
+		// `toggle` events on `<dialog>` are newer than the ones on `<details>`. Versions are
+		// from `api.HTMLElement.toggle_event.dialog_elements` in `web-features`
+		name: '`<dialog bind:open>`',
+		doc_link: '/docs/svelte/bind#dialog-bind:open',
+		versions: { chrome: '132', firefox: '133', safari: '26' },
+		baseline_year: 2025
+	}
+];
+
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const pkg_dir = path.resolve(__dirname, '..');
 const repo_root = path.resolve(pkg_dir, '..', '..');
@@ -852,7 +865,10 @@ async function main() {
 	console.log('  no stale entries');
 
 	console.log('Scanning per-feature fixtures for conditional requirements…');
-	const conditional_rows = find_all_conditional_features(detector, target, bundled_fixtures);
+	const conditional_rows = [
+		...find_all_conditional_features(detector, target, bundled_fixtures),
+		...extra_rows
+	];
 	console.log(
 		`  ${conditional_rows.length} feature(s) require browsers newer than the runtime floor`
 	);
