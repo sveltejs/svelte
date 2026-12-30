@@ -16,7 +16,7 @@ export function UpdateExpression(node, context) {
 		const field = get_state_field(context.state.state_fields, argument);
 		if (is_derived_rune(field?.type)) {
 			return b.call(
-				node.prefix ? '$.update_derived_pre' : '$.update_derived',
+				node.prefix ? '$.update_accessor_pre' : '$.update_accessor',
 				visit_private_field(argument, context),
 				node.operator === '--' && b.literal(-1)
 			);
@@ -38,7 +38,7 @@ export function UpdateExpression(node, context) {
 
 		if (binding?.kind === 'derived') {
 			return b.call(
-				node.prefix ? '$.update_derived_pre' : '$.update_derived',
+				node.prefix ? '$.update_accessor_pre' : '$.update_accessor',
 				binding.node,
 				node.operator === '--' && b.literal(-1)
 			);

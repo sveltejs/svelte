@@ -31,6 +31,12 @@ export default test({
 		assert.equal(await page.locator('#closed-count').textContent(), '1');
 		assert.equal(await page.locator('#shadow-outer-count').textContent(), '1');
 
+		// Named form controls can shadow native listener methods. Use the same
+		// form root for both initial click capture and a later delegated keydown.
+		await page.locator('#mount-named').click();
+		await page.locator('#named span').click();
+		assert.equal(await page.locator('#named-count').textContent(), '1');
+
 		await page.locator('#activate-dynamic').click();
 		await page.evaluate(() => {
 			const span = document.querySelector('#dynamic span');
@@ -38,5 +44,7 @@ export default test({
 			span.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true }));
 		});
 		assert.equal(await page.locator('#dynamic-count').textContent(), '1:1');
+		await page.locator('#unmount-named').click();
+		assert.equal(await page.locator('#named').count(), 0);
 	}
 });

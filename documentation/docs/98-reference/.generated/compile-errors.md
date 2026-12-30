@@ -1241,14 +1241,6 @@ Expected a valid element or component name. Components must have a valid variabl
 {@%name% ...} tag cannot be %location%
 ```
 
-### template_too_deep
-
-```
-Template nesting exceeds the maximum depth of %limit% levels
-```
-
-Each open element, component or block adds one level of nesting. Branches of an `{#if}` share a level, unless an asynchronous condition requires a nested block. Very long `{:else if}` chains are also limited because the compiler represents them as nested blocks. Reduce the nesting or split the template into smaller components.
-
 ### textarea_invalid_content
 
 ```

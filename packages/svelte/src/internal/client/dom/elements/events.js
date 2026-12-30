@@ -18,6 +18,9 @@ import {
 	remove_event_listener
 } from '../operations.js';
 import { current_renderer } from '../../custom-renderer/state.js';
+import { all_registered_events, form_reset_handler, root_event_handles } from './event-roots.js';
+
+export { delegate } from './event-roots.js';
 
 /**
  * Used on elements, as a map of event type -> event handler,
@@ -30,12 +33,6 @@ const handled_at_disabled = Symbol('handled_at_disabled');
 
 // The native listener boundary at which a delegated descendant stopped propagation.
 const propagation_stopped_at = Symbol('propagation stopped at');
-
-/** @type {Set<string>} */
-export const all_registered_events = new Set();
-
-/** @type {Set<(events: Array<string>) => void>} */
-export const root_event_handles = new Set();
 
 /**
  * SSR adds onload and onerror attributes to catch those events before the hydration.
@@ -143,7 +140,7 @@ export function event(event_name, dom, handler, capture, passive) {
 			// @ts-ignore
 			dom === document ||
 			// Firefox has quirky behavior, it can happen that we still get "canplay" events when the element is already removed
-			dom instanceof HTMLMediaElement)
+			(typeof HTMLMediaElement !== 'undefined' && dom instanceof HTMLMediaElement))
 	) {
 		teardown(() => {
 			remove_event_listener(dom, event_name, target_handler, options);
@@ -167,26 +164,12 @@ export function delegated(event_name, element, handler) {
 		capture_event_types.add(event_name);
 		for (var [node, counts] of delegated_listeners) {
 			if (counts.has(event_name)) {
-				node.addEventListener(event_name, capture_delegated_event, {
+				Node.prototype.addEventListener.call(node, event_name, capture_delegated_event, {
 					capture: true,
 					passive: true
 				});
 			}
 		}
-	}
-}
-
-/**
- * @param {Array<string>} events
- * @returns {void}
- */
-export function delegate(events) {
-	for (var i = 0; i < events.length; i++) {
-		all_registered_events.add(events[i]);
-	}
-
-	for (var fn of root_event_handles) {
-		fn(events);
 	}
 }
 
@@ -247,8 +230,10 @@ function capture_delegated_event(event) {
  * them to the handlers set with `delegated(...)`. Used for `mount`/`hydrate` targets,
  * and for DOM containers that DOM content is rendered into from a custom renderer.
  *
- * This always uses DOM methods directly (rather than renderer-aware operations),
- * since it may be torn down while a custom renderer is active.
+ * This always uses DOM prototype methods directly (rather than renderer-aware operations),
+ * since named form controls can shadow instance methods, and it may be torn down
+ * while a custom renderer is active. The methods come from `Node` because the global
+ * `EventTarget` can be the one from Node.js, which rejects jsdom nodes.
  * @param {EventTarget} target
  * @returns {() => void} stops listening
  */
@@ -260,6 +245,17 @@ export function listen_to_delegated_events(target) {
 	var event_handle = (events) => {
 		for (var i = 0; i < events.length; i++) {
 			var event_name = events[i];
+
+			if (form_reset_handler !== null && event_name === 'reset') {
+				// `reset` can't leave a shadow root, and the form can be outside the target, so we also need
+				// the root node. These listeners are never removed, because elements that were moved into the
+				// same root may rely on them. Adding the same listener twice has no effect
+				for (const node of [target, Node.prototype.getRootNode.call(target)]) {
+					// In the capture phase to guarantee we get noticed of it (no possibility of stopPropagation)
+					Node.prototype.addEventListener.call(node, event_name, form_reset_handler, true);
+				}
+				continue;
+			}
 
 			if (registered_events.has(event_name)) continue;
 			registered_events.add(event_name);
@@ -284,12 +280,14 @@ export function listen_to_delegated_events(target) {
 
 				if (count === undefined) {
 					if (capture_event_types.has(event_name)) {
-						node.addEventListener(event_name, capture_delegated_event, {
+						Node.prototype.addEventListener.call(node, event_name, capture_delegated_event, {
 							capture: true,
 							passive: true
 						});
 					}
-					node.addEventListener(event_name, handle_event_propagation, { passive });
+					Node.prototype.addEventListener.call(node, event_name, handle_event_propagation, {
+						passive
+					});
 					counts.set(event_name, 1);
 				} else {
 					counts.set(event_name, count + 1);
@@ -309,9 +307,14 @@ export function listen_to_delegated_events(target) {
 
 				if (--count == 0) {
 					if (capture_event_types.has(event_name)) {
-						node.removeEventListener(event_name, capture_delegated_event, true);
+						Node.prototype.removeEventListener.call(
+							node,
+							event_name,
+							capture_delegated_event,
+							true
+						);
 					}
-					node.removeEventListener(event_name, handle_event_propagation);
+					Node.prototype.removeEventListener.call(node, event_name, handle_event_propagation);
 					counts.delete(event_name);
 
 					if (counts.size === 0) {
