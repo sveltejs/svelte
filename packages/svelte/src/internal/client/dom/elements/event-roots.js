@@ -20,6 +20,8 @@ export let form_reset_handler = null;
 export function listen_to_form_reset(handler) {
 	if (form_reset_handler === null) {
 		form_reset_handler = handler;
+		// The first root only starts listening after rendering, but forms can be reset before that
+		Node.prototype.addEventListener.call(document, 'reset', handler, true);
 		delegate(['reset']);
 	}
 }

@@ -188,7 +188,7 @@ export function listen_to_delegated_events(target) {
 				// `reset` can't leave a shadow root, and the form can be outside the target, so we also need
 				// the root node. These listeners are never removed, because elements that were moved into the
 				// same root may rely on them. Adding the same listener twice has no effect
-				for (const node of [target, document, Node.prototype.getRootNode.call(target)]) {
+				for (const node of [target, Node.prototype.getRootNode.call(target)]) {
 					// In the capture phase to guarantee we get noticed of it (no possibility of stopPropagation)
 					Node.prototype.addEventListener.call(node, event_name, form_reset_handler, true);
 				}
