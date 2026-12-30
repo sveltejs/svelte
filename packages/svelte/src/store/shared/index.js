@@ -165,23 +165,45 @@ export function derived(stores, fn, initial_value) {
 				cleanup = typeof result === 'function' ? result : noop;
 			}
 		};
-		const unsubscribers = stores_array.map((store, i) =>
-			subscribe_to_store(
-				store,
-				(value) => {
-					values[i] = value;
-					pending &= ~(1 << i);
-					if (started) {
-						sync();
-					}
-				},
-				() => {
-					pending |= 1 << i;
-				}
-			)
-		);
-		started = true;
-		sync();
+		const unsubscribers = [];
+
+		try {
+			stores_array.forEach((store, i) => {
+				unsubscribers.push(
+					subscribe_to_store(
+						store,
+						(value) => {
+							values[i] = value;
+							pending &= ~(1 << i);
+							if (started) {
+								sync();
+							}
+						},
+						() => {
+							pending |= 1 << i;
+						}
+					)
+				);
+			});
+
+			started = true;
+			sync();
+		} catch (error) {
+			// `stop` is never returned if subscribing to an input or the initial
+			// `sync()` throws, so release the input subscriptions already
+			// acquired — otherwise a retry would leak duplicates.
+			started = false;
+
+			try {
+				run_all(unsubscribers);
+			} catch {}
+
+			try {
+				cleanup();
+			} catch {}
+
+			throw error;
+		}
 		return function stop() {
 			run_all(unsubscribers);
 			cleanup();

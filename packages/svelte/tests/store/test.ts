@@ -436,6 +436,93 @@ describe('derived', () => {
 		assert.deepEqual(values, [6, 12, 20]);
 	});
 
+	it('rolls back input subscriptions when the initial sync throws', () => {
+		const count = writable(1);
+		let should_throw = true;
+
+		const doubled = derived(count, (n) => {
+			if (should_throw) {
+				throw new Error('boom');
+			}
+
+			return { n: n * 2 };
+		});
+
+		assert.throws(() => doubled.subscribe(() => {}), /boom/);
+
+		should_throw = false;
+
+		const values: { n: number }[] = [];
+
+		const unsubscribe = doubled.subscribe((value) => {
+			values.push(value);
+		});
+
+		count.set(2);
+
+		assert.deepEqual(values, [{ n: 2 }, { n: 4 }]);
+
+		unsubscribe();
+
+		count.set(3);
+
+		assert.deepEqual(values, [{ n: 2 }, { n: 4 }]);
+	});
+
+	it('rolls back earlier inputs when a later input subscription throws', () => {
+		let starts = 0;
+		let stops = 0;
+
+		const a = writable(1, () => {
+			starts += 1;
+
+			return () => {
+				stops += 1;
+			};
+		});
+
+		let should_throw = true;
+		const b = writable(2);
+
+		const flaky = {
+			subscribe(run: (value: number) => void) {
+				if (should_throw) {
+					throw new Error('boom');
+				}
+
+				return b.subscribe(run);
+			}
+		};
+
+		const sum = derived([a, flaky], ([a, b]) => ({ total: a + b }));
+
+		assert.throws(() => sum.subscribe(() => {}), /boom/);
+		assert.equal(starts, 1);
+		assert.equal(stops, 1);
+
+		should_throw = false;
+
+		const values: { total: number }[] = [];
+
+		const unsubscribe = sum.subscribe((value) => {
+			values.push(value);
+		});
+
+		assert.equal(starts, 2);
+
+		a.set(10);
+
+		assert.deepEqual(values, [{ total: 3 }, { total: 12 }]);
+
+		unsubscribe();
+
+		assert.equal(stops, 2);
+
+		a.set(20);
+
+		assert.deepEqual(values, [{ total: 3 }, { total: 12 }]);
+	});
+
 	it('passes optional set function', () => {
 		const number = writable(1);
 		const evens = derived(
