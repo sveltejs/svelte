@@ -247,6 +247,9 @@ export function enqueue_detached_root(effect) {
 export class Batch {
 	id = uid++;
 
+	/** Highest `id` of this batch or any batch merged into it */
+	max_id = this.id;
+
 	/** True as soon as `#process` was called */
 	started = false;
 
@@ -381,7 +384,7 @@ export class Batch {
 	 */
 	merge_requests = null;
 
-	#committed = false;
+	committed = false;
 
 	#decrement_queued = false;
 
@@ -486,7 +489,7 @@ export class Batch {
 		for (var b = first_batch; b !== null; b = b.next) {
 			// Uncommitted batches (forks, or batches blocked on work outside pending boundaries)
 			// don't hold up revealing a boundary whose committed work is ready
-			if ((b !== this && !b.#committed) || b.#pending === null) continue;
+			if ((b !== this && !b.committed) || b.#pending === null) continue;
 
 			for (const effect of b.#pending.keys()) {
 				if (this.is_blocked_by(effect, root)) {
@@ -1114,6 +1117,10 @@ export class Batch {
 		const discard = () => batch.discard();
 		this.oncommit(discard);
 		this.ondiscard(discard);
+		if (batch.max_id > this.max_id) {
+			this.max_id = batch.max_id;
+		}
+
 		batch.merged = this;
 		batch.#unlink();
 	}
@@ -1376,7 +1383,7 @@ export class Batch {
 	commit_writes() {
 		if (!async_mode_flag) return;
 
-		this.#committed = true;
+		this.committed = true;
 		this.#commit();
 		if (this.linked && this.prev !== null) this.#move_to_front();
 	}

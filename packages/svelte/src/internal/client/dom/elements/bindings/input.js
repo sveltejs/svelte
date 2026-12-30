@@ -8,6 +8,7 @@ import { queue_micro_task } from '../../task.js';
 import { hydrating } from '../../hydration.js';
 import { tick, untrack } from '../../../runtime.js';
 import { current_batch, view_batch } from '../../../reactivity/batch.js';
+import { merge_target } from '../../../reactivity/async.js';
 
 /**
  * @param {HTMLInputElement} input
@@ -17,10 +18,10 @@ import { current_batch, view_batch } from '../../../reactivity/batch.js';
  */
 export function bind_value(input, get, set = get) {
 	/**
-	 * Batches started by this input's own `input` events, mapped to the input's value at that time
-	 * @type {WeakMap<Batch, string>}
+	 * The most recent batch created by this input's own `input` event (or hydration sync)
+	 * @type {Batch | null}
 	 */
-	var batches = new WeakMap();
+	var latest_batch = null;
 
 	listen_to_event_and_reset_event(input, 'input', async (is_reset) => {
 		if (DEV && input.type === 'checkbox') {
@@ -34,7 +35,7 @@ export function bind_value(input, get, set = get) {
 		set(value);
 
 		if (current_batch !== null) {
-			batches.set(current_batch, input.value);
+			latest_batch = current_batch;
 		}
 
 		// Because `{#each ...}` blocks work by updating sources inside the flush,
@@ -77,7 +78,7 @@ export function bind_value(input, get, set = get) {
 		set(is_numberlike_input(input) ? to_number(input.value) : input.value);
 
 		if (current_batch !== null) {
-			batches.set(current_batch, input.value);
+			latest_batch = current_batch;
 		}
 	}
 
@@ -89,20 +90,19 @@ export function bind_value(input, get, set = get) {
 
 		var value = get();
 
-		if (input === document.activeElement) {
-			// Never rewrite the contents of a focused input. We can get here if, for example,
-			// an update is deferred because of async work depending on the input:
+		if (input === document.activeElement && latest_batch !== null && view_batch !== null) {
+			// Never rewrite the contents of a focused input while an update from this input is still
+			// pending, or while flushing that input's own batch (unless a later batch, such as a
+			// programmatic clear, was merged into it).
 			//
 			// <input bind:value={query}>
 			// <p>{await find(query)}</p>
-			// Skip the write only while the input shows something other than what it showed when
-			// that event fired, i.e. the user kept typing since. If it still shows the same text,
-			// the value can only have been changed from elsewhere (e.g. `query = ''`), possibly by a
-			// later batch that was merged into the input's batch — so it must be written.
 			// See https://github.com/sveltejs/svelte/issues/19819
-			var batch = /** @type {Batch} */ (view_batch);
-			if (batches.has(batch) && input.value !== batches.get(batch)) {
-				return;
+			var target = merge_target(latest_batch);
+			if (target.linked && !target.committed) {
+				if (target !== view_batch || view_batch.max_id <= latest_batch.id) {
+					return;
+				}
 			}
 		}
 
