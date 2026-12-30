@@ -150,38 +150,6 @@ export function RegularElement(node, context) {
 	/** @type {typeof state} */
 	const element_state = { ...context.state, init: [], after_update: [], movable_events: new Map() };
 
-	// With a spread the listeners are attached inside `$.attribute_effect`, and
-	// with an action the bindings are deferred until after the action has run
-	if (!has_spread && !has_use) {
-		for (const attribute of /** @type {AST.Attribute[]} */ (attributes)) {
-			if (!is_event_attribute(attribute) || attribute.metadata.delegated) continue;
-
-			const event_name = attribute.name.slice(2);
-
-			if ([...bindings.keys()].some((name) => binding_listens_to(name, event_name))) {
-				// Attach the listener before any binding is initialised, as that could already trigger
-				// the event. Each binding that listens to the event then moves the listener behind its own
-				const id = b.id(context.state.scope.generate(`move_${attribute.name}`));
-				element_state.movable_events?.set(event_name, id);
-				visit_event_attribute(attribute, context, id);
-			}
-		}
-	}
-
-	for (const attribute of other_directives) {
-		if (attribute.type === 'OnDirective') {
-			const handler = /** @type {Expression} */ (context.visit(attribute));
-
-			if (has_use) {
-				element_state.init.push(b.stmt(b.call('$.effect', b.thunk(handler))));
-			} else {
-				element_state.after_update.push(b.stmt(handler));
-			}
-		} else {
-			context.visit(attribute, element_state);
-		}
-	}
-
 	if (name === 'input') {
 		const has_value_attribute = attributes.some(
 			(attribute) =>
@@ -248,10 +216,24 @@ export function RegularElement(node, context) {
 	} else {
 		for (const attribute of /** @type {AST.Attribute[]} */ (attributes)) {
 			if (is_event_attribute(attribute)) {
-				if (!element_state.movable_events?.has(attribute.name.slice(2))) {
-					visit_event_attribute(attribute, context);
+				const event_name = attribute.name.slice(2);
+
+				/** @type {Identifier | undefined} */
+				let move_id;
+
+				// With an action the bindings are deferred until after the action has run
+				if (
+					!has_use &&
+					!attribute.metadata.delegated &&
+					[...bindings.keys()].some((name) => binding_listens_to(name, event_name))
+				) {
+					// Attach the listener before any binding is initialised, as that could already trigger
+					// the event. Each binding that listens to the event then moves the listener behind its own
+					move_id = b.id(context.state.scope.generate(`move_${attribute.name}`));
+					element_state.movable_events?.set(event_name, move_id);
 				}
 
+				visit_event_attribute(attribute, context, move_id);
 				continue;
 			}
 
@@ -317,6 +299,21 @@ export function RegularElement(node, context) {
 
 				(has_state ? context.state.update : context.state.init).push(b.stmt(update));
 			}
+		}
+	}
+
+	// This needs to happen after the attributes were visited, so that `movable_events` is populated
+	for (const attribute of other_directives) {
+		if (attribute.type === 'OnDirective') {
+			const handler = /** @type {Expression} */ (context.visit(attribute));
+
+			if (has_use) {
+				element_state.init.push(b.stmt(b.call('$.effect', b.thunk(handler))));
+			} else {
+				element_state.after_update.push(b.stmt(handler));
+			}
+		} else {
+			context.visit(attribute, element_state);
 		}
 	}
 

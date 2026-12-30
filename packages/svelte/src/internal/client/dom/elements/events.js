@@ -125,8 +125,9 @@ export function on(element, type, handler, options = {}) {
  * @param {EventListener} [handler]
  * @param {boolean} [capture]
  * @param {boolean} [passive]
+ * @returns {void}
  */
-function attach_event(event_name, dom, handler, capture, passive) {
+export function event(event_name, dom, handler, capture, passive) {
 	var options = { capture, passive };
 	var target_handler = create_event(event_name, dom, handler, options);
 
@@ -145,20 +146,6 @@ function attach_event(event_name, dom, handler, capture, passive) {
 			remove_event_listener(dom, event_name, target_handler, options);
 		});
 	}
-
-	return target_handler;
-}
-
-/**
- * @param {string} event_name
- * @param {Element} dom
- * @param {EventListener} [handler]
- * @param {boolean} [capture]
- * @param {boolean} [passive]
- * @returns {void}
- */
-export function event(event_name, dom, handler, capture, passive) {
-	attach_event(event_name, dom, handler, capture, passive);
 }
 
 /**
@@ -173,7 +160,54 @@ export function event(event_name, dom, handler, capture, passive) {
  */
 export function movable_event(event_name, dom, handler, capture, passive) {
 	var options = { capture, passive };
-	var target_handler = attach_event(event_name, dom, handler, capture, passive);
+
+	/**
+	 * The event that is being dispatched, but has not reached the handler yet (media elements only)
+	 * @type {Event | null}
+	 */
+	var pending = null;
+	var destroyed = false;
+
+	var target_handler = create_event(
+		event_name,
+		dom,
+		/** @this {EventTarget} */
+		function (event) {
+			var is_pending = event === pending;
+			pending = null;
+
+			if (destroyed) {
+				remove_event_listener(dom, event_name, target_handler, options);
+				if (!is_pending) return;
+			}
+
+			return handler?.call(this, event);
+		},
+		options
+	);
+
+	// See `event` for why listeners on media elements need to be removed
+	if (current_renderer == null && dom instanceof HTMLMediaElement) {
+		/** @param {Event} event */
+		var track = (event) => {
+			pending = event;
+		};
+
+		// Capturing listeners run before the listeners of the bindings
+		add_event_listener(dom, event_name, track, { capture: true });
+
+		teardown(() => {
+			destroyed = true;
+			remove_event_listener(dom, event_name, track, { capture: true });
+
+			// The browser flushes microtasks between two listeners, so a binding that listens to the same
+			// event can cause the teardown before the handler was reached. In that case the current event
+			// still needs to be delivered (`eventPhase` is 0 once the dispatch is over)
+			if (!pending?.eventPhase) {
+				remove_event_listener(dom, event_name, target_handler, options);
+			}
+		});
+	}
 
 	return () => {
 		remove_event_listener(dom, event_name, target_handler, options);
