@@ -555,16 +555,27 @@ function set_attributes(
 						}
 					} else {
 						remove_attribute(element, key);
-						if (
-							prev_value != null &&
-							is_unreflected_property(name) &&
-							setters.has(name) &&
+						if (prev_value != null && is_unreflected_property(name) && setters.has(name)) {
 							// the same property can come from a key with other casing, such as `srcobject`
-							!object_keys(next).some((k) => next[k] != null && normalize_attribute(k) === name)
-						) {
-							// removing the attribute doesn't reset these
-							// @ts-ignore
-							element[name] = null;
+							let surviving_value = null;
+							for (const k of object_keys(next)) {
+								if (next[k] != null && normalize_attribute(k) === name) {
+									surviving_value = next[k];
+								}
+							}
+
+							if (surviving_value === null) {
+								// removing the attribute doesn't reset these
+								// @ts-ignore
+								element[name] = null;
+							} else {
+								// @ts-ignore
+								if (element[name] !== surviving_value) {
+									// another key still provides the property, so restore its value if this key overrode it
+									// @ts-ignore
+									element[name] = surviving_value;
+								}
+							}
 						}
 						if (name === 'value') {
 							// @ts-ignore
