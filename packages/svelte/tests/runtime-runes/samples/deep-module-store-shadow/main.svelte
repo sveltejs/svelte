@@ -1,6 +1,7 @@
 <script module lang="ts">
 	const data = $state.deep({ n: 1 });
 	const doubled = $derived.deep({ n: data.n * 2 });
+	const tripled = $derived.deep.by(() => ({ n: data.n * 3 }));
 </script>
 
 <script lang="ts">
@@ -10,4 +11,4 @@
 	const derived = { data };
 </script>
 
-<output>{derived.data.n} {doubled.n} {$state}</output>
+<output>{derived.data.n} {doubled.n} {tripled.n} {$state}</output>

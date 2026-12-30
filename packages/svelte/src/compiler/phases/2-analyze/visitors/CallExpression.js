@@ -117,6 +117,7 @@ export function CallExpression(node, context) {
 		case '$state.raw':
 		case '$state.deep':
 		case '$derived.deep':
+		case '$derived.deep.by':
 		case '$derived':
 		case '$derived.by': {
 			const valid =

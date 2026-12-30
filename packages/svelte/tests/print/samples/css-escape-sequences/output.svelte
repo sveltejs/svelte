@@ -61,6 +61,10 @@
 		color: red;
 	}
 
+	.a� {
+		color: red;
+	}
+
 	[\31 data] {
 		color: red;
 	}

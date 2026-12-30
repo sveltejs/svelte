@@ -15,6 +15,8 @@ change, please create an [RFC](https://github.com/sveltejs/rfcs).
 
 ### Bugs
 
+Tell us what you were trying to do with Svelte. [If you use AI, use it to help solve a specific problem, not to go looking for one.](https://github.com/sveltejs/svelte/blob/main/CONTRIBUTING.md#using-ai-agents)
+
 If you're filing an issue about a bug please include as much information
 as you can including the following.
 
