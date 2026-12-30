@@ -83,4 +83,28 @@
 			<rect x="5" y="10" width="20" height="30" />
 		</g>
 	{/if}
+
+	{#if moved}
+		<svg
+			class="to"
+			in:receive={{ key: 'nested' }}
+			transform="translate(100, 50)"
+			viewBox="0 0 24 24"
+			width="160"
+			height="160"
+		>
+			<circle cx="12" cy="12" r="12" />
+		</svg>
+	{:else}
+		<svg
+			class="from"
+			out:send={{ key: 'nested' }}
+			transform="translate(200, 100)"
+			viewBox="0 0 24 24"
+			width="40"
+			height="40"
+		>
+			<circle cx="12" cy="12" r="12" />
+		</svg>
+	{/if}
 </svg>

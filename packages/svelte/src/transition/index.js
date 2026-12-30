@@ -287,29 +287,60 @@ export function crossfade({ fallback, ...defaults }) {
 			const det = a * d - b * c;
 
 			if (Number.isFinite(x) && Number.isFinite(y)) {
-				if (det) {
-					// the center of the element. This is a percentage because e.g. `offsetWidth` is rounded
-					let cx = '50%';
-					let cy = '50%';
+				const { ownerSVGElement, parentNode, getBBox, localName } =
+					/** @type {SVGGraphicsElement} */ (node);
 
-					const { ownerSVGElement, getBBox } = /** @type {SVGGraphicsElement} */ (node);
+				if (!ownerSVGElement) {
+					// use the box that bounding rects include. This is always set, because when reversing
+					// an intro the computed value is the intro's, which no longer applies once it finishes
+					box = 'transform-box: border-box;';
 
-					if (ownerSVGElement && getBBox && style.transformBox === 'view-box') {
-						// percentages are relative to the nearest `<svg>`
-						const bbox = getBBox.call(node);
-						cx = `${bbox.x + bbox.width / 2}px`;
-						cy = `${bbox.y + bbox.height / 2}px`;
-					} else if (!ownerSVGElement && /^(content|fill)-box$/.test(style.transformBox)) {
-						// percentages have to be relative to the border box, because that's what bounding boxes include
-						box = 'transform-box: border-box;';
+					if (/^(content|fill)-box$/.test(style.transformBox)) {
 						x += parseFloat(style.borderLeftWidth) + parseFloat(style.paddingLeft) || 0;
 						y += parseFloat(style.borderTopWidth) + parseFloat(style.paddingTop) || 0;
 					}
+				}
 
-					// move the element between the centers of both bounding boxes, and scale it around its own center.
-					// The matrices around `scale` make it apply along the axes of the screen instead of those of the element
+				// the center of the element. This is a percentage because e.g. `offsetWidth` is rounded
+				let cx = '50%';
+				let cy = '50%';
+
+				// the center of a nested `<svg>` after applying `transform`, in the coordinates of its parent
+				let center;
+
+				if (ownerSVGElement && style.transformBox === 'view-box') {
+					// percentages are relative to the nearest `<svg>`
+					if (localName === 'svg') {
+						// `getBBox()` uses the coordinate system inside a nested `<svg>`, but `transform` applies outside it
+						try {
+							const { a, b, c, d, e, f } = /** @type {DOMMatrix} */ (
+								/** @type {SVGGraphicsElement} */ (parentNode).getScreenCTM()
+							).inverse();
+							const x = to.left + to.width / 2;
+							const y = to.top + to.height / 2;
+							const point = [a * x + c * y + e, b * x + d * y + f];
+							if (point.every(Number.isFinite)) center = point;
+						} catch {
+							// not rendered, not invertible, or not a browser
+						}
+					} else if (getBBox) {
+						const bbox = getBBox.call(node);
+						cx = `${bbox.x + bbox.width / 2}px`;
+						cy = `${bbox.y + bbox.height / 2}px`;
+					}
+				}
+
+				if (center || det) {
+					// move the element between the centers of both bounding boxes, and scale it around its own center
 					tx += (from.width - to.width) / 2;
 					ty += (from.height - to.height) / 2;
+				}
+
+				if (center) {
+					before = `translate(${center[0] - x}px, ${center[1] - y}px)`;
+					after = `translate(${x - center[0]}px, ${y - center[1]}px) ${transform}`;
+				} else if (det) {
+					// the matrices around `scale` make it apply along the axes of the screen instead of those of the element
 					before = `${transform} translate(calc(${cx} - ${x}px), calc(${cy} - ${y}px)) matrix(${d / det}, ${-b / det}, ${-c / det}, ${a / det}, 0, 0)`;
 					after = `matrix(${a}, ${b}, ${c}, ${d}, 0, 0) translate(calc(${x}px - ${cx}), calc(${y}px - ${cy}))`;
 				}

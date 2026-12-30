@@ -15,33 +15,42 @@ function get_transitions(element) {
 export default test({
 	async test({ assert, target, waitUntil }) {
 		const button = target.querySelector('button');
-		const [from] = target.querySelectorAll('.from');
-		const expected = get_rect(from);
+		const expected = [...target.querySelectorAll('.from')].map(get_rect);
 
 		button?.click();
 		flushSync();
 
-		const [to] = target.querySelectorAll('.to');
-		await waitUntil(() => get_transitions(to).length === 1);
+		const elements = [...target.querySelectorAll('.to')];
+		assert.equal(elements.length, expected.length);
+		await waitUntil(() => elements.every((element) => get_transitions(element).length === 1));
 
-		const [intro] = get_transitions(to);
-		intro.pause();
-		intro.currentTime = 50;
+		const intros = elements.map((element) => {
+			const [intro] = get_transitions(element);
+			intro.pause();
+			intro.currentTime = 50;
+			return intro;
+		});
 
 		// reverse direction while the intro is still running
 		button?.click();
 		flushSync();
-		await waitUntil(() => get_transitions(to).length === 2);
+		await waitUntil(() => elements.every((element) => get_transitions(element).length === 2));
 
-		const [outro] = get_transitions(to).filter((a) => a !== intro);
-		outro.pause();
+		const outros = elements.map((element, i) => {
+			const [outro] = get_transitions(element).filter((animation) => animation !== intros[i]);
+			outro.pause();
+			outro.currentTime = 50;
+			return outro;
+		});
+		const halfway = elements.map(get_rect);
 
 		// the intro's styles no longer apply once it finishes, which
 		// should not affect where the outro takes the element
-		intro.finish();
-		await waitUntil(() => get_transitions(to).length === 1);
+		intros.forEach((intro) => intro.finish());
+		await waitUntil(() => elements.every((element) => get_transitions(element).length === 1));
+		assert.deepEqual(elements.map(get_rect), halfway);
 
-		outro.currentTime = 99.99;
-		assert.deepEqual(get_rect(to), expected);
+		outros.forEach((outro) => (outro.currentTime = 99.99));
+		assert.deepEqual(elements.map(get_rect), expected);
 	}
 });
