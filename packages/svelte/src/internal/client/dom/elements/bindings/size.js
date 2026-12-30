@@ -113,7 +113,7 @@ export function bind_resize_observer(element, type, set) {
  * @typedef {{
  *   element: HTMLElement;
  *   type: 'clientWidth' | 'clientHeight' | 'offsetWidth' | 'offsetHeight';
- *   size: number;
+ *   size: number | null;
  *   flush: number;
  * }} InitialSize
  */
@@ -136,8 +136,15 @@ function read_initial_size(initial) {
 	// detached elements, such as those in offscreen branches, are only read by their own effect
 	if (initial.flush !== effect_flush_count && initial.element.isConnected) {
 		for (var pending of pending_sizes) {
-			if (pending.element.isConnected) {
-				pending.size = pending.element[pending.type];
+			if (pending.flush !== effect_flush_count && pending.element.isConnected) {
+				var size = pending.element[pending.type];
+
+				// A connected element may have no layout box yet (e.g. inside a closed dialog).
+				// Remeasure it in its own effect without scanning the whole batch again.
+				pending.size =
+					pending !== initial && size === 0 && pending.element.getClientRects().length === 0
+						? null
+						: size;
 				pending.flush = effect_flush_count;
 			}
 		}
@@ -145,7 +152,9 @@ function read_initial_size(initial) {
 
 	pending_sizes.delete(initial);
 
-	return initial.flush === effect_flush_count ? initial.size : initial.element[initial.type];
+	return initial.flush === effect_flush_count && initial.size !== null
+		? initial.size
+		: initial.element[initial.type];
 }
 
 /**
@@ -157,7 +166,7 @@ export function bind_element_size(element, type, set) {
 	var unsub = resize_observer_border_box.observe(element, () => set(element[type]));
 
 	/** @type {InitialSize} */
-	var initial = { element, type, size: 0, flush: -1 };
+	var initial = { element, type, size: null, flush: -1 };
 	pending_sizes.add(initial);
 
 	effect(() => {
