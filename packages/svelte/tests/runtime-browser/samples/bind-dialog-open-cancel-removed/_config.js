@@ -19,6 +19,6 @@ export default test({
 		replace.click();
 		await tick();
 		assert.equal(replaced.textContent, '{"id":2,"open":true}', 'the new record is not written to');
-		assert.equal(target.querySelector('#replace')?.open, true);
+		assert.equal(target.querySelector('dialog')?.open, true);
 	}
 });
