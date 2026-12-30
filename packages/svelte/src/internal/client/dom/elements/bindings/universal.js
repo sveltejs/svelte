@@ -2,8 +2,9 @@
 import { render_effect, teardown } from '../../../reactivity/effects.js';
 import { is_pending_removal } from '../../../reactivity/batch.js';
 import { set_signal_status } from '../../../reactivity/status.js';
-import { DIRTY, EFFECT_PRESERVED, INERT } from '#client/constants';
-import { untrack } from '../../../runtime.js';
+import { increment, source } from '../../../reactivity/sources.js';
+import { DESTROYED, DIRTY, EFFECT_PRESERVED, INERT } from '#client/constants';
+import { get as get_signal, tick } from '../../../runtime.js';
 import { is_focused, listen } from './shared.js';
 
 /**
@@ -80,20 +81,27 @@ export function bind_dialog_open(dialog, get, set = get) {
 	// The last state that the binding and the dialog agreed on
 	var open = dialog.open;
 
+	// Bumped to apply the bound value again when the setter may not have accepted a change
+	var version = source(0);
+
 	/** @type {Effect} */
 	var effect;
+
+	var write = () => {
+		// An outgoing dialog must not write to the binding, which may already point at
+		// something else. If the dialog is kept after all, it gets the bound value again
+		if ((effect.f & INERT) !== 0 || is_pending_removal(effect)) {
+			set_signal_status(effect, DIRTY);
+		} else if (!!get() !== open) {
+			set(open);
+			increment(version);
+		}
+	};
 
 	var update = () => {
 		if (open === dialog.open) return;
 		open = dialog.open;
-
-		// An outgoing dialog's queued events must not reach the binding, which may already
-		// point at something else. If the dialog is kept after all, it gets the bound value again
-		if ((effect.f & INERT) !== 0 || is_pending_removal(effect)) {
-			set_signal_status(effect, DIRTY);
-		} else {
-			set(open);
-		}
+		write();
 	};
 
 	// browsers without the toggle event for dialogs still fire close
@@ -104,6 +112,7 @@ export function bind_dialog_open(dialog, get, set = get) {
 	// Like `<details bind:open>`, the bound value decides the initial state, also when hydrating
 	effect = render_effect(() => {
 		var value = !!get();
+		get_signal(version);
 
 		// If the value is unchanged but the dialog isn't, its event has yet to fire
 		if (value === open && !initial) return;
@@ -123,9 +132,12 @@ export function bind_dialog_open(dialog, get, set = get) {
 		initial = false;
 		open = dialog.open;
 
-		// `show()` does nothing if a `beforetoggle` listener cancels it
+		// `show()` does nothing if a `beforetoggle` listener cancels it. The listener may also have
+		// changed what the binding points at, so wait for that to be applied before writing to it
 		if (value !== open) {
-			untrack(() => set(open));
+			tick().then(() => {
+				if ((effect.f & DESTROYED) === 0 && open === dialog.open) write();
+			});
 		}
 	}, EFFECT_PRESERVED); // `INERT` is only set on effects that stay in the tree
 }
