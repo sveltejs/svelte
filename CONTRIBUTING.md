@@ -19,6 +19,14 @@ There are many ways to contribute to Svelte, and many of them do not involve wri
 
 Contributions are very welcome. If you think you need help planning your contribution, please ping us on Discord at [svelte.dev/chat](https://svelte.dev/chat) and let us know you are looking for a bit of help.
 
+### Using AI agents
+
+**Please don't ask an AI agent to search the Svelte codebase for bugs to report or fix.** We may close issues and pull requests that come from these searches without review.
+
+It's easy to generate a failing test for something nobody would ever do. It takes time to work out whether the behavior is actually a bug and whether changing it would break someone else's code. We'd rather spend that time on problems people have run into using Svelte.
+
+If you've run into a problem yourself or want to help with an [open issue](https://github.com/sveltejs/svelte/issues), you're welcome to use AI to investigate it or work on a fix. You should be able to explain in your own words what went wrong, why it matters and how your proposed fix works.
+
 ### Triaging issues and pull requests
 
 One great way you can contribute to the project without writing any code is to help triage issues and pull requests as they come in.
@@ -64,7 +72,7 @@ When [opening a new issue](https://github.com/sveltejs/svelte/issues/new/choose)
 
 ### Proposing a change
 
-Pull requests MUST fix an existing issue, or they will be closed. This is to prevent the PR queue from filling up with trivial drive-by PRs from agents and automated accounts.
+Pull requests MUST fix an existing issue, or they will be closed. Opening an issue just to give your PR something to reference doesn't count. See [Using AI agents](#using-ai-agents).
 
 Small pull requests are much easier to review and more likely to get merged.
 
