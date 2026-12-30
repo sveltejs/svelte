@@ -128,6 +128,8 @@ export class Boundary {
 	/** @type {Effect | null} */
 	#failed_effect = null;
 
+	#has_retried = false;
+
 	/** @type {DocumentFragment | null} */
 	#offscreen_fragment = null;
 
@@ -273,6 +275,7 @@ export class Boundary {
 			}
 
 			did_reset = true;
+			this.#has_retried = false;
 
 			if (calling_on_error) {
 				e.svelte_boundary_reset_onerror();
@@ -500,6 +503,7 @@ export class Boundary {
 			});
 		} else if (
 			async_mode_flag &&
+			!this.#has_retried &&
 			current_batch !== null &&
 			current_batch.linked &&
 			has_view_overrides()
@@ -525,6 +529,7 @@ export class Boundary {
 
 					retry_batch.with_view(() => {
 						in_real_world(() => {
+							this.#has_retried = true;
 							this.#clear_effects();
 
 							this.#run(() => {
