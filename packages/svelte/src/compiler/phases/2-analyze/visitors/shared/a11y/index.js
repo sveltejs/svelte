@@ -2,13 +2,11 @@
 /** @import { Context } from '../../../types.js' */
 import {
 	a11y_distracting_elements,
-	a11y_implicit_semantics,
-	a11y_interactive_elements,
+	a11y_elements,
 	a11y_interactive_handlers,
 	a11y_labelable,
 	a11y_nested_implicit_semantics,
 	a11y_non_interactive_element_to_interactive_role_exceptions,
-	a11y_non_interactive_elements,
 	a11y_recommended_interactive_handlers,
 	a11y_required_attributes,
 	address_type_tokens,
@@ -40,7 +38,11 @@ import {
 import { list } from '../../../../../utils/string.js';
 import { walk } from 'zimmerframe';
 import fuzzymatch from '../../../../../utils/fuzzymatch.js';
-import { cannot_be_set_statically, is_content_editable_binding } from '../../../../../../utils.js';
+import {
+	cannot_be_set_statically,
+	is_capture_event,
+	is_content_editable_binding
+} from '../../../../../../utils.js';
 import * as w from '../../../../../warnings.js';
 
 /**
@@ -64,7 +66,8 @@ export function check_element(node, context) {
 		switch (attribute.type) {
 			case 'Attribute': {
 				if (is_event_attribute(attribute)) {
-					handlers.add(attribute.name.slice(2));
+					const event_name = attribute.name.slice(2);
+					handlers.add(is_capture_event(event_name) ? event_name.slice(0, -7) : event_name);
 				} else {
 					attribute_map.set(attribute.name, attribute);
 					if (attribute.name === 'contenteditable') {
@@ -90,12 +93,15 @@ export function check_element(node, context) {
 		}
 	}
 
+	const element = a11y_elements.get(node.name);
+	const kind = element?.kind ?? (element?.role ? roles.get(element.role)?.kind : undefined);
+
 	const is_interactive =
-		a11y_interactive_elements.has(node.name) ||
+		kind === 'interactive' ||
 		((node.name === 'a' || node.name === 'area') && attribute_map.has('href'));
 
 	const is_non_interactive =
-		a11y_non_interactive_elements.has(node.name) ||
+		kind === 'non-interactive' ||
 		(node.name === 'section' &&
 			(attribute_map.has('aria-label') || attribute_map.has('aria-labelledby')));
 
@@ -650,7 +656,7 @@ function is_semantic_role_element(role, tag_name, attribute_map) {
 
 	if (tag_name === 'select') return role === 'combobox';
 
-	return role === a11y_implicit_semantics.get(tag_name);
+	return role === a11y_elements.get(tag_name)?.role;
 }
 
 /**
@@ -719,7 +725,7 @@ function get_implicit_role(name, attribute_map) {
 	} else if (name === 'input') {
 		return input_implicit_role(attribute_map);
 	} else {
-		return a11y_implicit_semantics.get(name);
+		return a11y_elements.get(name)?.role;
 	}
 }
 
