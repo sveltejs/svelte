@@ -182,7 +182,8 @@ function get_root_handler(event_name) {
  *
  * This always uses DOM prototype methods directly (rather than renderer-aware operations),
  * since named form controls can shadow instance methods, and it may be torn down
- * while a custom renderer is active.
+ * while a custom renderer is active. The methods come from `Node` because the global
+ * `EventTarget` can be the one from Node.js, which rejects jsdom nodes.
  * @param {EventTarget} target
  * @returns {() => void} stops listening
  */
@@ -231,7 +232,7 @@ export function listen_to_delegated_events(target) {
 				var count = counts.get(event_name);
 
 				if (count === undefined) {
-					EventTarget.prototype.addEventListener.call(node, event_name, handler, {
+					Node.prototype.addEventListener.call(node, event_name, handler, {
 						passive,
 						capture: handler !== handle_event_propagation
 					});
@@ -255,7 +256,7 @@ export function listen_to_delegated_events(target) {
 				var count = /** @type {number} */ (counts.get(event_name));
 
 				if (--count == 0) {
-					EventTarget.prototype.removeEventListener.call(node, event_name, handler, {
+					Node.prototype.removeEventListener.call(node, event_name, handler, {
 						capture: handler !== handle_event_propagation
 					});
 					counts.delete(event_name);
