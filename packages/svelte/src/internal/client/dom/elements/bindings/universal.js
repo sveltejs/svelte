@@ -2,7 +2,6 @@ import { INERT } from '#client/constants';
 import { effect, render_effect, teardown } from '../../../reactivity/effects.js';
 import { increment, source } from '../../../reactivity/sources.js';
 import { get } from '../../../runtime.js';
-import { get_descriptor } from '../../../../shared/utils.js';
 import { is_focused, listen, without_reactive_context } from './shared.js';
 
 /**
@@ -49,9 +48,7 @@ export function bind_element_scroll(
 	is_hydrating = element.isConnected
 ) {
 	// A form control called `scrollTop` or `scrollLeft` shadows the property of its form
-	var offset = /** @type {{ get: () => number, set: (value: number) => void }} */ (
-		get_descriptor(Element.prototype, property)
-	);
+	var target = element instanceof HTMLFormElement ? Element.prototype : element;
 
 	var scrolls = source(0);
 	var missed = source(0);
@@ -62,7 +59,7 @@ export function bind_element_scroll(
 	var value;
 
 	function update() {
-		var next = offset.get.call(element);
+		var next = Reflect.get(target, property, element);
 
 		// Don't feed our own scroll events back into a spring or tween
 		if (next === position) return;
@@ -87,8 +84,8 @@ export function bind_element_scroll(
 		if (get(scrolls) !== scrolls.v) return;
 
 		if (position === undefined) {
-			if (next == null || (is_hydrating && offset.get.call(element) !== 0)) return;
-			value = position = offset.get.call(element);
+			if (next == null || (is_hydrating && Reflect.get(target, property, element) !== 0)) return;
+			value = position = Reflect.get(target, property, element);
 		}
 
 		if (next == null || isNaN(next)) next = undefined;
@@ -97,8 +94,8 @@ export function bind_element_scroll(
 		if (next !== value) {
 			value = next;
 
-			if (next !== undefined) offset.set.call(element, next);
-			position = offset.get.call(element);
+			if (next !== undefined) Reflect.set(target, property, next, element);
+			position = Reflect.get(target, property, element);
 		}
 	});
 
