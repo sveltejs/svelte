@@ -342,7 +342,8 @@ function set_attributes(
 	var muted =
 		literal_muted !== undefined &&
 		!preserve_attribute_case &&
-		(element.localName === 'audio' || element.localName === 'video')
+		(element.localName === 'audio' || element.localName === 'video') &&
+		!has_attribute(element, 'is')
 			? literal_muted
 			: undefined;
 
@@ -357,17 +358,13 @@ function set_attributes(
 			}
 
 			if (muted_value === true || typeof muted_value === 'string') {
-				if (prev === undefined || !has_attribute(element, 'muted')) {
-					set_attribute(
-						element,
-						'muted',
-						typeof muted_value === 'string' ? muted_value : muted
-					);
+				var had_muted_attribute = has_attribute(element, 'muted');
+				set_attribute(element, 'muted', typeof muted_value === 'string' ? muted_value : muted);
+
+				if (prev === undefined || !had_muted_attribute) {
 					/** @type {HTMLMediaElement} */ (element).muted = true;
 				}
 			} else {
-				muted = undefined;
-
 				if (prev === undefined || has_attribute(element, 'muted')) {
 					set_attribute(element, 'muted', null);
 					/** @type {HTMLMediaElement} */ (element).muted = false;

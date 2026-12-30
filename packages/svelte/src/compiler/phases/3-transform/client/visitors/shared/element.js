@@ -42,8 +42,8 @@ export function build_attribute_effect(
 		if (attribute.type === 'Attribute') {
 			if (
 				!custom_renderer &&
-				!is_custom_element_node(element) &&
-				get_attribute_name(element, attribute) === 'muted'
+				get_attribute_name(element, attribute) === 'muted' &&
+				!is_custom_element_node(element)
 			) {
 				literal_muted =
 					attribute.value === true
