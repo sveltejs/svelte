@@ -6,7 +6,13 @@ import { get_descriptors, get_prototype_of, noop, run_all } from '../../../share
 import { create_event, delegate, delegated } from './events.js';
 import { add_form_reset_listener, autofocus, get_form_elements } from './misc.js';
 import * as w from '../../warnings.js';
-import { ATTRIBUTES_CACHE, FORM_RESET_HANDLER, IS_XHTML, TEXT_NODE } from '#client/constants';
+import {
+	ATTRIBUTES_CACHE,
+	DOCUMENT_FRAGMENT_NODE,
+	FORM_RESET_HANDLER,
+	IS_XHTML,
+	TEXT_NODE
+} from '#client/constants';
 import { queue_micro_task } from '../task.js';
 import { is_capture_event, can_delegate_event, normalize_attribute } from '../../../../utils.js';
 import {
@@ -149,6 +155,9 @@ export function output_text(output) {
 	var expected = rendered;
 	var default_value = '';
 	/** @type {Event | undefined} */
+	var input;
+	var editing = false;
+	/** @type {Event | undefined} */
 	var reset;
 
 	/** @param {Event} [event] */
@@ -161,21 +170,36 @@ export function output_text(output) {
 			reset = undefined;
 		}
 
-		// An onreset update can flush before the browser restores the default.
-		// Leave an unaccepted edit alone if reset won't change it.
-		if (
-			event &&
-			event !== reset &&
-			(output.value === expected || output.value !== output.defaultValue)
-		) {
-			reset = event;
-			default_value = output.defaultValue;
-			return true;
+		if (event || reset) {
+			// Refresh the default during an onreset flush and on the way out.
+			// After dispatch, another edit could also change the default.
+			var next_default = output.defaultValue;
+			var changed = event?.eventPhase === Event.BUBBLING_PHASE && default_value !== next_default;
+			default_value = next_default;
+
+			// Leave an unaccepted edit alone if reset won't change it.
+			if (
+				event &&
+				event !== reset &&
+				(changed || output.value === expected || output.value !== default_value)
+			) {
+				reset = event;
+				return true;
+			}
 		}
 	}
 
 	// Typing over a selection can replace the text node. Leave rich content alone.
-	output.addEventListener('input', () => {
+	output.addEventListener('input', (event) => {
+		// Native events can flush during dispatch. For synchronous dispatch,
+		// the delegated input handler queues its update after this listener.
+		input = event;
+		editing = true;
+		queueMicrotask(() => {
+			queueMicrotask(() => {
+				editing = false;
+			});
+		});
 		var first = output.firstChild;
 		node = first?.nodeType === TEXT_NODE && !first.nextSibling ? first : null;
 	});
@@ -192,6 +216,7 @@ export function output_text(output) {
 		// Form controls can be named addEventListener.
 		var add = EventTarget.prototype.addEventListener;
 		add.call(root, 'reset', capture_output_reset, true);
+		add.call(root, 'reset', capture_output_reset);
 		if (output.form) add.call(output.form, 'reset', capture_output_reset, true);
 	}
 	// A fragment's form owner may only be known after insertion, before onMount.
@@ -212,7 +237,11 @@ export function output_text(output) {
 		if (!node || !output.contains(node)) {
 			var first = output.firstChild;
 			if (first && (first.nodeType !== TEXT_NODE || first.nextSibling)) return;
-			if (editable && first && first.nodeValue !== expected) return;
+			if (editable && first && first.nodeValue !== expected) {
+				// A reset handler may replace the text before this update runs.
+				if (reset?.eventPhase || first.nodeValue === text) rendered = text;
+				return;
+			}
 			node = first;
 		}
 
@@ -220,8 +249,32 @@ export function output_text(output) {
 			var current = node?.nodeValue ?? '';
 			if (current !== expected) {
 				// An input handler accepted the edit. Don't move the caret.
-				if (current === text) rendered = expected = text;
-				return;
+				if (current === text) {
+					rendered = expected = text;
+					return;
+				}
+				// A handler may transform the edit instead of echoing it.
+				if (!node || (!editing && !input?.eventPhase)) return;
+
+				// Replacing the text moves the caret to the start on each keystroke.
+				var selection = output.ownerDocument.getSelection();
+				if (selection?.isCollapsed && selection.rangeCount) {
+					var range =
+						root?.nodeType === DOCUMENT_FRAGMENT_NODE &&
+						'host' in root &&
+						selection.getComposedRanges
+							? selection.getComposedRanges({ shadowRoots: [/** @type {ShadowRoot} */ (root)] })[0]
+							: selection.getRangeAt(0);
+					if (range?.startContainer === node) {
+						var offset = range.startOffset;
+						node.nodeValue = rendered = expected = text;
+						selection.collapse(
+							node,
+							offset === current.length ? text.length : Math.min(offset, text.length)
+						);
+						return;
+					}
+				}
 			}
 		}
 

@@ -123,7 +123,7 @@ function read_simple_expression(parser) {
  * @param {number} start
  * @returns {number} the end of the identifier starting at `start`, or -1
  */
-function read_word(template, start) {
+export function read_word(template, start) {
 	if (start >= template.length) return -1;
 
 	const code = /** @type {number} */ (template.codePointAt(start));

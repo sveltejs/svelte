@@ -14,6 +14,15 @@ export default test({
 		await clear.click();
 		assert.equal(await output.textContent(), '0');
 
+		// The handler can also transform an edit rather than echo it.
+		await end();
+		await output.press('b');
+		assert.equal(await output.textContent(), '0B');
+		await output.press('c');
+		assert.equal(await output.textContent(), '0BC');
+		await clear.click();
+		assert.equal(await output.textContent(), '0');
+
 		// Firefox can replace the text node when typing over a selection.
 		await output.evaluate((el) => {
 			el.textContent = '3';
