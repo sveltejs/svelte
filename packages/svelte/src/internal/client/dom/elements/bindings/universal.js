@@ -44,12 +44,6 @@ export function bind_property(property, event_name, element, set, get) {
 		set(element[property]);
 	};
 
-	// Clearing the source can reset these properties without a durationchange or resize event.
-	if (property === 'duration' || property === 'videoWidth' || property === 'videoHeight') {
-		listen(element, [event_name, 'emptied'], handler);
-		return;
-	}
-
 	element.addEventListener(event_name, handler);
 
 	if (get) {
