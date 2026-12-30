@@ -122,10 +122,10 @@ export function set_property(element, property, value) {
  */
 export function set_value(element, value) {
 	var attributes = get_attributes(element);
-	var previous = attributes.value;
+	var initialized = 'value' in attributes;
 
 	if (
-		previous ===
+		attributes.value ===
 			(attributes.value =
 				// treat null and undefined the same for the initial value
 				value ?? undefined) ||
@@ -134,7 +134,7 @@ export function set_value(element, value) {
 		// when unset), so `element.value === value` can match even when the underlying
 		// attribute is stale or missing.
 		// Never skip the initial value: until it is assigned, `value` follows `defaultValue`.
-		(previous !== undefined &&
+		(initialized &&
 			current_renderer == null &&
 			typeof value === 'string' &&
 			/** @type {any} */ (element).value === value)
