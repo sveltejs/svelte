@@ -150,8 +150,10 @@ export function VariableDeclarator(node, context) {
 		}
 	}
 
-	if (node.init && get_rune(node.init, context.state.scope) === '$props') {
-		// prevent erroneous `state_referenced_locally` warnings on prop fallbacks
+	const rune = get_rune(node.init, context.state.scope);
+
+	if (node.init && (rune === '$props' || is_derived_rune(rune))) {
+		// prevent erroneous `state_referenced_locally` warnings on prop fallbacks and derived pattern defaults
 		context.visit(node.id, {
 			...context.state,
 			function_depth: context.state.function_depth + 1

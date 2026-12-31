@@ -1,5 +1,5 @@
 /** @import { Expression, Identifier } from 'estree' */
-/** @import { Binding } from '#compiler' */
+/** @import { AST, Binding } from '#compiler' */
 /** @import { Context } from '../types' */
 import is_reference from 'is-reference';
 import { should_proxy, get_rune } from '../../scope.js';
@@ -135,7 +135,7 @@ export function Identifier(node, context) {
 						// snippet parameters are getters and can change without re-rendering the snippet
 						binding.kind === 'snippet'))) &&
 			// We're only concerned with reads here
-			(parent.type !== 'AssignmentExpression' || parent.left !== node) &&
+			!is_assignment_target(node, context) &&
 			parent.type !== 'UpdateExpression'
 		) {
 			let type = 'closure';
@@ -201,6 +201,43 @@ export function Identifier(node, context) {
 			}
 		}
 	}
+}
+
+/**
+ * Whether the given identifier is a write target within an assignment pattern (e.g. `[a] = ...`),
+ * excluding reads in computed keys or default values
+ * @param {Identifier} node
+ * @param {Context} context
+ */
+function is_assignment_target(node, context) {
+	let child = /** @type {AST.SvelteNode} */ (node);
+
+	for (let i = context.path.length - 1; i >= 0; i--) {
+		const parent = context.path[i];
+
+		switch (parent.type) {
+			case 'AssignmentExpression':
+				return parent.left === child;
+			case 'ArrayPattern':
+			case 'ObjectPattern':
+				break;
+			case 'Property':
+				if (parent.value !== child) return false;
+				break;
+			case 'AssignmentPattern':
+				if (parent.left !== child) return false;
+				break;
+			case 'RestElement':
+				if (parent.argument !== child) return false;
+				break;
+			default:
+				return false;
+		}
+
+		child = parent;
+	}
+
+	return false;
 }
 
 /**
