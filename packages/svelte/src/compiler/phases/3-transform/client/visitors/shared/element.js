@@ -2,6 +2,7 @@
 /** @import { AST } from '#compiler' */
 /** @import { ComponentContext } from '../../types' */
 /** @import { ExpressionMetadata } from '../../../../nodes.js' */
+import { build_attribute_object } from '../../../utils.js';
 import { normalize_attribute } from '../../../../../../utils.js';
 import { is_ignored, custom_renderer } from '../../../../../state.js';
 import { is_event_attribute } from '../../../../../utils/ast.js';
@@ -91,7 +92,7 @@ export function build_attribute_effect(
 			b.call(
 				'$.attribute_effect',
 				element_id,
-				b.arrow(ids, b.object(values)),
+				b.arrow(ids, build_attribute_object(element, values, element_id)),
 				memoizer.sync_values(),
 				memoizer.async_values(),
 				memoizer.blockers(),

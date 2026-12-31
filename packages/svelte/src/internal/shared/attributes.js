@@ -1,5 +1,29 @@
+import { NAMESPACE_HTML } from '../../constants.js';
+import { is_non_reflected_boolean_attribute } from '../../utils.js';
 import { escape_html } from '../../escaping.js';
 import { has_own_property, is_array } from './utils.js';
+
+/**
+ * Normalize a fresh attribute object before merging it with other spreads.
+ * Keep the last spelling in each spread without overwriting a later lowercase key.
+ * @param {Record<string, any>} attrs
+ * @param {Element} [element] The namespace of a `<svelte:element>` can be dynamic
+ */
+export function normalize_attributes(attrs, element) {
+	if (element && element.namespaceURI !== NAMESPACE_HTML) return attrs;
+
+	/** @type {Record<string, any> | undefined} */
+	var normalized;
+	for (var name in attrs) {
+		var lower = name.toLowerCase();
+		if (is_non_reflected_boolean_attribute(lower)) {
+			(normalized ??= {})[lower] = attrs[name];
+			if (name !== lower) delete attrs[name];
+		}
+	}
+
+	return normalized ? Object.assign(attrs, normalized) : attrs;
+}
 
 /**
  * `<div translate={false}>` should be rendered as `<div translate="no">` and _not_

@@ -3,6 +3,7 @@
 /** @import { ComponentContext, ComponentServerTransformState } from '../../types.js' */
 /** @import { ExpressionMetadata } from '../../../../nodes.js' */
 import { is_event_attribute, is_text_attribute } from '../../../../../utils/ast.js';
+import { build_attribute_object } from '../../../utils.js';
 import { binding_properties } from '../../../../bindings.js';
 import { is_custom_element_node } from '../../../../nodes.js';
 import { regex_starts_with_newline } from '../../../../patterns.js';
@@ -16,8 +17,8 @@ import { build_attribute_value, build_getter } from './utils.js';
 import {
 	is_boolean_attribute,
 	is_content_editable_binding,
-	is_load_error_element,
-	is_non_reflected_boolean_attribute
+	is_dom_property,
+	is_load_error_element
 } from '../../../../../../utils.js';
 import { escape_html } from '../../../../../../escaping.js';
 
@@ -214,6 +215,7 @@ export function build_element_attributes(node, context, transform) {
 			transform
 		);
 	} else {
+		const is_html = !node.metadata.svg && !node.metadata.mathml;
 		const css_hash = node.metadata.scoped ? context.state.analysis.css.hash : null;
 
 		for (const attribute of /** @type {Array<AST.Attribute | TransformedAttribute>} */ (
@@ -290,9 +292,9 @@ export function build_element_attributes(node, context, transform) {
 			} else if (name === 'style') {
 				context.state.template.push(build_attr_style(style_directives, value, context, transform));
 			} else {
-				context.state.template.push(
-					b.call('$.attr', b.literal(name), value, is_boolean_attribute(name) && b.true)
-				);
+				// The client still sets boolean properties like autofocus outside HTML.
+				const boolean = is_boolean_attribute(name) && (is_html || is_dom_property(name));
+				context.state.template.push(b.call('$.attr', b.literal(name), value, boolean && b.true));
 			}
 		}
 	}
@@ -360,14 +362,13 @@ function get_attribute_name(element, attribute) {
  */
 export function build_spread_object(element, attributes, context, transform) {
 	const is_select = element.type === 'RegularElement' && element.name === 'select';
-	const object = b.object(
+	const object = build_attribute_object(
+		element,
 		attributes.map((attribute) => {
 			if (attribute.type === 'transformed') {
 				return b.prop('init', b.key(attribute.name), attribute.expression);
 			} else if (attribute.type === 'Attribute') {
 				let name = get_attribute_name(element, attribute);
-				// Keep the same key as the client so explicit attributes override spread defaults.
-				if (is_non_reflected_boolean_attribute(name)) name = attribute.name;
 				if (is_select && name === 'defaultvalue') name = 'defaultValue';
 				const value = build_attribute_value(
 					attribute.value,
@@ -434,7 +435,7 @@ function build_element_spread_attributes(
  * @param {AST.RegularElement | AST.SvelteElement} element
  * @param {ComponentContext} context
  * @param {(expression: Expression, metadata: ExpressionMetadata) => Expression} transform
- * @returns {[ObjectExpression,Literal | undefined, ObjectExpression | undefined, ObjectExpression | undefined, Literal | undefined]}
+ * @returns {[Expression,Literal | undefined, ObjectExpression | undefined, ObjectExpression | undefined, Literal | undefined]}
  */
 export function prepare_element_spread_object(element, context, transform) {
 	/** @type {Array<AST.Attribute | AST.SpreadAttribute | AST.BindDirective>} */
@@ -476,7 +477,7 @@ export function prepare_element_spread_object(element, context, transform) {
  * @param {AST.ClassDirective[]} class_directives
  * @param {ComponentContext} context
  * @param {(expression: Expression, metadata: ExpressionMetadata) => Expression} transform
- * @returns {[ObjectExpression,Literal | undefined, ObjectExpression | undefined, ObjectExpression | undefined, Literal | undefined]}
+ * @returns {[Expression,Literal | undefined, ObjectExpression | undefined, ObjectExpression | undefined, Literal | undefined]}
  */
 export function prepare_element_spread(
 	element,

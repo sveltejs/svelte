@@ -10,3 +10,7 @@
 <custom-element {...{ itemScope: !itemScope }}></custom-element>
 <article {...{ itemscope: true }} {itemScope}></article>
 <product-card {...defaults} {itemScope}></product-card>
+<article {...{ itemScope: !itemScope }} itemscope></article>
+<article {...{ itemscope: true }} {...{ itemScope: false }} itemscope></article>
+<!-- svelte-ignore a11y_autofocus -->
+<svg itemscope={itemScope} autofocus={false}></svg>

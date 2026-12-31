@@ -17,7 +17,6 @@ import { EMPTY_COMMENT, BLOCK_OPEN, BLOCK_OPEN_ELSE } from './hydration.js';
 import { validate_store } from '../shared/validate.js';
 import {
 	is_boolean_attribute,
-	is_non_reflected_boolean_attribute,
 	is_raw_text_element,
 	is_void,
 	REGEX_VALID_TAG_NAME
@@ -168,15 +167,7 @@ export function attributes(attrs, css_hash, classes, styles, flags = 0) {
 		var value = attrs[name];
 		var lower = name.toLowerCase();
 
-		if (is_html && is_non_reflected_boolean_attribute(lower)) {
-			// Different spellings can survive the spread. Only serialize the last one.
-			for (let j = i + 1; j < names.length; j++) {
-				if (names[j].toLowerCase() === lower) continue outer;
-			}
-			name = lower;
-		} else if (lowercase) {
-			name = lower;
-		}
+		if (lowercase) name = lower;
 
 		// omit event handler attributes
 		if (lower.length > 2 && lower.startsWith('on')) continue;
@@ -498,6 +489,7 @@ export function props_id(renderer) {
 }
 
 export { attr, clsx };
+export { normalize_attributes } from '../shared/attributes.js';
 
 export { html } from './blocks/html.js';
 

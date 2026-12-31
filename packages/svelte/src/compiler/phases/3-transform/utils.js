@@ -14,8 +14,55 @@ import { extract_identifiers, is_primitive } from '../../utils/ast.js';
 import check_graph_for_cycles from '../../utils/check_graph_for_cycles.js';
 import is_reference from 'is-reference';
 import { is_inspect_tag, set_scope } from '../scope.js';
-import { dev } from '../../state.js';
+import { custom_renderer, dev } from '../../state.js';
+import { is_non_reflected_boolean_attribute } from '../../../utils.js';
 import * as b from '#compiler/builders';
+
+/**
+ * Overwriting a key doesn't change its insertion order. Normalize equivalent HTML
+ * attribute names before merging spreads, while we still know the source order.
+ * @param {AST.RegularElement | AST.SvelteElement} element
+ * @param {import('estree').ObjectExpression['properties']} properties
+ * @param {Expression} [element_id]
+ */
+export function build_attribute_object(element, properties, element_id) {
+	const dynamic = element.type === 'SvelteElement' ? element_id : undefined;
+	if (custom_renderer || (!dynamic && (element.metadata.svg || element.metadata.mathml))) {
+		return b.object(properties);
+	}
+
+	const spreads = [];
+	let has_override = false;
+
+	for (let i = 0; i < properties.length; i++) {
+		const property = properties[i];
+		if (property.type === 'SpreadElement') {
+			spreads.push(i);
+		} else if (property.key.type === 'Identifier') {
+			const lower = property.key.name.toLowerCase();
+			if (!is_non_reflected_boolean_attribute(lower)) continue;
+
+			if (dynamic && lower !== property.key.name) {
+				// Only the runtime knows if the attribute is case-sensitive.
+				spreads.push(i);
+			} else {
+				property.key = b.id(lower);
+				has_override = true;
+			}
+		}
+	}
+
+	// With a single spread and no possible overrides we can reuse the whole object.
+	if (spreads.length === 1 && !has_override) {
+		return b.call('$.normalize_attributes', b.object(properties), dynamic);
+	}
+
+	for (const i of spreads) {
+		properties[i] = b.spread(b.call('$.normalize_attributes', b.object([properties[i]]), dynamic));
+	}
+
+	return b.object(properties);
+}
 
 /**
  * When erasing a call, preserve its result as a value rather than a reference.
