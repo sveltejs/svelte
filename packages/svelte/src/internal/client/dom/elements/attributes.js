@@ -556,6 +556,7 @@ function set_attributes(
 					} else {
 						if (prev_value != null && is_unreflected_property(name) && setters.has(name)) {
 							let property_value = null;
+							let property_key;
 							let has_property = false;
 							let attribute_value = null;
 
@@ -565,6 +566,7 @@ function set_attributes(
 										attribute_value = next[k];
 									} else {
 										property_value = next[k];
+										property_key = k;
 										has_property = true;
 									}
 								}
@@ -579,7 +581,7 @@ function set_attributes(
 
 							if (has_property) {
 								// @ts-ignore
-								if (element[name] !== property_value) {
+								if (current[property_key] === property_value && element[name] !== property_value) {
 									// @ts-ignore
 									element[name] = property_value;
 								}
