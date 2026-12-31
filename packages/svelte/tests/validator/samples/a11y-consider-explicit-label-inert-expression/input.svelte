@@ -20,3 +20,5 @@
 <button inert={0}></button>
 <button aria-hidden={false}></button>
 <a href="/#" inert={false}></a>
+<button aria-hidden></button>
+<button inert="{hidden}{shown}"></button>
