@@ -2,6 +2,10 @@
 import { cubicOut } from '../easing/index.js';
 import { NAMESPACE_SVG } from '../constants.js';
 
+// All FLIPs in a batch measure before their first animation frame.
+/** @type {WeakMap<Element, { x: number, y: number }> | undefined} */
+let svg_moves;
+
 /**
  * The flip function calculates the start and end position of an element and animates between them, translating the x and y values.
  * `flip` stands for [First, Last, Invert, Play](https://aerotwist.com/blog/flip-your-animations/).
@@ -46,7 +50,10 @@ export function flip(node, { from, to }, params = {}) {
 	// SVG graphics without a CSS layout box still have a screen-space bounding rect.
 	// For translation-only animations, convert the viewport delta into the local
 	// coordinate system instead of dividing by zero-sized client dimensions.
-	var translate_only = false;
+	/** @type {string[] | undefined} */
+	var translate;
+	/** @type {(() => void) | undefined} */
+	var adjust;
 	var distance;
 	var graphics = /** @type {SVGGraphicsElement} */ (node);
 	if (
@@ -61,11 +68,12 @@ export function flip(node, { from, to }, params = {}) {
 		// Compose with running transitions and preserve the full precision of SVG
 		// transforms instead of copying a computed matrix into each keyframe.
 		var parent = /** @type {SVGGraphicsElement | null} */ (node.parentElement);
+		var base = style.translate === 'none' ? [] : style.translate.split(' ');
 		var use_translate =
-			(transform !== '' || node.hasAttribute('transform')) &&
-			style.translate === 'none' &&
-			typeof parent?.getScreenCTM === 'function';
-		var matrix = use_translate && parent ? parent.getScreenCTM() : graphics.getScreenCTM();
+			typeof parent?.getScreenCTM === 'function' &&
+			base.length <= 2 &&
+			base.every((value) => /^-?[\d.]+(?:px|%)$/.test(value));
+		const matrix = use_translate && parent ? parent.getScreenCTM() : graphics.getScreenCTM();
 		if (matrix && matrix.is2D !== false) {
 			var ad = matrix.a * matrix.d;
 			var bc = matrix.b * matrix.c;
@@ -76,11 +84,31 @@ export function flip(node, { from, to }, params = {}) {
 				var svg_dx = (matrix.d * x - matrix.c * y) / det;
 				var svg_dy = (matrix.a * y - matrix.b * x) / det;
 				if (Number.isFinite(svg_dx) && Number.isFinite(svg_dy)) {
-					translate_only = use_translate;
+					if (use_translate) translate = base;
 					distance = Math.sqrt(x * x + y * y);
 					dx = svg_dx;
 					dy = svg_dy;
 					dsx = dsy = 1;
+
+					if (!svg_moves) {
+						svg_moves = new WeakMap();
+						queueMicrotask(() => {
+							svg_moves = undefined;
+						});
+					}
+					var moves = svg_moves;
+					moves.set(node, { x, y });
+					// Resolve at the first keyframe so a child can measure before its parent.
+					adjust = () => {
+						for (var ancestor = node.parentElement; ancestor; ancestor = ancestor.parentElement) {
+							var move = moves.get(ancestor);
+							if (move) {
+								dx -= (matrix.d * move.x - matrix.c * move.y) / det;
+								dy -= (matrix.a * move.y - matrix.b * move.x) / det;
+								break;
+							}
+						}
+					};
 				}
 			}
 		}
@@ -94,9 +122,17 @@ export function flip(node, { from, to }, params = {}) {
 				: duration,
 		easing,
 		css: (t, u) => {
+			if (adjust) {
+				adjust();
+				adjust = undefined;
+			}
 			var x = u * dx;
 			var y = u * dy;
-			if (translate_only) return `translate: ${x}px ${y}px;`;
+			if (translate) {
+				var left = translate[0] ? `calc(${translate[0]} + ${x}px)` : `${x}px`;
+				var top = translate[1] ? `calc(${translate[1]} + ${y}px)` : `${y}px`;
+				return `translate: ${left} ${top};`;
+			}
 			var sx = t + u * dsx;
 			var sy = t + u * dsy;
 
@@ -131,7 +167,7 @@ function same_extent(a_start, a_end, a_size, b_start, b_end, b_size) {
 	);
 	// Edges can also be rounded before subtracting an offset viewBox origin.
 	var tolerance = Math.min(
-		Math.max(0.0001, magnitude * 2 ** -22),
+		Math.max(0.01, magnitude * 2 ** -22),
 		0.25,
 		Math.min(a_size, b_size) / 1024
 	);

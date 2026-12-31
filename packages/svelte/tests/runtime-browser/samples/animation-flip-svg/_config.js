@@ -27,7 +27,8 @@ export default test({
 			const config = flip(graphic, { from, to }, { duration: (d) => d });
 			assert.equal(config.duration, 20);
 			assert_ok(config.css);
-			assert_ok(config.css(0, 1).includes('translate(0px, 10px)'));
+			graphic.style.cssText = config.css(0, 1);
+			close(graphic.getBoundingClientRect().top, from.top);
 			graphic.remove();
 		}
 
@@ -43,8 +44,54 @@ export default test({
 		});
 		assert_ok(offset.css);
 		assert.equal(offset.css(0, 1), 'translate: -10px 0px;');
+		rect.style.translate = '0px 25px';
+		const positioned = flip(rect, {
+			from: new DOMRect(0, 0, 20, 20),
+			to: new DOMRect(0, 50, 20, 20)
+		});
+		assert_ok(positioned.css);
+		rect.style.cssText = positioned.css(0, 1);
+		const left = rect.getBoundingClientRect().left;
+		intro.currentTime = 800;
+		assert_ok(rect.getBoundingClientRect().left < left);
 		intro.cancel();
 		rect.remove();
+
+		// The row contributes the vertical displacement, the cell only the horizontal one.
+		const row = document.createElementNS('http://www.w3.org/2000/svg', 'g');
+		svg.append(row);
+		row.append(rect);
+		rect.style.cssText = '';
+		rect.setAttribute('width', '10');
+		rect.setAttribute('height', '10');
+		const origin = rect.getBoundingClientRect();
+		row.setAttribute('transform', 'translate(0 40)');
+		rect.setAttribute('x', '40');
+		const cell = flip(rect, { from: origin, to: rect.getBoundingClientRect() });
+		const group = flip(row, {
+			from: new DOMRect(origin.left, origin.top, 20, 20),
+			to: new DOMRect(origin.left, origin.top + 80, 20, 20)
+		});
+		assert_ok(group.css && cell.css);
+		row.style.cssText = group.css(0, 1);
+		rect.style.cssText = cell.css(0, 1);
+		close(rect.getBoundingClientRect().left, origin.left);
+		close(rect.getBoundingClientRect().top, origin.top);
+		row.remove();
+
+		const chart = /** @type {SVGSVGElement} */ (svg.cloneNode(false));
+		chart.setAttribute('viewBox', '2000 0 100 100');
+		svg.after(chart);
+		chart.append(rect);
+		rect.style.cssText = '';
+		rect.setAttribute('x', '2020.1');
+		const start_rect = rect.getBoundingClientRect();
+		rect.setAttribute('x', '2040.1');
+		const bar = flip(rect, { from: start_rect, to: rect.getBoundingClientRect() });
+		assert_ok(bar.css);
+		rect.style.cssText = bar.css(0, 1);
+		close(rect.getBoundingClientRect().left, start_rect.left);
+		chart.remove();
 
 		for (let i = 0; i < 2; i++) {
 			const before = item.getBoundingClientRect();
