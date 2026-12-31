@@ -4,8 +4,9 @@ import { test } from '../../test';
 // writing back what the user just typed loses the browser's validity state and partial numbers like `-`
 export default test({
 	test({ assert, target, window }) {
+		const { HTMLInputElement } = /** @type {any} */ (window);
 		const { get, set } = /** @type {any} */ (
-			Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value')
+			Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')
 		);
 
 		for (const input of target.querySelectorAll('input')) {

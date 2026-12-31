@@ -134,7 +134,11 @@ export function set_value(element, value) {
 		// when unset), so `element.value === value` can match even when the underlying
 		// attribute is stale or missing.
 		// Never skip the initial value: until it is assigned, `value` follows `defaultValue`.
-		(initialized &&
+		// Unless the user already edited it, which `badInput` and the length checks reveal.
+		((initialized ||
+			/** @type {any} */ (element).validity?.badInput ||
+			/** @type {any} */ (element).validity?.tooShort ||
+			/** @type {any} */ (element).validity?.tooLong) &&
 			current_renderer == null &&
 			typeof value === 'string' &&
 			/** @type {any} */ (element).value === value)
