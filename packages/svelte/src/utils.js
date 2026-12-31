@@ -178,10 +178,9 @@ const DOM_BOOLEAN_PROPERTIES = [
 /**
  * Returns `true` if `name` is a boolean attribute
  * @param {string} name
- * @param {string} [lower] Lowercase attribute name when preserving custom element property casing
  */
-export function is_boolean_attribute(name, lower = name) {
-	return is_non_reflected_boolean_attribute(lower) || DOM_BOOLEAN_PROPERTIES.includes(name);
+export function is_boolean_attribute(name) {
+	return is_non_reflected_boolean_attribute(name) || DOM_BOOLEAN_PROPERTIES.includes(name);
 }
 
 /**

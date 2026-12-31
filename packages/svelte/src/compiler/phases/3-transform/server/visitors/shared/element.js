@@ -16,7 +16,8 @@ import { build_attribute_value, build_getter } from './utils.js';
 import {
 	is_boolean_attribute,
 	is_content_editable_binding,
-	is_load_error_element
+	is_load_error_element,
+	is_non_reflected_boolean_attribute
 } from '../../../../../../utils.js';
 import { escape_html } from '../../../../../../escaping.js';
 
@@ -365,6 +366,8 @@ export function build_spread_object(element, attributes, context, transform) {
 				return b.prop('init', b.key(attribute.name), attribute.expression);
 			} else if (attribute.type === 'Attribute') {
 				let name = get_attribute_name(element, attribute);
+				// Keep the same key as the client so explicit attributes override spread defaults.
+				if (is_non_reflected_boolean_attribute(name)) name = attribute.name;
 				if (is_select && name === 'defaultvalue') name = 'defaultValue';
 				const value = build_attribute_value(
 					attribute.value,

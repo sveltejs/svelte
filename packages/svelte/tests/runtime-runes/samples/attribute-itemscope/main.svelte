@@ -1,9 +1,12 @@
 <script lang="ts">
-	let on = $state(false);
+	const defaults = { itemScope: true };
+	let itemScope = $state(false);
 </script>
 
-<button onclick={() => on = !on}>toggle</button>
-<div itemscope={on}></div>
-<svelte:element this={'div'} {...(on ? {} : { itemScope: true })} />
-<custom-element itemScope={on}></custom-element>
-<custom-element {...{ itemScope: !on }}></custom-element>
+<button onclick={() => itemScope = !itemScope}>toggle</button>
+<div itemscope={itemScope}></div>
+<svelte:element this={'div'} {...(itemScope ? {} : defaults)} />
+<custom-element {itemScope}></custom-element>
+<custom-element {...{ itemScope: !itemScope }}></custom-element>
+<article {...{ itemscope: true }} {itemScope}></article>
+<product-card {...defaults} {itemScope}></product-card>

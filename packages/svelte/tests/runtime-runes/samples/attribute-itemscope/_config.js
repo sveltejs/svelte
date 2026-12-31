@@ -7,6 +7,8 @@ const html = `
 	<div itemscope></div>
 	<custom-element></custom-element>
 	<custom-element itemscope></custom-element>
+	<article></article>
+	<product-card></product-card>
 `;
 
 export default test({
@@ -24,6 +26,8 @@ export default test({
 			<div></div>
 			<custom-element itemscope></custom-element>
 			<custom-element></custom-element>
+			<article itemscope></article>
+			<product-card itemscope></product-card>
 		`
 		);
 
