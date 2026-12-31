@@ -274,14 +274,17 @@ describe('writable', () => {
 		const seen: number[] = [];
 
 		assert.throws(() => store.subscribe((value) => seen.push(value)), /nested/);
-		assert.deepEqual(seen, [1]);
-		assert.equal(stops, 1);
+		// the nested subscription runs synchronously during start, so its
+		// error reaches the start notifier before the triggering subscriber
+		// is delivered, and no stop function is ever returned
+		assert.deepEqual(seen, []);
+		assert.equal(stops, 0);
 
 		store.set(2);
 
 		// the triggering caller never received an unsubscribe function, so
 		// its subscription must not stay registered
-		assert.deepEqual(seen, [1]);
+		assert.deepEqual(seen, []);
 	});
 
 	it('delivers the initial value before an update from the triggering subscriber', () => {
@@ -305,7 +308,7 @@ describe('writable', () => {
 		assert.deepEqual(nested, [1, 2]);
 	});
 
-	it('delivers a NaN catch-up update to a subscriber registered during start', () => {
+	it('delivers a NaN update to a subscriber registered during start', () => {
 		const nested: number[] = [];
 		const triggering: number[] = [];
 
@@ -326,7 +329,7 @@ describe('writable', () => {
 		assert.deepEqual(nested, [1, NaN]);
 	});
 
-	it('does not duplicate a same-reference object update during initial delivery', () => {
+	it('delivers a same-reference object update during initial delivery once', () => {
 		const object = { count: 1 };
 		const nested: number[] = [];
 		const triggering: number[] = [];
@@ -352,8 +355,67 @@ describe('writable', () => {
 			}
 		});
 
-		assert.deepEqual(triggering, [1, 2, 3]);
-		assert.deepEqual(nested, [2, 3]);
+		// nested subscribes synchronously during start (count 1, then sets
+		// count 3 before the triggering subscriber is delivered), and the
+		// triggering subscriber's count 2 update reaches both once
+		assert.deepEqual(triggering, [3, 2]);
+		assert.deepEqual(nested, [1, 2]);
+	});
+
+	it('delivers the current value synchronously to a subscription made during start', () => {
+		const prefs = writable({ theme: 'dark' } as Record<string, string>, (set) => {
+			set({ ...get(prefs), font: 'sans' });
+		});
+
+		assert.deepEqual(get(prefs), { theme: 'dark', font: 'sans' });
+	});
+
+	it('does not skip intermediate updates for a subscriber registered during start', () => {
+		const log: string[] = [];
+		const status = writable('idle', () => {
+			status.subscribe((value) => log.push(value));
+		});
+
+		status.subscribe((value) => {
+			if (value === 'idle') {
+				status.set('loading');
+				status.set('ready');
+			}
+		});
+
+		assert.deepEqual(log, ['idle', 'loading', 'ready']);
+	});
+
+	it('does not invoke a rolled-back subscriber for an already-queued update', () => {
+		const open = writable(false);
+		const raw = writable('invalid');
+		const seen: string[] = [];
+		const other: string[] = [];
+
+		raw.subscribe((text) => other.push(text));
+
+		open.subscribe((active) => {
+			if (!active) return;
+
+			try {
+				raw.subscribe((text) => {
+					seen.push(text);
+
+					try {
+						JSON.parse(text);
+					} catch (error) {
+						raw.set('{}');
+						throw error;
+					}
+				});
+			} catch {}
+		});
+
+		open.set(true);
+
+		assert.deepEqual(seen, ['invalid']);
+		// other subscribers still receive the queued update
+		assert.deepEqual(other, ['invalid', '{}']);
 	});
 
 	it('no error even if unsubscribe calls twice', () => {
