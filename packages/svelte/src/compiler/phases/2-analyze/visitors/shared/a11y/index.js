@@ -411,10 +411,7 @@ export function check_element(node, context) {
 	switch (node.name) {
 		case 'a':
 		case 'button': {
-			const aria_hidden = get_evaluated_attribute_value(
-				attribute_map.get('aria-hidden'),
-				context
-			);
+			const aria_hidden = get_evaluated_attribute_value(attribute_map.get('aria-hidden'), context);
 			const inert = attribute_map.get('inert');
 			const is_hidden =
 				aria_hidden === 'true' ||
