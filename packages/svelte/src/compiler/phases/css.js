@@ -18,13 +18,20 @@ export const is_keyframes_node = (node) =>
  * At-rules whose block contains descriptors or declarations, rather than a list of rules
  */
 const descriptor_at_rules = [
+	'annotation',
+	'character-variant',
 	'counter-style',
 	'font-face',
 	'font-palette-values',
 	'function',
+	'historical-forms',
+	'ornaments',
 	'page',
 	'position-try',
 	'property',
+	'styleset',
+	'stylistic',
+	'swash',
 	'view-transition'
 ];
 

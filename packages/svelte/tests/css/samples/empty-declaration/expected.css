@@ -57,6 +57,30 @@
 		};
 	}
 
+	@scope (.a) {
+		color: red;;
+		animation: svelte-xyz-spin 1s;
+
+		.nested.svelte-xyz {
+			color: green;
+		};
+
+		@media screen {
+			.nested.svelte-xyz {
+				color: green;;
+			}
+		};
+
+		background: blue;
+	}
+
+	@font-feature-values x {
+		@styleset {
+			nice: 1;;
+			pretty: 2;
+		}
+	}
+
 	@keyframes svelte-xyz-spin {
 		from {
 			opacity: 0;;

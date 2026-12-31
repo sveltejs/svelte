@@ -64,6 +64,30 @@
 		};
 	}
 
+	@scope (.a) {
+		color: red;;
+		animation: spin 1s;
+
+		.nested {
+			color: green;
+		};
+
+		@media screen {
+			.nested {
+				color: green;;
+			}
+		};
+
+		background: blue;
+	}
+
+	@font-feature-values x {
+		@styleset {
+			nice: 1;;
+			pretty: 2;
+		}
+	}
+
 	@keyframes spin {
 		from {
 			opacity: 0;;
