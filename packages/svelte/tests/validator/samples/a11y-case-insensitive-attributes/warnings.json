@@ -1,74 +1,86 @@
 [
 	{
 		"code": "a11y_role_supports_aria_props_implicit",
-		"end": {
-			"column": 38,
-			"line": 2
-		},
 		"message": "The attribute 'aria-checked' is not supported by the role 'textbox'. This role is implicit on the element `<input>`",
 		"start": {
-			"column": 19,
-			"line": 2
+			"line": 2,
+			"column": 19
+		},
+		"end": {
+			"line": 2,
+			"column": 38
 		}
 	},
 	{
 		"code": "a11y_role_supports_aria_props_implicit",
-		"end": {
-			"column": 38,
-			"line": 3
-		},
 		"message": "The attribute 'aria-checked' is not supported by the role 'textbox'. This role is implicit on the element `<input>`",
 		"start": {
-			"column": 19,
-			"line": 3
+			"line": 3,
+			"column": 19
+		},
+		"end": {
+			"line": 3,
+			"column": 38
 		}
 	},
 	{
 		"code": "a11y_role_supports_aria_props_implicit",
-		"end": {
-			"column": 38,
-			"line": 4
-		},
 		"message": "The attribute 'ARIA-CHECKED' is not supported by the role 'textbox'. This role is implicit on the element `<input>`",
 		"start": {
-			"column": 19,
-			"line": 4
+			"line": 4,
+			"column": 19
+		},
+		"end": {
+			"line": 4,
+			"column": 38
 		}
 	},
 	{
 		"code": "a11y_role_supports_aria_props_implicit",
-		"end": {
-			"column": 38,
-			"line": 5
-		},
 		"message": "The attribute 'ARIA-CHECKED' is not supported by the role 'textbox'. This role is implicit on the element `<input>`",
 		"start": {
-			"column": 19,
-			"line": 5
+			"line": 5,
+			"column": 19
+		},
+		"end": {
+			"line": 5,
+			"column": 38
 		}
 	},
 	{
 		"code": "a11y_no_redundant_roles",
-		"end": {
-			"column": 38,
-			"line": 7
-		},
 		"message": "Redundant role 'checkbox'",
 		"start": {
-			"column": 23,
-			"line": 7
+			"line": 7,
+			"column": 23
+		},
+		"end": {
+			"line": 7,
+			"column": 38
 		}
 	},
 	{
 		"code": "a11y_no_redundant_roles",
-		"end": {
-			"column": 38,
-			"line": 8
-		},
 		"message": "Redundant role 'checkbox'",
 		"start": {
-			"column": 23,
-			"line": 8
+			"line": 8,
+			"column": 23
+		},
+		"end": {
+			"line": 8,
+			"column": 38
+		}
+	},
+	{
+		"code": "a11y_missing_attribute",
+		"message": "`<input type=\"image\">` element should have an alt, aria-label or aria-labelledby attribute",
+		"start": {
+			"line": 9,
+			"column": 0
+		},
+		"end": {
+			"line": 9,
+			"column": 22
 		}
 	}
 ]

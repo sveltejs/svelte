@@ -444,7 +444,7 @@ export function check_element(node, context) {
 		case 'input': {
 			const type = attribute_map.get('type');
 			const type_value = get_static_text_value(type);
-			if (type_value === 'image' && !has_spread) {
+			if (type_value?.toLowerCase() === 'image' && !has_spread) {
 				const required_attributes = ['alt', 'aria-label', 'aria-labelledby'];
 				const has_attribute = required_attributes.some((name) => attribute_map.has(name));
 				if (!has_attribute) {
@@ -605,8 +605,8 @@ export function check_element(node, context) {
  */
 function is_hidden_from_screen_reader(tag_name, attribute_map) {
 	if (tag_name === 'input') {
-		const type = get_static_value(attribute_map.get('type'));
-		if (type === 'hidden') {
+		const type = get_static_text_value(attribute_map.get('type'));
+		if (type?.toLowerCase() === 'hidden') {
 			return true;
 		}
 	}
