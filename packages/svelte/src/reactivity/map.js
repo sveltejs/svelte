@@ -14,15 +14,6 @@ import { label, tag } from '../internal/client/dev/tracing.js';
 import { get, update_version } from '../internal/client/runtime.js';
 
 /**
- * `Map` compares values using SameValueZero: `NaN` equals itself, and `+0` equals `-0`.
- * @param {any} a
- * @param {any} b
- */
-function same_value_zero(a, b) {
-	return a === b || (a !== a && b !== b);
-}
-
-/**
  * A reactive version of the built-in [`Map`](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Map) object.
  * Reading contents of the map (by iterating, or by reading `map.size` or calling `map.get(...)` or `map.has(...)` as in the [tic-tac-toe example](https://svelte.dev/playground/0b0ff4aa49c9443f9b47fe5203c78293) below) in an [effect](https://svelte.dev/docs/svelte/$effect) or [derived](https://svelte.dev/docs/svelte/$derived)
  * will cause it to be re-evaluated as necessary when the map is updated.
@@ -212,7 +203,7 @@ export class SvelteMap extends Map {
 
 		var res = super.set(key, value);
 
-		if (!existed || !same_value_zero(prev_res, value)) {
+		if (!existed || !Object.is(prev_res, value)) {
 			// Eager effects must observe all of the map's sources changing together.
 			if (eager_effects_used) defer_eager_effects();
 
