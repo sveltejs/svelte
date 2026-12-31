@@ -77,6 +77,18 @@ export default test({
 		rect.style.cssText = cell.css(0, 1);
 		close(rect.getBoundingClientRect().left, origin.left);
 		close(rect.getBoundingClientRect().top, origin.top);
+
+		// A second synchronous update moves only the cell, before native microtasks run.
+		flushSync();
+		row.style.cssText = '';
+		rect.style.cssText = '';
+		const previous = rect.getBoundingClientRect();
+		rect.setAttribute('x', '60');
+		const next = flushSync(() => flip(rect, { from: previous, to: rect.getBoundingClientRect() }));
+		assert_ok(next.css);
+		rect.style.cssText = next.css(0, 1);
+		close(rect.getBoundingClientRect().left, previous.left);
+		close(rect.getBoundingClientRect().top, previous.top);
 		row.remove();
 
 		const chart = /** @type {SVGSVGElement} */ (svg.cloneNode(false));

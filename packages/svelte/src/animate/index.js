@@ -1,6 +1,7 @@
 /** @import { FlipParams, AnimationConfig } from './public.js' */
 import { cubicOut } from '../easing/index.js';
 import { NAMESPACE_SVG } from '../constants.js';
+import { queue_micro_task } from '../internal/client/dom/task.js';
 
 // All FLIPs in a batch measure before their first animation frame.
 /** @type {WeakMap<Element, { x: number, y: number }> | undefined} */
@@ -92,7 +93,8 @@ export function flip(node, { from, to }, params = {}) {
 
 					if (!svg_moves) {
 						svg_moves = new WeakMap();
-						queueMicrotask(() => {
+						// flushSync drains Svelte tasks before another update can reuse these moves.
+						queue_micro_task(() => {
 							svg_moves = undefined;
 						});
 					}
