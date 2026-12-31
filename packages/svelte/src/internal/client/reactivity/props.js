@@ -55,6 +55,54 @@ const rest_props_handler = {
 	}
 };
 
+/** @type {WeakMap<object, { kind: 'rest' | 'legacy_rest' | 'spread', target: any }>} */
+const proxy_targets = new WeakMap();
+
+/**
+ * Reads `key` from `obj` in a single pass, returning `UNINITIALIZED` when
+ * absent without invoking separate `has` and `get` traps on internal proxies.
+ * @param {unknown} obj
+ * @param {string} key
+ * @returns {unknown}
+ */
+function read_raw_prop(obj, key) {
+	if (typeof obj !== 'object' || obj === null) {
+		return UNINITIALIZED;
+	}
+
+	const entry = proxy_targets.get(obj);
+	if (entry) {
+		const { kind, target } = entry;
+		if (kind === 'rest') {
+			if (target.exclude.has(key)) return UNINITIALIZED;
+			return read_raw_prop(target.props, key);
+		}
+		if (kind === 'legacy_rest') {
+			if (target.exclude.includes(key)) return UNINITIALIZED;
+			get(target.version);
+			if (key in target.special) return target.special[key]();
+			return read_raw_prop(target.props, key);
+		}
+
+		let i = target.props.length;
+		while (i--) {
+			let p = target.props[i];
+			if (is_function(p)) p = p();
+			if (typeof p === 'object' && p !== null) {
+				const value = proxy_targets.has(p)
+					? read_raw_prop(p, key)
+					: key in p
+						? p[key]
+						: UNINITIALIZED;
+				if (value !== UNINITIALIZED) return value;
+			}
+		}
+		return UNINITIALIZED;
+	}
+
+	return key in obj ? /** @type {Record<string, unknown>} */ (obj)[key] : UNINITIALIZED;
+}
+
 /**
  * @param {Record<string, unknown>} props
  * @param {Set<string>} exclude
@@ -63,7 +111,10 @@ const rest_props_handler = {
  */
 /*#__NO_SIDE_EFFECTS__*/
 export function rest_props(props, exclude, name) {
-	return new Proxy(DEV ? { props, exclude, name } : { props, exclude }, rest_props_handler);
+	const target = DEV ? { props, exclude, name } : { props, exclude };
+	const p = new Proxy(target, rest_props_handler);
+	proxy_targets.set(p, { kind: 'rest', target });
+	return p;
 }
 
 /**
@@ -122,7 +173,8 @@ const legacy_rest_props_handler = {
 	},
 	has(target, key) {
 		if (target.exclude.includes(key)) return false;
-		return key in target.props;
+		get(target.version);
+		return key in target.special || key in target.props;
 	},
 	ownKeys(target) {
 		return Reflect.ownKeys(target.props).filter((key) => !target.exclude.includes(key));
@@ -135,19 +187,19 @@ const legacy_rest_props_handler = {
  * @returns {Record<string, unknown>}
  */
 export function legacy_rest_props(props, exclude) {
-	return new Proxy(
-		{
-			props,
-			exclude,
-			special: {},
-			version: source(0),
-			// TODO this is only necessary because we need to track component
-			// destruction inside `prop`, because of `bind:this`, but it
-			// seems likely that we can simplify `bind:this` instead
-			parent_effect: /** @type {Effect} */ (active_effect)
-		},
-		legacy_rest_props_handler
-	);
+	const target = {
+		props,
+		exclude,
+		special: {},
+		version: source(0),
+		// TODO this is only necessary because we need to track component
+		// destruction inside `prop`, because of `bind:this`, but it
+		// seems likely that we can simplify `bind:this` instead
+		parent_effect: /** @type {Effect} */ (active_effect)
+	};
+	const p = new Proxy(target, legacy_rest_props_handler);
+	proxy_targets.set(p, { kind: 'legacy_rest', target });
+	return p;
 }
 
 /**
@@ -199,7 +251,9 @@ const spread_props_handler = {
 		// To prevent a false positive `is_entry_props` in the `prop` function
 		if (key === STATE_SYMBOL || key === LEGACY_PROPS) return false;
 
-		for (let p of target.props) {
+		let i = target.props.length;
+		while (i--) {
+			let p = target.props[i];
 			if (is_function(p)) p = p();
 			if (typeof p === 'object' && p !== null && key in p) return true;
 		}
@@ -232,7 +286,10 @@ const spread_props_handler = {
  * @returns {any}
  */
 export function spread_props(...props) {
-	return new Proxy({ props }, spread_props_handler);
+	const target = { props };
+	const p = new Proxy(target, spread_props_handler);
+	proxy_targets.set(p, { kind: 'spread', target });
+	return p;
 }
 
 /**
@@ -251,7 +308,6 @@ export function prop(props, key, flags, fallback) {
 	var lazy = (flags & PROPS_IS_LAZY_INITIAL) !== 0;
 
 	var fallback_value = /** @type {V} */ (fallback);
-	var fallback_dirty = true;
 	var fallback_signal = /** @type {Derived<V> | undefined} */ (undefined);
 
 	var get_fallback = () => {
@@ -260,12 +316,8 @@ export function prop(props, key, flags, fallback) {
 			return get(fallback_signal);
 		}
 
-		if (fallback_dirty) {
-			fallback_dirty = false;
-
-			fallback_value = lazy
-				? untrack(/** @type {() => V} */ (fallback))
-				: /** @type {V} */ (fallback);
+		if (lazy) {
+			return (fallback_value = untrack(/** @type {() => V} */ (fallback)));
 		}
 
 		return fallback_value;
@@ -312,7 +364,6 @@ export function prop(props, key, flags, fallback) {
 			? () => {
 					var value = read();
 					if (value === undefined) return get_fallback();
-					fallback_dirty = true;
 					return value;
 				}
 			: () => {
@@ -329,16 +380,15 @@ export function prop(props, key, flags, fallback) {
 					return value === undefined ? fallback_value : value;
 				};
 
-	var getter = create_getter(() => /** @type {V} */ (props[key]));
-
 	// prop is never written to — we only need a getter
 	if (runes && (flags & PROPS_IS_UPDATED) === 0) {
-		return getter;
+		return create_getter(() => /** @type {V} */ (props[key]));
 	}
 
 	// prop is written to, but the parent component had `bind:foo` which
 	// means we can just call `$$props.foo = value` directly
 	if (setter) {
+		var getter = create_getter(() => /** @type {V} */ (props[key]));
 		var legacy_parent = props.$$legacy;
 		return /** @type {() => V} */ (
 			function (/** @type {V} */ value, /** @type {boolean} */ mutation) {
@@ -366,11 +416,7 @@ export function prop(props, key, flags, fallback) {
 	// Track key presence and raw incoming value in a separate derived so that unrelated
 	// spread object changes don't clear local overrides when this prop remains absent/unchanged.
 	var derive = (flags & PROPS_IS_IMMUTABLE) !== 0 ? derived : derived_safe_equal;
-	var raw = derive(() =>
-		typeof props === 'object' && props !== null && key in props
-			? /** @type {V} */ (props[key])
-			: /** @type {V} */ (UNINITIALIZED)
-	);
+	var raw = derive(() => /** @type {V} */ (read_raw_prop(props, key)));
 	var d = derive(
 		create_getter(() => {
 			var value = get(raw);
