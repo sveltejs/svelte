@@ -230,7 +230,7 @@ In rare cases, you may need to run code _before_ a DOM update. The `$effect.pre`
 </div>
 ```
 
-`$effect.pre` runs before DOM updates that are scheduled after it, not before every DOM mutation in the flush - DOM of parent components may already be updated. When using [await expressions](await-expressions), block updates like `{#if ...}` and `{#each ...}` in the same component also run before `$effect.pre`. For chat autoscrolling in either mode, [measure the viewport before changing the messages](lifecycle-hooks#Deprecated:-beforeUpdate-afterUpdate-Chat-window-example).
+`$effect.pre` runs before DOM updates that are scheduled after it, not before every DOM mutation in the flush - DOM of parent components may already be updated. When using [await expressions](await-expressions), block updates like `{#if ...}` and `{#each ...}` in the same component also run before `$effect.pre`. For chat autoscrolling in either mode, [measure the viewport before changing the messages](lifecycle-hooks#Chat-autoscroll).
 
 Apart from the timing, `$effect.pre` works exactly like `$effect`.
 
