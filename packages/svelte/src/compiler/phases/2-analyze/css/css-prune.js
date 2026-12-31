@@ -697,11 +697,12 @@ function test_attribute(operator, expected_value, case_insensitive, value) {
 		case '|=':
 			return `${value}-`.startsWith(`${expected_value}-`);
 		case '^=':
-			return value.startsWith(expected_value);
+			// An empty value never matches for the substring operators either
+			return expected_value !== '' && value.startsWith(expected_value);
 		case '$=':
-			return value.endsWith(expected_value);
+			return expected_value !== '' && value.endsWith(expected_value);
 		case '*=':
-			return value.includes(expected_value);
+			return expected_value !== '' && value.includes(expected_value);
 		default:
 			throw new Error("this shouldn't happen");
 	}
