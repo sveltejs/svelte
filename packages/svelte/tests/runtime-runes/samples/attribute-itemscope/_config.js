@@ -9,6 +9,9 @@ const html = `
 	<custom-element itemscope></custom-element>
 	<article></article>
 	<product-card></product-card>
+	<article itemscope></article>
+	<article itemscope></article>
+	<svg itemscope="false"></svg>
 `;
 
 export default test({
@@ -28,6 +31,9 @@ export default test({
 			<custom-element></custom-element>
 			<article itemscope></article>
 			<product-card itemscope></product-card>
+			<article itemscope></article>
+			<article itemscope></article>
+			<svg itemscope="true"></svg>
 		`
 		);
 
