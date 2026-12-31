@@ -3,6 +3,9 @@
 <input type="TEXT" aria-checked="true" />
 <input type="TEXT" ARIA-CHECKED="true" />
 <input TYPE="TEXT" ARIA-CHECKED="true" />
+<!-- both should only report `a11y_no_redundant_roles`, not `a11y_role_has_required_aria_props` -->
+<input type="checkbox" role="checkbox" />
+<input type="CHECKBOX" role="checkbox" />
 
 <!-- VALID -->
 <input TYPE="text" aria-label="label" />

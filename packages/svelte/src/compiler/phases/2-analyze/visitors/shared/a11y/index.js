@@ -644,7 +644,8 @@ function has_disabled_attribute(attribute_map) {
  */
 function is_semantic_role_element(role, tag_name, attribute_map) {
 	if (tag_name === 'input') {
-		const type = /** @type {string} */ (get_static_value(attribute_map.get('type')));
+		const type = get_static_text_value(attribute_map.get('type'))?.toLowerCase();
+		if (!type) return false;
 		return input_type_to_native_roles.get(type)?.includes(role) ?? false;
 	}
 

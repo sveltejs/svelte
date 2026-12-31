@@ -46,5 +46,29 @@
 			"column": 19,
 			"line": 5
 		}
+	},
+	{
+		"code": "a11y_no_redundant_roles",
+		"end": {
+			"column": 38,
+			"line": 7
+		},
+		"message": "Redundant role 'checkbox'",
+		"start": {
+			"column": 23,
+			"line": 7
+		}
+	},
+	{
+		"code": "a11y_no_redundant_roles",
+		"end": {
+			"column": 38,
+			"line": 8
+		},
+		"message": "Redundant role 'checkbox'",
+		"start": {
+			"column": 23,
+			"line": 8
+		}
 	}
 ]
