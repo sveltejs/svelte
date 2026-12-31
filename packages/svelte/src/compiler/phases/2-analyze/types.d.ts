@@ -36,6 +36,7 @@ export interface AnalysisState {
 	private_names?: Map<string, number>;
 
 	function_depth: number;
+	in_constructor?: boolean;
 
 	// legacy stuff
 	reactive_statement: null | ReactiveStatement;

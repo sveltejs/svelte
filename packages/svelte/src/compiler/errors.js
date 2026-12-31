@@ -222,13 +222,13 @@ export function export_undefined(node, values) {
 }
 
 /**
- * `for...of` and `for...in` loops must declare a variable. Move the assignment into the loop body
+ * Cannot assign to reactive variables in `for...of` or `for...in` loop heads. Move the assignment into the loop body
  * @param {null | number | NodeLike} node
  * @param {void} values
  * @returns {never}
  */
 export function for_loop_invalid_assignment(node, values) {
-	e(node, 'for_loop_invalid_assignment', `${`\`for...of\` and \`for...in\` loops must declare a variable. Move the assignment into the loop body`}\nhttps://svelte.dev/e/${'for_loop_invalid_assignment'}`);
+	e(node, 'for_loop_invalid_assignment', `${`Cannot assign to reactive variables in \`for...of\` or \`for...in\` loop heads. Move the assignment into the loop body`}\nhttps://svelte.dev/e/${'for_loop_invalid_assignment'}`);
 }
 
 /**

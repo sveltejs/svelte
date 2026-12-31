@@ -4,7 +4,7 @@ export default test({
 	error: {
 		code: 'for_loop_invalid_assignment',
 		message:
-			'`for...of` and `for...in` loops must declare a variable. Move the assignment into the loop body',
-		position: [25, 28]
+			'Cannot assign to reactive variables in `for...of` or `for...in` loop heads. Move the assignment into the loop body',
+		position: [35, 38]
 	}
 });

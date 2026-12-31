@@ -610,10 +610,10 @@ Cannot use `await` in deriveds and template expressions, or at the top level of 
 ### for_loop_invalid_assignment
 
 ```
-`for...of` and `for...in` loops must declare a variable. Move the assignment into the loop body
+Cannot assign to reactive variables in `for...of` or `for...in` loop heads. Move the assignment into the loop body
 ```
 
-Instead of `for (selected of items)`, declare a loop variable and assign its value to `selected` inside the loop. This lets Svelte track the assignment:
+`for (selected of items)` works when `selected` is a plain variable. If `selected` is reactive (for example, declared with `$state`), declare a loop variable and assign to `selected` inside the loop so Svelte can track the assignment:
 
 ```js
 for (const item of items) {

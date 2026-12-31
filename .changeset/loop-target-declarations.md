@@ -2,4 +2,4 @@
 'svelte': patch
 ---
 
-fix: disallow assignments in `for...of` and `for...in` loop heads
+fix: disallow assignments to reactive variables in `for...of` and `for...in` loop heads
