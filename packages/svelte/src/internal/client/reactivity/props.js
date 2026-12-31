@@ -440,6 +440,10 @@ export function prop(props, key, flags, fallback) {
 
 				set(d, new_value);
 
+				if (!runes && fallback_value !== undefined) {
+					fallback_value = new_value;
+				}
+
 				return value;
 			}
 
