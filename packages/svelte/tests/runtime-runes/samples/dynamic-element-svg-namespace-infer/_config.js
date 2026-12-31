@@ -23,9 +23,46 @@ export default test({
 		const [button] = target.querySelectorAll('button');
 		flushSync(() => button.click());
 
+		const titles = svg.querySelectorAll('title');
+		assert.equal(titles.length, 2);
+		for (const t of titles) {
+			assert.equal(t.namespaceURI, 'http://www.w3.org/2000/svg');
+		}
 		const rect = svg.querySelector('rect');
 		ok(rect);
 		assert.equal(rect.namespaceURI, 'http://www.w3.org/2000/svg');
+
+		const anchor_svg = target.querySelector('#dynamic-svg-anchor');
+		const anchor = anchor_svg?.querySelector('a');
+		const anchor_title = anchor?.querySelector('title');
+		const anchor_circle = anchor?.querySelector('circle');
+		const anchor_rect = anchor_svg?.querySelector('rect');
+		ok(anchor_svg);
+		ok(anchor);
+		ok(anchor_title);
+		ok(anchor_circle);
+		ok(anchor_rect);
+		assert.equal(anchor_svg.namespaceURI, 'http://www.w3.org/2000/svg');
+		assert.equal(anchor.namespaceURI, 'http://www.w3.org/2000/svg');
+		assert.equal(anchor_title.namespaceURI, 'http://www.w3.org/2000/svg');
+		assert.equal(anchor_circle.namespaceURI, 'http://www.w3.org/2000/svg');
+		assert.equal(anchor_rect.namespaceURI, 'http://www.w3.org/2000/svg');
+
+		const anchor_only_svg = target.querySelector('#dynamic-svg-anchor-only');
+		const anchor_only = anchor_only_svg?.querySelector('a');
+		const anchor_only_circle = anchor_only?.querySelector('circle');
+		ok(anchor_only_svg);
+		ok(anchor_only);
+		ok(anchor_only_circle);
+		assert.equal(anchor_only.namespaceURI, 'http://www.w3.org/2000/svg');
+		assert.equal(anchor_only_circle.namespaceURI, 'http://www.w3.org/2000/svg');
+
+		const dynamic_xmlns_svg = target.querySelector('#dynamic-xmlns-svg');
+		const dynamic_xmlns_circle = dynamic_xmlns_svg?.querySelector('circle');
+		ok(dynamic_xmlns_svg);
+		ok(dynamic_xmlns_circle);
+		assert.equal(dynamic_xmlns_svg.namespaceURI, 'http://www.w3.org/2000/svg');
+		assert.equal(dynamic_xmlns_circle.namespaceURI, 'http://www.w3.org/2000/svg');
 
 		const math = target.querySelector('#dynamic-math');
 		const mrow = math?.querySelector('mrow');

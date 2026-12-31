@@ -8,7 +8,7 @@ import {
 } from '../patterns.js';
 import * as e from '../../errors.js';
 import { walk } from 'zimmerframe';
-import { extract_identifiers, is_primitive } from '../../utils/ast.js';
+import { extract_identifiers, is_primitive, is_text_attribute } from '../../utils/ast.js';
 import check_graph_for_cycles from '../../utils/check_graph_for_cycles.js';
 import is_reference from 'is-reference';
 import { is_inspect_tag, set_scope } from '../scope.js';
@@ -374,6 +374,15 @@ export function clean_nodes(
 }
 
 /**
+ * `<title>` and `<a>` exist in both HTML and SVG, and `2-analyze` leaves `metadata.svg`
+ * as `false` when they sit inside a `<svelte:element>` without a static SVG `xmlns`.
+ * @param {string} name
+ */
+function is_ambiguous_svg_element(name) {
+	return name === 'a' || name === 'title';
+}
+
+/**
  * Infers the namespace for the children of a node that should be used when creating the fragment
  * @param {Namespace} namespace
  * @param {AST.SvelteNode} parent
@@ -385,7 +394,7 @@ export function infer_namespace(namespace, parent, nodes) {
 	}
 
 	if (parent.type === 'RegularElement') {
-		if (parent.metadata.svg) {
+		if (parent.metadata.svg || (namespace === 'svg' && is_ambiguous_svg_element(parent.name))) {
 			return 'svg';
 		}
 		return parent.metadata.mathml ? 'mathml' : 'html';
@@ -398,7 +407,11 @@ export function infer_namespace(namespace, parent, nodes) {
 		if (parent.metadata.mathml) {
 			return 'mathml';
 		}
-		if (parent.attributes.some((a) => a.type === 'Attribute' && a.name === 'xmlns')) {
+		if (
+			parent.attributes.some(
+				(a) => a.type === 'Attribute' && a.name === 'xmlns' && is_text_attribute(a)
+			)
+		) {
 			return 'html';
 		}
 		return infer_svelte_element_namespace(nodes);
@@ -430,7 +443,7 @@ export function infer_namespace(namespace, parent, nodes) {
 
 		if (node.metadata.mathml) {
 			new_namespace = new_namespace === null || new_namespace === 'mathml' ? 'mathml' : 'html';
-		} else if (node.metadata.svg) {
+		} else if (node.metadata.svg || (namespace === 'svg' && is_ambiguous_svg_element(node.name))) {
 			new_namespace = new_namespace === null || new_namespace === 'svg' ? 'svg' : 'html';
 		} else {
 			return 'html';
@@ -506,12 +519,12 @@ function check_nodes_for_namespace(nodes, namespace) {
 function infer_svelte_element_namespace(nodes) {
 	/** @type {Namespace | null} */
 	let inferred = null;
-	let has_ambiguous_title = false;
+	let has_ambiguous_svg = false;
 
 	for (const node of nodes) {
 		walk(
 			node,
-			{},
+			{ in_anchor: false },
 			{
 				_(node, { next }) {
 					if (
@@ -534,16 +547,13 @@ function infer_svelte_element_namespace(nodes) {
 						stop();
 					} else {
 						const ns = node.metadata.svg ? 'svg' : 'mathml';
-						if (
-							(inferred !== null && inferred !== ns) ||
-							(ns === 'mathml' && has_ambiguous_title)
-						) {
+						if ((inferred !== null && inferred !== ns) || (ns === 'mathml' && has_ambiguous_svg)) {
 							inferred = 'html';
 							stop();
 						}
 					}
 				},
-				RegularElement(node, { stop }) {
+				RegularElement(node, { stop, visit }) {
 					if (node.metadata.svg) {
 						if (inferred === 'mathml') {
 							inferred = 'html';
@@ -552,32 +562,38 @@ function infer_svelte_element_namespace(nodes) {
 							inferred = 'svg';
 						}
 					} else if (node.metadata.mathml) {
-						if (inferred === 'svg' || has_ambiguous_title) {
+						if (inferred === 'svg' || has_ambiguous_svg) {
 							inferred = 'html';
 							stop();
 						} else if (node.name !== 'math') {
 							inferred = 'mathml';
 						}
-					} else if (node.name === 'title') {
+					} else if (is_ambiguous_svg_element(node.name)) {
 						if (inferred === 'mathml') {
 							inferred = 'html';
 							stop();
+						} else {
+							has_ambiguous_svg = true;
+							if (node.name === 'a') {
+								visit(node.fragment, { in_anchor: true });
+							}
 						}
-						has_ambiguous_title = true;
 					} else {
 						inferred = 'html';
 						stop();
 					}
 				},
-				Text(node, { stop }) {
-					if (node.data.trim() !== '') {
+				Text(node, { state, stop }) {
+					if (!state.in_anchor && node.data.trim() !== '') {
 						inferred = 'html';
 						stop();
 					}
 				},
-				ExpressionTag(_, { stop }) {
-					inferred = 'html';
-					stop();
+				ExpressionTag(_, { state, stop }) {
+					if (!state.in_anchor) {
+						inferred = 'html';
+						stop();
+					}
 				}
 			}
 		);
@@ -599,7 +615,10 @@ export function determine_namespace_for_children(node, namespace) {
 		return 'html';
 	}
 
-	if (node.metadata.svg) {
+	if (
+		node.metadata.svg ||
+		(node.type === 'RegularElement' && namespace === 'svg' && is_ambiguous_svg_element(node.name))
+	) {
 		return 'svg';
 	}
 
