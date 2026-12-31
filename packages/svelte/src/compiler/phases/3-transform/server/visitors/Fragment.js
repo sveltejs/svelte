@@ -41,7 +41,7 @@ export function Fragment(node, context) {
 		state.template.push(empty_comment);
 	}
 
-	process_children(trimmed, { ...context, state });
+	process_children(trimmed, context.with(state));
 
 	// the client sets titles after the rest of the fragment
 	for (const node of hoisted) {
