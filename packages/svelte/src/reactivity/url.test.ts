@@ -1,4 +1,6 @@
 import { eager_effect, render_effect, effect_root } from '../internal/client/reactivity/effects.js';
+import { derived } from '../internal/client/reactivity/deriveds.js';
+import { get } from '../internal/client/runtime.js';
 import { flushSync } from '../index-client.js';
 import { SvelteURL } from './url.js';
 import { assert, test } from 'vitest';
@@ -216,10 +218,15 @@ test.each([
 	(_, update) => {
 		const url = new SvelteURL('https://svelte.dev/products?');
 		const log: string[] = [];
+		const search_and_href: Array<[string, string]> = [];
 
 		const cleanup = effect_root(() => {
+			const href = derived(() => url.href);
 			eager_effect(() => {
 				log.push(url.href);
+			});
+			eager_effect(() => {
+				search_and_href.push([url.search, get(href)]);
 			});
 		});
 
@@ -228,6 +235,10 @@ test.each([
 		});
 
 		assert.deepEqual(log, ['https://svelte.dev/products?', 'https://svelte.dev/products?page=2']);
+		assert.deepEqual(search_and_href, [
+			['', 'https://svelte.dev/products?'],
+			['?page=2', 'https://svelte.dev/products?page=2']
+		]);
 		cleanup();
 	}
 );

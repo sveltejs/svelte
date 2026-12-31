@@ -1,5 +1,12 @@
 import { DEV } from 'esm-env';
-import { state, check_mutation, unchecked_set } from '../internal/client/reactivity/sources.js';
+import {
+	state,
+	check_mutation,
+	unchecked_set,
+	defer_eager_effects,
+	flush_deferred_eager_effects
+} from '../internal/client/reactivity/sources.js';
+import { eager_effects_used } from '../internal/client/reactivity/effects.js';
 import { tag } from '../internal/client/dev/tracing.js';
 import { get } from '../internal/client/runtime.js';
 import { REPLACE, SvelteURLSearchParams } from './url-search-params.js';
@@ -87,9 +94,15 @@ export class SvelteURL extends URL {
 
 	#sync_search() {
 		const search = super.search;
-		unchecked_set(this.#search, search);
-		unchecked_set(this.#serialized_search, this.#read_serialized_search(search));
-		this.#searchParams[REPLACE](super.searchParams);
+		// Eager subscribers can read both search and href in the same effect.
+		if (eager_effects_used) defer_eager_effects();
+		try {
+			unchecked_set(this.#search, search);
+			unchecked_set(this.#serialized_search, this.#read_serialized_search(search));
+			this.#searchParams[REPLACE](super.searchParams);
+		} finally {
+			if (eager_effects_used) flush_deferred_eager_effects();
+		}
 	}
 
 	get hash() {
