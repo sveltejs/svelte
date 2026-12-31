@@ -31,6 +31,7 @@ export default test({
 				'form store: updated',
 				'defaults: updated',
 				'sums: 2',
+				'fallbacks: 6',
 				'indirect: updated'
 			]
 		);

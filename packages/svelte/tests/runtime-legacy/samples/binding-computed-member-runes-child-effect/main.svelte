@@ -18,6 +18,7 @@
 	let form_store = writable({ groups: [{ fields: [{ name: 'email' }] }], values: {} });
 	let defaults = [null];
 	let sums = [{ value: 1 }];
+	let fallbacks = [{}];
 	let indirect = { items: [''], selected: { index: 0 } };
 
 	$: selected = indirect.selected;
@@ -43,6 +44,7 @@
 {/each}
 {#each defaults as value}<Child onchange={(next) => (value ??= next)} />{/each}
 {#each sums as { value }}<Child onchange={() => (value += 1)} />{/each}
+{#each fallbacks as { value = 5 }}<Child onchange={() => (value += 1)} />{/each}
 <Child bind:value={indirect.items[get_index()]} />
 <Select />
 
@@ -61,4 +63,5 @@
 <p>form store: {$form_store.values.email}</p>
 <p>defaults: {defaults[0]}</p>
 <p>sums: {sums[0].value}</p>
+<p>fallbacks: {fallbacks[0].value}</p>
 <p>indirect: {indirect.items[0]}</p>

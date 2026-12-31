@@ -140,16 +140,20 @@ function build_assignment(operator, left, right, context) {
 
 	// mutation
 	if (transform?.mutate) {
-		let mutation = transform.mutate(
-			object,
-			b.assignment(
-				operator,
-				/** @type {Pattern} */ (
-					object === left && transform.target ? transform.target(object) : context.visit(left)
-				),
-				/** @type {Expression} */ (context.visit(right))
-			)
-		);
+		let target = /** @type {Pattern} */ (context.visit(left));
+		let value = /** @type {Expression} */ (context.visit(right));
+
+		if (object === left && transform.target) {
+			// `foo += 1` has to read `foo` rather than the property that it came from, because of
+			// default values. Don't track that read, because the assignment invalidates it
+			const current = b.call('$.untrack', b.thunk(/** @type {Expression} */ (target)));
+
+			value = build_assignment_value(operator, current, value);
+			target = /** @type {Pattern} */ (transform.target(object));
+			operator = '=';
+		}
+
+		let mutation = transform.mutate(object, b.assignment(operator, target, value));
 
 		if (binding.legacy_indirect_bindings.size > 0) {
 			mutation = b.sequence([
