@@ -1,12 +1,12 @@
 <p>hi</p>
 
 <style lang="postcss">
-	div:HAS(:global(span)) {}
-	div > :IS(:global(span)) {}
-	div > :WHERE(:global(span)) {}
-	div > :NOT(span) {}
-	div:HAS(:GLOBAL(span)) {}
-	div:has(    :GLOBAL(span)) {}
-	:GLOBAL(button:HAS(.x)) {}
-	div:HAS(:global(:IS(span))) {}
+	div:has(:global(span)) {}
+	div > :is(:global(span)) {}
+	div > :where(:global(span)) {}
+	div > :not(span) {}
+	div:has(:global(span)) {}
+	div:has(    :global(span)) {}
+	:global(button:has(.x)) {}
+	div:has(:global(:is(span))) {}
 </style>
