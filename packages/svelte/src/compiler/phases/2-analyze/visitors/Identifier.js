@@ -138,11 +138,10 @@ export function Identifier(node, context) {
 			// We're only concerned with reads here
 			parent.type !== 'UpdateExpression' &&
 			!context.path.some(
-				(ancestor) =>
+				(ancestor, index) =>
 					ancestor.type === 'AssignmentExpression' &&
-					(ancestor.left === node ||
-						((ancestor.left.type === 'ArrayPattern' || ancestor.left.type === 'ObjectPattern') &&
-							extract_identifiers(ancestor.left).includes(node)))
+					ancestor.left === (context.path[index + 1] ?? node) &&
+					extract_identifiers(ancestor.left).includes(node)
 			)
 		) {
 			let type = 'closure';

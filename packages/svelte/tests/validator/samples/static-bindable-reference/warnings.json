@@ -61,18 +61,6 @@
 	},
 	{
 		"code": "state_referenced_locally",
-		"message": "This reference only captures the initial value of `count`. Did you mean to reference it inside a closure instead?",
-		"start": {
-			"column": 2,
-			"line": 18
-		},
-		"end": {
-			"column": 7,
-			"line": 18
-		}
-	},
-	{
-		"code": "state_referenced_locally",
 		"message": "This reference only captures the initial value of `value`. Did you mean to reference it inside a closure instead?",
 		"start": {
 			"column": 12,

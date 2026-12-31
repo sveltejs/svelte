@@ -17,9 +17,10 @@ import * as b from '#compiler/builders';
 export function VariableDeclarator(node, context) {
 	ensure_no_module_import_conflict(node, context.state);
 
+	const init = node.init;
+	const rune = get_rune(init, context.state.scope);
+
 	if (context.state.analysis.runes) {
-		const init = node.init;
-		const rune = get_rune(init, context.state.scope);
 
 		// Each destructured path is evaluated in a synchronous derived getter.
 		if (is_derived_rune(rune) && node.id.type !== 'Identifier' && has_await_expression(node.id)) {
@@ -150,7 +151,6 @@ export function VariableDeclarator(node, context) {
 		}
 	}
 
-	const rune = get_rune(node.init, context.state.scope);
 	if (node.init && (rune === '$props' || is_derived_rune(rune))) {
 		// Prop fallbacks and destructured derived paths run inside getters.
 		context.visit(node.id, {
