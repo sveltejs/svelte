@@ -125,14 +125,17 @@ function get_template_ignores(nodes, index, runes, start) {
  */
 function visit_for_in_of_statement(node, context) {
 	if (node.left.type !== 'VariableDeclaration') {
+		const { analysis, reactive_statement, scope } = context.state;
 		for (const target of unwrap_pattern(node.left)) {
 			validate_assignment(node, target, context);
-			context.state.analysis.loop_targets.add(target);
+			analysis.loop_targets.add(target);
 
-			if (context.state.reactive_statement) {
-				const id = object(target);
-				const binding = id && context.state.scope.get(id.name);
-				if (binding) context.state.reactive_statement.assignments.add(binding);
+			// Only rebindings visible to other $: statements affect their order.
+			if (reactive_statement && target.type === 'Identifier') {
+				const binding = scope.get(target.name);
+				if (binding && binding === analysis.instance.scope.get(target.name)) {
+					reactive_statement.assignments.add(binding);
+				}
 			}
 		}
 	}
@@ -1214,13 +1217,9 @@ function calculate_blockers(instance, analysis) {
 		 */
 		function update(node, scope) {
 			for (const pattern of unwrap_pattern(node)) {
-				const node = object(pattern);
-				if (!node) return;
-
-				const binding = scope.get(node.name);
-				if (!binding) return;
-
-				writes.add(binding);
+				const id = object(pattern);
+				const binding = id && scope.get(id.name);
+				if (binding) writes.add(binding);
 			}
 		}
 

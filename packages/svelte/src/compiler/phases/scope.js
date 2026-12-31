@@ -998,7 +998,9 @@ export function create_scopes(ast, root, allow_reactive_declarations, parent) {
 	const visit_for_in_of_statement = (node, context) => {
 		if (node.type === 'ForOfStatement' && node.await) check_await(context.path);
 		if (node.left.type !== 'VariableDeclaration') {
-			updates.push([context.state.scope, node.left, b.id('$$value')]);
+			// An iterated value may alias part of the iterable. A for-in key is always a string.
+			const value = node.type === 'ForOfStatement' ? node.right : b.id('$$value');
+			updates.push([context.state.scope, node.left, value]);
 		}
 		create_block_scope(node, context);
 	};

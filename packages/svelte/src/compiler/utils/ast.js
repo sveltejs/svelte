@@ -326,6 +326,11 @@ function _extract_paths(paths, insert, param, expression, update_expression, has
 			break;
 
 		case 'ObjectPattern':
+			// In { position: { x, y } }, read position once even if it's a getter.
+			if (expression.type === 'MemberExpression' && param.properties.length > 1) {
+				expression = insert('object', expression);
+			}
+
 			for (const prop of param.properties) {
 				if (prop.type === 'RestElement') {
 					/** @type {ESTree.Expression[]} */
