@@ -461,26 +461,7 @@ export function prepare_element_spread(
 	}
 
 	if (style_directives.length > 0) {
-		const normal_properties = [];
-		const important_properties = [];
-
-		for (const directive of style_directives) {
-			let name = directive.name;
-			if (name[0] !== '-' || name[1] !== '-') {
-				name = name.toLowerCase();
-			}
-
-			const property = b.init(name, build_style_directive_value(directive, context, transform));
-			if (directive.modifiers.includes('important')) {
-				important_properties.push(property);
-			} else {
-				normal_properties.push(property);
-			}
-		}
-
-		styles = important_properties.length
-			? b.array([b.object(normal_properties), b.object(important_properties)])
-			: b.object(normal_properties);
+		styles = build_style_directives_object(style_directives, context, transform);
 	}
 
 	if (element.metadata.svg || element.metadata.mathml) {
@@ -559,35 +540,43 @@ function build_style_directive_value(directive, context, transform) {
  * @param {(expression: Expression, metadata: ExpressionMetadata) => Expression} transform
  */
 function build_attr_style(style_directives, expression, context, transform) {
-	/** @type {ArrayExpression | ObjectExpression | undefined} */
-	let directives;
+	return b.call(
+		'$.attr_style',
+		expression,
+		style_directives.length
+			? build_style_directives_object(style_directives, context, transform)
+			: undefined
+	);
+}
 
-	if (style_directives.length) {
-		let normal_properties = [];
-		let important_properties = [];
+/**
+ * Builds the object (or `[normal, important]` tuple) passed to the runtime for
+ * `style:` directives.
+ * @param {AST.StyleDirective[]} style_directives
+ * @param {ComponentContext} context
+ * @param {(expression: Expression, metadata: ExpressionMetadata) => Expression} transform
+ */
+function build_style_directives_object(style_directives, context, transform) {
+	let normal_properties = [];
+	let important_properties = [];
 
-		for (const directive of style_directives) {
-			const expression = build_style_directive_value(directive, context, transform);
+	for (const directive of style_directives) {
+		const expression = build_style_directive_value(directive, context, transform);
 
-			let name = directive.name;
-			if (name[0] !== '-' || name[1] !== '-') {
-				name = name.toLowerCase();
-			}
-
-			const property = b.init(name, expression);
-			if (directive.modifiers.includes('important')) {
-				important_properties.push(property);
-			} else {
-				normal_properties.push(property);
-			}
+		let name = directive.name;
+		if (name[0] !== '-' || name[1] !== '-') {
+			name = name.toLowerCase();
 		}
 
-		if (important_properties.length) {
-			directives = b.array([b.object(normal_properties), b.object(important_properties)]);
+		const property = b.init(name, expression);
+		if (directive.modifiers.includes('important')) {
+			important_properties.push(property);
 		} else {
-			directives = b.object(normal_properties);
+			normal_properties.push(property);
 		}
 	}
 
-	return b.call('$.attr_style', expression, directives);
+	return important_properties.length
+		? b.array([b.object(normal_properties), b.object(important_properties)])
+		: b.object(normal_properties);
 }
