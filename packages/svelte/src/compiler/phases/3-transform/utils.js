@@ -320,8 +320,14 @@ export function clean_nodes(
 	var first = trimmed[0];
 
 	// if first text node inside a <pre> is a single newline, discard it, because otherwise
-	// the browser will do it for us which could break hydration
-	if (parent.type === 'RegularElement' && parent.name === 'pre' && first?.type === 'Text') {
+	// the browser will do it for us which could break hydration. If it is followed by more text
+	// (because a comment between them was removed), only this newline is ignored, so keep it
+	if (
+		parent.type === 'RegularElement' &&
+		parent.name === 'pre' &&
+		first?.type === 'Text' &&
+		trimmed[1]?.type !== 'Text'
+	) {
 		if (first.data === '\n' || first.data === '\r\n') {
 			trimmed.shift();
 			first = trimmed[0];

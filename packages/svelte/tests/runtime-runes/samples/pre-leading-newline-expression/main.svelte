@@ -20,3 +20,17 @@
 
   hello {name}
 </pre>
+
+<pre>
+<!-- comment -->
+  hello {name}
+</pre>
+
+<pre>
+<!-- comment -->
+  hello static
+</pre>
+
+<pre>
+<!-- comment -->hello {name}
+</pre>

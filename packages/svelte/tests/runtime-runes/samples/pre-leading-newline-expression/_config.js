@@ -11,7 +11,10 @@ export default test({
 			'  hello world\n',
 			'  hello static\n',
 			'  hello world !\n',
-			'\n  hello world\n'
+			'\n  hello world\n',
+			'\n  hello world\n',
+			'\n  hello static\n',
+			'hello world\n'
 		]);
 
 		const [button] = target.querySelectorAll('button');
@@ -21,7 +24,10 @@ export default test({
 			'  hello svelte\n',
 			'  hello static\n',
 			'  hello svelte !\n',
-			'\n  hello svelte\n'
+			'\n  hello svelte\n',
+			'\n  hello svelte\n',
+			'\n  hello static\n',
+			'hello svelte\n'
 		]);
 	}
 });
