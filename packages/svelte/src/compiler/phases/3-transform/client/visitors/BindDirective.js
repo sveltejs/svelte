@@ -9,6 +9,40 @@ import { build_attribute_value } from './shared/element.js';
 import { build_bind_this, validate_binding } from './shared/utils.js';
 
 /**
+ * The rows of an `{#each}` can be bound to different places, e.g. `bind:group={row.selected}`.
+ * Their inputs share a group, so the runtime needs the place, `[object, key]` or `[source]`,
+ * to tell them apart, as the index of a row changes when a keyed block moves it
+ * @param {AST.BindDirective} node
+ * @param {ComponentContext} context
+ */
+function build_group_target(node, context) {
+	if (node.metadata.parent_each_blocks.length === 0) return;
+
+	const expression = node.expression;
+
+	if (expression.type === 'MemberExpression') {
+		const { object, property, computed } = expression;
+
+		return b.thunk(
+			b.array([
+				/** @type {Expression} */ (context.visit(object)),
+				computed || property.type !== 'Identifier'
+					? /** @type {Expression} */ (context.visit(property))
+					: b.literal(property.name)
+			])
+		);
+	}
+
+	if (expression.type === 'Identifier') {
+		const kind = context.state.scope.get(expression.name)?.kind;
+
+		if (kind === 'state' || kind === 'raw_state' || kind === 'derived') {
+			return b.thunk(b.array([expression]));
+		}
+	}
+}
+
+/**
  * @param {AST.BindDirective} node
  * @param {ComponentContext} context
  */
@@ -255,13 +289,16 @@ export function BindDirective(node, context) {
 					}
 				}
 
+				const target = build_group_target(node, context);
+
 				call = b.call(
 					'$.bind_group',
 					node.metadata.binding_group_name,
-					b.array(indexes),
+					target ? b.null : b.array(indexes),
 					context.state.node,
 					group_getter,
-					set ?? get
+					set ?? get,
+					target
 				);
 				break;
 			}
