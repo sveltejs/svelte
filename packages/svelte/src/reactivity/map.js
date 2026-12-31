@@ -184,6 +184,8 @@ export class SvelteMap extends Map {
 
 		if (!super.has(key)) {
 			check_mutation(this.#version);
+			// Native Map normalizes -0 to +0 before invoking the callback.
+			if (key === 0) key = /** @type {K} */ (0);
 			this.set(key, callback(key));
 		}
 
