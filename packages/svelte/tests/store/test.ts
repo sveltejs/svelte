@@ -133,6 +133,49 @@ describe('writable', () => {
 		unsubscribe();
 		assert.doesNotThrow(() => unsubscribe());
 	});
+
+	it('still notifies subscribers after a subscriber throws', () => {
+		const store = writable(0);
+		const values: number[] = [];
+
+		store.subscribe((value) => {
+			if (value === 1) {
+				throw new Error('boom');
+			}
+		});
+
+		store.subscribe((value) => {
+			values.push(value);
+		});
+
+		assert.throws(() => store.set(1), /boom/);
+
+		store.set(2);
+		assert.deepEqual(values, [0, 2]);
+	});
+
+	it('still notifies other stores after an invalidate callback throws', () => {
+		const a = writable(0);
+		const b = writable(0);
+		const b_values: number[] = [];
+
+		a.subscribe(() => {});
+		a.subscribe(
+			() => {},
+			() => {
+				throw new Error('invalidate boom');
+			}
+		);
+
+		b.subscribe((value) => {
+			b_values.push(value);
+		});
+
+		assert.throws(() => a.set(1), /invalidate boom/);
+
+		b.set(1);
+		assert.deepEqual(b_values, [0, 1]);
+	});
 });
 
 describe('readable', () => {
