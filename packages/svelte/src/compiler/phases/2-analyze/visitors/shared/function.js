@@ -16,13 +16,8 @@ export function visit_function(node, context) {
 		}
 	}
 
-	const parent = context.path.at(-1);
 	context.next({
 		...context.state,
-		in_constructor:
-			node.type === 'FunctionExpression' &&
-			parent?.type === 'MethodDefinition' &&
-			parent.kind === 'constructor',
 		// we generally want to use scope.function_depth unless we specifically increased
 		// that in state.function_depth (e.g. a derived)
 		function_depth: Math.max(context.state.scope.function_depth, context.state.function_depth) + 1,

@@ -1,8 +1,7 @@
 /** @import { Expression, MemberExpression, PrivateIdentifier, PropertyDefinition, SourceLocation } from 'estree' */
 /** @import { StateFields } from './types.js' */
-/** @import { AST, Binding, StateField } from '#compiler' */
+/** @import { AST, Binding } from '#compiler' */
 import * as b from '#compiler/builders';
-import { is_state_rune } from '../../utils.js';
 import * as e from '../errors.js';
 
 /**
@@ -213,20 +212,6 @@ export function get_state_field(fields, node) {
 	if (node.computed && key.type !== 'Literal') return;
 	const name = get_name(key);
 	return name === null ? undefined : fields.public.get(name);
-}
-
-/**
- * In its own constructor, a private state field is accessed as `this.#field.v`
- * rather than `$.get(this.#field)`.
- * @param {{ in_constructor?: boolean, state_fields: StateFields | null }} state
- * @param {StateField} field
- */
-export function is_direct_state_access(state, field) {
-	return (
-		state.in_constructor &&
-		is_state_rune(field.type) &&
-		state.state_fields?.private.has(field.key.name)
-	);
 }
 
 /**

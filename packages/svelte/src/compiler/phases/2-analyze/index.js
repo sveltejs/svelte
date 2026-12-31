@@ -22,7 +22,6 @@ import check_graph_for_cycles from '../../utils/check_graph_for_cycles.js';
 import {
 	create_attribute,
 	get_state_field,
-	is_direct_state_access,
 	is_component_node,
 	is_custom_element_node
 } from '../nodes.js';
@@ -147,11 +146,11 @@ function visit_for_loop(node, context) {
 					binding.reassigned = true;
 					state.analysis.loop_assignments.push([target, binding]);
 				}
-			} else if (target.property.type === 'PrivateIdentifier') {
-				const field = get_state_field(state.state_fields, target);
-				if (field && !is_direct_state_access(state, field)) {
-					e.for_loop_invalid_assignment(target);
-				}
+			} else if (
+				target.property.type === 'PrivateIdentifier' &&
+				get_state_field(state.state_fields, target)
+			) {
+				e.for_loop_invalid_assignment(target);
 			}
 		}
 	}

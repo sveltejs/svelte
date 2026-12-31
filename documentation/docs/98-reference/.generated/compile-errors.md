@@ -616,6 +616,9 @@ Cannot assign to reactive variables in `for...of` or `for...in` loop heads. Move
 `for (selected of items)` works when `selected` is a plain variable. If `selected` is reactive (for example, declared with `$state`), declare a loop variable and assign to `selected` inside the loop so Svelte can track the assignment:
 
 ```js
+const items = [1, 2, 3];
+let selected = $state(0);
+// ---cut---
 for (const item of items) {
 	selected = item;
 }
