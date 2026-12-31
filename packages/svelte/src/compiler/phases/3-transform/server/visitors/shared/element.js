@@ -117,9 +117,9 @@ export function build_element_attributes(node, context, transform) {
 				attributes.some(
 					(attr) =>
 						attr.type === 'Attribute' &&
-						attr.name === 'type' &&
+						attr.name.toLowerCase() === 'type' &&
 						is_text_attribute(attr) &&
-						attr.value[0].data === 'file'
+						attr.value[0].data.toLowerCase() === 'file'
 				)
 			) {
 				continue;
@@ -154,9 +154,9 @@ export function build_element_attributes(node, context, transform) {
 				const is_checkbox = node.attributes.some(
 					(attr) =>
 						attr.type === 'Attribute' &&
-						attr.name === 'type' &&
+						attr.name.toLowerCase() === 'type' &&
 						is_text_attribute(attr) &&
-						attr.value[0].data === 'checkbox'
+						attr.value[0].data.toLowerCase() === 'checkbox'
 				);
 
 				attributes.push({
