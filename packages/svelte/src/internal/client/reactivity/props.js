@@ -5,7 +5,8 @@ import {
 	PROPS_IS_IMMUTABLE,
 	PROPS_IS_LAZY_INITIAL,
 	PROPS_IS_RUNES,
-	PROPS_IS_UPDATED
+	PROPS_IS_UPDATED,
+	UNINITIALIZED
 } from '../../../constants.js';
 import { get_descriptor, is_function } from '../../shared/utils.js';
 import { set, source, update } from './sources.js';
@@ -200,7 +201,7 @@ const spread_props_handler = {
 
 		for (let p of target.props) {
 			if (is_function(p)) p = p();
-			if (p != null && key in p) return true;
+			if (typeof p === 'object' && p !== null && key in p) return true;
 		}
 
 		return false;
@@ -302,31 +303,33 @@ export function prop(props, key, flags, fallback) {
 		}
 	}
 
-	/** @type {() => V} */
-	var getter;
+	/**
+	 * @param {() => V} read
+	 * @returns {() => V}
+	 */
+	var create_getter = (read) =>
+		runes
+			? () => {
+					var value = read();
+					if (value === undefined) return get_fallback();
+					fallback_dirty = true;
+					return value;
+				}
+			: () => {
+					var value = read();
 
-	if (runes) {
-		getter = () => {
-			var value = /** @type {V} */ (props[key]);
-			if (value === undefined) return get_fallback();
-			fallback_dirty = true;
-			return value;
-		};
-	} else {
-		getter = () => {
-			var value = /** @type {V} */ (props[key]);
+					if (value !== undefined) {
+						// in legacy mode, we don't revert to the fallback value
+						// if the prop goes from defined to undefined. The easiest
+						// way to model this is to make the fallback undefined
+						// as soon as the prop has a value
+						fallback_value = /** @type {V} */ (undefined);
+					}
 
-			if (value !== undefined) {
-				// in legacy mode, we don't revert to the fallback value
-				// if the prop goes from defined to undefined. The easiest
-				// way to model this is to make the fallback undefined
-				// as soon as the prop has a value
-				fallback_value = /** @type {V} */ (undefined);
-			}
+					return value === undefined ? fallback_value : value;
+				};
 
-			return value === undefined ? fallback_value : value;
-		};
-	}
+	var getter = create_getter(() => /** @type {V} */ (props[key]));
 
 	// prop is never written to — we only need a getter
 	if (runes && (flags & PROPS_IS_UPDATED) === 0) {
@@ -360,7 +363,20 @@ export function prop(props, key, flags, fallback) {
 	// create a derived that we can write to locally.
 	// Or we are in legacy mode where we always create a derived to replicate that
 	// Svelte 4 did not trigger updates when a primitive value was updated to the same value.
-	var d = ((flags & PROPS_IS_IMMUTABLE) !== 0 ? derived : derived_safe_equal)(getter);
+	// Track key presence and raw incoming value in a separate derived so that unrelated
+	// spread object changes don't clear local overrides when this prop remains absent/unchanged.
+	var derive = (flags & PROPS_IS_IMMUTABLE) !== 0 ? derived : derived_safe_equal;
+	var raw = derive(() =>
+		typeof props === 'object' && props !== null && key in props
+			? /** @type {V} */ (props[key])
+			: /** @type {V} */ (UNINITIALIZED)
+	);
+	var d = derive(
+		create_getter(() => {
+			var value = get(raw);
+			return value === UNINITIALIZED ? /** @type {V} */ (undefined) : value;
+		})
+	);
 
 	if (DEV) {
 		d.label = key;
@@ -377,10 +393,6 @@ export function prop(props, key, flags, fallback) {
 				const new_value = mutation ? get(d) : runes && bindable ? proxy(value) : value;
 
 				set(d, new_value);
-
-				if (fallback_value !== undefined) {
-					fallback_value = new_value;
-				}
 
 				return value;
 			}
