@@ -18,7 +18,7 @@ export function autofocus(dom, value) {
 		const body = document.body;
 
 		queue_micro_task(() => {
-			if (document.activeElement === body) {
+			if (document.activeElement === body && dom.autofocus) {
 				dom.focus();
 			}
 		});
