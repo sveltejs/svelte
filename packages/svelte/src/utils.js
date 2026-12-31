@@ -142,9 +142,9 @@ export function can_delegate_event(event_name) {
 }
 
 /**
- * Attributes that are boolean, i.e. they are present or not present.
+ * Boolean attributes that can be set via a DOM property.
  */
-const DOM_BOOLEAN_ATTRIBUTES = [
+const DOM_BOOLEAN_PROPERTIES = [
 	'allowfullscreen',
 	'async',
 	'autofocus',
@@ -178,9 +178,19 @@ const DOM_BOOLEAN_ATTRIBUTES = [
 /**
  * Returns `true` if `name` is a boolean attribute
  * @param {string} name
+ * @param {string} [lower] Lowercase attribute name when preserving custom element property casing
  */
-export function is_boolean_attribute(name) {
-	return DOM_BOOLEAN_ATTRIBUTES.includes(name);
+export function is_boolean_attribute(name, lower = name) {
+	return is_non_reflected_boolean_attribute(lower) || DOM_BOOLEAN_PROPERTIES.includes(name);
+}
+
+/**
+ * Boolean attributes without a corresponding DOM property. Keep this separate so
+ * the client attribute setter doesn't need the full list of boolean properties.
+ * @param {string} name
+ */
+export function is_non_reflected_boolean_attribute(name) {
+	return name === 'itemscope';
 }
 
 /**
@@ -214,7 +224,7 @@ export function normalize_attribute(name) {
 }
 
 const DOM_PROPERTIES = [
-	...DOM_BOOLEAN_ATTRIBUTES,
+	...DOM_BOOLEAN_PROPERTIES,
 	'formNoValidate',
 	'isMap',
 	'noModule',
@@ -433,6 +443,7 @@ const STATE_CREATION_RUNES = /** @type {const} */ ([
 	'$state.deep',
 	'$derived',
 	'$derived.deep',
+	'$derived.deep.by',
 	'$derived.by'
 ]);
 
@@ -481,7 +492,22 @@ export function is_state_rune(rune) {
 
 /** @param {RuneName | null | undefined} rune */
 export function is_derived_rune(rune) {
-	return rune === '$derived' || rune === '$derived.by' || rune === '$derived.deep';
+	return (
+		rune === '$derived' ||
+		rune === '$derived.by' ||
+		rune === '$derived.deep' ||
+		rune === '$derived.deep.by'
+	);
+}
+
+/** @param {RuneName | null | undefined} rune */
+export function is_derived_by_rune(rune) {
+	return rune === '$derived.by' || rune === '$derived.deep.by';
+}
+
+/** @param {RuneName | null | undefined} rune */
+export function is_derived_deep_rune(rune) {
+	return rune === '$derived.deep' || rune === '$derived.deep.by';
 }
 
 /** List of elements that require raw contents and should not have SSR comments put in them */

@@ -604,16 +604,16 @@ function relative_selector_might_apply_to_node(relative_selector, rule, element,
 
 			case 'AttributeSelector': {
 				const whitelisted = whitelist_attribute_selector.get(element.name.toLowerCase());
+				const flags = selector.flags?.toLowerCase() ?? '';
 				if (
 					!whitelisted?.includes(selector.name.toLowerCase()) &&
 					!attribute_matches(
 						element,
 						selector.name,
-						selector.value && unquote(selector.value),
+						selector.value,
 						selector.matcher,
-						(selector.flags?.includes('i') ?? false) ||
-							(!selector.flags?.includes('s') &&
-								case_insensitive_attributes.has(selector.name.toLowerCase()))
+						flags.includes('i') ||
+							(!flags.includes('s') && case_insensitive_attributes.has(selector.name.toLowerCase()))
 					)
 				) {
 					return false;
@@ -753,7 +753,11 @@ function attribute_matches(node, name, expected_value, operator, case_insensitiv
 		/** @type {string[]} */
 		let prev_values = [];
 		for (const chunk of chunks) {
-			const current_possible_values = get_possible_values(chunk, name_lower === 'class');
+			const current_possible_values = get_possible_values(
+				chunk,
+				name_lower === 'class',
+				chunks.length > 1
+			);
 
 			// impossible to find out all combinations
 			if (!current_possible_values) return true;
@@ -824,14 +828,6 @@ function attribute_matches(node, name, expected_value, operator, case_insensitiv
 	return false;
 }
 
-/** @param {string} str */
-function unquote(str) {
-	if ((str[0] === str[str.length - 1] && str[0] === "'") || str[0] === '"') {
-		return str.slice(1, str.length - 1);
-	}
-	return str;
-}
-
 /**
  * @param {Compiler.AST.RegularElement | Compiler.AST.SvelteElement | Compiler.AST.RenderTag | Compiler.AST.Component | Compiler.AST.SvelteComponent | Compiler.AST.SvelteSelf} node
  * @param {boolean} adjacent_only
@@ -854,6 +850,9 @@ function get_ancestor_elements(node, adjacent_only, seen = new Set()) {
 				for (const site of parent.metadata.sites) {
 					ancestors.push(...get_ancestor_elements(site, adjacent_only, seen));
 				}
+
+				// Places that render the same snippet share ancestors: list each one once
+				if (parent.metadata.sites.size > 1) return [...new Set(ancestors)];
 			}
 
 			break;

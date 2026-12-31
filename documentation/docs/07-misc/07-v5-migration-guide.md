@@ -662,6 +662,8 @@ import { ComponentA, ComponentB } from 'component-library';
 
 The two utility types `ComponentEvents` and `ComponentType` are also deprecated. `ComponentEvents` is obsolete because events are defined as callback props now, and `ComponentType` is obsolete because the new `Component` type is the component type already (i.e. `ComponentType<SvelteComponent<{ prop: string }>>` is equivalent to `Component<{ prop: string }>`).
 
+In TypeScript, use `typeof MyComponent` for the component itself and `ReturnType<typeof MyComponent>` for the exports you get through `bind:this`. See [the example in the TypeScript docs](typescript#The-Component-type).
+
 ### bind:this changes
 
 Because components are no longer classes, using `bind:this` no longer returns a class instance with `$set`, `$on` and `$destroy` methods on it. It only returns the instance exports (`export function/const`) and, if you're using the `accessors` option, a getter/setter-pair for each property.

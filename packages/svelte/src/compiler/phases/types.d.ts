@@ -22,7 +22,9 @@ import type { ExpressionMetadata } from './nodes.js';
 
 export interface StateFields {
 	public: Map<string | PropertyDefinition, StateField>;
-	private: Map<string, StateField>;
+	/** A non-reactive private member shadows an enclosing field of the same name. */
+	private: Map<string, StateField | null>;
+	parent: StateFields | null;
 	has_computed_declaration: boolean;
 }
 

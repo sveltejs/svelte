@@ -8,7 +8,12 @@ import { add_form_reset_listener, autofocus } from './misc.js';
 import * as w from '../../warnings.js';
 import { ATTRIBUTES_CACHE, FORM_RESET_HANDLER, IS_XHTML } from '#client/constants';
 import { queue_micro_task } from '../task.js';
-import { is_capture_event, can_delegate_event, normalize_attribute } from '../../../../utils.js';
+import {
+	is_capture_event,
+	can_delegate_event,
+	is_non_reflected_boolean_attribute,
+	normalize_attribute
+} from '../../../../utils.js';
 import { get } from '../../runtime.js';
 import { attach } from './attachments.js';
 import { clsx } from '../../../shared/attributes.js';
@@ -70,11 +75,16 @@ export function remove_input_defaults(input) {
 		if (already_removed) return;
 		already_removed = true;
 
-		// Remove the attributes but preserve the values
 		if (has_attribute(input, 'value')) {
 			var value = input.value;
+			var preserve_selection = /^(email|number|password|search|tel|text|url)$/.test(input.type);
+
+			// Mark text fields dirty first so removing the attribute doesn't clear the selection.
+			// Other inputs need the value restored afterwards, e.g. checkboxes reflect the
+			// attribute directly and range inputs may need to snap to a new step base.
+			if (preserve_selection) input.value = value;
 			set_attribute(input, 'value', null);
-			input.value = value;
+			if (!preserve_selection) input.value = value;
 		}
 
 		if (has_attribute(input, 'checked')) {
@@ -87,6 +97,23 @@ export function remove_input_defaults(input) {
 	/** @type {any} */ (input)[FORM_RESET_HANDLER] = remove_defaults;
 	queue_micro_task(remove_defaults);
 	add_form_reset_listener();
+}
+
+/**
+ * @param {Element} element
+ * @param {string} property
+ * @param {any} value
+ */
+export function set_property(element, property, value) {
+	var attributes = get_attributes(element);
+
+	// Even `undefined` must be assigned on the first call, since DOM setters
+	// can coerce it to a different value (e.g. defaultValue becomes "undefined").
+	if (property in attributes && attributes[property] === value) return;
+	attributes[property] = value;
+
+	// @ts-expect-error
+	element[property] = value;
 }
 
 /**
@@ -188,6 +215,10 @@ export function set_default_value(element, value) {
 export function set_attribute(element, attribute, value, skip_warning) {
 	var attributes = get_attributes(element);
 
+	if (is_non_reflected_boolean_attribute(attribute) && attributes[IS_HTML]) {
+		value = value || value === '' ? '' : null;
+	}
+
 	if (hydrating) {
 		attributes[attribute] = get_attribute(element, attribute);
 
@@ -229,16 +260,6 @@ export function set_attribute(element, attribute, value, skip_warning) {
 }
 
 /**
- * @param {Element} dom
- * @param {string} attribute
- * @param {string} value
- */
-export function set_xlink_attribute(dom, attribute, value) {
-	// custom renderer safe since we never emit this
-	dom.setAttributeNS('http://www.w3.org/1999/xlink', attribute, value);
-}
-
-/**
  * @param {HTMLElement} node
  * @param {string} prop
  * @param {any} value
@@ -262,10 +283,15 @@ export function set_custom_element_data(node, prop, value) {
 			// @ts-expect-error
 			node[prop] = value;
 		} else {
-			// We did getters etc checks already, stringify before passing to set_attribute
-			// to ensure it doesn't invoke the same logic again, and potentially populating
-			// the setters cache too early.
-			set_attribute(node, prop, value == null ? value : String(value));
+			var lower = prop.toLowerCase();
+			if (is_non_reflected_boolean_attribute(lower)) {
+				// Preserve the distinction between false (absent) and "false" (present).
+				prop = lower;
+			} else if (value != null) {
+				// Stringify to avoid populating the setters cache before the element has upgraded.
+				value = String(value);
+			}
+			set_attribute(node, prop, value);
 		}
 	});
 }
@@ -523,7 +549,7 @@ function set_attributes(
 					// removing `value`/`checked` has to preserve the defaults, even if they are overridden
 					(!is_custom_setter || name === 'value' || name === 'checked')
 				) {
-					attributes[key] = null;
+					attributes[name] = null;
 					if ((name === 'value' || name === 'checked') && current_renderer == null) {
 						// removing value/checked also removes defaultValue/defaultChecked — preserve
 						let input = /** @type {HTMLInputElement} */ (element);

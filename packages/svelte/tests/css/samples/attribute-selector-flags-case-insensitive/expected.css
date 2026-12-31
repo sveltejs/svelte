@@ -1,0 +1,6 @@
+[data-x="abc" i].svelte-xyz { color: red; }
+	[data-x="abc" I].svelte-xyz { color: green; }
+	[data-x="ABC" S].svelte-xyz { color: blue; }
+	/* (unused) [type="text" S] { color: purple; }*/
+	/* (unused) [data-x="abc" S] { color: yellow; }*/
+	/* (unused) [data-x="abc" s] { color: orange; }*/

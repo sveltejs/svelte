@@ -1,5 +1,6 @@
 /** @import { MemberExpression } from 'estree' */
 /** @import { Context } from '../types' */
+import { get_state_field } from '../../nodes.js';
 import * as b from '#compiler/builders';
 import { is_optional_chain } from '../../../utils/ast.js';
 import * as e from '../../../errors.js';
@@ -19,7 +20,7 @@ export function MemberExpression(node, context) {
 
 	// Wrapping a private read in $.get(...) would break the optional chain.
 	if (node.property.type === 'PrivateIdentifier' && is_optional_chain(node)) {
-		const field = context.state.state_fields?.private.get(node.property.name);
+		const field = get_state_field(context.state.state_fields, node);
 		if (field) field.getter ??= b.private_id(node.property.name);
 	}
 
