@@ -11,7 +11,8 @@ export default test({
 		ok(div);
 
 		raf.tick(50);
-		assert.equal(div.style.backgroundImage, 'url("data:image/png;base64,AAAA")');
+		// jsdom serializes `url("...")` without the quotes
+		assert.equal(div.style.backgroundImage, 'url(data:image/png;base64,AAAA)');
 		assert.equal(div.style.opacity, '0.5');
 	}
 });
