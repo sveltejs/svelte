@@ -215,7 +215,9 @@ export function normalize_attribute(name) {
 }
 
 const DOM_PROPERTIES = [
-	...DOM_BOOLEAN_ATTRIBUTES,
+	// `itemscope` is a boolean attribute but has no reflected DOM property,
+	// so it must be set/removed as an attribute on the client
+	...DOM_BOOLEAN_ATTRIBUTES.filter((name) => name !== 'itemscope'),
 	'formNoValidate',
 	'isMap',
 	'noModule',

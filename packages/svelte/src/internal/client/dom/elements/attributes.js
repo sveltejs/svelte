@@ -8,7 +8,12 @@ import { add_form_reset_listener, autofocus } from './misc.js';
 import * as w from '../../warnings.js';
 import { ATTRIBUTES_CACHE, FORM_RESET_HANDLER, IS_XHTML } from '#client/constants';
 import { queue_micro_task } from '../task.js';
-import { is_capture_event, can_delegate_event, normalize_attribute } from '../../../../utils.js';
+import {
+	is_capture_event,
+	can_delegate_event,
+	normalize_attribute,
+	is_boolean_attribute
+} from '../../../../utils.js';
 import {
 	active_effect,
 	active_reaction,
@@ -209,7 +214,7 @@ export function set_default_value(element, value) {
 /**
  * @param {Element} element
  * @param {string} attribute
- * @param {string | null} value
+ * @param {any} value
  * @param {boolean} [skip_warning]
  */
 export function set_attribute(element, attribute, value, skip_warning) {
@@ -233,6 +238,17 @@ export function set_attribute(element, attribute, value, skip_warning) {
 			// same url, so we would need to create hidden anchor elements to compare them)
 			return;
 		}
+	}
+
+	if (
+		attributes[IS_HTML] &&
+		!attributes[IS_CUSTOM_ELEMENT] &&
+		is_boolean_attribute(attribute.toLowerCase())
+	) {
+		// Boolean attributes without a DOM property (e.g. `itemscope`) are
+		// applied as attributes: present (empty) for truthy values and `''`,
+		// removed for falsy values, matching SSR `attr()`
+		value = value == null || (!value && value !== '') ? null : '';
 	}
 
 	var previous = attributes[attribute];
