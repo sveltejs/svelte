@@ -86,13 +86,17 @@ export function build_attribute_effect(
 	}
 
 	const ids = memoizer.apply();
+	const is_html =
+		element.type === 'SvelteElement'
+			? b.binary('===', b.member(element_id, 'namespaceURI'), b.id('$.NAMESPACE_HTML'))
+			: undefined;
 
 	context.state.init.push(
 		b.stmt(
 			b.call(
 				'$.attribute_effect',
 				element_id,
-				b.arrow(ids, build_attribute_object(element, values, element_id)),
+				b.arrow(ids, build_attribute_object(element, values, is_html)),
 				memoizer.sync_values(),
 				memoizer.async_values(),
 				memoizer.blockers(),

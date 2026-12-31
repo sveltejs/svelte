@@ -14,3 +14,5 @@
 <article {...{ itemscope: true }} {...{ itemScope: false }} itemscope></article>
 <!-- svelte-ignore a11y_autofocus -->
 <svg itemscope={itemScope} autofocus={false}></svg>
+<svelte:element this={itemScope ? 'div' : 'svg'} itemscope={itemScope} />
+<svelte:element this={'svg'} {...{ itemscope: itemScope, autofocus: false }} />

@@ -33,7 +33,7 @@ const INVALID_ATTR_NAME_CHAR_REGEX =
 /**
  * @param {Renderer} renderer
  * @param {string} tag
- * @param {() => void} attributes_fn
+ * @param {(flags: number) => void} attributes_fn
  * @param {() => void} children_fn
  * @returns {void}
  */
@@ -45,7 +45,8 @@ export function element(renderer, tag, attributes_fn = noop, children_fn = noop)
 			e.dynamic_element_invalid_tag({ tag });
 		}
 		renderer.push(`<${tag}`);
-		attributes_fn();
+		// Like the client, infer the SVG namespace from the resolved tag.
+		attributes_fn(tag === 'svg' ? ELEMENT_IS_NAMESPACED | ELEMENT_PRESERVE_ATTRIBUTE_CASE : 0);
 		renderer.push(`>`);
 
 		if (!is_void(tag)) {
@@ -183,7 +184,8 @@ export function attributes(attrs, css_hash, classes, styles, flags = 0) {
 			}
 		}
 
-		attr_str += attr(name, value, is_html && is_boolean_attribute(name));
+		// The client handles autofocus as a boolean even on namespaced elements.
+		attr_str += attr(name, value, name === 'autofocus' || (is_html && is_boolean_attribute(name)));
 	}
 
 	return attr_str;

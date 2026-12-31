@@ -23,10 +23,9 @@ import * as b from '#compiler/builders';
  * attribute names before merging spreads, while we still know the source order.
  * @param {AST.RegularElement | AST.SvelteElement} element
  * @param {import('estree').ObjectExpression['properties']} properties
- * @param {Expression} [element_id]
+ * @param {Expression} [dynamic] Runtime HTML namespace check for `<svelte:element>`
  */
-export function build_attribute_object(element, properties, element_id) {
-	const dynamic = element.type === 'SvelteElement' ? element_id : undefined;
+export function build_attribute_object(element, properties, dynamic) {
 	if (custom_renderer || (!dynamic && (element.metadata.svg || element.metadata.mathml))) {
 		return b.object(properties);
 	}

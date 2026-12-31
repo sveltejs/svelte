@@ -1,4 +1,3 @@
-import { NAMESPACE_HTML } from '../../constants.js';
 import { is_non_reflected_boolean_attribute } from '../../utils.js';
 import { escape_html } from '../../escaping.js';
 import { has_own_property, is_array } from './utils.js';
@@ -7,10 +6,10 @@ import { has_own_property, is_array } from './utils.js';
  * Normalize a fresh attribute object before merging it with other spreads.
  * Keep the last spelling in each spread without overwriting a later lowercase key.
  * @param {Record<string, any>} attrs
- * @param {Element} [element] The namespace of a `<svelte:element>` can be dynamic
+ * @param {boolean} [is_html] The namespace of a `<svelte:element>` can be dynamic
  */
-export function normalize_attributes(attrs, element) {
-	if (element && element.namespaceURI !== NAMESPACE_HTML) return attrs;
+export function normalize_attributes(attrs, is_html = true) {
+	if (!is_html) return attrs;
 
 	/** @type {Record<string, any> | undefined} */
 	var normalized;

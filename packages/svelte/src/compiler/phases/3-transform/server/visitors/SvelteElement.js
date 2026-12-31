@@ -68,7 +68,7 @@ export function SvelteElement(node, context) {
 					'$.element',
 					b.id('$$renderer'),
 					tag,
-					attributes.body.length > 0 && b.thunk(attributes),
+					attributes.body.length > 0 && b.arrow([b.id('$$flags')], attributes),
 					children.body.length > 0 && b.thunk(children)
 				)
 			)

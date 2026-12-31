@@ -12,6 +12,8 @@ const html = `
 	<article itemscope></article>
 	<article itemscope></article>
 	<svg itemscope="false"></svg>
+	<svg itemscope="false"></svg>
+	<svg itemscope="false"></svg>
 `;
 
 export default test({
@@ -33,6 +35,8 @@ export default test({
 			<product-card itemscope></product-card>
 			<article itemscope></article>
 			<article itemscope></article>
+			<svg itemscope="true"></svg>
+			<div itemscope></div>
 			<svg itemscope="true"></svg>
 		`
 		);
