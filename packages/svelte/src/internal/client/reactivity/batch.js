@@ -164,8 +164,9 @@ export function batch_value(source) {
 /**
  * The values of deriveds in the active view of the world, for as long as it is active (see `get_view`):
  * a record of a run (in which case `e` tells whether its value is an error), the derived itself if its
- * global state applies, or the write to it that holds (an assignment). Exists whenever `batch_values` does
- * @type {Map<Derived, Derived | DerivedRecord | BatchValue> | null}
+ * global state applies, or the write to it that holds (an assignment). Exists whenever `batch_values` does.
+ * `overrides` tracks cached deriveds that depend on a version hidden by this view.
+ * @type {(Map<Derived, Derived | DerivedRecord | BatchValue> & { overrides?: WeakSet<Value> }) | null}
  */
 export let view_cache = null;
 

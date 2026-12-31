@@ -528,7 +528,7 @@ export function update_derived(derived) {
 export function get_view(derived) {
 	if (!async_mode_flag) return derived;
 
-	var cache = /** @type {Map<Derived, Derived | DerivedRecord | BatchValue>} */ (view_cache);
+	var cache = /** @type {NonNullable<typeof view_cache>} */ (view_cache);
 	var entry = cache.get(derived);
 
 	if (entry !== undefined) return entry;
@@ -538,6 +538,9 @@ export function get_view(derived) {
 		entry = get_view_check(derived);
 		if (entry !== undefined) return entry;
 	}
+
+	// The cached run (if any) was invalidated. Only keep overrides of the run we reuse.
+	cache.overrides?.delete(derived);
 
 	var checks_version = derived_checks_version;
 	var owner = get_live_effect(derived);
@@ -562,7 +565,7 @@ export function get_view(derived) {
 		written === undefined &&
 		!assigned &&
 		derived.dv !== null &&
-		is_current(derived.deps, derived.dv, owner)
+		is_current(derived.deps, derived.dv, owner, derived)
 	) {
 		entry = derived;
 	} else {

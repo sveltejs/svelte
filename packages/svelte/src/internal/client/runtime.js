@@ -284,9 +284,12 @@ export function version_of(signal) {
  * @param {Value[] | null} deps
  * @param {number[]} dv
  * @param {Effect | null} [owner] the owner, if it was alive when the check began
+ * @param {Derived | null} [derived] the cached derived whose run is being checked in a batch view
  */
-export function is_current(deps, dv, owner = null) {
+export function is_current(deps, dv, owner = null, derived = null) {
 	if (deps !== null) {
+		var overridden = false;
+
 		// Within an outermost derived read in a batch's view, only pay
 		// for a memo once repeated paths through the graph might be expensive (see `get_view_check`)
 		if (checked_deps !== 0 && batch_values !== null) {
@@ -296,13 +299,24 @@ export function is_current(deps, dv, owner = null) {
 		}
 
 		for (var i = 0; i < dv.length; i++) {
-			var version = version_of(deps[i]);
+			var dep = deps[i];
+			var version = version_of(dep);
 
 			// A dependency can throw into a boundary that destroys the owner. The result
 			// of this check will be discarded, so don't evaluate the rest of the graph.
 			if (is_destroyed(owner)) return true;
 
 			if (version !== dv[i]) return false;
+
+			// A cached chain can keep all its derived versions while the view hides a
+			// source write. Carry that fact up the checks we already make for get_view.
+			if (derived !== null && !overridden) {
+				overridden = version !== dep.wv || view_cache?.overrides?.has(dep) === true;
+			}
+		}
+
+		if (overridden && derived !== null && view_cache !== null) {
+			(view_cache.overrides ??= new WeakSet()).add(derived);
 		}
 	}
 
@@ -1655,16 +1669,11 @@ export function get(signal) {
 	}
 
 	if (view !== undefined) {
-		// Only a batch view can reach here. A cached derived may still have the
-		// same version even though one of its dependencies changed in the real world.
 		if (
 			batch_values !== null &&
 			updating_reaction !== null &&
 			!read_view_override &&
-			(view.wv !== signal.wv ||
-				(view === signal &&
-					(signal.f & DIRTY) !== 0 &&
-					is_outdated(/** @type {Derived} */ (signal))))
+			(view.wv !== signal.wv || (view === signal && view_cache?.overrides?.has(signal)))
 		) {
 			read_view_override = true;
 		}
