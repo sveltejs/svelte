@@ -26,6 +26,7 @@ export default test({
 	<ol reversed></ol>
 	<div autofocus></div>
 	<span inert></span>
+	<div itemscope></div>
 
 	<script nomodule async defer></script>
 	<form novalidate></form>
@@ -41,6 +42,7 @@ export default test({
 	<ol reversed></ol>
 	<div autofocus></div>
 	<span inert></span>
+	<div itemscope></div>
 
 	<script></script>
 	<form></form>
@@ -56,5 +58,6 @@ export default test({
 	<ol></ol>
 	<div></div>
 	<span></span>
+	<div></div>
 `
 });

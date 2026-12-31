@@ -157,6 +157,7 @@ const DOM_BOOLEAN_ATTRIBUTES = [
 	'indeterminate',
 	'inert',
 	'ismap',
+	'itemscope',
 	'loop',
 	'multiple',
 	'muted',

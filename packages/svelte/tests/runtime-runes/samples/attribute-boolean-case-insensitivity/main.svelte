@@ -19,4 +19,5 @@
 	<ol REVERSED={val}></ol>
 	<div AUTOFOCUS={val}></div>
 	<span INERT={val}></span>
+	<div ITEMSCOPE={val}></div>
 {/each}
