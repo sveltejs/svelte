@@ -301,10 +301,16 @@ export function component_root(fn) {
 	return (options = {}) => {
 		return new Promise((fulfil) => {
 			if (options.outro) {
+				var done = false;
+
 				pause_effect(effect, () => {
 					destroy_effect(effect);
-					fulfil(undefined);
+					if (done) fulfil(undefined);
+					done = true;
 				});
+
+				if (done) fulfil(undefined);
+				done = true;
 			} else {
 				destroy_effect(effect);
 				fulfil(undefined);
@@ -694,8 +700,26 @@ export function pause_effect(effect, callback, destroy = true) {
 			}
 		};
 
+		/** @type {unknown} */
+		var outro_error;
+		var has_outro_error = false;
+
 		for (var transition of transitions) {
-			transition.out(check);
+			try {
+				transition.out(check);
+			} catch (error) {
+				if (!has_outro_error) {
+					outro_error = error;
+					has_outro_error = true;
+				}
+
+				// Treat a throwing outro as finished so the branch can still be destroyed
+				check();
+			}
+		}
+
+		if (has_outro_error) {
+			throw outro_error;
 		}
 	} else {
 		fn();
