@@ -94,6 +94,15 @@ export function check_element(node, context) {
 		}
 	}
 
+	const has_aria_label = attribute_map.has('aria-label') || attribute_map.has('aria-labelledby');
+	const is_labelled = has_aria_label || attribute_map.has('title');
+	// Statically empty naming values do not label an element for the redundant
+	// role checks, while dynamic values may still provide a name at runtime.
+	const has_aria_name =
+		has_name_value(attribute_map.get('aria-label')) ||
+		has_name_value(attribute_map.get('aria-labelledby'));
+	const has_accessible_name = has_aria_name || has_name_value(attribute_map.get('title'));
+
 	const element = a11y_elements.get(node.name);
 	const kind = element?.kind ?? (element?.role ? roles.get(element.role)?.kind : undefined);
 
@@ -183,12 +192,46 @@ export function check_element(node, context) {
 					}
 
 					// no-redundant-roles
+					let implicit_role = get_implicit_role(node.name, attribute_map);
+
+					if (node.name === 'img') {
+						// An unnamed `<img>` with an empty `alt` has the implicit role `presentation` or `none`. A spread
+						// can override any earlier name or supply one of its own, so the last spread or naming
+						// attribute decides: spread last means the role is uncertain, a name last leaves it as
+						// `img`, and no name at all with an `alt` present means presentational.
+						const last = node.attributes.findLast(
+							(attr) =>
+								attr.type === 'SpreadAttribute' ||
+								(attr.type === 'Attribute' &&
+									['alt', 'aria-label', 'aria-labelledby'].includes(attr.name) &&
+									has_name_value(attr))
+						);
+
+						if (last?.type === 'SpreadAttribute') {
+							implicit_role = undefined;
+						} else if (!last && attribute_map.has('alt')) {
+							implicit_role = 'presentation';
+						}
+					}
+
 					if (
-						current_role === get_implicit_role(node.name, attribute_map) &&
+						(current_role === implicit_role ||
+							(implicit_role === 'presentation' && presentation_roles.has(current_role))) &&
 						// <ul role="list"> is ok because CSS list-style:none removes the semantics and this is a way to bring them back
 						!['ul', 'ol', 'li', 'menu'].includes(node.name) &&
 						// <a role="link" /> and <area role="link" /> are ok because without href they don't have a role of link
-						!((node.name === 'a' || node.name === 'area') && !attribute_map.has('href'))
+						!((node.name === 'a' || node.name === 'area') && !attribute_map.has('href')) &&
+						// Only unnamed asides scoped to sectioning content have no implicit complementary role
+						!(
+							node.name === 'aside' &&
+							!has_accessible_name &&
+							context.path.some(
+								(parent) =>
+									parent.type === 'SvelteElement' ||
+									(parent.type === 'RegularElement' &&
+										['article', 'aside', 'nav', 'section'].includes(parent.name))
+							)
+						)
 					) {
 						w.a11y_no_redundant_roles(attribute, { role: current_role });
 					}
@@ -417,17 +460,12 @@ export function check_element(node, context) {
 	}
 
 	// element-specific checks
-	const is_labelled =
-		attribute_map.has('aria-label') ||
-		attribute_map.has('aria-labelledby') ||
-		attribute_map.has('title');
-
 	switch (node.name) {
 		case 'a':
 		case 'button': {
 			const is_hidden =
-				get_static_value(attribute_map.get('aria-hidden')) === 'true' ||
-				get_static_value(attribute_map.get('inert')) !== null;
+				is_aria_hidden_true(attribute_map.get('aria-hidden'), context) ||
+				has_inert_attribute(attribute_map.get('inert'), context);
 
 			if (!has_spread && !is_hidden && !is_labelled && !has_content(node)) {
 				w.a11y_consider_explicit_label(node);
@@ -771,6 +809,17 @@ function get_static_text_value(attribute) {
 }
 
 /**
+ * A naming attribute only labels an element when it has a value that is not
+ * statically empty. Dynamic values can still provide a name at runtime.
+ * @param {AST.Attribute | undefined} attribute
+ */
+function has_name_value(attribute) {
+	if (!attribute) return false;
+	const value = get_static_value(attribute);
+	return value === null || (value !== true && regex_not_whitespace.test(value));
+}
+
+/**
  * @param {AST.Attribute | undefined} attribute
  */
 function get_static_value(attribute) {
@@ -778,6 +827,32 @@ function get_static_value(attribute) {
 	if (attribute.value === true) return true;
 	if (is_text_attribute(attribute)) return attribute.value[0].data;
 	return null;
+}
+
+/**
+ * @param {AST.Attribute | undefined} attribute
+ * @param {Context} context
+ */
+function is_aria_hidden_true(attribute, context) {
+	if (!attribute) return false;
+	if (is_expression_attribute(attribute)) {
+		const { is_known, value } = context.state.scope.evaluate(get_attribute_expression(attribute));
+		return is_known && (value === true || value === 'true');
+	}
+	return get_static_value(attribute) === 'true';
+}
+
+/**
+ * @param {AST.Attribute | undefined} attribute
+ * @param {Context} context
+ */
+function has_inert_attribute(attribute, context) {
+	if (!attribute) return false;
+	if (is_expression_attribute(attribute)) {
+		const { is_known, value } = context.state.scope.evaluate(get_attribute_expression(attribute));
+		return is_known && Boolean(value);
+	}
+	return get_static_value(attribute) !== null;
 }
 
 /**
