@@ -197,7 +197,7 @@ $effect(() => {
 
 ## `$effect.pre`
 
-In rare cases, you may need to run code _before_ the DOM updates. For this we can use the `$effect.pre` rune:
+In rare cases, you may need to run code _before_ a DOM update. The `$effect.pre` rune runs before DOM updates scheduled after it. With the default synchronous rendering mode, you can use it to measure a chat viewport before a new message is rendered:
 
 ```svelte
 <script>
@@ -230,7 +230,7 @@ In rare cases, you may need to run code _before_ the DOM updates. For this we ca
 </div>
 ```
 
-`$effect.pre` runs before DOM updates that are scheduled after it, not before every DOM mutation in the flush - DOM of parent components may already be updated. When using [await expressions](await-expressions), block updates like `{#if ...}` and `{#each ...}` in the same component also run before `$effect.pre`.
+`$effect.pre` runs before DOM updates that are scheduled after it, not before every DOM mutation in the flush - DOM of parent components may already be updated. When using [await expressions](await-expressions), block updates like `{#if ...}` and `{#each ...}` in the same component also run before `$effect.pre`. For chat autoscrolling in either mode, [measure the viewport before changing the messages](lifecycle-hooks#Deprecated:-beforeUpdate-afterUpdate-Chat-window-example).
 
 Apart from the timing, `$effect.pre` works exactly like `$effect`.
 
