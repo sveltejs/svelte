@@ -4,6 +4,7 @@ import type {
 	CallExpression,
 	ClassBody,
 	ClassDeclaration,
+	ForInStatement,
 	ForOfStatement,
 	FunctionDeclaration,
 	Identifier,
@@ -114,6 +115,7 @@ export interface ComponentAnalysis extends Analysis {
 	legacy_each_assignment?:
 		| AssignmentExpression
 		| UpdateExpression
+		| ForInStatement
 		| ForOfStatement
 		| AST.BindDirective;
 	reactive_statements: Map<LabeledStatement, ReactiveStatement>;

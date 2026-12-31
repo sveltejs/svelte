@@ -1,4 +1,4 @@
-/** @import { BinaryOperator, ClassDeclaration, Expression, FunctionDeclaration, Identifier, ImportDeclaration, MemberExpression, LogicalOperator, Node, Pattern, UnaryOperator, VariableDeclarator, Super, SimpleLiteral, FunctionExpression, ArrowFunctionExpression } from 'estree' */
+/** @import { BinaryOperator, ClassDeclaration, Expression, ForInStatement, ForOfStatement, FunctionDeclaration, Identifier, ImportDeclaration, MemberExpression, LogicalOperator, Node, Pattern, UnaryOperator, VariableDeclarator, Super, SimpleLiteral, FunctionExpression, ArrowFunctionExpression } from 'estree' */
 /** @import { Context, Visitor } from 'zimmerframe' */
 /** @import { AST, BindingKind, DeclarationKind } from '#compiler' */
 import is_reference from 'is-reference';
@@ -994,6 +994,15 @@ export function create_scopes(ast, root, allow_reactive_declarations, parent) {
 		next({ scope });
 	};
 
+	/** @type {Visitor<ForInStatement | ForOfStatement, State, AST.SvelteNode>} */
+	const visit_for_in_of_statement = (node, context) => {
+		if (node.type === 'ForOfStatement' && node.await) check_await(context.path);
+		if (node.left.type !== 'VariableDeclaration') {
+			updates.push([context.state.scope, node.left, b.id('$$value')]);
+		}
+		create_block_scope(node, context);
+	};
+
 	/**
 	 * @type {Visitor<AST.ElementLike, State, AST.SvelteNode>}
 	 */
@@ -1200,20 +1209,8 @@ export function create_scopes(ast, root, allow_reactive_declarations, parent) {
 		},
 
 		ForStatement: create_block_scope,
-		ForInStatement: create_block_scope,
-		ForOfStatement(node, context) {
-			if (node.await) {
-				check_await(context.path);
-				if (
-					parent &&
-					context.state.scope.function_depth === 1 &&
-					node.left.type !== 'VariableDeclaration'
-				) {
-					updates.push([context.state.scope, node.left, b.id('$$value')]);
-				}
-			}
-			create_block_scope(node, context);
-		},
+		ForInStatement: visit_for_in_of_statement,
+		ForOfStatement: visit_for_in_of_statement,
 		SwitchStatement: create_block_scope,
 		BlockStatement(node, context) {
 			const parent = context.path.at(-1);

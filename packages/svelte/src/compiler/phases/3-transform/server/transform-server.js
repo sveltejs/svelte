@@ -8,6 +8,7 @@ import { extract_identifiers } from '../../../utils/ast.js';
 import * as b from '#compiler/builders';
 import { component_name, custom_renderer, dev, filename } from '../../../state.js';
 import { render_stylesheet } from '../css/index.js';
+import { visit_for_in_of_statement } from '../shared/assignments.js';
 import { AssignmentExpression } from './visitors/AssignmentExpression.js';
 import { AwaitBlock } from './visitors/AwaitBlock.js';
 import { CallExpression } from './visitors/CallExpression.js';
@@ -19,7 +20,6 @@ import { DebugTag } from './visitors/DebugTag.js';
 import { EachBlock } from './visitors/EachBlock.js';
 import { ExpressionStatement } from './visitors/ExpressionStatement.js';
 import { ExpressionTag } from './visitors/ExpressionTag.js';
-import { ForOfStatement } from './visitors/ForOfStatement.js';
 import { Fragment } from './visitors/Fragment.js';
 import { HtmlTag } from './visitors/HtmlTag.js';
 import { Identifier } from './visitors/Identifier.js';
@@ -51,7 +51,8 @@ const global_visitors = {
 	CallExpression,
 	ClassBody,
 	ExpressionStatement,
-	ForOfStatement,
+	ForInStatement: visit_for_in_of_statement,
+	ForOfStatement: visit_for_in_of_statement,
 	Identifier,
 	LabeledStatement,
 	MemberExpression,

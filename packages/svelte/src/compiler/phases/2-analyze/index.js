@@ -1,6 +1,6 @@
 /** @import * as ESTree from 'estree' */
 /** @import { Binding, AST, ValidatedCompileOptions, ValidatedModuleCompileOptions } from '#compiler' */
-/** @import { AnalysisState, Visitors } from './types' */
+/** @import { AnalysisState, Context, Visitors } from './types' */
 /** @import { Analysis, ComponentAnalysis, Js, ReactiveStatement, Template } from '../types' */
 /** @import { Scope } from '../scope.js' */
 /** @import { RuneName } from '../../../utils.js' */
@@ -120,6 +120,20 @@ function get_template_ignores(nodes, index, runes, start) {
 }
 
 /**
+ * @param {ESTree.ForInStatement | ESTree.ForOfStatement} node
+ * @param {Context} context
+ */
+function visit_for_in_of_statement(node, context) {
+	if (node.left.type !== 'VariableDeclaration') {
+		for (const target of unwrap_pattern(node.left)) {
+			validate_assignment(node, target, context);
+		}
+	}
+	if (node.type === 'ForOfStatement' && node.await) return AwaitExpression(node, context);
+	context.next();
+}
+
+/**
  * @type {Visitors}
  */
 const visitors = {
@@ -187,21 +201,8 @@ const visitors = {
 	ExportNamedDeclaration,
 	ExportSpecifier,
 	ExpressionTag,
-	ForOfStatement(node, context) {
-		if (node.await) {
-			if (
-				context.state.ast_type === 'instance' &&
-				context.state.function_depth === 1 &&
-				node.left.type !== 'VariableDeclaration'
-			) {
-				for (const target of unwrap_pattern(node.left)) {
-					validate_assignment(node, target, context);
-				}
-			}
-			return AwaitExpression(node, context);
-		}
-		context.next();
-	},
+	ForInStatement: visit_for_in_of_statement,
+	ForOfStatement: visit_for_in_of_statement,
 	Fragment,
 	FunctionDeclaration,
 	FunctionExpression,

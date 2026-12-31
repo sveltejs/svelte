@@ -1,4 +1,4 @@
-/** @import { AssignmentExpression, AssignmentOperator, Expression, ForOfStatement, LogicalOperator, MemberExpression, Node, Pattern, PrivateIdentifier, Statement } from 'estree' */
+/** @import { AssignmentExpression, AssignmentOperator, Expression, ForInStatement, ForOfStatement, LogicalOperator, MemberExpression, Node, Pattern, PrivateIdentifier, Statement } from 'estree' */
 /** @import { Context as ClientContext } from '../client/types.js' */
 /** @import { Context as ServerContext } from '../server/types.js' */
 import { walk } from 'zimmerframe';
@@ -212,26 +212,27 @@ function with_setters(target, context) {
 }
 
 /**
- * Move complex loop targets into the body so they run with context restored,
- * and assignments to reactive bindings go through the usual assignment transform.
- * @param {ForOfStatement} node
+ * Move writes to existing bindings into the body so they go through the usual
+ * assignment transform. Top-level for-await patterns also need context restored.
+ * @param {ForInStatement | ForOfStatement} node
  * @param {ClientContext | ServerContext} context
  */
-export function visit_for_of_statement(node, context) {
+export function visit_for_in_of_statement(node, context) {
 	const { left } = node;
-	const target = left.type === 'VariableDeclaration' ? left.declarations[0].id : left;
-	const lexical = left.type === 'VariableDeclaration' && left.kind !== 'var';
-	if (
-		!node.await ||
-		!context.state.is_instance ||
-		context.state.scope.function_depth !== 1 ||
-		(lexical && target.type === 'Identifier')
-	) {
-		context.next();
-		return;
+	const declaration = left.type === 'VariableDeclaration';
+	const target = declaration ? left.declarations[0].id : left;
+	const lexical = declaration && left.kind !== 'var';
+	const top_level_await =
+		node.type === 'ForOfStatement' &&
+		node.await &&
+		context.state.is_instance &&
+		context.state.scope.function_depth === 1;
+
+	if (declaration && (!top_level_await || (lexical && target.type === 'Identifier'))) {
+		return /** @type {ForInStatement | ForOfStatement} */ (context.next() ?? node);
 	}
 
-	const value = b.id('$$value');
+	const value = b.id(context.state.scope.generate('$$value'));
 	/** @type {Statement} */
 	let init;
 	if (lexical) {
@@ -244,13 +245,21 @@ export function visit_for_of_statement(node, context) {
 	} else {
 		init = b.stmt(b.assignment('=', target, value));
 	}
-	return b.for_of(
-		b.const(value, null),
-		/** @type {Expression} */ (context.visit(node.right)),
-		b.block([
-			/** @type {Statement} */ (context.visit(init)),
-			/** @type {Statement} */ (context.visit(node.body))
-		]),
-		true
-	);
+
+	const right = /** @type {Expression} */ (context.visit(node.right));
+	const assignment = /** @type {Statement} */ (context.visit(init));
+	const body = /** @type {Statement} */ (context.visit(node.body));
+
+	// Keep native loop heads when the assignment didn't need a setter.
+	if (
+		!top_level_await &&
+		assignment.type === 'ExpressionStatement' &&
+		assignment.expression.type === 'AssignmentExpression' &&
+		assignment.expression.right === value
+	) {
+		return { ...node, left: assignment.expression.left, right, body };
+	}
+
+	// Keep the original block nested so its declarations can't shadow the target.
+	return { ...node, left: b.const(value, null), right, body: b.block([assignment, body]) };
 }

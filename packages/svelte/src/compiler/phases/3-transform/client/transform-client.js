@@ -6,6 +6,7 @@ import { walk } from 'zimmerframe';
 import * as b from '#compiler/builders';
 import { build_getter, get_transform } from './utils.js';
 import { render_stylesheet } from '../css/index.js';
+import { visit_for_in_of_statement } from '../shared/assignments.js';
 import { dev, filename, custom_renderer } from '../../../state.js';
 import { AnimateDirective } from './visitors/AnimateDirective.js';
 import { ArrowFunctionExpression } from './visitors/ArrowFunctionExpression.js';
@@ -95,6 +96,7 @@ const visitors = {
 	ExportNamedDeclaration,
 	ExpressionStatement,
 	ExpressionTag,
+	ForInStatement: visit_for_in_of_statement,
 	ForOfStatement,
 	Fragment,
 	FunctionDeclaration,
