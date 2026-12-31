@@ -9,6 +9,50 @@ import { build_attribute_value } from './shared/element.js';
 import { build_bind_this, validate_binding } from './shared/utils.js';
 
 /**
+ * A snippet, or the children of a component, can be bound to a different place each time it is
+ * rendered, e.g. `bind:group={bag[name]}`. The inputs of these renders share a group, so the
+ * runtime needs the place, `[object, key]` or `[source]`, to tell them apart
+ * @param {AST.BindDirective} node
+ * @param {ComponentContext} context
+ */
+function build_group_target(node, context) {
+	if (
+		!context.path.some(
+			({ type }) =>
+				type === 'SnippetBlock' ||
+				type === 'Component' ||
+				type === 'SvelteComponent' ||
+				type === 'SvelteSelf'
+		)
+	) {
+		return;
+	}
+
+	const expression = node.expression;
+
+	if (expression.type === 'MemberExpression') {
+		const { object, property, computed } = expression;
+
+		return b.thunk(
+			b.array([
+				/** @type {Expression} */ (context.visit(object)),
+				computed || property.type !== 'Identifier'
+					? /** @type {Expression} */ (context.visit(property))
+					: b.literal(property.name)
+			])
+		);
+	}
+
+	if (expression.type === 'Identifier') {
+		const kind = context.state.scope.get(expression.name)?.kind;
+
+		if (kind === 'state' || kind === 'raw_state' || kind === 'derived') {
+			return b.thunk(b.array([expression]));
+		}
+	}
+}
+
+/**
  * @param {AST.BindDirective} node
  * @param {ComponentContext} context
  */
@@ -261,7 +305,8 @@ export function BindDirective(node, context) {
 					b.array(indexes),
 					context.state.node,
 					group_getter,
-					set ?? get
+					set ?? get,
+					build_group_target(node, context)
 				);
 				break;
 			}

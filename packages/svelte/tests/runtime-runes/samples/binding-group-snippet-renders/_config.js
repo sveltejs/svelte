@@ -23,16 +23,14 @@ export default test({
 			[true, true, true, true, true, true]
 		);
 
-		// a group that doesn't depend on the snippet's parameters is still one group
-		const shared = /** @type {NodeListOf<HTMLInputElement>} */ (
-			target.querySelectorAll('input.shared')
-		);
+		// renders that are bound to the same place are still one group
+		for (const name of ['shared', 'field', 'alias']) {
+			for (const input of target.querySelectorAll(`input.${name}`)) {
+				/** @type {HTMLInputElement} */ (input).click();
+				flushSync();
+			}
 
-		shared[0].click();
-		flushSync();
-		shared[1].click();
-		flushSync();
-
-		assert.equal(target.querySelector('p.shared')?.textContent, 'x,y');
+			assert.equal(target.querySelector(`p.${name}`)?.textContent, 'x,y', name);
+		}
 	}
 });
