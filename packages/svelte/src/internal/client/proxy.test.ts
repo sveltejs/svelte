@@ -514,3 +514,70 @@ test('notifies key readers when a property shadowing an inherited one is added w
 
 	cleanup();
 });
+
+test('effect teardowns see the keys from before Object.defineProperty added one', () => {
+	const state: Record<string, number> = proxy({ a: 1 });
+	const log: string[] = [];
+
+	const cleanup = effect_root(() => {
+		render_effect(() => {
+			log.push('run:' + Object.keys(state).join());
+
+			return () => {
+				log.push('teardown:' + Object.keys(state).join());
+			};
+		});
+	});
+
+	flushSync(() => {
+		Object.defineProperty(state, 'b', {
+			value: 2,
+			writable: true,
+			enumerable: true,
+			configurable: true
+		});
+	});
+
+	assert.deepEqual(log, ['run:a', 'teardown:a', 'run:a,b']);
+
+	cleanup();
+});
+
+test('discards a property added with Object.defineProperty inside of a fork', () => {
+	enable_async_mode_flag();
+
+	try {
+		const added: Record<string, number> = proxy({});
+
+		fork(() => {
+			Object.defineProperty(added, 'x', {
+				value: 1,
+				writable: true,
+				enumerable: true,
+				configurable: true
+			});
+
+			assert.deepEqual(Object.keys(added), ['x']);
+		}).discard();
+
+		assert.equal('x' in added, false);
+		assert.deepEqual(Object.keys(added), []);
+	} finally {
+		disable_async_mode_flag();
+	}
+});
+
+test('proxies an object added with Object.defineProperty', () => {
+	const state: Record<string, { n: number }> = proxy({});
+	const value = { n: 1 };
+
+	Object.defineProperty(state, 'x', {
+		value,
+		writable: true,
+		enumerable: true,
+		configurable: true
+	});
+
+	assert.notEqual(state.x, value);
+	assert.equal(state.x.n, 1);
+});
