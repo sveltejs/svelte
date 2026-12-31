@@ -2,6 +2,7 @@
 /** @import { Context as ClientContext } from '../client/types.js' */
 /** @import { Context as ServerContext } from '../server/types.js' */
 import { walk } from 'zimmerframe';
+import { ignore_map } from '../../../state.js';
 import { should_proxy } from '../../scope.js';
 import {
 	build_assignment_value,
@@ -228,7 +229,11 @@ export function visit_for_in_of_statement(node, context) {
 		context.state.is_instance &&
 		context.state.scope.function_depth === 1;
 
-	if (declaration && (!top_level_await || (lexical && target.type === 'Identifier'))) {
+	if (
+		declaration &&
+		!context.state.analysis.loop_targets.has(left) &&
+		(!top_level_await || (lexical && target.type === 'Identifier'))
+	) {
 		return /** @type {ForInStatement | ForOfStatement} */ (context.next() ?? node);
 	}
 
@@ -237,13 +242,15 @@ export function visit_for_in_of_statement(node, context) {
 	let init;
 	if (lexical) {
 		init = b.declaration(left.kind, [b.declarator(target, value)]);
-	} else if (
-		(target.type === 'ArrayPattern' || target.type === 'ObjectPattern') &&
-		has_await_expression(target)
-	) {
-		init = b.stmt(b.assignment('=', with_setters(target, context), value));
 	} else {
-		init = b.stmt(b.assignment('=', target, value));
+		const pattern =
+			(target.type === 'ArrayPattern' || target.type === 'ObjectPattern') &&
+			has_await_expression(target)
+				? with_setters(target, context)
+				: target;
+		const assignment = b.assignment('=', pattern, value);
+		ignore_map.set(assignment, ignore_map.get(node) ?? []);
+		init = b.stmt(assignment);
 	}
 
 	const right = /** @type {Expression} */ (context.visit(node.right));

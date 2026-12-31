@@ -127,6 +127,13 @@ function visit_for_in_of_statement(node, context) {
 	if (node.left.type !== 'VariableDeclaration') {
 		for (const target of unwrap_pattern(node.left)) {
 			validate_assignment(node, target, context);
+			context.state.analysis.loop_targets.add(target);
+
+			if (context.state.reactive_statement) {
+				const id = object(target);
+				const binding = id && context.state.scope.get(id.name);
+				if (binding) context.state.reactive_statement.assignments.add(binding);
+			}
 		}
 	}
 	if (node.type === 'ForOfStatement' && node.await) return AwaitExpression(node, context);
@@ -323,6 +330,7 @@ export function analyze_module(source, options) {
 		immutable: true,
 		tracing: false,
 		async_deriveds: new Set(),
+		loop_targets: new Set(),
 		comments,
 		classes: new Map()
 	};
@@ -614,6 +622,7 @@ export function analyze_component(root, source, options) {
 		snippet_renderers: new Map(),
 		snippets: new Set(),
 		async_deriveds: new Set(),
+		loop_targets: new Set(),
 		instance_body: {
 			sync: [],
 			async: [],
@@ -1215,6 +1224,24 @@ function calculate_blockers(instance, analysis) {
 			}
 		}
 
+		/**
+		 * @param {ESTree.ForInStatement | ESTree.ForOfStatement} node
+		 * @param {import('zimmerframe').Context<ESTree.Node, { scope: Scope }>} context
+		 */
+		function visit_loop(node, context) {
+			const { left } = node;
+			if (left.type !== 'VariableDeclaration') {
+				update(left, context.state.scope);
+			} else if (left.kind === 'var' && context.state.scope.function_depth === 1) {
+				// `var` escapes the async thunk, unlike `let` and `const`.
+				const pattern = left.declarations[0].id;
+				analysis.loop_targets.add(left);
+				analysis.instance_body.declarations.push(...extract_identifiers(pattern));
+				update(pattern, context.state.scope);
+			}
+			context.next();
+		}
+
 		// Share seen nodes across calls so transitive assignments are only visited once.
 		// Keep separate read/write state because the target sets can differ.
 		/** @type {Set<ESTree.Node>} */
@@ -1237,19 +1264,8 @@ function calculate_blockers(instance, analysis) {
 				AssignmentExpression(node, context) {
 					update(node.left, context.state.scope);
 				},
-				ForOfStatement(node, context) {
-					if (node.await) {
-						if (node.left.type !== 'VariableDeclaration') {
-							update(node.left, context.state.scope);
-						} else if (node.left.kind === 'var' && context.state.scope.function_depth === 1) {
-							// `var` escapes the async thunk, unlike `let` and `const`.
-							const pattern = node.left.declarations[0].id;
-							analysis.instance_body.declarations.push(...extract_identifiers(pattern));
-							update(pattern, context.state.scope);
-						}
-					}
-					context.next();
-				},
+				ForInStatement: visit_loop,
+				ForOfStatement: visit_loop,
 				UpdateExpression(node, context) {
 					update(
 						/** @type {ESTree.Identifier | ESTree.MemberExpression} */ (node.argument),

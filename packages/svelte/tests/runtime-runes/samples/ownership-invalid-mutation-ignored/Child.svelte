@@ -10,6 +10,10 @@
 		test.test = Math.random();
 		//svelte-ignore ownership_invalid_mutation
 		test.test++;
+		// svelte-ignore ownership_invalid_mutation
+		for (test.test of [1, 2]) {}
+		// svelte-ignore ownership_invalid_mutation
+		for (test.test in { a: 1 }) {}
 	}}
 >
 </button>

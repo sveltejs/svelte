@@ -76,6 +76,9 @@ export interface Analysis {
 
 	/** A set of deriveds that contain `await` expressions */
 	async_deriveds: Set<CallExpression>;
+
+	/** Targets written by for-in/of loops, including var declarations hoisted out of async thunks. */
+	loop_targets: Set<Pattern | VariableDeclaration>;
 }
 
 export interface ComponentAnalysis extends Analysis {

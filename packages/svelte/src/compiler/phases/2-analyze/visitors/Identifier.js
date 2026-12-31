@@ -135,6 +135,7 @@ export function Identifier(node, context) {
 						binding.kind === 'snippet'))) &&
 			// We're only concerned with reads here
 			(parent.type !== 'AssignmentExpression' || parent.left !== node) &&
+			!context.state.analysis.loop_targets.has(node) &&
 			parent.type !== 'UpdateExpression'
 		) {
 			let type = 'closure';
