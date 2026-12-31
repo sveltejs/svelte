@@ -86,8 +86,10 @@ export function writable(value, start = noop) {
 		return () => {
 			subscribers.delete(subscriber);
 			if (subscribers.size === 0 && stop) {
-				stop();
+				// Cleanup can start a new subscription with its own stop function.
+				const cleanup = stop;
 				stop = null;
+				cleanup();
 			}
 		};
 	}
@@ -152,21 +154,29 @@ export function derived(stores, fn, initial_value) {
 				cleanup = typeof result === 'function' ? result : noop;
 			}
 		};
-		const unsubscribers = stores_array.map((store, i) =>
-			subscribe_to_store(
+		const unsubscribers = stores_array.map((store, i) => {
+			let dirty = false;
+
+			return subscribe_to_store(
 				store,
 				(value) => {
 					values[i] = value;
-					pending &= ~(1 << i);
+					if (dirty) {
+						dirty = false;
+						pending--;
+					}
 					if (started) {
 						sync();
 					}
 				},
 				() => {
-					pending |= 1 << i;
+					if (!dirty) {
+						dirty = true;
+						pending++;
+					}
 				}
-			)
-		);
+			);
+		});
 		started = true;
 		sync();
 		return function stop() {

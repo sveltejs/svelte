@@ -16,6 +16,7 @@ import { regex_starts_with_newline } from '../../patterns.js';
 import { check_element } from './shared/a11y/index.js';
 import { validate_element } from './shared/element.js';
 import { mark_subtree_dynamic } from './shared/fragment.js';
+import { is_inspect_tag } from '../../scope.js';
 import { object } from '../../../utils/ast.js';
 import { runes, custom_renderer } from '../../../state.js';
 
@@ -103,6 +104,7 @@ export function RegularElement(node, context) {
 		node.name === 'option' &&
 		node.fragment.nodes?.length === 1 &&
 		node.fragment.nodes[0].type === 'ExpressionTag' &&
+		!is_inspect_tag(node.fragment.nodes[0], context.state.scope) &&
 		!node.attributes.some(
 			(attribute) => attribute.type === 'Attribute' && attribute.name === 'value'
 		)
@@ -129,7 +131,7 @@ export function RegularElement(node, context) {
 		binding.declaration_kind === 'import' &&
 		binding.references.length === 0
 	) {
-		w.component_name_lowercase(node, node.name);
+		w.component_name_lowercase(node, { name: node.name });
 	}
 
 	node.metadata.has_spread = node.attributes.some(
@@ -186,9 +188,9 @@ export function RegularElement(node, context) {
 					const message = is_tag_valid_with_parent(node.name, context.state.parent_element);
 					if (message) {
 						if (only_warn) {
-							w.node_invalid_placement_ssr(node, message);
+							w.node_invalid_placement_ssr(node, { message });
 						} else {
-							e.node_invalid_placement(node, message);
+							e.node_invalid_placement(node, { message });
 						}
 					}
 
@@ -200,9 +202,9 @@ export function RegularElement(node, context) {
 				const message = is_tag_valid_with_ancestor(node.name, ancestors);
 				if (message) {
 					if (only_warn) {
-						w.node_invalid_placement_ssr(node, message);
+						w.node_invalid_placement_ssr(node, { message });
 					} else {
-						e.node_invalid_placement(node, message);
+						e.node_invalid_placement(node, { message });
 					}
 				}
 			} else if (
@@ -227,7 +229,7 @@ export function RegularElement(node, context) {
 		!is_mathml(node_name) &&
 		!custom_renderer
 	) {
-		w.element_invalid_self_closing_tag(node, node.name);
+		w.element_invalid_self_closing_tag(node, { name: node.name });
 	}
 
 	context.next({ ...context.state, parent_element: node.name });

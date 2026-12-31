@@ -85,6 +85,12 @@
 	<span slot="default" let:with_prop>should be children {with_prop} too</span>
 </Component>
 
+<Component>
+    <div slot="a" class="a">x</div>
+    <div slot="b"class="b">x</div>
+    <div slot="c"let:foo>{foo}</div>
+</Component>
+
 <c-e>
     <div slot="named">unchanged</div>
 </c-e>

@@ -37,6 +37,7 @@ Prior to Svelte 5, stores were the go-to solution for creating cross-component r
 
 - when extracting logic, it's better to take advantage of runes' universal reactivity: You can use runes outside the top level of components and even place them into JavaScript or TypeScript files (using a `.svelte.js` or `.svelte.ts` file ending)
 - when creating shared state, you can create a `$state` object containing the values you need and then manipulate said state
+- when running a side effect in response to state changes, you can use [`$effect`]($effect) instead of subscribing to a store, as long as it's called while a parent effect is running (for example, during component initialisation)
 
 ```ts
 /// file: state.svelte.js
@@ -120,7 +121,7 @@ count.set(1); // logs '1'
 count.update((n) => n + 1); // logs '2'
 ```
 
-If a function is passed as the second argument, it will be called when the number of subscribers goes from zero to one (but not from one to two, etc). That function will be passed a `set` function which changes the value of the store, and an `update` function which works like the `update` method on the store, taking a callback to calculate the store's new value from its old value. It must return a `stop` function that is called when the subscriber count goes from one to zero.
+The optional second argument is a `start` function. It runs when the first subscriber subscribes, so you can use it to start a timer or attach a shared listener only while the store is in use. It receives the store's `set` and `update` functions. If it returns a cleanup function, that function runs when the last subscriber unsubscribes. A later subscriber starts the cycle again.
 
 ```js
 /// file: store.js
@@ -131,7 +132,7 @@ const count = writable(0, () => {
 	return () => console.log('no more subscribers');
 });
 
-count.set(1); // does nothing
+count.set(1); // updates the value without notifying any subscribers
 
 const unsubscribe = count.subscribe((value) => {
 	console.log(value);

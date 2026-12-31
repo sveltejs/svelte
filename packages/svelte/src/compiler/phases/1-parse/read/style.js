@@ -9,9 +9,10 @@ const REGEX_COMBINATOR = /(\+|~|>|\|\|)/y;
 const REGEX_PERCENTAGE = /\d+(\.\d+)?%/y;
 // `of` must be preceded by whitespace, otherwise it would be part of the `<an+b>` token
 // (`2nof` is a single dimension token). It does not need to be followed by whitespace,
-// because a `.`, `#`, `[`, `*`, `:` or `&` already ends the `of` identifier — minifiers rely on that
+// because a `.`, `#`, `[`, `*`, `:` or `&` already ends the `of` identifier — minifiers rely on that.
+// The sign of `a` (or of a lone `<integer>`) may be `+` or `-`, and the `n` is case-insensitive
 const REGEX_NTH_OF =
-	/(even|odd|\+?(\d+|\d*n(\s*[+-]\s*\d+)?)|-\d*n(\s*\+\s*\d+))((?=\s*[,)])|\s+of(\s+|(?=[.#[*:&])))/y;
+	/(even|odd|[+-]?(\d+|\d*[nN](\s*[+-]\s*\d+)?))((?=\s*[,)])|\s+of(\s+|(?=[.#[*:&])))/y;
 const REGEX_WHITESPACE_OR_COLON = /[\s:]/;
 const REGEX_LEADING_HYPHEN_OR_DIGIT = /-?\d/y;
 const REGEX_VALID_IDENTIFIER_CHAR = /[a-zA-Z0-9_-]/;
@@ -536,7 +537,7 @@ function read_value(parser, capture_comments = true) {
 			in_url = false;
 		} else if (quote_mark === null && (char === '"' || char === "'")) {
 			quote_mark = char;
-		} else if (char === '(' && value.slice(-3) === 'url') {
+		} else if (char === '(' && value.slice(-3).toLowerCase() === 'url') {
 			in_url = true;
 		} else if ((char === ';' || char === '{' || char === '}') && !in_url && !quote_mark) {
 			const leading_whitespace = value.length - value.trimStart().length;
@@ -621,7 +622,10 @@ function read_identifier(parser) {
 		if (char === '\\') {
 			const sequence = parser.match_regex(REGEX_UNICODE_SEQUENCE);
 			if (sequence) {
-				const character = String.fromCodePoint(parseInt(sequence.slice(1), 16));
+				const code = parseInt(sequence.slice(1), 16);
+				// null, surrogates and anything above the maximum code point become U+FFFD
+				const invalid = code === 0 || code > 0x10ffff || (code >= 0xd800 && code <= 0xdfff);
+				const character = invalid ? '\ufffd' : String.fromCodePoint(code);
 				identifier += character === '\\' ? '\\\\' : character;
 				parser.index += sequence.length;
 			} else {

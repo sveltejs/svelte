@@ -1,7 +1,6 @@
 import { afterEach, assert, describe, it } from 'vitest';
 import { pop_renderer, push_renderer } from '../../src/internal/client/custom-renderer/state.js';
 import {
-	clone_node,
 	dispatch_event,
 	import_node,
 	set_inner_html,
@@ -21,7 +20,6 @@ describe('DOM-only operations with a custom renderer', () => {
 
 	const operations: Array<[string, () => unknown]> = [
 		['innerHTML', () => set_inner_html({} as any, '')],
-		['cloneNode', () => clone_node({} as any, true)],
 		['importNode', () => import_node({} as any, true)],
 		['dispatchEvent', () => dispatch_event({} as any, {} as any)],
 		['textContent', () => set_text_content({} as any, '')]

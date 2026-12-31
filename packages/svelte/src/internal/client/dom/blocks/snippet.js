@@ -16,7 +16,7 @@ import * as w from '../../warnings.js';
 import * as e from '../../errors.js';
 import { DEV } from 'esm-env';
 import { get_first_child, get_next_sibling, insert_before, node_type } from '../operations.js';
-import { prevent_snippet_stringification } from '../../../shared/validate.js';
+import { prevent_snippet_stringification, validate_snippet } from '../../../shared/validate.js';
 import { BranchManager } from './branches.js';
 import { set_dev_metadata } from '../../dev/elements.js';
 import { current_renderer } from '../../custom-renderer/state.js';
@@ -36,8 +36,8 @@ export function snippet(node, get_snippet, ...args) {
 	block(() => {
 		const snippet = get_snippet() ?? null;
 
-		if (DEV && snippet == null) {
-			e.invalid_snippet();
+		if (DEV) {
+			validate_snippet(snippet);
 		}
 
 		branches.ensure(snippet, snippet && ((anchor) => snippet(anchor, ...args)));

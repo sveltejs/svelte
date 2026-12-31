@@ -11,7 +11,6 @@ import {
 	NAMESPACE_MATHML,
 	NAMESPACE_SVG,
 	TEMPLATE_FRAGMENT,
-	TEMPLATE_USE_IMPORT_NODE,
 	TEMPLATE_USE_MATHML,
 	TEMPLATE_USE_SVG
 } from '../../../constants.js';
@@ -20,7 +19,6 @@ import { active_effect } from '../runtime.js';
 import { hydrate_next, hydrate_node, hydrating, set_hydrate_node } from './hydration.js';
 import {
 	append_child,
-	clone_node,
 	create_comment,
 	create_element,
 	create_fragment,
@@ -32,7 +30,6 @@ import {
 	get_node_value,
 	import_node,
 	insert_before,
-	is_firefox,
 	merge_text_nodes,
 	node_name,
 	node_type,
@@ -64,8 +61,6 @@ export function assign_nodes(start, end) {
 /*#__NO_SIDE_EFFECTS__*/
 export function from_html(content, flags) {
 	var is_fragment = (flags & TEMPLATE_FRAGMENT) !== 0;
-	var use_import_node = (flags & TEMPLATE_USE_IMPORT_NODE) !== 0;
-
 	/** @type {Node} */
 	var node;
 
@@ -86,9 +81,9 @@ export function from_html(content, flags) {
 			if (!is_fragment) node = /** @type {TemplateNode} */ (get_first_child(node));
 		}
 
-		var clone = /** @type {TemplateNode} */ (
-			use_import_node || is_firefox ? import_node(node, true) : clone_node(node, true)
-		);
+		// Keep clones in the page document to avoid repeated cross-document adoption
+		// when templates are assembled with page-document fragments.
+		var clone = /** @type {TemplateNode} */ (import_node(node, true));
 
 		if (is_fragment) {
 			var start = /** @type {TemplateNode} */ (get_first_child(clone));
@@ -143,7 +138,7 @@ function from_namespace(content, flags, ns = 'svg') {
 			}
 		}
 
-		var clone = /** @type {TemplateNode} */ (clone_node(node, true));
+		var clone = /** @type {TemplateNode} */ (import_node(node, true));
 
 		if (is_fragment) {
 			var start = /** @type {TemplateNode} */ (get_first_child(clone));
@@ -232,7 +227,6 @@ function fragment_from_tree(structure, ns) {
 /*#__NO_SIDE_EFFECTS__*/
 export function from_tree(structure, flags) {
 	var is_fragment = (flags & TEMPLATE_FRAGMENT) !== 0;
-	var use_import_node = (flags & TEMPLATE_USE_IMPORT_NODE) !== 0;
 
 	const ns =
 		(flags & TEMPLATE_USE_SVG) !== 0
@@ -261,14 +255,12 @@ export function from_tree(structure, flags) {
 		if (current_renderer !== null) {
 			// for custom renderers we create new nodes every time rather than cloning a template.
 			// It's a bit less efficient, but saves renderer authors from having to implement
-			// `cloneNode`/`importNode`, which can be a pain. The nodes are not cached, since
+			// `importNode`, which can be a pain. The nodes are not cached, since
 			// that would keep the most recent instance alive after it is destroyed
 			clone = /** @type {TemplateNode} */ (create());
 		} else {
 			node ??= create();
-			clone = /** @type {TemplateNode} */ (
-				use_import_node || is_firefox ? import_node(node, true) : clone_node(node, true)
-			);
+			clone = /** @type {TemplateNode} */ (import_node(node, true));
 		}
 
 		if (is_fragment) {

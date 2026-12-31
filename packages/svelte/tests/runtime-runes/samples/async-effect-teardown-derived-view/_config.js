@@ -27,6 +27,9 @@ export default test({
 		resolve.click();
 		await tick();
 		assert.htmlEqual(target.innerHTML, `${buttons}<p>1</p>`);
-		assert.deepEqual([...logs], ['setup: x=0 double=0', 'latest: 2', 'teardown: x=0 double=0']);
+		assert.deepEqual(
+			[...logs],
+			['setup: x=0 double=0', 'latest: 2', 'teardown: x=0 double=0', 'eager: x=1']
+		);
 	}
 });
