@@ -490,8 +490,6 @@ export interface DOMAttributes<T extends EventTarget> {
 	'on:animationstart'?: AnimationEventHandler<T> | undefined | null;
 	onanimationstart?: AnimationEventHandler<T> | undefined | null;
 	onanimationstartcapture?: AnimationEventHandler<T> | undefined | null;
-	/** @deprecated Use `onanimationcancel` instead. */
-	'on:animationcancel'?: AnimationEventHandler<T> | undefined | null;
 	onanimationcancel?: AnimationEventHandler<T> | undefined | null;
 	onanimationcancelcapture?: AnimationEventHandler<T> | undefined | null;
 	/** @deprecated Use `onanimationend` instead. */
@@ -568,16 +566,10 @@ export interface DOMAttributes<T extends EventTarget> {
 	'on:close'?: EventHandler<Event, T> | undefined | null;
 	onclose?: EventHandler<Event, T> | undefined | null;
 	onclosecapture?: EventHandler<Event, T> | undefined | null;
-	/** @deprecated Use `oncommand` instead. */
-	'on:command'?: EventHandler<Event, T> | undefined | null;
 	oncommand?: EventHandler<Event, T> | undefined | null;
 	oncommandcapture?: EventHandler<Event, T> | undefined | null;
-	/** @deprecated Use `oncontextlost` instead. */
-	'on:contextlost'?: EventHandler<Event, T> | undefined | null;
 	oncontextlost?: EventHandler<Event, T> | undefined | null;
 	oncontextlostcapture?: EventHandler<Event, T> | undefined | null;
-	/** @deprecated Use `oncontextrestored` instead. */
-	'on:contextrestored'?: EventHandler<Event, T> | undefined | null;
 	oncontextrestored?: EventHandler<Event, T> | undefined | null;
 	oncontextrestoredcapture?: EventHandler<Event, T> | undefined | null;
 	/** @deprecated Use `onfullscreenchange` instead. */
@@ -588,19 +580,13 @@ export interface DOMAttributes<T extends EventTarget> {
 	'on:fullscreenerror'?: EventHandler<Event, T> | undefined | null;
 	onfullscreenerror?: EventHandler<Event, T> | undefined | null;
 	onfullscreenerrorcapture?: EventHandler<Event, T> | undefined | null;
-	/** @deprecated Use `onpointerrawupdate` instead. */
-	'on:pointerrawupdate'?: PointerEventHandler<T> | undefined | null;
 	onpointerrawupdate?: PointerEventHandler<T> | undefined | null;
 	onpointerrawupdatecapture?: PointerEventHandler<T> | undefined | null;
-	/** @deprecated Use `onsecuritypolicyviolation` instead. */
-	'on:securitypolicyviolation'?: EventHandler<SecurityPolicyViolationEvent, T> | undefined | null;
 	onsecuritypolicyviolation?: EventHandler<SecurityPolicyViolationEvent, T> | undefined | null;
 	onsecuritypolicyviolationcapture?:
 		| EventHandler<SecurityPolicyViolationEvent, T>
 		| undefined
 		| null;
-	/** @deprecated Use `onslotchange` instead. */
-	'on:slotchange'?: EventHandler<Event, T> | undefined | null;
 	onslotchange?: EventHandler<Event, T> | undefined | null;
 	onslotchangecapture?: EventHandler<Event, T> | undefined | null;
 

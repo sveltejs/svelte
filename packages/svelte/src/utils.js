@@ -172,7 +172,10 @@ const DOM_BOOLEAN_ATTRIBUTES = [
 	'webkitdirectory',
 	'defer',
 	'disablepictureinpicture',
-	'disableremoteplayback'
+	'disableremoteplayback',
+	'shadowrootclonable',
+	'shadowrootdelegatesfocus',
+	'shadowrootserializable'
 ];
 
 /**
