@@ -151,7 +151,7 @@ describe('writable', () => {
 		assert.throws(() => store.set(1), /boom/);
 
 		store.set(2);
-		assert.deepEqual(values, [0, 2]);
+		assert.deepEqual(values, [0, 1, 2]);
 	});
 
 	it('still notifies other stores after an invalidate callback throws', () => {
@@ -175,6 +175,35 @@ describe('writable', () => {
 
 		b.set(1);
 		assert.deepEqual(b_values, [0, 1]);
+	});
+
+	it('does not wedge derived store and still notifies remaining subscribers when a subscriber throws', () => {
+		const a = writable(0);
+		const b = writable(0);
+		const a_values: number[] = [];
+		const d_values: number[] = [];
+
+		a.subscribe((value) => {
+			if (value === 1) {
+				throw new Error('boom');
+			}
+		});
+
+		const d = derived([a, b], ([$a, $b]) => $a + $b);
+		d.subscribe((value) => {
+			d_values.push(value);
+		});
+
+		a.subscribe((value) => {
+			a_values.push(value);
+		});
+
+		assert.throws(() => a.set(1), /boom/);
+		assert.deepEqual(a_values, [0, 1]);
+		assert.deepEqual(d_values, [0, 1]);
+
+		b.set(10);
+		assert.deepEqual(d_values, [0, 1, 11]);
 	});
 });
 
