@@ -17,7 +17,6 @@ import {
 	visit_assignment_expression,
 	visit_private_assignment
 } from '../../shared/assignments.js';
-import { untrack_reads } from './shared/declarations.js';
 import { validate_mutation } from './shared/utils.js';
 import { get_name, get_state_field } from '../../../nodes.js';
 
@@ -146,7 +145,7 @@ function build_assignment(operator, left, right, context) {
 			b.assignment(
 				operator,
 				/** @type {Pattern} */ (
-					context.visit(left, untrack_reads(context.state, transform.invalidates))
+					object === left && transform.target ? transform.target(object) : context.visit(left)
 				),
 				/** @type {Expression} */ (context.visit(right))
 			)

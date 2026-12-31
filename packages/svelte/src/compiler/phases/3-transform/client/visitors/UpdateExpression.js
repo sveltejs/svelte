@@ -4,7 +4,6 @@ import { get_state_field } from '../../../nodes.js';
 import { object } from '../../../../utils/ast.js';
 import { visit_private_field } from '../../shared/assignments.js';
 import * as b from '#compiler/builders';
-import { untrack_reads } from './shared/declarations.js';
 import { validate_mutation } from './shared/utils.js';
 
 /**
@@ -44,9 +43,7 @@ export function UpdateExpression(node, context) {
 		return transformers.update(node);
 	}
 
-	let update = /** @type {Expression} */ (
-		context.next(untrack_reads(context.state, transformers?.invalidates)) ?? node
-	);
+	let update = /** @type {Expression} */ (context.next() ?? node);
 
 	if (left && transformers?.mutate) {
 		update = transformers.mutate(

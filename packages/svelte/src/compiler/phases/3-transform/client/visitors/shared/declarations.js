@@ -1,7 +1,7 @@
-/** @import { Expression, Identifier, Statement } from 'estree' */
-/** @import { Binding } from '#compiler' */
-/** @import { ClientTransformState, ComponentClientTransformState, ComponentContext, Context } from '../../types' */
+/** @import { AssignmentExpression, Expression, Identifier, MemberExpression, Node, Statement, UpdateExpression } from 'estree' */
+/** @import { ComponentClientTransformState, ComponentContext, Context } from '../../types' */
 /** @import { DestructuredAssignment } from '../../../../../utils/ast.js' */
+import { walk } from 'zimmerframe';
 import { dev } from '../../../../../state.js';
 import { is_state_source } from '../../utils.js';
 import * as b from '#compiler/builders';
@@ -15,50 +15,74 @@ export function get_value(node) {
 }
 
 /**
- * Turns `$.get(foo)` into `$.untrack(() => $.get(foo))`
- * @param {Expression} expression
- */
-function untrack(expression) {
-	return expression.type === 'Identifier' ? expression : b.call('$.untrack', b.thunk(expression));
-}
-
-/**
- * Like `untrack`, but turns `$.get(foo)[i]` into `$.untrack(() => $.get(foo))[i]`,
- * so that it is still possible to assign to the result
+ * Turns `$.get(foo).bar` into `$.mutation_target(() => $.get(foo).bar)`
  * @param {Expression} expression
  * @returns {Expression}
  */
-export function untrack_target(expression) {
-	return expression.type === 'MemberExpression'
-		? { ...expression, object: untrack(/** @type {Expression} */ (expression.object)) }
-		: untrack(expression);
+export function build_mutation_target(expression) {
+	if (expression.type === 'Identifier' || expression.type === 'Literal') {
+		return expression;
+	}
+
+	if (can_move_into_function(expression)) {
+		return b.call('$.mutation_target', b.thunk(expression));
+	}
+
+	return expression.type === 'MemberExpression' ? wrap_member(expression) : expression;
 }
 
 /**
- * Mutating an object can invalidate the source it came from. The target of the mutation must
- * read that source without tracking it, otherwise an effect that causes the mutation —
- * by writing to a binding, for example — depends on the source that it invalidates, and loops
- * @template {ClientTransformState} State
- * @param {State} state
- * @param {Iterable<Binding>} [bindings] the bindings that the mutation invalidates, if any
- * @returns {State}
+ * @param {MemberExpression} node
+ * @returns {MemberExpression}
  */
-export function untrack_reads(state, bindings) {
-	if (bindings === undefined) return state;
+function wrap_member(node) {
+	return {
+		...node,
+		object: build_mutation_target(/** @type {Expression} */ (node.object)),
+		property: node.computed
+			? build_mutation_target(/** @type {Expression} */ (node.property))
+			: node.property
+	};
+}
 
-	const transform = { ...state.transform };
+/**
+ * Turns `$.get(foo).bar[$.get(baz)] = 1` into
+ * `$.mutation_target(() => $.get(foo).bar)[$.mutation_target(() => $.get(baz))] = 1`
+ * @param {AssignmentExpression | UpdateExpression} mutation
+ */
+export function wrap_mutation(mutation) {
+	const target = mutation.type === 'AssignmentExpression' ? mutation.left : mutation.argument;
+	if (target.type !== 'MemberExpression') return mutation;
 
-	for (const binding of bindings) {
-		const { name } = binding.node;
+	return mutation.type === 'AssignmentExpression'
+		? { ...mutation, left: wrap_member(target) }
+		: { ...mutation, argument: wrap_member(target) };
+}
 
-		// ignore bindings that are shadowed, or that are not reactive
-		if (state.scope.get(name) === binding && Object.hasOwn(transform, name)) {
-			const { read } = transform[name];
-			transform[name] = { ...transform[name], read: (node) => untrack_target(read(node)) };
-		}
-	}
+/**
+ * `false` if the expression suspends the function that it belongs to, or has side effects
+ * @param {Expression} expression
+ */
+function can_move_into_function(expression) {
+	let result = true;
 
-	return { ...state, transform };
+	/** @param {unknown} _ @param {{ stop: () => void }} context */
+	const bail = (_, { stop }) => {
+		result = false;
+		stop();
+	};
+
+	walk(/** @type {Node} */ (expression), null, {
+		AwaitExpression: bail,
+		YieldExpression: bail,
+		AssignmentExpression: bail,
+		UpdateExpression: bail,
+		// don't traverse into these
+		FunctionExpression() {},
+		ArrowFunctionExpression() {}
+	});
+
+	return result;
 }
 
 /**
@@ -122,9 +146,8 @@ export function add_state_transformers(context) {
 						return mutation;
 					}
 
-					return b.call('$.mutate', node, mutation);
+					return b.call('$.mutate', node, wrap_mutation(mutation));
 				},
-				invalidates: context.state.analysis.runes ? undefined : [binding],
 				update: (node) => {
 					return b.call(
 						node.prefix ? '$.update_pre' : '$.update',

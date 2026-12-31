@@ -1,6 +1,7 @@
 <script>
 	import { writable } from 'svelte/store';
 	import Child from './Child.svelte';
+	import Select from './Select.svelte';
 	import { imported } from './app.js';
 
 	let local = { items: [''], selected: 0 };
@@ -13,6 +14,14 @@
 	let keys = { items: [{ a: '' }], selected: 'a' };
 	let nested = { items: [{ items: [['']], selected: 0 }] };
 	let counts = { items: [[0]], selected: 0 };
+	let form = { fields: [{ name: 'email' }], values: {} };
+	let form_store = writable({ groups: [{ fields: [{ name: 'email' }] }], values: {} });
+	let defaults = [null];
+	let sums = [{ value: 1 }];
+	let indirect = { items: [''], selected: { index: 0 } };
+
+	$: selected = indirect.selected;
+	const get_index = () => selected.index;
 </script>
 
 <Child bind:value={imported.items[imported.selected]} />
@@ -28,6 +37,14 @@
 	{#each items as item}<Child bind:value={item[selected]} />{/each}
 {/each}
 {#each counts.items[counts.selected] as count}<Child onchange={() => count++} />{/each}
+{#each form.fields as field}<Child bind:value={form.values[field.name]} />{/each}
+{#each $form_store.groups as group}
+	{#each group.fields as field}<Child bind:value={$form_store.values[field.name]} />{/each}
+{/each}
+{#each defaults as value}<Child onchange={(next) => (value ??= next)} />{/each}
+{#each sums as { value }}<Child onchange={() => (value += 1)} />{/each}
+<Child bind:value={indirect.items[get_index()]} />
+<Select />
 
 <p>imported: {imported.items[0]}</p>
 <p>local: {local.items[0]}</p>
@@ -40,3 +57,8 @@
 <p>keys: {keys.items[0].a}</p>
 <p>nested: {nested.items[0].items[0][0]}</p>
 <p>counts: {counts.items[0][0]}</p>
+<p>form: {form.values.email}</p>
+<p>form store: {$form_store.values.email}</p>
+<p>defaults: {defaults[0]}</p>
+<p>sums: {sums[0].value}</p>
+<p>indirect: {indirect.items[0]}</p>

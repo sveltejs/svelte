@@ -1,8 +1,8 @@
 import { flushSync } from 'svelte';
 import { test } from '../../test';
 
-// like `binding-member-runes-child-effect`, but the object that is mutated
-// is also read inside a computed key
+// like `binding-member-runes-child-effect`, but the key (or something that it depends on)
+// comes from the object that is mutated
 export default test({
 	compileOptions: {
 		// `runes: false` hides some of the reads inside `$.untrack`
@@ -12,21 +12,27 @@ export default test({
 	test({ assert, target }) {
 		flushSync();
 
-		assert.htmlEqual(
-			target.innerHTML,
-			`
-				<p>imported: updated</p>
-				<p>local: updated</p>
-				<p>callback: 1</p>
-				<p>store: updated</p>
-				<p>groups: updated</p>
-				<p>rows: updated</p>
-				<p>objects: updated</p>
-				<p>destructured: updated</p>
-				<p>keys: updated</p>
-				<p>nested: updated</p>
-				<p>counts: 1</p>
-			`
+		assert.deepEqual(
+			Array.from(target.querySelectorAll('p'), (p) => p.textContent),
+			[
+				'select: updated',
+				'imported: updated',
+				'local: updated',
+				'callback: 1',
+				'store: updated',
+				'groups: updated',
+				'rows: updated',
+				'objects: updated',
+				'destructured: updated',
+				'keys: updated',
+				'nested: updated',
+				'counts: 1',
+				'form: updated',
+				'form store: updated',
+				'defaults: updated',
+				'sums: 2',
+				'indirect: updated'
+			]
 		);
 	}
 });
