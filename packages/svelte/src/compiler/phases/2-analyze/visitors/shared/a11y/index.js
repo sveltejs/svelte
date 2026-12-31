@@ -464,8 +464,8 @@ export function check_element(node, context) {
 		case 'a':
 		case 'button': {
 			const is_hidden =
-				get_static_value(attribute_map.get('aria-hidden')) === 'true' ||
-				get_static_value(attribute_map.get('inert')) !== null;
+				is_aria_hidden_true(attribute_map.get('aria-hidden'), context) ||
+				has_inert_attribute(attribute_map.get('inert'), context);
 
 			if (!has_spread && !is_hidden && !is_labelled && !has_content(node)) {
 				w.a11y_consider_explicit_label(node);
@@ -827,6 +827,32 @@ function get_static_value(attribute) {
 	if (attribute.value === true) return true;
 	if (is_text_attribute(attribute)) return attribute.value[0].data;
 	return null;
+}
+
+/**
+ * @param {AST.Attribute | undefined} attribute
+ * @param {Context} context
+ */
+function is_aria_hidden_true(attribute, context) {
+	if (!attribute) return false;
+	if (is_expression_attribute(attribute)) {
+		const { is_known, value } = context.state.scope.evaluate(get_attribute_expression(attribute));
+		return is_known && (value === true || value === 'true');
+	}
+	return get_static_value(attribute) === 'true';
+}
+
+/**
+ * @param {AST.Attribute | undefined} attribute
+ * @param {Context} context
+ */
+function has_inert_attribute(attribute, context) {
+	if (!attribute) return false;
+	if (is_expression_attribute(attribute)) {
+		const { is_known, value } = context.state.scope.evaluate(get_attribute_expression(attribute));
+		return is_known && Boolean(value);
+	}
+	return get_static_value(attribute) !== null;
 }
 
 /**
