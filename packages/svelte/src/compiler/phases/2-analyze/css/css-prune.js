@@ -678,6 +678,15 @@ function relative_selector_might_apply_to_node(relative_selector, rule, element,
 }
 
 /**
+ * CSS and HTML only ignore ASCII case differences, unlike `String.prototype.toLowerCase`
+ * which also folds characters such as `É` to `é`.
+ * @param {string} value
+ */
+function ascii_lower(value) {
+	return value.replace(/[A-Z]/g, (char) => char.toLowerCase());
+}
+
+/**
  * @param {any} operator
  * @param {any} expected_value
  * @param {any} case_insensitive
@@ -685,8 +694,8 @@ function relative_selector_might_apply_to_node(relative_selector, rule, element,
  */
 function test_attribute(operator, expected_value, case_insensitive, value) {
 	if (case_insensitive) {
-		expected_value = expected_value.toLowerCase();
-		value = value.toLowerCase();
+		expected_value = ascii_lower(expected_value);
+		value = ascii_lower(value);
 	}
 	switch (operator) {
 		case '=':
@@ -725,7 +734,7 @@ function attribute_matches(node, name, expected_value, operator, case_insensitiv
 			if (operator === '~=') {
 				if (
 					case_insensitive
-						? attribute.name.toLowerCase() === expected_value?.toLowerCase()
+						? ascii_lower(attribute.name) === ascii_lower(expected_value ?? '')
 						: attribute.name === expected_value
 				) {
 					return true;
