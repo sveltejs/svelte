@@ -10,9 +10,10 @@ import { FORM_RESET_HANDLER } from '../../constants.js';
  * @returns {void}
  */
 export function autofocus(dom, value) {
+	dom.autofocus = value;
+
 	if (value) {
 		const body = document.body;
-		dom.autofocus = true;
 
 		queue_micro_task(() => {
 			if (document.activeElement === body) {
