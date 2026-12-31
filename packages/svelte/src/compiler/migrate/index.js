@@ -845,10 +845,9 @@ const instance_script = {
 						' = $derived('
 					);
 					visit(assignment_in_labeled.right);
-					const { start, end } = get_expression_range(state, assignment_in_labeled.right);
 					state.str.appendRight(
 						/** @type {number} */ (declarator.id.typeAnnotation?.end ?? declarator.id.end),
-						state.str.snip(start, end).toString()
+						snip_expression(state, assignment_in_labeled.right)
 					);
 					state.str.remove(
 						/** @type {number} */ (labeled_statement.start),
@@ -883,13 +882,12 @@ const instance_script = {
 					);
 					if (should_be_state) {
 						// someone wrote a `$: foo = ...` statement which we can turn into `let foo = $state(...)`
-						const { start, end } = get_expression_range(
-							state,
-							/** @type {AssignmentExpression} */ (assignment_in_labeled).right
-						);
 						state.str.appendRight(
 							/** @type {number} */ (declarator.id.typeAnnotation?.end ?? declarator.id.end),
-							state.str.snip(start, end).toString()
+							snip_expression(
+								state,
+								/** @type {AssignmentExpression} */ (assignment_in_labeled).right
+							)
 						);
 						state.str.remove(
 							/** @type {number} */ (/** @type {LabeledStatement} */ (labeled_statement).start),
@@ -1899,22 +1897,17 @@ function get_node_range(source, node) {
 }
 
 /**
- * Returns the range of an expression, including the surrounding parentheses if it
- * is a sequence expression — otherwise the commas would become additional arguments
- * to `$state(...)` or `$derived(...)`.
+ * Snippets an expression, wrapping sequence expressions in parentheses — otherwise
+ * the commas would become additional arguments to `$state(...)` or `$derived(...)`.
  * @param {State} state
  * @param {Expression} node
  */
-function get_expression_range(state, node) {
-	let start = /** @type {number} */ (node.start);
-	let end = /** @type {number} */ (node.end);
+function snip_expression(state, node) {
+	const code = state.str
+		.snip(/** @type {number} */ (node.start), /** @type {number} */ (node.end))
+		.toString();
 
-	if (node.type === 'SequenceExpression') {
-		while (start > 0 && state.str.original[start] !== '(') start -= 1;
-		while (end < state.str.original.length && state.str.original[end - 1] !== ')') end += 1;
-	}
-
-	return { start, end };
+	return node.type === 'SequenceExpression' ? `(${code})` : code;
 }
 
 /**
