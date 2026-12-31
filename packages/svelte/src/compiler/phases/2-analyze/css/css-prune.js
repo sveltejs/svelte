@@ -904,7 +904,7 @@ function get_ancestor_elements(node, adjacent_only, seen = new Set()) {
 }
 
 /**
- * Whether the nearest ancestor element is behind a component, render tag or slot,
+ * Whether the nearest ancestor element is behind a component,
  * in which case the direct parent in the rendered output is unknown. Snippets are
  * resolved through the places they are rendered or passed to, like in `get_ancestor_elements`
  * @param {Compiler.AST.RegularElement | Compiler.AST.SvelteElement | Compiler.AST.RenderTag | Compiler.AST.Component | Compiler.AST.SvelteComponent | Compiler.AST.SvelteSelf} node
@@ -925,9 +925,7 @@ function has_unknown_ancestor(node, seen = new Set()) {
 		if (
 			parent.type === 'Component' ||
 			parent.type === 'SvelteComponent' ||
-			parent.type === 'SvelteSelf' ||
-			parent.type === 'RenderTag' ||
-			parent.type === 'SlotElement'
+			parent.type === 'SvelteSelf'
 		) {
 			return true;
 		}
@@ -937,7 +935,12 @@ function has_unknown_ancestor(node, seen = new Set()) {
 				seen.add(parent);
 
 				for (const site of parent.metadata.sites) {
-					if (has_unknown_ancestor(site, seen)) {
+					if (
+						site.type === 'Component' ||
+						site.type === 'SvelteComponent' ||
+						site.type === 'SvelteSelf' ||
+						has_unknown_ancestor(site, seen)
+					) {
 						return true;
 					}
 				}

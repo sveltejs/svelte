@@ -5,8 +5,8 @@ export default test({
 		{
 			code: 'css_unused_selector',
 			message: 'Unused CSS selector ":global(.x) > em"',
-			start: { character: 334, column: 1, line: 21 },
-			end: { character: 350, column: 17, line: 21 }
+			start: { character: 435, column: 1, line: 23 },
+			end: { character: 451, column: 17, line: 23 }
 		}
 	]
 });

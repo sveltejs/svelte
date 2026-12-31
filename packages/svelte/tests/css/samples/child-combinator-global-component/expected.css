@@ -1,3 +1,4 @@
 	.x > span.svelte-xyz { color: red; }
 	.x > strong.svelte-xyz { color: red; }
 	/* (unused) :global(.x) > em { color: red; }*/
+	.x > i.svelte-xyz { color: red; }
