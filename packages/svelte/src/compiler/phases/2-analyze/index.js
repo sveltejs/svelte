@@ -2,6 +2,7 @@
 /** @import { Binding, AST, ValidatedCompileOptions, ValidatedModuleCompileOptions } from '#compiler' */
 /** @import { AnalysisState, Visitors } from './types' */
 /** @import { Analysis, ComponentAnalysis, Js, ReactiveStatement, Template } from '../types' */
+/** @import { Scope } from '../scope.js' */
 import { walk } from '../../utils/walk.js';
 import { parse } from '../1-parse/js.js';
 import * as e from '../../errors.js';
@@ -14,7 +15,7 @@ import {
 	unwrap_pattern
 } from '../../utils/ast.js';
 import * as b from '#compiler/builders';
-import { Scope, ScopeRoot, create_scopes, get_rune, set_scope } from '../scope.js';
+import { ScopeRoot, create_scopes, get_rune, set_scope } from '../scope.js';
 import check_graph_for_cycles from '../../utils/check_graph_for_cycles.js';
 import { create_attribute, is_custom_element_node } from '../nodes.js';
 import { analyze_css } from './css/css-analyze.js';
@@ -23,8 +24,8 @@ import { hash, is_rune } from '../../../utils.js';
 import { warn_unused } from './css/css-warn.js';
 import { extract_svelte_ignore } from '../../utils/extract_svelte_ignore.js';
 import {
-	ignorable,
 	ignore_map,
+	ignore_stack,
 	get_ignore_snapshot,
 	pop_ignore,
 	push_ignore
@@ -99,53 +100,52 @@ import * as state from '../../state.js';
 const visitors = {
 	_(node, context) {
 		const { state, path } = context;
+		const parent = path.at(-1);
+
 		/** @type {string[]} */
 		const ignores = [];
 
-		// every node's snapshot would be empty, as is the stack a warning falls back to
-		if (ignorable) {
-			const parent = path.at(-1);
+		if (parent?.type === 'Fragment' && node.type !== 'Comment' && node.type !== 'Text') {
+			const idx = parent.nodes.indexOf(/** @type {any} */ (node));
 
-			if (parent?.type === 'Fragment' && node.type !== 'Comment' && node.type !== 'Text') {
-				const idx = parent.nodes.indexOf(/** @type {any} */ (node));
+			for (let i = idx - 1; i >= 0; i--) {
+				const prev = parent.nodes[i];
 
-				for (let i = idx - 1; i >= 0; i--) {
-					const prev = parent.nodes[i];
-
-					if (prev.type === 'Comment') {
-						ignores.push(
-							...extract_svelte_ignore(
-								prev.start + 4 /* '<!--'.length */,
-								prev.data,
-								state.analysis.runes
-							)
-						);
-					} else if (prev.type !== 'Text') {
-						break;
-					}
-				}
-			} else {
-				const comments = /** @type {any} */ (node).leadingComments;
-
-				if (comments) {
-					for (const comment of comments) {
-						ignores.push(
-							...extract_svelte_ignore(
-								comment.start + 2 /* '//'.length */,
-								comment.value,
-								state.analysis.runes
-							)
-						);
-					}
+				if (prev.type === 'Comment') {
+					ignores.push(
+						...extract_svelte_ignore(
+							prev.start + 4 /* '<!--'.length */,
+							prev.data,
+							state.analysis.runes
+						)
+					);
+				} else if (prev.type !== 'Text') {
+					break;
 				}
 			}
+		} else {
+			const comments = /** @type {any} */ (node).leadingComments;
 
-			if (ignores.length > 0) {
-				push_ignore(ignores);
+			if (comments) {
+				for (const comment of comments) {
+					ignores.push(
+						...extract_svelte_ignore(
+							comment.start + 2 /* '//'.length */,
+							comment.value,
+							state.analysis.runes
+						)
+					);
+				}
 			}
-
-			ignore_map.set(node, get_ignore_snapshot());
 		}
+
+		if (ignores.length > 0) {
+			push_ignore(ignores);
+		}
+
+		// a node outside every ignore needs no entry while its warnings are raised outside every ignore
+		// too: `w` then reads the empty stack
+		if (ignore_stack.length > 0) ignore_map.set(node, get_ignore_snapshot());
 
 		const scope = state.scopes.get(node);
 		context.next(scope !== undefined && scope !== state.scope ? { ...state, scope } : state);
@@ -1096,7 +1096,8 @@ function calculate_blockers(instance, analysis) {
 			}
 		}
 
-		const has_await = has_await_expression(node);
+		// the parser marks a top-level await wherever this walk would find one
+		const has_await = instance.has_await && has_await_expression(node);
 		awaited ||= has_await;
 
 		if (node.type === 'FunctionDeclaration') {

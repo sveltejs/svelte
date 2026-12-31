@@ -1,6 +1,7 @@
 /** @import { Program } from 'estree' */
 /** @import { AST } from '#compiler' */
-import * as teasel from '@teasel/parser';
+/** @import { Binding, Code, Comment, Kept, Recovered, Reference, Scope } from '@teasel/parser' */
+import { parse as read } from '@teasel/parser';
 import * as e from '../../errors.js';
 import { keep_tables } from '../../utils/ast.js';
 
@@ -14,32 +15,43 @@ import { keep_tables } from '../../utils/ast.js';
 export function parse(source, comments, typescript) {
 	let answer;
 	try {
-		answer = new teasel.Source(source, {
+		answer = read(source, {
 			sourceType: 'module',
 			typescript,
 			comments: true,
 			locations: true,
 			scopes: true
-		}).parse();
-	} catch (err) {
-		return handle_parse_error(/** @type {teasel.ParseError} */ (err));
+		});
+	} catch (error) {
+		if (!(error instanceof SyntaxError)) throw error;
+		return throw_error(/** @type {Recovered} */ (/** @type {unknown} */ (error)));
 	}
 
-	for (const comment of /** @type {teasel.Comment[]} */ (answer.comments)) {
+	for (const comment of /** @type {Comment[]} */ (answer.comments)) {
 		dedent(comment, source);
 		comments.push(/** @type {AST.JSComment} */ (comment));
 	}
+
 	// a module read on its own is one piece: its program, in its own scope
-	const scopes = /** @type {teasel.Scope[]} */ (answer.scopes);
+	const scopes = /** @type {Scope[]} */ (answer.scopes);
 	keep_tables(answer.node, {
 		node: answer.node,
 		scope: scopes[0],
 		scopes: scopes.slice(1),
-		bindings: /** @type {teasel.Binding[]} */ (answer.bindings),
-		references: /** @type {teasel.Reference[]} */ (answer.references)
+		bindings: /** @type {Binding[]} */ (answer.bindings),
+		references: /** @type {Reference[]} */ (answer.references)
 	});
 
 	return answer.node;
+}
+
+/**
+ * @param {Recovered} error
+ * @returns {never}
+ */
+function throw_error(error) {
+	if (error.code === 'unexpected_eof') e.unexpected_eof(error.pos);
+	e.js_parse_error(error.pos, sentence(error));
 }
 
 /** What erasure leaves in place needs a compiler, not this one */
@@ -53,7 +65,7 @@ const UNSUPPORTED = {
 	TSImportEqualsDeclaration: 'import assignments'
 };
 
-/** @param {teasel.Kept[] | undefined} kept */
+/** @param {Kept[] | undefined} kept */
 export function unsupported(kept) {
 	const node = kept?.[0];
 	if (node) {
@@ -64,17 +76,8 @@ export function unsupported(kept) {
 	}
 }
 
-/**
- * @param {teasel.ParseError} err
- * @returns {never}
- */
-function handle_parse_error(err) {
-	if (err.code === 'unexpected_eof') e.unexpected_eof(err.pos);
-	e.js_parse_error(err.pos, sentence(err));
-}
-
 // the parser reports a code and what it is about; the words are this compiler's, `{}` taking the args in order
-const SENTENCES = /** @type {Partial<Record<teasel.Code, string>>} */ ({
+const SENTENCES = /** @type {Partial<Record<Code, string>>} */ ({
 	unexpected_token: 'Unexpected token',
 	expected: 'Expected {}',
 	unclosed: '{} is not closed',
@@ -153,7 +156,6 @@ const SENTENCES = /** @type {Partial<Record<teasel.Code, string>>} */ ({
 	invalid_assignment_target: 'Assigning to rvalue',
 	invalid_binding_target: 'Binding rvalue',
 	binding_member_expression: 'Binding member expression',
-	parenthesized_pattern: 'Parenthesized pattern',
 	binding_parenthesized: 'Binding parenthesized expression',
 	optional_chain_assignment: 'Optional chaining cannot appear in left-hand side',
 	optional_chain_in_new: 'Optional chaining cannot appear in the callee of new expressions',
@@ -250,7 +252,6 @@ const SENTENCES = /** @type {Partial<Record<teasel.Code, string>>} */ ({
 		'A type-only import can specify a default import or named bindings, but not both',
 	type_modifier_in_type_import:
 		"The 'type' modifier cannot be used on a name of an 'import type' or 'export type' statement",
-	unexpected_type_annotation: 'Did not expect a type annotation here',
 	type_annotation_after_default:
 		'Type annotations must come before default assignments, e.g. instead of `age = 25: number` use `age: number = 25`',
 	empty_type_arguments: 'Type argument list cannot be empty',
@@ -273,23 +274,28 @@ const SENTENCES = /** @type {Partial<Record<teasel.Code, string>>} */ ({
 	statement_in_ambient: 'Statements are not allowed in ambient contexts',
 	using_in_ambient: "'{}' declarations are not allowed in ambient contexts",
 	property_after_instantiation:
-		'Invalid property access after an instantiation expression. You can either wrap the instantiation expression in parentheses, or delete the type arguments'
+		'Invalid property access after an instantiation expression. You can either wrap the instantiation expression in parentheses, or delete the type arguments',
+	accessor_placement:
+		"'accessor' modifier can only appear on a property declaration, and not with 'readonly' or 'declare'"
 });
 
 /**
  * The sentence for a parser error, as `js_parse_error` shows it.
- * @param {teasel.ParseError} error
+ * @param {Pick<Recovered, 'code' | 'args'>} error
  */
-export function sentence({ code, args, message }) {
+export function sentence({ code, args }) {
 	let i = 0;
-	return SENTENCES[code]?.replace(/\{\}/g, () => args[i++]) ?? message;
+	return (
+		SENTENCES[code]?.replace(/\{\}/g, () => args[i++]) ??
+		args.reduce((text, arg) => `${text} '${arg}'`, /** @type {string} */ (code))
+	);
 }
 
 /**
  * Comments are needed in order to support `svelte-ignore` comments in JS code and so that
  * `prettier-plugin-svelte` doesn't remove all comments when formatting. A block comment loses
  * the indentation of the line it starts on.
- * @param {teasel.Comment} comment
+ * @param {Comment} comment
  * @param {string} source
  */
 export function dedent(comment, source) {
@@ -303,20 +309,4 @@ export function dedent(comment, source) {
 		const indentation = source.slice(a, b);
 		comment.value = comment.value.replace(new RegExp(`^${indentation}`, 'gm'), '');
 	}
-}
-
-/**
- * The index of the first comment at or after `start`.
- * @param {AST.JSComment[]} comments in source order
- * @param {number} start
- */
-export function first_from(comments, start) {
-	let low = 0;
-	let high = comments.length;
-	while (low < high) {
-		const middle = (low + high) >>> 1;
-		if (comments[middle].start < start) low = middle + 1;
-		else high = middle;
-	}
-	return low;
 }

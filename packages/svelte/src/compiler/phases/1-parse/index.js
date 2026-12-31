@@ -1,20 +1,15 @@
 /** @import { AST } from '#compiler' */
-/** @import { Expression, Identifier, Node, Pattern, Program } from 'estree' */
-/** @import { Parsed, ParseError } from '@teasel/parser' */
-/** @import { Tables } from '../../utils/ast.js' */
-import { Source, css } from '@teasel/parser';
+/** @import { Expression, Identifier, Pattern } from 'estree' */
+/** @import { Binding, Comment, Parsed, Recovered, Reference, Scope } from '@teasel/parser' */
+/** @import { Named } from '../../utils/ast.js' */
+import { parse as read, css, parentOf } from '@teasel/parser';
 import * as e from '../../errors.js';
 import * as w from '../../warnings.js';
 import * as state from '../../state.js';
 import { ExpressionMetadata, disallow_children } from '../nodes.js';
-import {
-	get_attribute_expression,
-	is_expression_attribute,
-	keep_tables,
-	tables_of
-} from '../../utils/ast.js';
+import { get_attribute_expression, is_expression_attribute, keep_tables } from '../../utils/ast.js';
 import { grammar } from './grammar.js';
-import { dedent, first_from, sentence, unsupported } from './js.js';
+import { dedent, sentence, unsupported } from './js.js';
 import read_options from './options.js';
 import { list } from '../../utils/string.js';
 
@@ -57,6 +52,7 @@ const TEMPLATE_TYPES = new Set([
 	'AnimateDirective',
 	'LetDirective',
 	'IfBlock',
+	'ElseIf',
 	'EachBlock',
 	'AwaitBlock',
 	'KeyBlock',
@@ -87,13 +83,45 @@ const META_TAGS = [
 	'svelte:boundary'
 ];
 
-const regex_lang_attribute =
-	/<!--[^]*?-->|<script\s+(?:[^>]*|(?:[^=>'"/]+=(?:"[^"]*"|'[^']*'|[^>\s]+)\s+)*)lang=(["'])?([^"' >]+)\1[^>]*>/g;
-
 export const regex_valid_component_name =
 	// https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Lexical_grammar#identifiers adjusted for our needs
 	// (must start with uppercase letter if no dots, can contain dots)
 	/^(?:\p{Lu}[$‌‍\p{ID_Continue}.]*|\p{ID_Start}[$‌‍\p{ID_Continue}]*(?:\.[$‌‍\p{ID_Continue}]+)+)$/u;
+
+/**
+ * Whether the first script tag with a `lang` attribute asks for TypeScript, which then holds for
+ * the whole component. A tag inside an HTML comment does not count.
+ * @param {string} template
+ */
+function is_typescript(template) {
+	let from = 0;
+	while (true) {
+		const comment = template.indexOf('<!--', from);
+		const script = template.indexOf('<script', from);
+		if (script === -1) return false;
+		if (comment !== -1 && comment < script) {
+			const end = template.indexOf('-->', comment + 4);
+			from = end === -1 ? comment + 1 : end + 3;
+			continue;
+		}
+		from = script + 7;
+		const close = template.indexOf('>', from);
+		if (close === -1 || !/\s/.test(template[from])) continue;
+		const tag = template.slice(from, close);
+		// the last `lang=` in the tag whose value is unquoted or closed by the quote it opens with
+		let at = tag.lastIndexOf('lang=');
+		while (at !== -1) {
+			let start = at + 5;
+			const quote = tag[start];
+			const quoted = quote === '"' || quote === "'";
+			if (quoted) start++;
+			let end = start;
+			while (end < tag.length && tag[end] !== '"' && tag[end] !== "'" && tag[end] !== ' ') end++;
+			if (end > start && (!quoted || tag[end] === quote)) return tag.slice(start, end) === 'ts';
+			at = at === 0 ? -1 : tag.lastIndexOf('lang=', at - 1);
+		}
+	}
+}
 
 /**
  * @param {string} template
@@ -108,35 +136,32 @@ export function parse(template, loose = false, erase = false) {
 
 	state.set_source(template);
 	const trimmed = template.trimEnd();
+	const ts = is_typescript(trimmed);
 
-	let match_lang;
-	do match_lang = regex_lang_attribute.exec(trimmed);
-	while (match_lang && match_lang[0][1] !== 's'); // ensure it starts with '<s' to match script tags
-	regex_lang_attribute.lastIndex = 0;
-	const ts = match_lang?.[2] === 'ts';
-
-	// the answer is plain objects that owe the source nothing, so the source is released as soon as
-	// it has parsed: left to the collector it costs more to finalize than a small component to parse
-	const source = new Source(trimmed, {
-		sourceType: 'module',
-		typescript: ts && (erase ? 'erase' : true),
-		comments: true,
-		locations: 'js',
-		scopes: true,
-		errorRecovery: loose,
-		parenthesized: true,
-		// a script may export what the component declares elsewhere
-		allowUndeclaredExports: true
-	});
 	/** @type {Parsed<AST.Root>} */
 	let answer;
 	try {
-		answer = /** @type {Parsed<any>} */ (source.parse(grammar));
+		answer = /** @type {Parsed<any>} */ (
+			read(
+				trimmed,
+				{
+					sourceType: 'module',
+					// TypeScript turns on by itself where a script tag asks for it; `erase` would turn it on everywhere
+					typescript: ts && erase ? 'erase' : undefined,
+					comments: true,
+					locations: 'js',
+					scopes: true,
+					errorRecovery: loose,
+					parenthesized: true,
+					// a script may export what the component declares elsewhere
+					allowUndeclaredExports: true
+				},
+				grammar
+			)
+		);
 	} catch (error) {
 		if (!(error instanceof SyntaxError)) throw error;
 		throw_error(/** @type {any} */ (error), trimmed);
-	} finally {
-		source[Symbol.dispose]();
 	}
 	unsupported(answer.typescript);
 
@@ -145,24 +170,17 @@ export function parse(template, loose = false, erase = false) {
 	root.end = template.length;
 	root.metadata = { ts };
 
-	const roots = /** @type {import('@teasel/parser').Root[]} */ (answer.roots);
-	for (const piece of roots) keep_tables(piece.node, piece);
-	const finish = new Finish(trimmed, root.comments);
+	const finish = new Finish(trimmed);
 	finish.root(root);
+	const scopes = /** @type {Scope[]} */ (answer.scopes);
 	keep_tables(root, {
 		node: /** @type {any} */ (root),
-		scope: /** @type {import('@teasel/parser').Scope[]} */ (answer.scopes)[0],
-		scopes: /** @type {import('@teasel/parser').Scope[]} */ (answer.scopes),
-		bindings: /** @type {import('@teasel/parser').Binding[]} */ (answer.bindings),
-		references: /** @type {import('@teasel/parser').Reference[]} */ (answer.references),
+		scope: scopes[0],
+		scopes,
+		bindings: /** @type {Binding[]} */ (answer.bindings),
+		references: /** @type {Reference[]} */ (answer.references),
 		names: finish.names
 	});
-
-	// a comment between attributes is the template's, kept whole; one in JavaScript loses its line's indentation
-	for (const comment of root.comments) {
-		if (finish.in_tags.has(comment)) comment.loc = loc(comment.start, comment.end);
-		else dedent(comment, trimmed);
-	}
 
 	return root;
 }
@@ -173,47 +191,78 @@ export function parse(template, loose = false, erase = false) {
  * @returns {{ children: AST.CSS.StyleSheet['children'], comments: AST.CSS.CSSComment[] }}
  */
 export function parse_css(stylesheet) {
-	const source = new Source(stylesheet);
 	/** @type {Parsed<any>} */
 	let answer;
 	try {
-		answer = source.parse(css);
+		answer = read(stylesheet, {}, css);
 	} catch (error) {
 		if (!(error instanceof SyntaxError)) throw error;
 		throw_error(/** @type {any} */ (error), stylesheet);
-	} finally {
-		source[Symbol.dispose]();
 	}
 	const { children, comments } = answer.node;
-	Finish.sheet(children, comments);
+	sheet(children);
+	// the parser links every node to its parent; a stylesheet on its own is compared as plain data
+	const unlink = (/** @type {any} */ node) => {
+		if (Array.isArray(node)) return node.forEach(unlink);
+		if (!node || typeof node !== 'object') return;
+		for (const key of Object.getOwnPropertySymbols(node)) delete node[key];
+		for (const key in node) unlink(node[key]);
+	};
+	unlink(children);
+	unlink(comments);
 	return { children, comments };
 }
 
 /**
+ * The metadata the CSS passes read off each rule and selector.
+ * @param {AST.CSS.StyleSheet['children']} children
+ */
+function sheet(children) {
+	const walk = (/** @type {any} */ node) => {
+		if (Array.isArray(node)) return node.forEach(walk);
+		if (!node || typeof node !== 'object') return;
+		switch (node.type) {
+			case 'Rule':
+				node.metadata = {
+					parent_rule: null,
+					has_local_selectors: false,
+					has_global_selectors: false,
+					is_global_block: false
+				};
+				break;
+			case 'ComplexSelector':
+				node.metadata = { rule: null, is_global: false, used: false };
+				break;
+			case 'RelativeSelector':
+				node.metadata = { is_global: false, is_global_like: false, scoped: false };
+				break;
+		}
+		for (const key in node) if (key !== 'metadata') walk(node[key]);
+	};
+	walk(children);
+}
+
+/**
  * Brings the parser's tree to the compiler's shape: the metadata each node carries, the
- * location of each name, the options read out of `<svelte:options>`.
+ * location of each name, the else-if chain nested, the options read out of `<svelte:options>`.
  */
 class Finish {
-	/** @type {Set<AST.JSComment>} */
-	in_tags = new Set();
-
-	/** @type {import('../../utils/ast.js').Named[]} */
+	/** @type {Named[]} the names the template reads outside JavaScript, which the parser does not bind */
 	names = [];
 
-	/**
-	 * @param {string} template
-	 * @param {AST.JSComment[]} comments
-	 */
-	constructor(template, comments) {
+	/** @param {string} template */
+	constructor(template) {
 		this.template = template;
-		this.comments = comments;
 	}
 
 	/** @param {AST.Root} root */
 	root(root) {
 		if (root.module) this.script(root.module, root);
 		if (root.instance) this.script(root.instance, root);
-		if (root.css) this.css(root.css, root);
+		if (root.css) {
+			root.css.content.comment = comment_before(root.fragment.nodes, root.css.start);
+			sheet(root.css.children);
+		}
 		this.fragment(root.fragment, false);
 
 		const index = root.fragment.nodes.findIndex((node) => node.type === 'SvelteOptions');
@@ -226,6 +275,23 @@ class Finish {
 			// We need this for the old AST format
 			Object.defineProperty(root.options, '__raw__', { value: options, enumerable: false });
 		}
+
+		// a comment among a tag's attributes is the template's, located as the template's names
+		// are; one in JavaScript loses its line's indentation. Erasure leaves a comment on
+		// TypeScript held by no node, so a script's comments are known by their place.
+		const scripts = /** @type {AST.Script[]} */ ([root.module, root.instance].filter(Boolean));
+		for (const comment of root.comments) {
+			const parent = parentOf(/** @type {Comment} */ (comment));
+			if (
+				parent !== undefined &&
+				is_template_node(parent) &&
+				!scripts.some((script) => comment.start >= script.start && comment.end <= script.end)
+			) {
+				comment.loc = loc(comment.start, comment.end);
+			} else {
+				dedent(/** @type {Comment} */ (comment), this.template);
+			}
+		}
 	}
 
 	/**
@@ -234,9 +300,10 @@ class Finish {
 	 */
 	script(script, root) {
 		this.attributes(script.attributes);
-		for (const attribute of /** @type {AST.Attribute[]} */ (script.attributes)) {
-			if (SCRIPT_RESERVED.includes(attribute.name))
+		for (const attribute of script.attributes) {
+			if (SCRIPT_RESERVED.includes(attribute.name)) {
 				e.script_reserved_attribute(attribute, attribute.name);
+			}
 			if (!SCRIPT_ALLOWED.includes(attribute.name)) w.script_unknown_attribute(attribute);
 		}
 		const { loc } = script.content;
@@ -255,48 +322,6 @@ class Finish {
 	}
 
 	/**
-	 * @param {AST.CSS.StyleSheet} css
-	 * @param {AST.Root} root
-	 */
-	css(css, root) {
-		this.attributes(css.attributes);
-		css.content.comment = comment_before(root.fragment.nodes, css.start);
-		Finish.sheet(css.children, css.comments);
-	}
-
-	/**
-	 * @param {AST.CSS.StyleSheet['children']} children
-	 * @param {AST.CSS.CSSComment[]} comments
-	 */
-	static sheet(children, comments) {
-		const walk = (/** @type {any} */ node) => {
-			if (Array.isArray(node)) return node.forEach(walk);
-			if (!node || typeof node !== 'object') return;
-			// the parser links every node to its parent and scope; a CSS node has no use for either
-			for (const key of Object.getOwnPropertySymbols(node)) delete node[key];
-			switch (node.type) {
-				case 'Rule':
-					node.metadata = {
-						parent_rule: null,
-						has_local_selectors: false,
-						has_global_selectors: false,
-						is_global_block: false
-					};
-					break;
-				case 'ComplexSelector':
-					node.metadata = { rule: null, is_global: false, used: false };
-					break;
-				case 'RelativeSelector':
-					node.metadata = { is_global: false, is_global_like: false, scoped: false };
-					break;
-			}
-			for (const key in node) if (key !== 'metadata') walk(node[key]);
-		};
-		walk(children);
-		walk(comments);
-	}
-
-	/**
 	 * @param {AST.Fragment} fragment
 	 * @param {boolean} transparent
 	 */
@@ -305,26 +330,6 @@ class Finish {
 		for (const node of fragment.nodes) this.node(node);
 		if (transparent && fragment.nodes.some((node) => node.type === 'DeclarationTag')) {
 			fragment.metadata.transparent = false;
-		}
-	}
-
-	/**
-	 * The comments in a start tag outside its attributes.
-	 * @param {AST.ElementLike} node
-	 */
-	tag_comments(node) {
-		const end = node.fragment.nodes[0]?.start ?? node.end;
-		const { comments } = this;
-		for (
-			let i = first_from(comments, node.start);
-			i < comments.length && comments[i].start < end;
-			i += 1
-		) {
-			const comment = comments[i];
-			const inside = node.attributes.some(
-				(attribute) => comment.start >= attribute.start && comment.end <= attribute.end
-			);
-			if (!inside) this.in_tags.add(comment);
 		}
 	}
 
@@ -338,6 +343,7 @@ class Finish {
 		switch (node.type) {
 			case 'Text':
 			case 'Comment':
+			case 'DebugTag':
 				return;
 			case 'RegularElement':
 			case 'SvelteElement':
@@ -352,72 +358,19 @@ class Finish {
 			case 'SvelteBoundary':
 			case 'TitleElement':
 			case 'SlotElement':
-			case 'Component': {
-				node.name_loc = loc(node.start + 1, node.start + 1 + node.name.length);
-				/** @type {any} */ (node).metadata =
-					node.type === 'RegularElement'
-						? {
-								svg: false,
-								mathml: false,
-								scoped: false,
-								has_spread: false,
-								path: [],
-								synthetic_value_node: null
-							}
-						: /** @type {any} */ ({});
-				if (node.type === 'SvelteElement') {
-					const index = node.attributes.findIndex(
-						(attribute) => attribute.type === 'Attribute' && attribute.name === 'this'
-					);
-					if (index === -1) e.svelte_element_missing_this(node.start);
-					const definition = /** @type {AST.Attribute} */ (node.attributes.splice(index, 1)[0]);
-					if (definition.value === true) e.svelte_element_missing_this(definition);
-					if (is_expression_attribute(definition)) {
-						node.tag = get_attribute_expression(definition);
-					} else {
-						w.svelte_element_invalid_this(definition);
-						// wrong for `this="h{n}"`, which gives `<h>`: the Svelte 4 behaviour, kept until 6.0 makes it an error
-						const chunk = /** @type {Array<AST.ExpressionTag | AST.Text>} */ (definition.value)[0];
-						node.tag =
-							chunk.type === 'Text'
-								? {
-										type: 'Literal',
-										value: chunk.data,
-										raw: `'${chunk.raw}'`,
-										start: chunk.start,
-										end: chunk.end
-									}
-								: chunk.expression;
-					}
-					node.metadata.expression = new ExpressionMetadata();
-				}
-				if (node.type === 'SvelteComponent' || node.type === 'Component') {
-					node.metadata.expression = new ExpressionMetadata();
-				}
-				if (
-					node.type === 'Component' ||
-					node.type === 'SvelteComponent' ||
-					node.type === 'SvelteSelf'
-				) {
-					this.names.push({ component: node });
-				}
-				this.attributes(node.attributes);
-				if (this.comments.length !== 0) this.tag_comments(node);
-				this.fragment(node.fragment, true);
-				if (node.type === 'RegularElement') this.implicitly_closed(node);
+			case 'Component':
+				this.element(node);
 				return;
-			}
 			case 'ExpressionTag':
 			case 'HtmlTag':
-				this.expression(node, node.expression);
+				this.expression(node);
 				return;
 			case 'RenderTag': {
 				const call =
 					node.expression.type === 'ChainExpression' ? node.expression.expression : node.expression;
 				if (call.type !== 'CallExpression') e.render_tag_invalid_expression(node.expression);
-				this.expression(node, node.expression);
 				node.metadata = {
-					...node.metadata,
+					expression: new ExpressionMetadata(),
 					dynamic: false,
 					arguments: [],
 					path: [],
@@ -427,52 +380,157 @@ class Finish {
 			}
 			case 'ConstTag':
 				located(node.declaration.declarations[0].id);
-				this.expression(node, node.declaration);
+				this.expression(node);
 				return;
 			case 'DeclarationTag':
-				this.expression(node, node.declaration);
-				return;
-			case 'DebugTag':
+				this.expression(node);
 				return;
 			case 'IfBlock':
-				this.expression(node, node.test);
-				this.body(node.consequent);
-				this.body(node.alternate);
+				this.if_block(node);
 				return;
 			case 'EachBlock': {
-				const index = /** @type {Identifier | string | undefined} */ (node.index);
-				if (index !== undefined && typeof index !== 'string') node.index = index.name;
+				const index = /** @type {Identifier | undefined} */ (/** @type {unknown} */ (node.index));
+				if (index !== undefined) node.index = index.name;
 				located(node.context);
 				node.metadata = /** @type {any} */ (null); // filled in later
 				this.body(node.body);
 				this.body(node.fallback);
 				return;
 			}
-			case 'AwaitBlock':
-				this.expression(node, node.expression);
+			case 'AwaitBlock': {
+				// a walk by key order meets the branches as the source has them: pending, then, catch
+				const { then, catch: caught } = node;
+				delete (/** @type {any} */ (node).then);
+				delete (/** @type {any} */ (node).catch);
+				node.then = then;
+				node.catch = caught;
+				this.expression(node);
 				located(node.value);
 				located(node.error);
 				this.body(node.pending);
 				this.body(node.then);
 				this.body(node.catch);
 				return;
+			}
 			case 'KeyBlock':
-				this.expression(node, node.expression);
+				this.expression(node);
 				this.body(node.fragment);
 				return;
-			case 'SnippetBlock':
+			case 'SnippetBlock': {
+				// the parser lists a block's one list as its fragment; the AST names this one
+				const body = /** @type {AST.Fragment} */ (/** @type {any} */ (node).fragment);
+				delete (/** @type {any} */ (node).fragment);
+				node.body = body;
 				node.metadata = { can_hoist: false, sites: new Set() };
 				located(node.expression);
 				this.body(node.body);
 				return;
+			}
 		}
 	}
 
 	/**
-	 * @param {AST.ExpressionTag | AST.HtmlTag | AST.RenderTag | AST.ConstTag | AST.DeclarationTag | AST.IfBlock | AST.AwaitBlock | AST.KeyBlock | AST.SpreadAttribute | AST.AttachTag | AST.Directive} node
-	 * @param {Node | null} expression
+	 * The parser lists the `{:else if}` branches beside the block; the AST nests each as an
+	 * `IfBlock` inside the alternate of the one before.
+	 * @param {AST.IfBlock} node
 	 */
-	expression(node, expression) {
+	if_block(node) {
+		const branches =
+			/** @type {Array<{ test: Expression, consequent: AST.Fragment, start: number }>} */ (
+				/** @type {any} */ (node).branches
+			);
+		delete (/** @type {any} */ (node).branches);
+		const alternate = node.alternate;
+
+		node.elseif = false;
+		this.expression(node);
+		this.body(node.consequent);
+
+		let last = node;
+		for (const branch of branches) {
+			// the branch node becomes the nested block, so the parser's links to it hold
+			const child = /** @type {AST.IfBlock} */ (/** @type {unknown} */ (branch));
+			child.type = 'IfBlock';
+			child.end = node.end;
+			child.elseif = true;
+			child.alternate = null;
+			child.metadata = { expression: new ExpressionMetadata() };
+			this.body(child.consequent);
+			last.alternate = {
+				type: 'Fragment',
+				nodes: [child],
+				metadata: { transparent: false, dynamic: false }
+			};
+			last = child;
+		}
+		last.alternate = alternate ?? null;
+		this.body(alternate);
+	}
+
+	/** @param {AST.ElementLike} node */
+	element(node) {
+		node.name_loc = loc(node.start + 1, node.start + 1 + node.name.length);
+		/** @type {any} */ (node).metadata =
+			node.type === 'RegularElement'
+				? {
+						svg: false,
+						mathml: false,
+						scoped: false,
+						has_spread: false,
+						path: [],
+						synthetic_value_node: null
+					}
+				: /** @type {any} */ ({});
+
+		if (node.type === 'SvelteElement') {
+			const index = node.attributes.findIndex(
+				(attribute) => attribute.type === 'Attribute' && attribute.name === 'this'
+			);
+			if (index === -1) e.svelte_element_missing_this(node.start);
+			const definition = /** @type {AST.Attribute} */ (node.attributes.splice(index, 1)[0]);
+			if (definition.value === true) e.svelte_element_missing_this(definition);
+			if (is_expression_attribute(definition)) {
+				node.tag = get_attribute_expression(definition);
+			} else {
+				w.svelte_element_invalid_this(definition);
+				// wrong for `this="h{n}"`, which gives `<h>`: the Svelte 4 behaviour, kept until 6.0 makes it an error
+				const chunk = /** @type {Array<AST.ExpressionTag | AST.Text>} */ (definition.value)[0];
+				node.tag =
+					chunk.type === 'Text'
+						? {
+								type: 'Literal',
+								value: chunk.data,
+								raw: `'${chunk.raw}'`,
+								start: chunk.start,
+								end: chunk.end
+							}
+						: chunk.expression;
+			}
+		}
+		if (
+			node.type === 'SvelteElement' ||
+			node.type === 'SvelteComponent' ||
+			node.type === 'Component'
+		) {
+			node.metadata.expression = new ExpressionMetadata();
+		}
+		if (
+			node.type === 'Component' ||
+			node.type === 'SvelteComponent' ||
+			node.type === 'SvelteSelf'
+		) {
+			this.names.push({ component: node });
+		}
+
+		this.attributes(node.attributes);
+		this.fragment(node.fragment, true);
+		if (node.type === 'RegularElement') this.implicitly_closed(node);
+	}
+
+	/**
+	 * @param {AST.ExpressionTag | AST.HtmlTag | AST.ConstTag | AST.DeclarationTag | AST.IfBlock | AST.AwaitBlock | AST.KeyBlock | AST.SpreadAttribute | AST.AttachTag | AST.Directive} node
+	 */
+	expression(node) {
 		/** @type {any} */ (node).metadata = { expression: new ExpressionMetadata() };
 	}
 
@@ -484,39 +542,38 @@ class Finish {
 					attribute.metadata = { delegated: false, needs_clsx: false };
 					attribute.name_loc = this.name_loc(attribute);
 					this.value(attribute.value);
-					if (this.template[attribute.start] === '{')
+					// a shorthand's name is the identifier the parser read
+					if (this.template[attribute.start] === '{') {
 						located(/** @type {AST.ExpressionTag} */ (attribute.value).expression);
+					}
 					break;
 				case 'SpreadAttribute':
 				case 'AttachTag':
-					this.expression(attribute, attribute.expression);
+					this.expression(attribute);
 					break;
 				case 'StyleDirective':
-					this.expression(attribute, null);
+					this.expression(attribute);
 					attribute.name_loc = this.name_loc(attribute);
 					this.value(attribute.value);
 					if (attribute.value === true) this.names.push({ host: attribute, name: attribute.name });
 					break;
 				case 'LetDirective': {
-					this.expression(attribute, null);
+					this.expression(attribute);
 					attribute.name_loc = this.name_loc(attribute);
 					const expression = /** @type {Pattern | null} */ (attribute.expression);
 					if (
 						expression?.type === 'Identifier' &&
 						expression.name === attribute.name &&
-						expression.start === attribute.start + 4
+						expression.start === attribute.start + 'let:'.length
 					) {
 						attribute.expression = null;
 					} else if (expression) {
-						// the pattern's tables move to the expression made of it
-						const converted = to_expression(expression);
-						keep_tables(converted, /** @type {Tables} */ (tables_of(expression)));
-						attribute.expression = /** @type {any} */ (converted);
+						attribute.expression = /** @type {any} */ (to_expression(expression));
 					}
 					break;
 				}
 				default:
-					this.expression(attribute, attribute.expression);
+					this.expression(attribute);
 					attribute.name_loc = this.name_loc(attribute);
 					if (
 						attribute.type === 'TransitionDirective' ||
@@ -535,7 +592,7 @@ class Finish {
 	value(value) {
 		if (value === true) return;
 		for (const chunk of Array.isArray(value) ? value : [value]) {
-			if (chunk.type === 'ExpressionTag') this.expression(chunk, chunk.expression);
+			if (chunk.type === 'ExpressionTag') this.expression(chunk);
 		}
 	}
 
@@ -578,13 +635,12 @@ class Finish {
 		const { template } = this;
 		const { name, end } = node;
 		if (VOID.includes(name) || template.startsWith('/>', end - 2)) return;
-		const closing = template.lastIndexOf('</', end - 1);
-		if (
-			closing !== -1 &&
-			template.startsWith(name, closing + 2) &&
-			/^\s*>$/.test(template.slice(closing + 2 + name.length, end))
-		) {
-			return;
+		// its own closing tag ends it: `</name`, whitespace and `>`
+		if (template.charCodeAt(end - 1) === 62) {
+			let at = end - 1;
+			while (is_whitespace(template.charCodeAt(at - 1))) at -= 1;
+			const open = at - name.length - 2;
+			if (open >= 0 && template.startsWith('</' + name, open)) return;
 		}
 		const closer = /^<(\/?)([^\s/>]+)/.exec(template.slice(end, end + 200));
 		if (!closer) return;
@@ -617,7 +673,7 @@ function comment_before(nodes, start) {
 function is_whitespace(cc) {
 	// fast path for common whitespace
 	if (cc === 32 || (cc <= 13 && cc >= 9)) return true;
-	// rare whitespace — \u00a0, \u1680, \u2000-\u200a, \u2028, \u2029, \u202f, \u205f, \u3000, \ufeff
+	// rare whitespace: \u00a0, \u1680, \u2000-\u200a, \u2028, \u2029, \u202f, \u205f, \u3000, \ufeff
 	if (cc < 160) return false;
 	return (
 		cc === 160 ||
@@ -641,13 +697,14 @@ function loc(start, end) {
 }
 
 /**
- * A name the template gives a block, a tag or a shorthand, located with each position's `character` as the
- * names the compiler read itself were.
- * @param {Node | null | undefined} node
+ * A name the template gives a block, a tag or a shorthand, located with each position's
+ * `character` as the names the compiler read itself were.
+ * @param {Expression | Pattern | null | undefined} node
  */
 function located(node) {
-	if (node?.type === 'Identifier')
-		node.loc = loc(/** @type {any} */ (node).start, /** @type {any} */ (node).end);
+	if (node?.type === 'Identifier') {
+		node.loc = loc(/** @type {number} */ (node.start), /** @type {number} */ (node.end));
+	}
 }
 
 /**
@@ -698,7 +755,7 @@ function to_expression(node) {
 
 /**
  * The parser's error as the compiler's: what it expected or found, at the same place.
- * @param {ParseError} error
+ * @param {Recovered} error
  * @param {string} template
  * @returns {never}
  */
@@ -715,8 +772,9 @@ function throw_error(error, template) {
 			if (what === 'an identifier') {
 				let brace = pos;
 				while (brace > 0 && is_whitespace(template.charCodeAt(brace - 1))) brace -= 1;
-				if (template[brace - 1] === '{' && template[pos] === '}')
+				if (template[brace - 1] === '{' && template[pos] === '}') {
 					e.attribute_empty_shorthand(brace - 1);
+				}
 				e.expected_identifier(pos);
 			}
 			if (what === 'a directive name') {
@@ -753,8 +811,12 @@ function throw_error(error, template) {
 		// eslint-disable-next-line no-fallthrough
 		case 'unclosed': {
 			const name = args[0];
+			// a regex over the whole template is quadratic in the `<style`s an unclosed script holds
+			const tail = template.slice(template.lastIndexOf('>', template.length - 2) + 1);
 			// a script or style open at the end: what was left open, or nothing at all past the tag
-			if (pos === template.length && /<(script|style)[^>]*>$/.test(template)) e.unexpected_eof(pos);
+			if (pos === template.length && tail.endsWith('>') && /<(script|style)/.test(tail)) {
+				e.unexpected_eof(pos);
+			}
 			if (template[pos] === '{') e.block_unclosed(range);
 			e.element_unclosed(range, name);
 		}
@@ -772,8 +834,9 @@ function throw_error(error, template) {
 			if (name === 'style') e.style_duplicate(pos);
 			if (name.startsWith('svelte:')) e.svelte_meta_duplicate(pos, name);
 			// a branch after {:else} is a second else, whatever keyword it arrived with
-			if (name.startsWith('{:'))
+			if (name.startsWith('{:')) {
 				e.block_duplicate_clause(pos + 1, name === '{:else if}' ? '{:else}' : name);
+			}
 			e.attribute_duplicate(range);
 		}
 		// eslint-disable-next-line no-fallthrough

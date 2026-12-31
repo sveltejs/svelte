@@ -23,8 +23,7 @@ import { referenceOf } from '@teasel/parser';
 const PARSED = Symbol('parsed');
 
 /**
- * Keeps the parser's tables on the root they belong to, a script's program or a template's
- * expression, pattern, parameter list or declaration.
+ * Keeps the parser's tables on the root they belong to, a component's or a module's.
  * @param {object} root
  * @param {Document} tables
  */
@@ -35,7 +34,7 @@ export function keep_tables(root, tables) {
 /**
  * The parser's tables for a root, when it is one.
  * @param {object} node
- * @returns {Tables | undefined}
+ * @returns {Document | undefined}
  */
 export function tables_of(node) {
 	return /** @type {any} */ (node)[PARSED];
@@ -674,17 +673,14 @@ export function save(expression) {
 	return b.call(b.await(b.call('$.save', expression)));
 }
 
-/** @type {WeakSet<ESTree.Identifier>} the identifiers the parser makes itself for names in template syntax */
-export const value_names = new WeakSet();
-
 /**
- * Whether an identifier names a value. The parser answers for what it parsed and marks what it
- * made; an identifier the compiler built is judged by where it sits.
+ * Whether an identifier names a value. The parser answers for what it parsed; an identifier
+ * the compiler built is judged by where it sits.
  * @param {ESTree.Identifier} node
  * @param {ESTree.Node | AST.SvelteNode | null | undefined} parent
  */
 export function is_reference(node, parent) {
-	if (referenceOf(node) !== undefined || value_names.has(node)) return true;
+	if (referenceOf(node) !== undefined) return true;
 	if (!parent) return true;
 	switch (parent.type) {
 		case 'MemberExpression':

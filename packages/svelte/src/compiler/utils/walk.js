@@ -1,14 +1,18 @@
 import { js } from '@teasel/parser';
 import { grammar } from '../phases/1-parse/grammar.js';
+import * as state from '../state.js';
 
 /**
- * The fields holding nodes: the grammar's, the `tag` phase 1 promotes from `this`, and an await
- * block's in source order, which names made along a walk follow
+ * The fields holding nodes, by type: the grammar's, with what phase 1 reshapes. The `tag` it
+ * promotes from `this`, the snippet's body, the if block without its branches, and an await
+ * block's parts in source order, which names made along a walk follow.
  * @type {Record<string, readonly string[]>}
  */
 export const CHILDREN = {
 	...grammar.children,
 	SvelteElement: [...grammar.children.SvelteElement, 'tag'],
+	SnippetBlock: ['expression', 'parameters', 'body'],
+	IfBlock: ['test', 'consequent', 'alternate'],
 	AwaitBlock: ['expression', 'pending', 'value', 'then', 'error', 'catch']
 };
 
@@ -22,6 +26,7 @@ const EXTRAS = js.extras;
 function fields(node) {
 	const listed = CHILDREN[node.type];
 	if (listed !== undefined) {
+		if (!state.typed) return listed;
 		let plain = true;
 		for (let i = 0; i < EXTRAS.length; i++) {
 			if (node[EXTRAS[i]] != null) {

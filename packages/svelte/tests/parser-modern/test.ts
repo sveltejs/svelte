@@ -68,8 +68,6 @@ function strip(node: any) {
 	delete node.name_loc;
 	delete node.leadingComments;
 	delete node.trailingComments;
-	// the printer drops parens it does not need
-	delete node.parenthesized;
 }
 
 function clean(ast: AST.SvelteNode) {

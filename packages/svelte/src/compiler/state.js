@@ -10,6 +10,12 @@ import { sanitize_location } from '../utils.js';
 export let warnings = [];
 
 /**
+ * Whether the tree may carry TypeScript's fields, which the walker's table does not list. A compile's
+ * parse erases them.
+ */
+export let typed = true;
+
+/**
  * The filename relative to the rootDir (if specified).
  * This should not be used in the compiler output except in dev mode
  * @type {string}
@@ -85,9 +91,6 @@ export let warning_filter;
  */
 export let ignore_stack = [];
 
-/** Whether the source holds `svelte-ignore`, without which no comment ignores a warning */
-export let ignorable = false;
-
 /**
  * For each node the list of warnings that should be ignored for that node.
  * Exists in addition to `ignore_stack` because not all warnings are emitted
@@ -141,9 +144,10 @@ export function is_ignored(node, code) {
 
 /**
  * Call this to reset the compiler state. Should be called before each compilation.
- * @param {{ warning?: (warning: Warning) => boolean; filename: string | undefined }} state
+ * @param {{ warning?: (warning: Warning) => boolean; filename: string | undefined; typed?: boolean }} state
  */
 export function reset(state) {
+	typed = state.typed ?? true;
 	dev = false;
 	runes = false;
 	component_name = UNKNOWN_FILENAME;
@@ -177,7 +181,6 @@ export function adjust(state) {
 	}
 
 	ignore_stack = [];
-	ignore_map.clear();
+	ignore_map = new Map(); // faster than .clear()
 	cached_ignore_snapshot = null;
-	ignorable = source.includes('svelte-ignore');
 }

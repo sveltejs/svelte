@@ -38,7 +38,6 @@ import { defer_effect } from './utils.js';
 import { UNINITIALIZED } from '../../../constants.js';
 import { set_signal_status } from './status.js';
 import { invariant } from '../../shared/dev.js';
-import { log_effect_tree } from '../dev/debug.js';
 import { OBSOLETE } from './deriveds.js';
 
 /** @type {Batch | null} */
@@ -89,8 +88,8 @@ export let legacy_updates = null;
 
 var flush_count = 0;
 
-/** @type {Set<Value>} */
-var source_stacks = new Set();
+/** Sources whose DEV update counts and stack traces need resetting after the flush. @type {Set<Value>} */
+export const source_stacks = new Set();
 
 let uid = 1;
 
@@ -216,21 +215,22 @@ export class Batch {
 		if (this.is_fork) return true;
 
 		for (const effect of this.#blocking_pending.keys()) {
-			var e = effect;
-			var skipped = false;
-
-			while (e.parent !== null) {
-				if (this.#skipped_branches.has(e)) {
-					skipped = true;
-					break;
-				}
-
-				e = e.parent;
-			}
-
-			if (!skipped) {
+			// pending work inside a skipped branch doesn't block, the branch is going to be destroyed
+			if (!this.#is_skipped(effect)) {
 				return true;
 			}
+		}
+
+		return false;
+	}
+
+	/**
+	 * Whether `effect` is inside a branch that this batch skips
+	 * @param {Effect} effect
+	 */
+	#is_skipped(effect) {
+		for (var e = /** @type {Effect | null} */ (effect); e !== null; e = e.parent) {
+			if (this.#skipped_branches.has(e)) return true;
 		}
 
 		return false;
@@ -322,14 +322,6 @@ export class Batch {
 	#process() {
 		this.started = true;
 
-		if (DEV) {
-			// track all the values that were updated during this flush,
-			// so that they can be reset afterwards
-			for (const value of this.current.keys()) {
-				source_stacks.add(value);
-			}
-		}
-
 		// We always reschedule previously-deferred effects, not just when
 		// #is_deferred() is true, because traversing the tree could make
 		// an if block that contains the last blocking pending effect falsy,
@@ -375,6 +367,16 @@ export class Batch {
 					if (!this.#is_deferred()) this.discard();
 					throw e;
 				}
+			}
+
+			if (this.#scheduled.length > 0) {
+				// A later traversal may discover effects before ones we already collected.
+				// Recollect them together so they are flushed in tree order, rather than
+				// appending earlier effects after their later siblings.
+				for (const effect of render_effects) this.#scheduled.push(effect);
+				for (const effect of effects) this.#scheduled.push(effect);
+				render_effects.length = 0;
+				effects.length = 0;
 			}
 		}
 
@@ -448,21 +450,6 @@ export class Batch {
 			}
 		}
 
-		// Edge case: During traversal new branches might create effects that run immediately and set state,
-		// causing an effect to be scheduled again. We need to traverse the current batch
-		// once more in that case - most of the time this will just clean up dirty branches.
-		if (this.#scheduled.length > 0) {
-			if (next_batch !== null) {
-				for (const e of this.#scheduled) {
-					next_batch.#scheduled.push(e);
-				}
-
-				this.#scheduled = [];
-			} else {
-				next_batch = this;
-			}
-		}
-
 		if (next_batch !== null) {
 			old_values.clear();
 			next_batch.#process();
@@ -522,22 +509,21 @@ export class Batch {
 	}
 
 	#find_earlier_batch() {
-		var batch = this.prev;
-
-		while (batch !== null) {
-			if (!batch.is_fork) {
-				// if the batches are connected, break
-				for (const [value, [, is_derived]] of this.current) {
-					if (batch.current.has(value) && !is_derived) {
-						return batch;
-					}
-				}
-			}
-
-			batch = batch.prev;
+		for (var batch = this.prev; batch !== null; batch = batch.prev) {
+			if (!batch.is_fork && this.#intersects(batch)) return batch;
 		}
 
 		return null;
+	}
+
+	/** @param {Batch} batch */
+	#intersects(batch) {
+		for (const [source, [, is_derived]] of this.current) {
+			if (is_derived) continue;
+			if (batch.current.has(source)) return true;
+		}
+
+		return false;
 	}
 
 	/**
@@ -653,10 +639,6 @@ export class Batch {
 
 	flush() {
 		try {
-			if (DEV) {
-				source_stacks.clear();
-			}
-
 			is_processing = true;
 			current_batch = this;
 
@@ -677,6 +659,8 @@ export class Batch {
 				for (const source of source_stacks) {
 					source.updated = null;
 				}
+
+				source_stacks.clear();
 			}
 		}
 	}
@@ -935,29 +919,12 @@ export class Batch {
 		for (let batch = first_batch; batch !== null; batch = batch.next) {
 			if (batch === this || batch.is_fork) continue;
 
-			// If two batches intersect, the latter batch will be merged into the earlier batch,
-			// and we should treat them as a single set of changes
-			var intersects = false;
-
-			if (batch.id < this.id) {
-				for (const [source, [, is_derived]] of batch.current) {
-					// Derived values don't partake in the intersection mechanism, because a derived could
-					// be triggered in one batch already but not the other one yet, causing a false-positive
-					if (is_derived) continue;
-
-					if (this.current.has(source)) {
-						intersects = true;
-						break;
-					}
-				}
-			}
-
 			// Since the latter batch merges into the earlier (if it resolves before the earlier one),
 			// we treat the earlier values as "already applied". This way we don't need to rerun async
 			// effects of the earlier batch in case they are merged.
 			// As a result you can think of batch_values as having the latest values of all intersecting
 			// batches up until this batch.
-			if (!intersects) {
+			if (batch.id >= this.id || !batch.#intersects(this)) {
 				for (const [source, previous] of batch.previous) {
 					if (!batch_values.has(source)) {
 						batch_values.set(source, previous);

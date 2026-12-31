@@ -4,8 +4,8 @@ const value = { value: g.bind(g.js.pattern) };
 const error = { error: g.bind(g.js.pattern) };
 const transition = { expression: g.value.expression };
 
-/** The template language, as the parser reads it: its elements and their fields, its directives, its blocks and tags. */
-export const grammar = g.grammar('svelte', {
+/** The template language, as the parser reads it: its elements, its directives, its blocks and tags. */
+export const grammar = g.grammar({
 	document: {
 		node: 'Root',
 		form: [
@@ -16,12 +16,9 @@ export const grammar = g.grammar('svelte', {
 				comments: g.doc.comments,
 				module: g.optional(g.doc.module)
 			},
-			g.scope({ instance: g.optional(g.doc.script) }, g.scope({ fragment: g.content }))
+			g.scope({ instance: g.optional(g.doc.script) })
 		]
 	},
-	fragment: { node: 'Fragment', form: [g.scope({ nodes: g.nodes })] },
-	text: { node: 'Text', form: [{ data: g.text.data, raw: g.text.raw }] },
-	comment: { node: 'Comment', form: [{ data: g.text.data }] },
 	attributes: { shorthand: ['{', '}'] },
 	autoclose: true,
 	trim: true,
@@ -45,9 +42,9 @@ export const grammar = g.grammar('svelte', {
 	],
 
 	elements: {
-		fields: { name: g.element.tag, attributes: g.element.attributes, fragment: g.content },
+		reserved: ['svelte:'],
 		rules: {
-			// `this` stays an attribute: a value mixing text and expressions warns where it is promoted
+			// `this` stays an attribute: a text value is promoted with a warning, the Svelte 4 behaviour
 			'svelte:element': { node: 'SvelteElement' },
 			'svelte:component': { node: 'SvelteComponent', form: [{ expression: g.element.this }] },
 			'svelte:self': { node: 'SvelteSelf' },
@@ -78,7 +75,6 @@ export const grammar = g.grammar('svelte', {
 	directives: {
 		arg: ':',
 		modifier: '|',
-		fields: { name: g.directive.arg, modifiers: g.directive.modifiers },
 		rules: {
 			bind: {
 				node: 'BindDirective',
@@ -95,33 +91,15 @@ export const grammar = g.grammar('svelte', {
 			style: { node: 'StyleDirective', form: [{ value: g.value.raw }], unique: 'kind' },
 			transition: {
 				node: 'TransitionDirective',
-				form: [
-					g.opt(transition),
-					{
-						intro: g.literal(true),
-						outro: g.literal(true)
-					}
-				]
+				form: [g.opt(transition), { intro: g.literal(true), outro: g.literal(true) }]
 			},
 			in: {
 				node: 'TransitionDirective',
-				form: [
-					g.opt(transition),
-					{
-						intro: g.literal(true),
-						outro: g.literal(false)
-					}
-				]
+				form: [g.opt(transition), { intro: g.literal(true), outro: g.literal(false) }]
 			},
 			out: {
 				node: 'TransitionDirective',
-				form: [
-					g.opt(transition),
-					{
-						intro: g.literal(false),
-						outro: g.literal(true)
-					}
-				]
+				form: [g.opt(transition), { intro: g.literal(false), outro: g.literal(true) }]
 			},
 			animate: { node: 'AnimateDirective', form: [g.opt({ expression: g.value.expression })] },
 			let: { node: 'LetDirective', form: [{ expression: g.bind(g.orArg(g.value.pattern)) }] }
@@ -139,8 +117,8 @@ export const grammar = g.grammar('svelte', {
 				{
 					marker: ['{', ':else', 'if'],
 					space: true,
-					form: [{ test: g.js.expression }, '}', { consequent: g.content }],
-					reopen: ['alternate', 'elseif']
+					node: 'ElseIf',
+					form: [{ test: g.js.expression }, '}', { consequent: g.content }]
 				},
 				{ marker: ['{', ':else'], form: ['}', { alternate: g.content }] }
 			],
@@ -182,11 +160,7 @@ export const grammar = g.grammar('svelte', {
 			close: { marker: ['{', '/await'], form: ['}'] }
 		},
 		KeyBlock: {
-			open: {
-				marker: ['{', '#key'],
-				space: true,
-				form: [{ expression: g.js.expression }, '}', { fragment: g.content }]
-			},
+			open: { marker: ['{', '#key'], space: true, form: [{ expression: g.js.expression }, '}'] },
 			close: { marker: ['{', '/key'], form: ['}'] }
 		},
 		SnippetBlock: {
@@ -197,8 +171,7 @@ export const grammar = g.grammar('svelte', {
 					{ expression: g.bind.outside(g.js.identifier) },
 					g.opt({ typeParams: g.optional(g.js.typeParameters) }),
 					{ parameters: g.bind(g.js.params) },
-					'}',
-					{ body: g.content }
+					'}'
 				]
 			},
 			close: { marker: ['{', '/snippet'], form: ['}'] }
