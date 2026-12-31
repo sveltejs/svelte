@@ -1,7 +1,6 @@
 /** @import { Effect, Source, TemplateNode, } from '#client' */
 import {
 	BOUNDARY_EFFECT,
-	DERIVED,
 	DESTROYED,
 	DESTROYING,
 	DIRTY,
@@ -28,6 +27,7 @@ import {
 	get,
 	set_active_effect,
 	set_active_reaction,
+	should_retry_error,
 	untrack
 } from '../../runtime.js';
 import {
@@ -44,7 +44,7 @@ import { queue_micro_task } from '../task.js';
 import * as e from '../../errors.js';
 import * as w from '../../warnings.js';
 import { DEV } from 'esm-env';
-import { Batch, batch_values, current_batch, pending_boundaries } from '../../reactivity/batch.js';
+import { Batch, current_batch, pending_boundaries } from '../../reactivity/batch.js';
 import { internal_set, source } from '../../reactivity/sources.js';
 import { tag } from '../../dev/tracing.js';
 import { createSubscriber } from '../../../../reactivity/create-subscriber.js';
@@ -497,17 +497,13 @@ export class Boundary {
 			});
 		} else if (
 			async_mode_flag &&
+			should_retry_error(error) &&
 			!this.#has_retried &&
 			current_batch !== null &&
-			current_batch.linked &&
-			has_view_overrides()
+			current_batch.linked
 		) {
-			// The error occurred in a batch view that undoes writes of other batches, rather
-			// than in the real world (like an earlier pending batch's value that is only
-			// temporarily hidden from this view). Don't tear down the boundary and latch
-			// into `failed` for an error that may not exist in the real world: once this
-			// batch commits, retry its content in the real world, which then handles any
-			// error that still occurs normally.
+			// The throwing reaction read a value that differs in this view. Retry once
+			// with earlier writes included before committing to the failed snippet.
 			const batch = current_batch;
 			const main_effect = this.#main_effect;
 
@@ -652,16 +648,6 @@ export class Boundary {
 			}
 		});
 	}
-}
-
-function has_view_overrides() {
-	if (batch_values === null) return false;
-
-	for (const [source, entry] of batch_values) {
-		if ((source.f & DERIVED) === 0 && entry.wv !== source.wv) return true;
-	}
-
-	return false;
 }
 
 export function pending() {

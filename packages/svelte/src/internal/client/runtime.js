@@ -151,6 +151,10 @@ export let new_deps = null;
  */
 let view_read_versions = null;
 
+// Scoped to a synchronous reaction, including untracked reads in component initializers.
+// A continuation after `await` does not inherit this flag.
+let read_view_override = false;
+
 /**
  * Tracks writes that the effect it's executed in doesn't listen to yet,
  * so that the dependency can be added to the effect later on if it then reads it
@@ -669,12 +673,31 @@ function is_recorded_effect(flags) {
 	return view_batch !== null && view_batch === current_batch;
 }
 
+/**
+ * A new effect is destroyed as its error bubbles through parent reactions.
+ * Use the view as the weak key so the thrown value can be a primitive.
+ * @type {WeakMap<Map<Value, BatchValue>, { error: unknown, retry: boolean }>}
+ */
+const view_errors = new WeakMap();
+
+/** @param {unknown} error */
+export function should_retry_error(error) {
+	if (batch_values === null) return false;
+
+	var failure = view_errors.get(batch_values);
+	if (!failure || !Object.is(failure.error, error)) return false;
+
+	view_errors.delete(batch_values);
+	return failure.retry;
+}
+
 /** @param {Reaction} reaction */
 export function update_reaction(reaction) {
 	const batch = current_batch;
 	var previous_deps = new_deps;
 	var previous_read_start = read_start;
 	var previous_view_read_versions = view_read_versions;
+	var previous_read_view_override = read_view_override;
 	var previous_untracked_writes = untracked_writes;
 	var previous_reaction = active_reaction;
 	var previous_updating_reaction = updating_reaction;
@@ -689,6 +712,7 @@ export function update_reaction(reaction) {
 	read_start = read_end;
 	new_deps = /** @type {null | Value[]} */ (null);
 	view_read_versions = null;
+	if (async_mode_flag) read_view_override = false;
 	untracked_writes = null;
 	active_reaction = (flags & (BRANCH_EFFECT | ROOT_EFFECT)) === 0 ? reaction : null;
 
@@ -753,6 +777,15 @@ export function update_reaction(reaction) {
 
 		try {
 			if (speculating && (flags & DERIVED) !== 0) throw error;
+
+			if (async_mode_flag && batch_values !== null) {
+				// A parent rethrowing the same error must not substitute its own reads.
+				var failure = view_errors.get(batch_values);
+				if (!failure || !Object.is(failure.error, error)) {
+					view_errors.set(batch_values, { error, retry: read_view_override });
+				}
+			}
+
 			value = handle_error(error);
 		} finally {
 			// Still commit the deps read before the throw, otherwise deriveds connected by this run keep no reader
@@ -788,6 +821,7 @@ export function update_reaction(reaction) {
 		read_start = previous_read_start;
 		new_deps = previous_deps;
 		view_read_versions = previous_view_read_versions;
+		if (async_mode_flag) read_view_override = previous_read_view_override;
 		untracked_writes = previous_untracked_writes;
 		active_reaction = previous_reaction;
 		updating_reaction = previous_updating_reaction;
@@ -1620,9 +1654,25 @@ export function get(signal) {
 		record_late_read(late_reader, signal, view === undefined ? signal.wv : view.wv);
 	}
 
-	if (view !== undefined && view !== signal) {
-		if (view.e) throw view.v;
-		return view.v;
+	if (view !== undefined) {
+		// Only a batch view can reach here. A cached derived may still have the
+		// same version even though one of its dependencies changed in the real world.
+		if (
+			batch_values !== null &&
+			updating_reaction !== null &&
+			!read_view_override &&
+			(view.wv !== signal.wv ||
+				(view === signal &&
+					(signal.f & DIRTY) !== 0 &&
+					is_outdated(/** @type {Derived} */ (signal))))
+		) {
+			read_view_override = true;
+		}
+
+		if (view !== signal) {
+			if (view.e) throw view.v;
+			return view.v;
+		}
 	}
 
 	if ((signal.f & ERROR_VALUE) !== 0) {
