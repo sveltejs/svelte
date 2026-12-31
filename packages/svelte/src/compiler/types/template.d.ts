@@ -85,6 +85,7 @@ export namespace AST {
 		preserveWhitespace?: boolean;
 		namespace?: Namespace;
 		css?: 'injected';
+		customRenderer?: string | null;
 		customElement?: {
 			tag?: string;
 			shadow?: 'open' | 'none' | ObjectExpression | undefined;
@@ -172,7 +173,10 @@ export namespace AST {
 		};
 	}
 
-	/** A `{@debug ...}` tag */
+	/**
+	 * A `{@debug ...}` tag
+	 * @deprecated Use `$inspect(...)` instead.
+	 */
 	export interface DebugTag extends BaseNode {
 		type: 'DebugTag';
 		identifiers: Identifier[];
@@ -338,11 +342,6 @@ export namespace AST {
 		metadata: {
 			expression: ExpressionMetadata;
 			scopes: Record<string, Scope>;
-			/** The `bind:group` groups that depend on what a slot declares, one of each per render of the slot */
-			binding_groups?: Record<
-				string,
-				Map<[key: string, bindings: Array<Binding | null>], Identifier>
-			>;
 			dynamic: boolean;
 			/** The set of locally-defined snippets that this component tag could render,
 			 * used for CSS pruning purposes */
@@ -391,11 +390,6 @@ export namespace AST {
 		metadata: {
 			expression: ExpressionMetadata;
 			scopes: Record<string, Scope>;
-			/** The `bind:group` groups that depend on what a slot declares, one of each per render of the slot */
-			binding_groups?: Record<
-				string,
-				Map<[key: string, bindings: Array<Binding | null>], Identifier>
-			>;
 			/** The set of locally-defined snippets that this component tag could render,
 			 * used for CSS pruning purposes */
 			snippets: Set<SnippetBlock>;
@@ -457,11 +451,6 @@ export namespace AST {
 		/** @internal */
 		metadata: {
 			scopes: Record<string, Scope>;
-			/** The `bind:group` groups that depend on what a slot declares, one of each per render of the slot */
-			binding_groups?: Record<
-				string,
-				Map<[key: string, bindings: Array<Binding | null>], Identifier>
-			>;
 			/** The set of locally-defined snippets that this component tag could render,
 			 * used for CSS pruning purposes */
 			snippets: Set<SnippetBlock>;
@@ -557,12 +546,10 @@ export namespace AST {
 		/** @internal */
 		metadata: {
 			can_hoist: boolean;
+			parameters: ExpressionMetadata;
 			/** The set of components/render tags that could render this snippet,
 			 * used for CSS pruning */
 			sites: Set<Component | SvelteComponent | SvelteSelf | RenderTag>;
-			/** The `bind:group` groups that depend on what the snippet declares,
-			 * one of each per render of the snippet */
-			binding_groups: Map<[key: string, bindings: Array<Binding | null>], Identifier>;
 		};
 	}
 

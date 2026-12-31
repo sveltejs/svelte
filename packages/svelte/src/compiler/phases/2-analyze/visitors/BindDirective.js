@@ -1,6 +1,4 @@
-/** @import { Identifier } from 'estree' */
-/** @import { AST, Binding } from '#compiler' */
-/** @import { Scope } from '../../scope' */
+/** @import { AST } from '#compiler' */
 /** @import { Context } from '../types' */
 import {
 	extract_all_identifiers_from_expression,
@@ -14,6 +12,7 @@ import { binding_properties } from '../../bindings.js';
 import fuzzymatch from '../../../utils/fuzzymatch.js';
 import { is_content_editable_binding, is_svg } from '../../../../utils.js';
 import { mark_subtree_dynamic } from './shared/fragment.js';
+import { custom_renderer } from '../../../state.js';
 
 /**
  * @param {AST.BindDirective} node
@@ -29,14 +28,18 @@ export function BindDirective(node, context) {
 		parent?.type === 'SvelteDocument' ||
 		parent?.type === 'SvelteBody'
 	) {
+		if (custom_renderer && node.name !== 'this') {
+			e.incompatible_with_custom_renderer(node, { message: '`bind:`' });
+		}
 		if (node.name in binding_properties) {
 			const property = binding_properties[node.name];
 			if (property.valid_elements && !property.valid_elements.includes(parent.name)) {
-				e.bind_invalid_target(
-					node,
-					node.name,
-					property.valid_elements.map((valid_element) => `\`<${valid_element}>\``).join(', ')
-				);
+				e.bind_invalid_target(node, {
+					name: node.name,
+					elements: property.valid_elements
+						.map((valid_element) => `\`<${valid_element}>\``)
+						.join(', ')
+				});
 			}
 
 			if (property.invalid_elements && property.invalid_elements.includes(parent.name)) {
@@ -51,11 +54,10 @@ export function BindDirective(node, context) {
 					.map(([property_name]) => property_name)
 					.sort();
 
-				e.bind_invalid_name(
-					node,
-					node.name,
-					`Possible bindings for <${parent.name}> are ${valid_bindings.join(', ')}`
-				);
+				e.bind_invalid_name(node, {
+					name: node.name,
+					explanation: `Possible bindings for <${parent.name}> are ${valid_bindings.join(', ')}`
+				});
 			}
 
 			if (parent.name === 'input' && node.name !== 'this') {
@@ -69,15 +71,14 @@ export function BindDirective(node, context) {
 					}
 				} else {
 					if (node.name === 'checked' && type?.value[0].data !== 'checkbox') {
-						e.bind_invalid_target(
-							node,
-							node.name,
-							`\`<input type="checkbox">\`${type?.value[0].data === 'radio' ? ` — for \`<input type="radio">\`, use \`bind:group\`` : ''}`
-						);
+						e.bind_invalid_target(node, {
+							name: node.name,
+							elements: `\`<input type="checkbox">\`${type?.value[0].data === 'radio' ? ` — for \`<input type="radio">\`, use \`bind:group\`` : ''}`
+						});
 					}
 
 					if (node.name === 'files' && type?.value[0].data !== 'file') {
-						e.bind_invalid_target(node, node.name, '`<input type="file">`');
+						e.bind_invalid_target(node, { name: node.name, elements: '`<input type="file">`' });
 					}
 				}
 			}
@@ -97,11 +98,10 @@ export function BindDirective(node, context) {
 			}
 
 			if (node.name === 'offsetWidth' && is_svg(parent.name)) {
-				e.bind_invalid_target(
-					node,
-					node.name,
-					`non-\`<svg>\` elements. Use \`bind:clientWidth\` for \`<svg>\` instead`
-				);
+				e.bind_invalid_target(node, {
+					name: node.name,
+					elements: `non-\`<svg>\` elements. Use \`bind:clientWidth\` for \`<svg>\` instead`
+				});
 			}
 
 			if (is_content_editable_binding(node.name)) {
@@ -121,11 +121,11 @@ export function BindDirective(node, context) {
 			if (match) {
 				const property = binding_properties[match];
 				if (!property.valid_elements || property.valid_elements.includes(parent.name)) {
-					e.bind_invalid_name(node, node.name, `Did you mean '${match}'?`);
+					e.bind_invalid_name(node, { name: node.name, explanation: `Did you mean '${match}'?` });
 				}
 			}
 
-			e.bind_invalid_name(node, node.name);
+			e.bind_invalid_name(node, { name: node.name });
 		}
 	}
 
@@ -138,20 +138,16 @@ export function BindDirective(node, context) {
 		}
 
 		let i = /** @type {number} */ (node.expression.start);
-		let leading_comments_start = /**@type {any}*/ (node.expression.leadingComments?.at(0))?.start;
-		let leading_comments_end = /**@type {any}*/ (node.expression.leadingComments?.at(-1))?.end;
+		const leading_comments = /** @type {any[]} */ (
+			/** @type {any} */ (node.expression).leadingComments ?? []
+		);
 		while (context.state.analysis.source[--i] !== '{') {
 			if (
 				context.state.analysis.source[i] === '(' &&
 				// if the parenthesis is in a leading comment we don't need to throw the error
-				!(
-					leading_comments_start &&
-					leading_comments_end &&
-					i <= leading_comments_end &&
-					i >= leading_comments_start
-				)
+				!leading_comments.some((comment) => comment.start <= i && i < comment.end)
 			) {
-				e.bind_invalid_parens(node, node.name);
+				e.bind_invalid_parens(node, { name: node.name });
 			}
 		}
 
@@ -211,7 +207,7 @@ export function BindDirective(node, context) {
 
 	if (node.name === 'group') {
 		if (!binding) {
-			throw new Error('Cannot find declaration for bind:group');
+			e.bind_invalid_value(node.expression);
 		}
 
 		if (binding.kind === 'snippet') {
@@ -225,23 +221,6 @@ export function BindDirective(node, context) {
 		const each_blocks = [];
 		const [keypath, expression_ids] = extract_all_identifiers_from_expression(node.expression);
 		let ids = expression_ids;
-
-		// A snippet whose declarations are referenced, at any depth, is rendered once per call, each
-		// with a group of its own: the group belongs to the snippet, and outer blocks don't matter.
-		// So are the children a component renders, slot by slot
-		/** @type {Map<[key: string, bindings: Array<Binding | null>], Identifier> | null} */
-		let owned = null;
-
-		/** @param {Scope | undefined} scope */
-		const declared_in = (scope) =>
-			scope !== undefined &&
-			ids.some((id) => {
-				for (let s = context.state.scope.get(id.name)?.scope ?? null; s !== null; s = s.parent) {
-					if (s === scope) return true;
-				}
-
-				return false;
-			});
 
 		let i = context.path.length;
 		while (i--) {
@@ -258,30 +237,6 @@ export function BindDirective(node, context) {
 					ids.push(...extract_all_identifiers_from_expression(parent.expression)[1]);
 				}
 			}
-
-			if (
-				parent.type === 'SnippetBlock' &&
-				(declared_in(context.state.scopes.get(parent)) ||
-					declared_in(context.state.scopes.get(parent.body)))
-			) {
-				owned = parent.metadata.binding_groups;
-				break;
-			}
-
-			if (
-				parent.type === 'Component' ||
-				parent.type === 'SvelteComponent' ||
-				parent.type === 'SvelteSelf'
-			) {
-				const slot = Object.keys(parent.metadata.scopes).find((name) =>
-					declared_in(parent.metadata.scopes[name])
-				);
-
-				if (slot !== undefined) {
-					owned = (parent.metadata.binding_groups ??= {})[slot] ??= new Map();
-					break;
-				}
-			}
 		}
 
 		// The identifiers that make up the binding expression form they key for the binding group.
@@ -289,10 +244,9 @@ export function BindDirective(node, context) {
 		// (there's an edge case where `bind:group={a[i]}` will be in a different group than `bind:group={a[j]}` even when i == j,
 		//  but this is a limitation of the current static analysis we do; it also never worked in Svelte 4)
 		const bindings = expression_ids.map((id) => context.state.scope.get(id.name));
-		const binding_groups = owned ?? context.state.analysis.binding_groups;
 		let group_name;
 
-		outer: for (const [[key, b], group] of binding_groups) {
+		outer: for (const [[key, b], group] of context.state.analysis.binding_groups) {
 			if (b.length !== bindings.length || key !== keypath) continue;
 			for (let i = 0; i < bindings.length; i++) {
 				if (bindings[i] !== b[i]) continue outer;
@@ -302,7 +256,7 @@ export function BindDirective(node, context) {
 
 		if (!group_name) {
 			group_name = context.state.scope.root.unique('binding_group');
-			binding_groups.set([keypath, bindings], group_name);
+			context.state.analysis.binding_groups.set([keypath, bindings], group_name);
 		}
 
 		node.metadata = {
@@ -313,7 +267,7 @@ export function BindDirective(node, context) {
 	}
 
 	if (binding?.kind === 'each' && binding.metadata?.inside_rest) {
-		w.bind_invalid_each_rest(binding.node, binding.node.name);
+		w.bind_invalid_each_rest(binding.node, { name: binding.node.name });
 	}
 
 	context.next({ ...context.state, expression: node.metadata.expression });

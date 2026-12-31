@@ -3,4 +3,4 @@
 	const updater = (event) => {text = event.target.textContent}
 </script>
 
-<div contenteditable="false" on:input={updater}>{text}</div>
+<div contenteditable="false" oninput={updater}>{text}</div>
