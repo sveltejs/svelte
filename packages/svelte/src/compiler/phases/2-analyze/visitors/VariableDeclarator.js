@@ -21,7 +21,6 @@ export function VariableDeclarator(node, context) {
 	const rune = get_rune(init, context.state.scope);
 
 	if (context.state.analysis.runes) {
-
 		// Each destructured path is evaluated in a synchronous derived getter.
 		if (is_derived_rune(rune) && node.id.type !== 'Identifier' && has_await_expression(node.id)) {
 			e.derived_invalid_await(node.id);
