@@ -1,3 +1,20 @@
+import {
+	BUFFERED_EVENTS,
+	CURRENT_TIME_EVENTS,
+	DURATION_EVENTS,
+	ENDED_EVENTS,
+	FOCUSED_EVENTS,
+	MUTED_EVENTS,
+	PAUSED_EVENTS,
+	PLAYBACK_RATE_EVENTS,
+	PLAYED_EVENTS,
+	READY_STATE_EVENTS,
+	SEEKABLE_EVENTS,
+	SEEKING_EVENTS,
+	VIDEO_SIZE_EVENTS,
+	VOLUME_EVENTS
+} from '../../binding-events.js';
+
 /**
  * @typedef BindingProperty
  * @property {string} [event] This is set if the binding corresponds to the property name on the dom element it's bound to
@@ -16,90 +33,82 @@ export const binding_properties = {
 	// media
 	currentTime: {
 		valid_elements: ['audio', 'video'],
-		listens_to: ['timeupdate'],
+		listens_to: CURRENT_TIME_EVENTS,
 		omit_in_ssr: true,
 		bidirectional: true
 	},
 	duration: {
 		valid_elements: ['audio', 'video'],
-		listens_to: ['durationchange', 'emptied'],
+		listens_to: DURATION_EVENTS,
 		omit_in_ssr: true
 	},
 	focused: {
-		listens_to: ['focus', 'blur'],
+		listens_to: FOCUSED_EVENTS,
 		omit_in_ssr: true // no corresponding HTML attribute
 	},
 	paused: {
 		valid_elements: ['audio', 'video'],
-		listens_to: ['play', 'pause', 'canplay', 'emptied'],
+		listens_to: PAUSED_EVENTS,
 		omit_in_ssr: true,
 		bidirectional: true
 	},
 	buffered: {
 		valid_elements: ['audio', 'video'],
-		listens_to: ['loadedmetadata', 'progress', 'timeupdate', 'seeking', 'emptied'],
+		listens_to: BUFFERED_EVENTS,
 		omit_in_ssr: true
 	},
 	seekable: {
 		valid_elements: ['audio', 'video'],
-		listens_to: ['loadedmetadata', 'durationchange', 'emptied'],
+		listens_to: SEEKABLE_EVENTS,
 		omit_in_ssr: true
 	},
 	played: {
 		valid_elements: ['audio', 'video'],
-		listens_to: ['timeupdate', 'emptied'],
+		listens_to: PLAYED_EVENTS,
 		omit_in_ssr: true
 	},
 	volume: {
 		valid_elements: ['audio', 'video'],
-		listens_to: ['volumechange'],
+		listens_to: VOLUME_EVENTS,
 		omit_in_ssr: true,
 		bidirectional: true
 	},
 	muted: {
 		valid_elements: ['audio', 'video'],
-		listens_to: ['volumechange'],
+		listens_to: MUTED_EVENTS,
 		omit_in_ssr: true,
 		bidirectional: true
 	},
 	playbackRate: {
 		valid_elements: ['audio', 'video'],
-		listens_to: ['ratechange'],
+		listens_to: PLAYBACK_RATE_EVENTS,
 		omit_in_ssr: true,
 		bidirectional: true
 	},
 	seeking: {
 		valid_elements: ['audio', 'video'],
-		listens_to: ['seeking', 'seeked', 'emptied'],
+		listens_to: SEEKING_EVENTS,
 		omit_in_ssr: true
 	},
 	ended: {
 		valid_elements: ['audio', 'video'],
-		listens_to: ['timeupdate', 'ended'],
+		listens_to: ENDED_EVENTS,
 		omit_in_ssr: true
 	},
 	readyState: {
 		valid_elements: ['audio', 'video'],
-		listens_to: [
-			'loadedmetadata',
-			'loadeddata',
-			'canplay',
-			'canplaythrough',
-			'playing',
-			'waiting',
-			'emptied'
-		],
+		listens_to: READY_STATE_EVENTS,
 		omit_in_ssr: true
 	},
 	// video
 	videoHeight: {
 		valid_elements: ['video'],
-		listens_to: ['resize', 'emptied'],
+		listens_to: VIDEO_SIZE_EVENTS,
 		omit_in_ssr: true
 	},
 	videoWidth: {
 		valid_elements: ['video'],
-		listens_to: ['resize', 'emptied'],
+		listens_to: VIDEO_SIZE_EVENTS,
 		omit_in_ssr: true
 	},
 	// img
