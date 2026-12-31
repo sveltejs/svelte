@@ -59,6 +59,25 @@ Enforce that `autofocus` is not used on elements. Autofocusing elements can caus
 <input autofocus />
 ```
 
+### a11y_autoplay
+
+```
+`<%name%>` elements should not autoplay unless muted
+```
+
+Auto-playing media can disorient users and interfere with screen readers and other assistive technology. Users should be able to start playback themselves. If autoplay is necessary, mute the media with the `muted` attribute.
+
+<!-- prettier-ignore -->
+```svelte
+<audio autoplay muted></audio>
+
+<!-- A11y: `<audio>` elements should not autoplay unless muted -->
+<audio autoplay></audio>
+
+<!-- A11y: `<video>` elements should not autoplay unless muted -->
+<video autoplay></video>
+```
+
 ### a11y_click_events_have_key_events
 
 ```
@@ -556,6 +575,23 @@ Elements with ARIA roles must use a valid, non-abstract ARIA role. A reference t
 <div role="toooltip"></div>
 ```
 
+### action_deprecated
+
+```
+Actions (`use:`) are deprecated. Use attachments (`{@attach ...}`) instead
+```
+
+[Attachments](@attach) are more flexible and composable than actions. If you're using an existing action, you can convert it to an attachment with [`fromAction`](svelte-attachments#fromAction) from `svelte/attachments`:
+
+```svelte
+<script>
+	+++import { fromAction } from 'svelte/attachments';+++
+</script>
+
+<div ---use:foo--- +++{@attach fromAction(foo)}+++></div>
+<div ---use:bar={value}--- +++{@attach fromAction(bar, () => value)}+++></div>
+```
+
 ### attribute_avoid_is
 
 ```
@@ -586,6 +622,16 @@ Attributes should not contain ':' characters to prevent ambiguity with Svelte di
 Quoted attributes on components and custom elements will be stringified in a future version of Svelte. If this isn't what you want, remove the quotes
 ```
 
+### await_block_deprecated
+
+```
+`{#await ...}` blocks are deprecated when `experimental.async` is enabled. Use `await` expressions instead
+```
+
+With `experimental.async` enabled, you can use [`await` expressions](await-expressions) directly in your markup. To show a loading state or handle errors, wrap the content in a [`<svelte:boundary>`](svelte-boundary) with `pending` or `failed` snippets.
+
+Unlike the pending branch of an `{#await ...}` block, a `pending` snippet is only shown when the boundary is first created. For subsequent updates, use [`$effect.pending()`]($effect#$effect.pending).
+
 ### bidirectional_control_characters
 
 ```
@@ -606,11 +652,43 @@ The rest operator (...) will create a new object and binding '%name%' with the o
 Empty block
 ```
 
+### class_directive_deprecated
+
+```
+`class:` directives are deprecated. Use a `class` attribute with an object or array instead
+```
+
+Since Svelte 5.16, the [`class` attribute](class#Attributes-Objects-and-arrays) accepts objects and arrays. Use an object to toggle one or more classes:
+
+```svelte
+<div ---class:active class:disabled={!enabled}--- +++class={{ active, disabled: !enabled }}+++>...</div>
+```
+
+If the element already has a `class` attribute, use an array to combine it with the conditional classes:
+
+```svelte
+<div ---class="card" class:selected--- +++class={['card', { selected }]}+++>...</div>
+```
+
+To migrate `class:` directives automatically, run:
+
+```sh
+npx sv migrate class
+```
+
 ### component_name_lowercase
 
 ```
 `<%name%>` will be treated as an HTML element unless it begins with a capital letter
 ```
+
+### const_tag_deprecated
+
+```
+`{@const ...}` is deprecated in runes mode. Use declaration tags with `$derived` instead. You can auto-migrate with `npx sv migrate const`
+```
+
+See [declaration tags](declaration-tags) for more info.
 
 ### css_unused_selector
 
@@ -637,6 +715,14 @@ In some situations a selector may target an element that is not 'visible' to the
 ```
 Using a rest element or a non-destructured declaration with `$props()` means that Svelte can't infer what properties to expose when creating a custom element. Consider destructuring all the props or explicitly specifying the `customElement.props` option.
 ```
+
+### debug_tag_deprecated
+
+```
+`{@debug ...}` is deprecated. Use `{$inspect(...)}` in runes mode instead
+```
+
+See [inspecting values in templates]($inspect#In-templates).
 
 ### element_implicitly_closed
 
@@ -692,8 +778,30 @@ In a future version of Svelte, self-closing tags may be upgraded from a warning 
 ### event_directive_deprecated
 
 ```
-Using `on:%name%` to listen to the %name% event is deprecated. Use the event attribute `on%name%` instead
+Using `on:%name%` to listen to component events is deprecated. Use a callback prop instead
 ```
+
+```
+Using `on:%name%` to listen to the %name% event is deprecated. Use the event attribute `%attribute%` instead
+```
+
+```
+Using `on:%name%` to listen to the %name% event is deprecated. Use `on` from `svelte/events` with `%options%` instead
+```
+
+```
+Using `on:%name%` to forward events is deprecated. Accept and forward a callback prop such as `%callback%` instead
+```
+
+```
+Using `on:%name%` to forward events is deprecated. Pass a callback prop to `on` from `svelte/events` with `%forward_options%` instead
+```
+
+To [forward an event](v5-migration-guide#Event-changes-Bubbling-events), accept a callback prop and pass it on, for example `<button {onclick}>` rather than `<button on:click>`.
+
+When replacing `|preventDefault`, call `event.preventDefault()` in the handler. The `ontouchstart` and `ontouchmove` attributes use passive listeners, so use `on` from `svelte/events` with `{ passive: false }` if you need to cancel those events.
+
+For [component events](v5-migration-guide#Event-changes-Component-events), you may also need to update the child component to accept a callback prop instead of dispatching an event. If the component comes from a library, check whether a newer version provides a callback prop.
 
 See [the migration guide](v5-migration-guide#Event-changes) for more info.
 
@@ -716,6 +824,33 @@ Svelte 5 components are no longer classes. Instantiate them using `mount` or `hy
 ```
 
 See the [migration guide](v5-migration-guide#Components-are-no-longer-classes) for more info.
+
+### legacy_mode_deprecated
+
+```
+Legacy mode is deprecated. %suggestion%
+```
+
+Migrate this component to [runes mode](what-are-runes). The compiler reports only one instance of legacy syntax per component, so you may need to make several changes together:
+
+- Replace `export let`, `$$props` and `$$restProps` with [`$props()`]($props)
+- Replace reactive `$:` statements with [`$derived(...)`]($derived) for computed values or [`$effect(...)`]($effect) for side effects
+- Declare reactive state with [`$state(...)`]($state) rather than relying on assignments to ordinary variables
+- Remove any explicit `runes={false}` setting from `<svelte:options>` or `runes: false` from your compiler options
+
+See the [migration guide](v5-migration-guide) for details, including how to automate most of these changes with the [migration script](v5-migration-guide#Migration-script):
+
+```bash
+npx sv migrate svelte-5
+```
+
+### let_directive_deprecated
+
+```
+`let:` directives are deprecated. Use snippet parameters instead
+```
+
+See [the migration guide](v5-migration-guide#Snippets-instead-of-slots-Passing-data-back-up) for more info.
 
 ### node_invalid_placement_ssr
 
@@ -766,6 +901,16 @@ To fix this, wrap your variable declaration with `$state`.
 ```
 The `accessors` option has been deprecated. It will have no effect in runes mode
 ```
+
+### options_deprecated_component_api
+
+```
+The `compatibility.componentApi` option has been deprecated. Remove it once you have migrated to `mount`, `hydrate` or `render`
+```
+
+If you set `compatibility.componentApi` to `5`, you can remove it without changing anything else. This is the default.
+
+If you set it to `4`, first [migrate code that instantiates components](v5-migration-guide#Components-are-no-longer-classes) to use `mount` or `hydrate` on the client and `render` on the server. Update any dependencies that still use the class-based API.
 
 ### options_deprecated_immutable
 
@@ -845,6 +990,14 @@ Reassignments of module-level declarations will not cause reactive statements to
 Unrecognised attribute — should be one of `generics`, `lang` or `module`. If this exists for a preprocessor, ensure that the preprocessor removes it
 ```
 
+### slot_attribute_deprecated
+
+```
+Using the `slot` attribute to pass content to a component is deprecated. Use a `{#snippet ...}` block instead
+```
+
+See [the migration guide](v5-migration-guide#Snippets-instead-of-slots) for more info. This does not apply to native slots in custom elements.
+
 ### slot_element_deprecated
 
 ```
@@ -852,6 +1005,14 @@ Using `<slot>` to render parent content is deprecated. Use `{@render ...}` tags 
 ```
 
 See [the migration guide](v5-migration-guide#Snippets-instead-of-slots) for more info.
+
+### slots_deprecated
+
+```
+`$$slots` is deprecated. Check whether the corresponding snippet prop was provided instead
+```
+
+The default slot corresponds to the `children` prop. See [the migration guide](v5-migration-guide#Snippets-instead-of-slots) for more info.
 
 ### state_referenced_locally
 
@@ -865,7 +1026,18 @@ This warning is thrown when the compiler detects the following:
 - ...and later reassigned...
 - ...and referenced in the same scope
 
-This 'breaks the link' to the original state declaration. For example, if you pass the state to a function, the function loses access to the state once it is reassigned:
+This 'breaks the link' to the original state declaration. For example, the `double` declaration here only runs with the initial value of `count`:
+
+```svelte
+<script>
+	let count = $state(0);
+	let double = count * 2;
+</script>
+```
+
+To keep it in sync, it should be `$derived(count * 2)`.
+
+If you pass state to a function, the function loses access to the state once it is reassigned:
 
 ```svelte
 <!--- file: Parent.svelte --->
@@ -934,27 +1106,27 @@ It looks like you're using the `$%name%` rune, but there is a local binding call
 ### svelte_component_deprecated
 
 ```
-`<svelte:component>` is deprecated in runes mode — components are dynamic by default
+`<svelte:component>` is deprecated — components are dynamic by default in runes mode
 ```
 
 In previous versions of Svelte, the component constructor was fixed when the component was rendered. In other words, if you wanted `<X>` to re-render when `X` changed, you would either have to use `<svelte:component this={X}>` or put the component inside a `{#key X}...{/key}` block.
 
-In Svelte 5 this is no longer true — if `X` changes, `<X>` re-renders.
+In runes mode this is no longer true — if `X` changes, `<X>` re-renders. If you rely on this behaviour, migrate the component to runes mode before removing `<svelte:component>`.
 
 In some cases `<object.property>` syntax can be used as a replacement; a lowercased variable with property access is recognized as a component in Svelte 5.
 
-For complex component resolution logic, an intermediary, capitalized variable may be necessary. E.g. in places where `@const` can be used:
+For more complex expressions, use a [declaration tag](declaration-tags) to create a derived value:
 
 <!-- prettier-ignore -->
 ```svelte
 {#each items as item}
 	---<svelte:component this={item.condition ? Y : Z} />---
-	+++{@const Component = item.condition ? Y : Z}+++
+	+++{const Component = $derived(item.condition ? Y : Z)}+++
 	+++<Component />+++
 {/each}
 ```
 
-A derived value may be used in other contexts:
+You can also declare the derived value in your `<script>`:
 
 <!-- prettier-ignore -->
 ```svelte
@@ -973,6 +1145,14 @@ A derived value may be used in other contexts:
 ```
 `this` should be an `{expression}`. Using a string attribute value will cause an error in future versions of Svelte
 ```
+
+### svelte_fragment_deprecated
+
+```
+`<svelte:fragment>` is deprecated. Use a `{#snippet ...}` block instead
+```
+
+See [the migration guide](v5-migration-guide#Snippets-instead-of-slots) for more info.
 
 ### svelte_self_deprecated
 

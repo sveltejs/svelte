@@ -1,0 +1,14 @@
+[
+	{
+		"code": "a11y_no_interactive_element_to_noninteractive_role",
+		"end": {
+			"column": 37,
+			"line": 5
+		},
+		"message": "`<a>` cannot have role 'separator'",
+		"start": {
+			"column": 0,
+			"line": 5
+		}
+	}
+]

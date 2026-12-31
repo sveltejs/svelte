@@ -13,10 +13,20 @@ import { assign_nodes } from '../template.js';
 import * as w from '../../warnings.js';
 import { hash, sanitize_location } from '../../../../utils.js';
 import { DEV } from 'esm-env';
-import { component_context, dev_current_component_function, dev_stack } from '../../context.js';
-import { create_element, get_first_child, get_next_sibling } from '../operations.js';
+import { dev_current_component_function, dev_stack } from '../../context.js';
+import {
+	create_element,
+	get_first_child,
+	get_next_sibling,
+	get_last_child,
+	set_inner_html,
+	insert_before,
+	node_type,
+	get_node_value
+} from '../operations.js';
 import { active_effect } from '../../runtime.js';
 import { COMMENT_NODE, ELEMENT_NODE } from '#client/constants';
+import { set_dev_metadata } from '../../dev/elements.js';
 
 /**
  * @param {string | null} server_hash
@@ -34,7 +44,8 @@ function check_hash(server_hash, value, loc) {
 		location = `in ${dev_current_component_function[FILENAME]}`;
 	}
 
-	w.hydration_html_changed(sanitize_location(location));
+	const sanitized = sanitize_location(location);
+	w.hydration_html_changed(sanitized === undefined ? undefined : { location: sanitized });
 }
 
 /**
@@ -52,12 +63,11 @@ function assign_locations(effect, parent, loc) {
 
 	while (node !== null) {
 		if (node.nodeType === ELEMENT_NODE) {
-			// @ts-expect-error
-			node.__svelte_meta = {
-				parent,
-				loc: { file: loc[0], line: loc[1], column: loc[2] },
-				component: component_context
-			};
+			set_dev_metadata(
+				/** @type {Element} */ (node),
+				{ file: loc[0], line: loc[1], column: loc[2] },
+				parent
+			);
 		}
 
 		if (node === effect.nodes.end) break;
@@ -101,21 +111,57 @@ export function html(
 	template_effect(() => {
 		var effect = /** @type {Effect} */ (active_effect);
 
-		if (value === (value = get_value() ?? '')) {
-			if (hydrating) hydrate_next();
+		if (value === (value = get_value() ?? '') && !hydrating) return;
+
+		if (hydrating) {
+			// We're deliberately not trying to repair mismatches between server and client,
+			// as it's costly and error-prone (and it's an edge case to have a mismatch anyway)
+
+			// the content ends at the next comment that is identical to the opening one
+			var marker = get_node_value(hydrate_node);
+
+			/** @type {TemplateNode | null} */
+			var next = hydrate_next();
+
+			/** @type {TemplateNode | null} */
+			var last = null;
+
+			while (
+				next !== null &&
+				(node_type(next) !== COMMENT_NODE || get_node_value(next) !== marker)
+			) {
+				last = next;
+				next = get_next_sibling(next);
+			}
+
+			if (next === null) {
+				w.hydration_mismatch();
+				throw HYDRATION_ERROR;
+			}
+
+			if (DEV && !skip_warning) {
+				check_hash(marker, value, location);
+			}
+
+			if (last !== null) {
+				assign_nodes(hydrate_node, last);
+				if (DEV && location) assign_locations(effect, parent, location);
+			}
+
+			anchor = set_hydrate_node(next);
 			return;
 		}
 
-		if (is_controlled && !hydrating) {
+		if (is_controlled) {
 			// When @html is the only child, use innerHTML directly.
 			// This also handles contenteditable, where the user may delete the anchor comment.
 			effect.nodes = null;
-			parent_node.innerHTML = /** @type {string} */ (value);
+			set_inner_html(parent_node, /** @type {string} */ (value));
 
 			if (value !== '') {
 				assign_nodes(
 					/** @type {TemplateNode} */ (get_first_child(parent_node)),
-					/** @type {TemplateNode} */ (parent_node.lastChild)
+					/** @type {TemplateNode} */ (get_last_child(parent_node))
 				);
 
 				if (DEV && location) assign_locations(effect, parent, location);
@@ -131,38 +177,6 @@ export function html(
 
 		if (value === '') return;
 
-		if (hydrating) {
-			// We're deliberately not trying to repair mismatches between server and client,
-			// as it's costly and error-prone (and it's an edge case to have a mismatch anyway)
-			var hash = /** @type {Comment} */ (hydrate_node).data;
-
-			/** @type {TemplateNode | null} */
-			var next = hydrate_next();
-			var last = next;
-
-			while (
-				next !== null &&
-				(next.nodeType !== COMMENT_NODE || /** @type {Comment} */ (next).data !== '')
-			) {
-				last = next;
-				next = get_next_sibling(next);
-			}
-
-			if (next === null) {
-				w.hydration_mismatch();
-				throw HYDRATION_ERROR;
-			}
-
-			if (DEV && !skip_warning) {
-				check_hash(hash, value, location);
-			}
-
-			assign_nodes(hydrate_node, last);
-			if (DEV && location) assign_locations(effect, parent, location);
-			anchor = set_hydrate_node(next);
-			return;
-		}
-
 		// Don't use create_fragment_with_script_from_html here because that would mean script tags are executed.
 		// @html is basically `.innerHTML = ...` and that doesn't execute scripts either due to security reasons.
 		// Use a <template>, <svg>, or <math> wrapper depending on context. If value is a TrustedHTML object,
@@ -171,24 +185,24 @@ export function html(
 		var wrapper = /** @type {HTMLTemplateElement | SVGElement | MathMLElement} */ (
 			create_element(svg ? 'svg' : mathml ? 'math' : 'template', ns)
 		);
-		wrapper.innerHTML = /** @type {any} */ (value);
+		set_inner_html(wrapper, /** @type {any} */ (value));
 
 		/** @type {DocumentFragment | Element} */
 		var node = svg || mathml ? wrapper : /** @type {HTMLTemplateElement} */ (wrapper).content;
 
 		assign_nodes(
 			/** @type {TemplateNode} */ (get_first_child(node)),
-			/** @type {TemplateNode} */ (node.lastChild)
+			/** @type {TemplateNode} */ (get_last_child(node))
 		);
 
 		if (DEV && location) assign_locations(effect, parent, location);
 
 		if (svg || mathml) {
 			while (get_first_child(node)) {
-				anchor.before(/** @type {TemplateNode} */ (get_first_child(node)));
+				insert_before(anchor, /** @type {TemplateNode} */ (get_first_child(node)));
 			}
 		} else {
-			anchor.before(node);
+			insert_before(anchor, node);
 		}
 	});
 }

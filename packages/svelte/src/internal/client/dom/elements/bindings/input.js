@@ -1,14 +1,13 @@
 /** @import { Batch } from '../../../reactivity/batch.js' */
 import { DEV } from 'esm-env';
 import { render_effect, teardown } from '../../../reactivity/effects.js';
-import { listen_to_event_and_reset_event } from './shared.js';
+import { is_selected, listen_to_event_and_reset_event } from './shared.js';
 import * as e from '../../../errors.js';
 import { is } from '../../../proxy.js';
 import { queue_micro_task } from '../../task.js';
 import { hydrating } from '../../hydration.js';
 import { tick, untrack } from '../../../runtime.js';
-import { current_batch, previous_batch } from '../../../reactivity/batch.js';
-import { async_mode_flag } from '../../../../flags/index.js';
+import { current_batch, view_batch } from '../../../reactivity/batch.js';
 
 /**
  * @param {HTMLInputElement} input
@@ -87,16 +86,12 @@ export function bind_value(input, get, set = get) {
 		var value = get();
 
 		if (input === document.activeElement) {
-			// In sync mode render effects are executed during tree traversal -> needs current_batch
-			// In async mode render effects are flushed once batch resolved, at which point current_batch is null -> needs previous_batch
-			var batch = /** @type {Batch} */ (async_mode_flag ? previous_batch : current_batch);
-
 			// Never rewrite the contents of a focused input. We can get here if, for example,
 			// an update is deferred because of async work depending on the input:
 			//
 			// <input bind:value={query}>
 			// <p>{await find(query)}</p>
-			if (batches.has(batch)) {
+			if (batches.has(/** @type {Batch} */ (view_batch))) {
 				return;
 			}
 		}
@@ -125,63 +120,28 @@ export function bind_value(input, get, set = get) {
 const pending = new Set();
 
 /**
- * @param {HTMLInputElement[]} binding_group
- */
-function sort_binding_group(binding_group) {
-	if (!pending.has(binding_group)) {
-		pending.add(binding_group);
-
-		queue_micro_task(() => {
-			// necessary to maintain binding group order in all insertion scenarios
-			binding_group.sort((a, b) => (a.compareDocumentPosition(b) === 4 ? -1 : 1));
-			pending.delete(binding_group);
-		});
-	}
-}
-
-/**
  * @param {HTMLInputElement[]} inputs
- * @param {null | number[] | (() => number[])} group_index
+ * @param {null | [number]} group_index
  * @param {HTMLInputElement} input
  * @param {() => unknown} get
  * @param {(value: unknown) => void} set
  * @returns {void}
  */
 export function bind_group(inputs, group_index, input, get, set = get) {
-	var is_checkbox = input.getAttribute('type') === 'checkbox';
+	var is_checkbox = input.type === 'checkbox';
 	var binding_group = inputs;
 
 	// needs to be let or related code isn't treeshaken out if it's always false
 	let hydration_mismatch = false;
 
 	if (group_index !== null) {
-		for (var index of typeof group_index === 'function' ? untrack(group_index) : group_index) {
+		for (var index of group_index) {
 			// @ts-expect-error
 			binding_group = binding_group[index] ??= [];
 		}
 	}
 
 	binding_group.push(input);
-
-	if (typeof group_index === 'function') {
-		// a keyed `{#each}` moves its items: the input joins the group of its item's new index
-		render_effect(() => {
-			var group = inputs;
-
-			for (var index of group_index()) {
-				// @ts-expect-error
-				group = group[index] ??= [];
-			}
-
-			if (group !== binding_group) {
-				var i = binding_group.indexOf(input);
-				if (i !== -1) binding_group.splice(i, 1);
-				binding_group = group;
-				binding_group.push(input);
-				sort_binding_group(binding_group);
-			}
-		});
-	}
 
 	listen_to_event_and_reset_event(
 		input,
@@ -213,7 +173,7 @@ export function bind_group(inputs, group_index, input, get, set = get) {
 		if (is_checkbox) {
 			value = value || [];
 			// @ts-ignore
-			input.checked = value.includes(input.__value);
+			input.checked = is_selected(value, input.__value);
 		} else {
 			// @ts-ignore
 			input.checked = is(input.__value, value);
@@ -228,7 +188,15 @@ export function bind_group(inputs, group_index, input, get, set = get) {
 		}
 	});
 
-	sort_binding_group(binding_group);
+	if (!pending.has(binding_group)) {
+		pending.add(binding_group);
+
+		queue_micro_task(() => {
+			// necessary to maintain binding group order in all insertion scenarios
+			binding_group.sort((a, b) => (a.compareDocumentPosition(b) === 4 ? -1 : 1));
+			pending.delete(binding_group);
+		});
+	}
 
 	queue_micro_task(() => {
 		if (hydration_mismatch) {
@@ -321,9 +289,23 @@ function to_number(value) {
  * @param {(value: FileList | null) => void} set
  */
 export function bind_files(input, get, set = get) {
-	listen_to_event_and_reset_event(input, 'change', () => {
-		set(input.files);
-	});
+	listen_to_event_and_reset_event(
+		input,
+		'change',
+		() => {
+			set(input.files);
+		},
+		() => {
+			// A form reset can empty the input's `FileList` in place, which is then the very
+			// object the binding already holds and would not be seen as a change: give the
+			// input a new, empty one instead
+			if (typeof DataTransfer === 'function') {
+				input.files = new DataTransfer().files;
+			}
+
+			set(input.files);
+		}
+	);
 
 	if (
 		// If we are hydrating and the value has since changed,
