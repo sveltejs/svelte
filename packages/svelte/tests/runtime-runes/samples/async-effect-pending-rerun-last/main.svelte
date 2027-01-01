@@ -2,6 +2,7 @@
 	let page = $state(-1);
 	const requests = [Promise.withResolvers<string>(), Promise.withResolvers<string>()];
 	$effect(() => console.log($effect.pending()));
+	const locale = await Promise.resolve('en');
 </script>
 
 <button onclick={() => page = 0}>show</button>
@@ -11,6 +12,6 @@
 
 {#if page >= 0}
 	{@const data = await requests[page].promise}
-	{const first = data.toLowerCase()}
+	{const first = data.toLocaleLowerCase(locale)}
 	<p>{first} {data}</p>
 {/if}

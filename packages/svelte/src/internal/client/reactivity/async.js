@@ -510,7 +510,10 @@ class Runner {
 				var then = result.then;
 				if (typeof then === 'function') {
 					this.#count_reruns();
-					return { then: then.bind(result) };
+					// Invoke the captured method with its receiver, even if it shadows `bind`.
+					return /** @type {PromiseLike<void>} */ ({
+						then: (resolve, reject) => Reflect.apply(then, result, [resolve, reject])
+					});
 				}
 			});
 
@@ -622,6 +625,9 @@ export function run(thunks, awaits) {
  * @param {Blocker[]} blockers
  */
 export function wait(blockers) {
+	// Returning a promise for a settled dependency would count a pending
+	// derived rerun separately even though the next declaration is synchronous.
+	if (blockers.every((b) => b.settled)) return;
 	current_runner?.wait(blockers);
 	return blockers.length === 1 ? blockers[0].promise : Promise.all(blockers.map((b) => b.promise));
 }

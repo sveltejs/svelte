@@ -11,7 +11,7 @@
 			get then() {
 				if (read) throw new Error('then was read twice');
 				read = true;
-				return settings.promise.then.bind(settings.promise);
+				return Object.assign(settings.promise.then.bind(settings.promise), { bind: undefined });
 			}
 		};
 	}

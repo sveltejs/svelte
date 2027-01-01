@@ -3,6 +3,9 @@ import { test } from '../../test';
 
 export default test({
 	async test({ assert, target, logs }) {
+		await tick();
+		assert.equal(logs.at(-1), 0);
+		logs.length = 0;
 		const [show, next, a, b] = target.querySelectorAll('button');
 
 		show.click();
@@ -12,14 +15,14 @@ export default test({
 
 		a.click();
 		await tick();
-		// A synchronous statement after the first value adds no independent work.
-		assert.deepEqual(logs, [0, 1]);
+		// Reading the already resolved locale adds no independent work.
+		assert.deepEqual(logs, [1]);
 		const [p] = target.querySelectorAll('p');
 		assert.htmlEqual(p.innerHTML, 'a A');
 
 		b.click();
 		await tick();
-		assert.deepEqual(logs, [0, 1, 0]);
+		assert.deepEqual(logs, [1, 0]);
 		assert.htmlEqual(p.innerHTML, 'a B');
 	}
 });
