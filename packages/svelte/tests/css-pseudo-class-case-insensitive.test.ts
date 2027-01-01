@@ -55,4 +55,125 @@ describe('css pseudo-class case-insensitivity', () => {
 			assert.deepEqual(upper_result.warnings, lower_result.warnings);
 		});
 	}
+
+	const root_cases = [
+		{
+			description: 'keeps component hash off :root class modifier with :has()',
+			template: '<div class="dialog">Dialog</div>',
+			input: ':root.dark:has(.dialog) { background: pink; }',
+			expected: ':root.dark:has(.dialog:where(.svelte-xyz)) { background: pink; }',
+			warnings: []
+		},
+		{
+			description: 'keeps component hash off :root class modifier with :HAS()',
+			template: '<div class="dialog">Dialog</div>',
+			input: ':root.dark:HAS(.dialog) { background: pink; }',
+			expected: ':root.dark:HAS(.dialog:where(.svelte-xyz)) { background: pink; }',
+			warnings: []
+		},
+		{
+			description: 'keeps component hash off :root attribute modifier with :HAS()',
+			template: '<div class="dialog">Dialog</div>',
+			input: ':root[data-theme="dark"]:HAS(.dialog) { background: pink; }',
+			expected: ':root[data-theme="dark"]:HAS(.dialog:where(.svelte-xyz)) { background: pink; }',
+			warnings: []
+		},
+		{
+			description: 'preserves :not() argument alongside :has() on :root',
+			template: '<div class="dialog">Dialog</div>',
+			input: ':root:not(.light):has(.dialog) { background: pink; }',
+			expected: ':root:not(.light):has(.dialog:where(.svelte-xyz)) { background: pink; }',
+			warnings: []
+		},
+		{
+			description: 'preserves :NOT() argument alongside :has() on :root',
+			template: '<div class="dialog">Dialog</div>',
+			input: ':root:NOT(.light):has(.dialog) { background: pink; }',
+			expected: ':root:NOT(.light):has(.dialog:where(.svelte-xyz)) { background: pink; }',
+			warnings: []
+		},
+		{
+			description: 'preserves :IS() arguments alongside :has() on :root',
+			template: '<div class="dialog">Dialog</div>',
+			input: ':root:IS(.dark, .dim):has(.dialog) { background: pink; }',
+			expected: ':root:IS(.dark, .dim):has(.dialog:where(.svelte-xyz)) { background: pink; }',
+			warnings: []
+		},
+		{
+			description: 'preserves :WHERE() arguments alongside :has() on :root',
+			template: '<div class="dialog">Dialog</div>',
+			input: ':root:WHERE(.dark, .dim):has(.dialog) { background: pink; }',
+			expected: ':root:WHERE(.dark, .dim):has(.dialog:where(.svelte-xyz)) { background: pink; }',
+			warnings: []
+		},
+		{
+			description: 'keeps :root:has() descendant rule for top-level siblings',
+			template: '<input type="checkbox" checked /><div class="panel">Panel</div>',
+			input: ':root:has(input:checked) .panel { background: pink; }',
+			expected:
+				':root:has(input:where(.svelte-xyz):checked) .panel:where(.svelte-xyz) { background: pink; }',
+			warnings: []
+		},
+		{
+			description: 'keeps :root:HAS() descendant rule for top-level siblings',
+			template: '<input type="checkbox" checked /><div class="panel">Panel</div>',
+			input: ':root:HAS(input:checked) .panel { background: pink; }',
+			expected:
+				':root:HAS(input:where(.svelte-xyz):checked) .panel:where(.svelte-xyz) { background: pink; }',
+			warnings: []
+		},
+		{
+			description: 'keeps :root:HAS() descendant rule across separate sibling subtrees',
+			template:
+				'<div class="a"><input type="checkbox" checked /></div><div class="b"><div class="panel">Panel</div></div>',
+			input: ':root:HAS(input:checked) .panel { background: pink; }',
+			expected:
+				':root:HAS(input:where(.svelte-xyz):checked) .panel:where(.svelte-xyz) { background: pink; }',
+			warnings: []
+		},
+		{
+			description: 'keeps :root:has() rule when combining modifier, :NOT(), and descendant',
+			template: '<input type="checkbox" checked /><div class="panel">Panel</div>',
+			input: ':root.dark:NOT(.light):HAS(input:checked) .panel { background: pink; }',
+			expected:
+				':root.dark:NOT(.light):HAS(input:where(.svelte-xyz):checked) .panel:where(.svelte-xyz) { background: pink; }',
+			warnings: []
+		},
+		{
+			description: 'prunes :root:HAS() descendant rule when :has() target is unused',
+			template: '<div class="panel">Panel</div>',
+			input: ':root:HAS(input:checked) .panel { background: pink; }',
+			expected: '/* (unused) :root:HAS(input:checked) .panel { background: pink; }*/',
+			warnings: ['css_unused_selector']
+		},
+		{
+			description: 'prunes :root:HAS() descendant rule when descendant target is unused',
+			template: '<input type="checkbox" checked />',
+			input: ':root:HAS(input:checked) .panel { background: pink; }',
+			expected: '/* (unused) :root:HAS(input:checked) .panel { background: pink; }*/',
+			warnings: ['css_unused_selector']
+		}
+	];
+
+	for (const { description, template, input, expected, warnings } of root_cases) {
+		it(description, () => {
+			const result = compile_css(template, input);
+			assert.equal(result.css, expected);
+			assert.deepEqual(result.warnings, warnings);
+		});
+	}
+
+	it('scopes sibling input outside the panel wrapper for :root:HAS() descendant rules', () => {
+		const result = compile(
+			'<input type="checkbox" class="outside" /><div><input type="checkbox" class="inside" checked /><div class="panel">Panel</div></div><style>:root:HAS(input:checked) .panel { background: pink; }</style>',
+			{
+				filename: 'SvelteComponent.svelte',
+				cssHash: () => 'svelte-xyz'
+			}
+		);
+		assert.match(result.js.code, /class="outside svelte-xyz"/);
+		assert.match(result.js.code, /class="inside svelte-xyz"/);
+		assert.match(result.js.code, /class="panel svelte-xyz"/);
+		assert.deepEqual(result.warnings, []);
+	});
 });

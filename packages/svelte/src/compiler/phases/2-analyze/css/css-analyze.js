@@ -173,18 +173,30 @@ const css_visitors = {
 					].includes(first.name.toLowerCase()));
 		}
 
-		node.metadata.is_global_like ||=
-			node.selectors.some(
-				(child) => child.type === 'PseudoClassSelector' && child.name.toLowerCase() === 'root'
-			) &&
-			// :root.y:has(.x) is not a global selector because while .y is unscoped, .x inside `:has(...)` should be scoped
-			!node.selectors.some(
-				(child) => child.type === 'PseudoClassSelector' && child.name.toLowerCase() === 'has'
-			);
+		const has_root = node.selectors.some(
+			(child) => child.type === 'PseudoClassSelector' && child.name.toLowerCase() === 'root'
+		);
+		const has_has = node.selectors.some(
+			(child) => child.type === 'PseudoClassSelector' && child.name.toLowerCase() === 'has'
+		);
+
+		// :root.y:has(.x) is not a global selector because while .y is unscoped, .x inside `:has(...)` should be scoped
+		node.metadata.is_global_like ||= has_root && !has_has;
 
 		if (node.metadata.is_global_like || node.metadata.is_global) {
 			// So that nested selectors like `:root:not(.x)` are not marked as unused
 			for (const child of node.selectors) {
+				walk(/** @type {AST.CSS.Node} */ (child), null, {
+					ComplexSelector(node, context) {
+						node.metadata.used = true;
+						context.next();
+					}
+				});
+			}
+		} else if (has_root) {
+			// :root modifiers other than :has() target the document root and stay unscoped
+			for (const child of node.selectors) {
+				if (child.type === 'PseudoClassSelector' && child.name.toLowerCase() === 'has') continue;
 				walk(/** @type {AST.CSS.Node} */ (child), null, {
 					ComplexSelector(node, context) {
 						node.metadata.used = true;

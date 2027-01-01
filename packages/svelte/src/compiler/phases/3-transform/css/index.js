@@ -376,6 +376,14 @@ const visitors = {
 
 				context.state.specificity.bumped = true;
 
+				if (
+					relative_selector.selectors.some(
+						(s) => s.type === 'PseudoClassSelector' && s.name.toLowerCase() === 'root'
+					)
+				) {
+					continue;
+				}
+
 				let i = relative_selector.selectors.length;
 				while (i--) {
 					const selector = relative_selector.selectors[i];

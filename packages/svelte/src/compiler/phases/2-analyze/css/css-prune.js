@@ -123,45 +123,59 @@ function is_inside_svelte_head(node) {
 	return node.metadata.path.some((ancestor) => ancestor.type === 'SvelteHead');
 }
 
+/** @type {WeakSet<Compiler.AST.CSS.RelativeSelector>} */
+const root_has_selectors = new WeakSet();
+
+/** @type {Array<Compiler.AST.RegularElement | Compiler.AST.SvelteElement>} */
+let scopable_elements = [];
+
 /**
  *
  * @param {Compiler.AST.CSS.StyleSheet} stylesheet
  * @param {Iterable<Compiler.AST.RegularElement | Compiler.AST.SvelteElement>} elements
  */
 export function prune(stylesheet, elements) {
-	walk(/** @type {Compiler.AST.CSS.Node} */ (stylesheet), null, {
-		Rule(node, context) {
-			if (node.metadata.is_global_block) {
-				context.visit(node.prelude);
-			} else {
-				context.next();
-			}
-		},
-		ComplexSelector(node) {
-			const selectors = get_relative_selectors(node);
-			const rule = /** @type {Compiler.AST.CSS.Rule} */ (node.metadata.rule);
+	scopable_elements = [];
+	for (const element of elements) {
+		// Elements rendered through <svelte:head> are not style-scopable.
+		// Prevent css hash injection (class="s-...") on tags like <meta>, <link>, <script>.
+		if (!is_inside_svelte_head(element)) {
+			scopable_elements.push(element);
+		}
+	}
 
-			// Global and ICSS export rules do not depend on an element in this component
-			if (every_is_global(selectors, 0, selectors.length, rule)) {
-				node.metadata.used = true;
-			}
+	try {
+		walk(/** @type {Compiler.AST.CSS.Node} */ (stylesheet), null, {
+			Rule(node, context) {
+				if (node.metadata.is_global_block) {
+					context.visit(node.prelude);
+				} else {
+					context.next();
+				}
+			},
+			ComplexSelector(node) {
+				const selectors = get_relative_selectors(node);
+				const rule = /** @type {Compiler.AST.CSS.Rule} */ (node.metadata.rule);
 
-			for (const element of elements) {
-				if (
-					// Elements rendered through <svelte:head> are not style-scopable.
-					// Prevent css hash injection (class="s-...") on tags like <meta>, <link>, <script>.
-					!is_inside_svelte_head(element) &&
-					apply_selector(selectors, rule, element, BACKWARD)
-				) {
+				// Global and ICSS export rules do not depend on an element in this component
+				if (every_is_global(selectors, 0, selectors.length, rule)) {
 					node.metadata.used = true;
 				}
-			}
 
-			// note: we don't call context.next() here, we only recurse into
-			// selectors that don't belong to rules (i.e. inside `:is(...)` etc)
-			// when we encounter them below
-		}
-	});
+				for (const element of scopable_elements) {
+					if (apply_selector(selectors, rule, element, BACKWARD)) {
+						node.metadata.used = true;
+					}
+				}
+
+				// note: we don't call context.next() here, we only recurse into
+				// selectors that don't belong to rules (i.e. inside `:is(...)` etc)
+				// when we encounter them below
+			}
+		});
+	} finally {
+		scopable_elements = [];
+	}
 }
 
 /**
@@ -233,13 +247,37 @@ function truncate(node) {
 		);
 		if (!root || child.metadata.is_global_like) return child;
 
-		return {
+		const truncated = {
 			...child,
 			selectors: child.selectors.filter(
 				(s) => s.type === 'PseudoClassSelector' && s.name.toLowerCase() === 'has'
 			)
 		};
+		root_has_selectors.add(truncated);
+		return truncated;
 	});
+}
+
+/**
+ * Match a truncated `:root:has(...)` compound against all scopable elements in the
+ * component, since `:root` sits outside the component and contains all of them.
+ * @param {Compiler.AST.CSS.RelativeSelector} relative_selector
+ * @param {Compiler.AST.CSS.Rule} rule
+ * @returns {boolean}
+ */
+function match_root_has(relative_selector, rule) {
+	const detached = relative_selector.combinator
+		? { ...relative_selector, combinator: null }
+		: relative_selector;
+	let matched = false;
+
+	for (const element of scopable_elements) {
+		if (apply_selector([detached], rule, element, BACKWARD)) {
+			matched = true;
+		}
+	}
+
+	return matched;
 }
 
 /**
@@ -324,12 +362,22 @@ function apply_combinator(relative_selector, relative_selectors, from, to, rule,
 				}
 			}
 
-			return (
-				parent_matched ||
-				(direction === BACKWARD &&
-					(!is_adjacent || parents.length === 0) &&
-					every_is_global(relative_selectors, from, to, rule))
-			);
+			if (direction === BACKWARD && (!is_adjacent || parents.length === 0)) {
+				if (every_is_global(relative_selectors, from, to, rule)) {
+					return true;
+				}
+
+				if (
+					to > from &&
+					root_has_selectors.has(relative_selectors[to - 1]) &&
+					every_is_global(relative_selectors, from, to - 1, rule) &&
+					match_root_has(relative_selectors[to - 1], rule)
+				) {
+					parent_matched = true;
+				}
+			}
+
+			return parent_matched;
 		}
 
 		case '+':
