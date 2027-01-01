@@ -25,7 +25,7 @@ import { is_global, is_unscoped_pseudo_class } from './utils.js';
 function is_global_block_selector(simple_selector) {
 	return (
 		simple_selector.type === 'PseudoClassSelector' &&
-		simple_selector.name === 'global' &&
+		simple_selector.name.toLowerCase() === 'global' &&
 		simple_selector.args === null
 	);
 }
@@ -90,7 +90,7 @@ const css_visitors = {
 			for (let i = 0; i < relative_selector.selectors.length; i++) {
 				const selector = relative_selector.selectors[i];
 
-				if (selector.type === 'PseudoClassSelector' && selector.name === 'global') {
+				if (selector.type === 'PseudoClassSelector' && selector.name.toLowerCase() === 'global') {
 					const child = selector.args?.children[0].children[0];
 					// ensure `:global(element)` to be at the first position in a compound selector
 					if (child?.selectors[0].type === 'TypeSelector' && i !== 0) {
@@ -162,7 +162,7 @@ const css_visitors = {
 		) {
 			const first = node.selectors[0];
 			node.metadata.is_global_like ||=
-				(first.type === 'PseudoClassSelector' && first.name === 'host') ||
+				(first.type === 'PseudoClassSelector' && first.name.toLowerCase() === 'host') ||
 				(first.type === 'PseudoElementSelector' &&
 					[
 						'view-transition',
@@ -170,19 +170,33 @@ const css_visitors = {
 						'view-transition-old',
 						'view-transition-new',
 						'view-transition-image-pair'
-					].includes(first.name));
+					].includes(first.name.toLowerCase()));
 		}
 
-		node.metadata.is_global_like ||=
-			node.selectors.some(
-				(child) => child.type === 'PseudoClassSelector' && child.name === 'root'
-			) &&
-			// :root.y:has(.x) is not a global selector because while .y is unscoped, .x inside `:has(...)` should be scoped
-			!node.selectors.some((child) => child.type === 'PseudoClassSelector' && child.name === 'has');
+		const has_root = node.selectors.some(
+			(child) => child.type === 'PseudoClassSelector' && child.name.toLowerCase() === 'root'
+		);
+		const has_has = node.selectors.some(
+			(child) => child.type === 'PseudoClassSelector' && child.name.toLowerCase() === 'has'
+		);
+
+		// :root.y:has(.x) is not a global selector because while .y is unscoped, .x inside `:has(...)` should be scoped
+		node.metadata.is_global_like ||= has_root && !has_has;
 
 		if (node.metadata.is_global_like || node.metadata.is_global) {
 			// So that nested selectors like `:root:not(.x)` are not marked as unused
 			for (const child of node.selectors) {
+				walk(/** @type {AST.CSS.Node} */ (child), null, {
+					ComplexSelector(node, context) {
+						node.metadata.used = true;
+						context.next();
+					}
+				});
+			}
+		} else if (has_root) {
+			// :root modifiers other than :has() target the document root and stay unscoped
+			for (const child of node.selectors) {
+				if (child.type === 'PseudoClassSelector' && child.name.toLowerCase() === 'has') continue;
 				walk(/** @type {AST.CSS.Node} */ (child), null, {
 					ComplexSelector(node, context) {
 						node.metadata.used = true;
@@ -296,7 +310,7 @@ const css_visitors = {
 				children.length > 1 ||
 				selectors.length > 1 ||
 				selectors[0].type !== 'PseudoClassSelector' ||
-				selectors[0].name !== 'global' ||
+				selectors[0].name.toLowerCase() !== 'global' ||
 				selectors[0].args?.children[0]?.children[0].selectors[0] !== node
 			) {
 				e.css_nesting_selector_invalid_placement(node);

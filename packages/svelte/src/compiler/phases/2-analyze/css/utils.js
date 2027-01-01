@@ -123,7 +123,7 @@ export function is_global(relative_selector) {
 
 	return (
 		first.type === 'PseudoClassSelector' &&
-		first.name === 'global' &&
+		first.name.toLowerCase() === 'global' &&
 		(first.args === null ||
 			// Only these two selector types keep the whole selector global, because e.g.
 			// :global(button).x means that the selector is still scoped because of the .x
@@ -142,13 +142,13 @@ export function is_unscoped_pseudo_class(selector) {
 	return (
 		selector.type === 'PseudoClassSelector' &&
 		// These make the selector scoped
-		((selector.name !== 'has' &&
-			selector.name !== 'is' &&
-			selector.name !== 'where' &&
+		((selector.name.toLowerCase() !== 'has' &&
+			selector.name.toLowerCase() !== 'is' &&
+			selector.name.toLowerCase() !== 'where' &&
 			// Not is special because we want to scope as specific as possible, but because :not
 			// inverses the result, we want to leave the unscoped, too. The exception is more than
 			// one selector in the :not (.e.g :not(.x .y)), then .x and .y should be scoped
-			(selector.name !== 'not' ||
+			(selector.name.toLowerCase() !== 'not' ||
 				selector.args === null ||
 				selector.args.children.every((c) => c.children.length === 1))) ||
 			// selectors with has/is/where/not can also be global if all their children are global
@@ -168,7 +168,7 @@ export function is_outer_global(relative_selector) {
 
 	return (
 		first.type === 'PseudoClassSelector' &&
-		first.name === 'global' &&
+		first.name.toLowerCase() === 'global' &&
 		(first.args === null ||
 			// Only these two selector types can keep the whole selector global, because e.g.
 			// :global(button).x means that the selector is still scoped because of the .x
