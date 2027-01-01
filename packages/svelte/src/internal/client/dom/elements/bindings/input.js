@@ -144,9 +144,6 @@ export function bind_group(inputs, group_index, input, get, set = get, get_targe
 
 	binding_group.push(input);
 
-	// @ts-ignore
-	input.__target = get_target;
-
 	var get_group = () => binding_group.filter((other) => has_same_target(input, other));
 
 	listen_to_event_and_reset_event(
@@ -167,6 +164,9 @@ export function bind_group(inputs, group_index, input, get, set = get, get_targe
 	);
 
 	render_effect(() => {
+		// Preserve the last rendered target while an item is transitioning out.
+		// @ts-ignore
+		input.__target = get_target?.();
 		var value = get();
 
 		// If we are hydrating and the value has since changed, then use the update value
@@ -256,8 +256,8 @@ export function bind_checked(input, get, set = get) {
 function has_same_target(a, b) {
 	if (a === b || !a.__target || !b.__target) return true;
 
-	var [object, key] = a.__target();
-	var [other_object, other_key] = b.__target();
+	var [object, key] = a.__target;
+	var [other_object, other_key] = b.__target;
 
 	return object === other_object && String(key) === String(other_key);
 }
