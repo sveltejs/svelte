@@ -288,4 +288,81 @@ describe('element size binding batching', () => {
 		expect(events).toEqual(['read:a', 'write:a=180']);
 		destroy();
 	});
+
+	it('measures again inside an element whose attachment ran after the sizes were read', async () => {
+		stub_resize_observer();
+		const { bind_element_size } = await import('./size.js');
+		const { attach } = await import('../attachments.js');
+		const { effect_root } = await import('../../../reactivity/effects.js');
+		const { flushSync } = await import('../../../reactivity/batch.js');
+
+		const events: string[] = [];
+		const el_a = create_element();
+		const wrapper = create_element();
+		const el_b = wrapper.appendChild(document.createElement('div'));
+		const el_c = create_element();
+		let width_b = 120;
+		define_tracked_size(el_a, 'clientWidth', 100, events, 'a');
+		Object.defineProperty(el_b, 'clientWidth', {
+			get() {
+				events.push('read:b');
+				return width_b;
+			}
+		});
+		define_tracked_size(el_c, 'clientWidth', 200, events, 'c');
+
+		let destroy: (() => void) | undefined;
+		flushSync(() => {
+			destroy = effect_root(() => {
+				bind_element_size(el_a, 'clientWidth', (v) => events.push(`write:a=${v}`));
+				attach(wrapper, () => () => {
+					events.push('attach');
+					width_b = 300;
+				});
+				bind_element_size(el_b, 'clientWidth', (v) => events.push(`write:b=${v}`));
+				bind_element_size(el_c, 'clientWidth', (v) => events.push(`write:c=${v}`));
+			});
+		});
+
+		expect(events).toEqual([
+			'read:a',
+			'read:b',
+			'read:c',
+			'write:a=100',
+			'attach',
+			'read:b',
+			'write:b=300',
+			'write:c=200'
+		]);
+		destroy?.();
+	});
+
+	it('reads once inside an element whose attachment ran before the sizes were read', async () => {
+		stub_resize_observer();
+		const { bind_element_size } = await import('./size.js');
+		const { attach } = await import('../attachments.js');
+		const { effect_root } = await import('../../../reactivity/effects.js');
+		const { flushSync } = await import('../../../reactivity/batch.js');
+
+		const events: string[] = [];
+		const wrapper = create_element();
+		const el_a = wrapper.appendChild(document.createElement('div'));
+		const el_b = wrapper.appendChild(document.createElement('div'));
+		define_tracked_size(el_a, 'clientWidth', 100, events, 'a');
+		define_tracked_size(el_b, 'clientWidth', 200, events, 'b');
+
+		let destroy: (() => void) | undefined;
+		flushSync(() => {
+			destroy = effect_root(() => {
+				attach(wrapper, () => () => {
+					events.push('attach');
+				});
+				bind_element_size(el_a, 'clientWidth', (v) => events.push(`write:a=${v}`));
+				bind_element_size(el_b, 'clientWidth', (v) => events.push(`write:b=${v}`));
+			});
+		});
+
+		expect(events).toEqual(['attach', 'read:a', 'read:b', 'write:a=100', 'write:b=200']);
+		destroy?.();
+	});
 });

@@ -115,6 +115,7 @@ export function bind_resize_observer(element, type, set) {
  *   type: 'clientWidth' | 'clientHeight' | 'offsetWidth' | 'offsetHeight';
  *   size: number | null;
  *   flush: number;
+ *   read: number;
  * }} InitialSize
  */
 
@@ -124,17 +125,64 @@ export function bind_resize_observer(element, type, set) {
  */
 var pending_sizes = new Set();
 
+/** Incremented each time sizes are read ahead of their own effects */
+var read_count = 0;
+
+/**
+ * The elements whose attachment ran while sizes were pending, with the `read_count` at that time
+ * @type {WeakMap<Element, number>}
+ */
+var attached = new WeakMap();
+
+/** The `read_count` at the time the last attachment was recorded in `attached` */
+var last_attached = -1;
+
+/**
+ * An attachment is handed an element so that it can change it, for example to move it elsewhere or
+ * to open it as a dialog. A size inside that element that was read before the attachment ran may
+ * no longer be right, so `read_initial_size` measures it again
+ * @param {Element} element
+ */
+export function invalidate_initial_sizes(element) {
+	if (pending_sizes.size > 0) {
+		attached.set(element, (last_attached = read_count));
+	}
+}
+
+/**
+ * Whether an attachment ran on the element or one of its ancestors after its size was read ahead
+ * @param {InitialSize} initial
+ */
+function is_stale(initial) {
+	if (last_attached < initial.read) return false;
+
+	/** @type {Node | null} */
+	var node = initial.element;
+
+	while (node !== null) {
+		var count = attached.get(/** @type {Element} */ (node));
+		if (count !== undefined && count >= initial.read) return true;
+
+		node = node.parentNode ?? /** @type {ShadowRoot} */ (node).host ?? null;
+	}
+
+	return false;
+}
+
 /**
  * Reading a size after the DOM has been written to forces the browser to calculate layout again,
  * and the setters and effects that run between initial reads often write to it. So the first
  * initial read of a flush also reads every other pending element, while one layout calculation
  * covers them all. Each setter still runs in its own effect, in the usual order. If an element is
- * resized between this read and its setter, the `ResizeObserver` reports the new size afterwards
+ * resized between this read and its setter, the `ResizeObserver` reports the new size afterwards,
+ * unless an attachment could have done it, in which case the element is measured again
  * @param {InitialSize} initial
  */
 function read_initial_size(initial) {
 	// detached elements, such as those in offscreen branches, are only read by their own effect
 	if (initial.flush !== effect_flush_count && initial.element.isConnected) {
+		read_count++;
+
 		for (var pending of pending_sizes) {
 			if (pending.flush !== effect_flush_count && pending.element.isConnected) {
 				var size = pending.element[pending.type];
@@ -146,13 +194,14 @@ function read_initial_size(initial) {
 						? null
 						: size;
 				pending.flush = effect_flush_count;
+				pending.read = read_count;
 			}
 		}
 	}
 
 	pending_sizes.delete(initial);
 
-	return initial.flush === effect_flush_count && initial.size !== null
+	return initial.flush === effect_flush_count && initial.size !== null && !is_stale(initial)
 		? initial.size
 		: initial.element[initial.type];
 }
@@ -166,7 +215,7 @@ export function bind_element_size(element, type, set) {
 	var unsub = resize_observer_border_box.observe(element, () => set(element[type]));
 
 	/** @type {InitialSize} */
-	var initial = { element, type, size: null, flush: -1 };
+	var initial = { element, type, size: null, flush: -1, read: -1 };
 	pending_sizes.add(initial);
 
 	effect(() => {

@@ -1,5 +1,6 @@
 /** @import { Effect } from '#client' */
 import { branch, effect, destroy_effect, managed } from '../../reactivity/effects.js';
+import { invalidate_initial_sizes } from './bindings/size.js';
 
 // TODO in 6.0 or 7.0, when we remove legacy mode, we can simplify this by
 // getting rid of the block/branch stuff and just letting the effect rip.
@@ -25,7 +26,10 @@ export function attach(node, get_fn) {
 
 			if (fn) {
 				e = branch(() => {
-					effect(() => /** @type {(node: Element) => void} */ (fn)(node));
+					effect(() => {
+						invalidate_initial_sizes(node);
+						return /** @type {(node: Element) => void} */ (fn)(node);
+					});
 				});
 			}
 		}
