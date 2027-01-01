@@ -32,6 +32,21 @@ function is_global_block_selector(simple_selector) {
 	);
 }
 
+/**
+ * True if no part of the selector gets a scoping class, assuming the parent rule is unscoped
+ * @param {AST.CSS.ComplexSelector} selector
+ */
+function is_unscoped_selector(selector) {
+	return selector.children.every(
+		({ selectors, metadata }) =>
+			metadata.is_global ||
+			metadata.is_global_like ||
+			// selectors containing `&` don't get a scoping class of their own
+			(selectors.some((s) => s.type === 'NestingSelector') &&
+				selectors.every((s) => s.type !== 'PseudoClassSelector' || is_unscoped_pseudo_class(s)))
+	);
+}
+
 /** @type {CssVisitors} */
 const css_visitors = {
 	Atrule(node, { state, next }) {
@@ -42,8 +57,9 @@ const css_visitors = {
 				// Global keyframes are registered even if empty
 				state.analysis.css.has_global ||= state.unscoped;
 			}
-		} else if (!node.block && /^(import|layer)$/i.test(node.name)) {
-			// Imports and layer order statements can affect other styles without any declarations
+		} else if (!node.block && (state.rule || /^(import|layer)$/i.test(node.name))) {
+			// Imports, layer order statements and at-rules like Tailwind's `@apply` can
+			// affect other styles without any declarations
 			state.analysis.css.has_global ||= state.unscoped;
 		}
 
@@ -260,13 +276,12 @@ const css_visitors = {
 		context.visit(node.prelude, state);
 
 		for (const selector of node.prelude.children) {
-			node.metadata.has_global_selectors ||= selector.metadata.is_global;
 			node.metadata.has_local_selectors ||= !selector.metadata.is_global;
 		}
 
 		// Inside a `:global` block, nested selectors don't add scope, but the
 		// block itself can still be scoped (e.g. `div :global { ... }`).
-		state.unscoped &&= state.in_global_block || node.metadata.has_global_selectors;
+		state.unscoped &&= state.in_global_block || node.prelude.children.some(is_unscoped_selector);
 		state.in_global_block ||= node.metadata.is_global_block;
 
 		// visit block list, so parent rule metadata is populated
