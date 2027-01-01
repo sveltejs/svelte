@@ -4,6 +4,9 @@ export default test({
 	compileOptions: {
 		dev: true
 	},
-	html: '<input>',
-	warnings: ['`<svelte:element this="input">` is a void element — it cannot have content']
+	mode: ['server', 'async-server'],
+	html: '<input> <input>',
+	test_ssr({ assert, warnings }) {
+		assert.deepEqual(warnings, []);
+	}
 });

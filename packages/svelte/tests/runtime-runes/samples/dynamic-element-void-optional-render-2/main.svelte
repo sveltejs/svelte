@@ -1,5 +1,23 @@
-<script>
-	import Child from './Child.svelte';
+<script lang="ts">
+	let { tag = 'input' } = $props();
+
+	function fail() {
+		throw new Error('should not be called');
+	}
+
+	const content = $derived(fail());
+	const slots = {
+		get content() {
+			return fail();
+		}
+	};
 </script>
 
-<Child tag="input">foo</Child>
+<svelte:element this={tag}>
+	{@render fail()?.()}
+	{@render content?.()}
+</svelte:element>
+
+<svelte:element this={tag}>
+	{@render slots?.content?.()}
+</svelte:element>

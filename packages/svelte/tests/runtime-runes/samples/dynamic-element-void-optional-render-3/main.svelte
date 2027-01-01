@@ -1,8 +1,19 @@
-<script>
-	import Child from './Child.svelte';
+<script lang="ts">
+	let { tag = 'input' } = $props();
+	let loading = $state(false);
+
+	const slots = {
+		get content() {
+			console.log('read');
+			return loading ? spinner : undefined;
+		}
+	};
 </script>
 
-{#snippet content()}foo{/snippet}
+{#snippet spinner()}Loading...{/snippet}
 
-<Child tag="input" />
-<Child tag="br" slots={{ content }} />
+<button onclick={() => (loading = true)}>load</button>
+<svelte:element this={tag}>
+	{@render slots.content?.()}
+	{@render (loading ? spinner : undefined)?.()}
+</svelte:element>

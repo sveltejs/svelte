@@ -3,3 +3,4 @@
 </script>
 
 <Child tag="input" />
+<Child tag="br">foo</Child>

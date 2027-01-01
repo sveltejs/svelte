@@ -4,11 +4,7 @@
 import { dev, locator } from '../../../../state.js';
 import { is_text_attribute } from '../../../../utils/ast.js';
 import * as b from '#compiler/builders';
-import {
-	build_has_snippet,
-	determine_namespace_for_children,
-	get_optional_snippets
-} from '../../utils.js';
+import { determine_namespace_for_children, has_only_optional_render_tags } from '../../utils.js';
 import {
 	build_attribute_value,
 	build_attribute_effect,
@@ -116,10 +112,21 @@ export function SvelteElement(node, context) {
 		inner.push(build_render_statement(inner_context.state));
 	}
 	inner.push(...inner_context.state.after_update);
+
+	const validate_snippet =
+		dev && has_only_optional_render_tags(node)
+			? b.id(context.state.scope.generate('validate_snippet'))
+			: undefined;
+
+	if (validate_snippet) {
+		inner.push(b.const(validate_snippet, b.call('$.create_snippet_validator', element_id)));
+	}
+
 	inner.push(
 		.../** @type {BlockStatement} */ (
 			context.visit(node.fragment, {
 				...context.state,
+				validate_snippet,
 				metadata: {
 					...context.state.metadata,
 					namespace: determine_namespace_for_children(node, context.state.metadata.namespace)
@@ -130,19 +137,8 @@ export function SvelteElement(node, context) {
 
 	if (dev) {
 		statements.push(b.stmt(b.call('$.validate_dynamic_element_tag', get_tag)));
-		if (node.fragment.nodes.length > 0) {
-			const snippets = get_optional_snippets(node);
-
-			if (snippets) {
-				// the snippets can show up later
-				const has_snippet = build_has_snippet(
-					snippets.map((snippet) => /** @type {Expression} */ (context.visit(snippet)))
-				);
-				const validate = b.call('$.validate_void_dynamic_element', get_tag, has_snippet);
-				statements.push(b.stmt(b.call('$.render_effect', b.thunk(validate))));
-			} else {
-				statements.push(b.stmt(b.call('$.validate_void_dynamic_element', get_tag)));
-			}
+		if (node.fragment.nodes.length > 0 && !validate_snippet) {
+			statements.push(b.stmt(b.call('$.validate_void_dynamic_element', get_tag)));
 		}
 	}
 

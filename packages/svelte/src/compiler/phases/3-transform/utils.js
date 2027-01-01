@@ -1,6 +1,6 @@
 /** @import { TransformState } from './types.js' */
 /** @import { AST, Binding, Namespace, ValidatedCompileOptions } from '#compiler' */
-/** @import { Node, Expression, CallExpression, MemberExpression, SimpleCallExpression } from 'estree' */
+/** @import { Node, Expression, CallExpression, MemberExpression } from 'estree' */
 import {
 	regex_ends_with_whitespaces,
 	regex_not_whitespace,
@@ -527,40 +527,14 @@ export function get_inspect_args(rune, node, visit) {
 	};
 }
 
-/**
- * If the content of a `<svelte:element>` consists only of optional render tags like
- * `{@render children?.()}`, returns the snippets, so that we don't have to warn about
- * void elements having content if none of them exist
- * @param {AST.SvelteElement} node
- * @returns {Expression[] | null}
- */
-export function get_optional_snippets(node) {
-	/** @type {Expression[]} */
-	const snippets = [];
-
+/** @param {AST.SvelteElement} node */
+export function has_only_optional_render_tags(node) {
+	let found = false;
 	for (const child of node.fragment.nodes) {
 		if (child.type === 'Comment') continue;
 		if (child.type === 'Text' && !regex_not_whitespace.test(child.data)) continue;
-
-		if (child.type !== 'RenderTag' || child.expression.type !== 'ChainExpression') return null;
-
-		// don't call `get_snippet` in `{@render get_snippet()?.()}` just for a warning
-		if (child.metadata.expression.is_async() || child.metadata.expression.has_call) return null;
-
-		const { callee } = /** @type {SimpleCallExpression} */ (child.expression.expression);
-		snippets.push(/** @type {Expression} */ (callee));
+		if (child.type !== 'RenderTag' || child.expression.type !== 'ChainExpression') return false;
+		found = true;
 	}
-
-	return snippets.length > 0 ? snippets : null;
-}
-
-/**
- * @param {Expression[]} snippets
- */
-export function build_has_snippet(snippets) {
-	return b.thunk(
-		snippets
-			.map((snippet) => /** @type {Expression} */ (b.binary('!=', snippet, b.null)))
-			.reduce((a, c) => b.logical('||', a, c))
-	);
+	return found;
 }

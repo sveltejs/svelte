@@ -3,11 +3,7 @@
 /** @import { ComponentContext } from '../types.js' */
 import { dev, locator } from '../../../../state.js';
 import * as b from '#compiler/builders';
-import {
-	build_has_snippet,
-	determine_namespace_for_children,
-	get_optional_snippets
-} from '../../utils.js';
+import { determine_namespace_for_children, has_only_optional_render_tags } from '../../utils.js';
 import { build_element_attributes } from './shared/element.js';
 import { build_template, create_child_block, PromiseOptimiser } from './shared/utils.js';
 
@@ -28,24 +24,10 @@ export function SvelteElement(node, context) {
 		}
 
 		context.state.init.push(b.stmt(b.call('$.validate_dynamic_element_tag', b.thunk(tag))));
-		if (node.fragment.nodes.length > 0) {
-			const snippets = get_optional_snippets(node)
-				?.map((snippet) => /** @type {Expression} */ (context.visit(snippet)))
-				// The content of void elements isn't rendered on the server, so don't run any
-				// getters, deriveds etc for a warning that we'll also get on the client
-				.filter((snippet) => snippet.type === 'Identifier');
-
-			if (snippets?.length !== 0) {
-				context.state.init.push(
-					b.stmt(
-						b.call(
-							'$.validate_void_dynamic_element',
-							b.thunk(tag),
-							snippets && build_has_snippet(snippets)
-						)
-					)
-				);
-			}
+		// Void elements skip their children during SSR. Leave optional snippets to the
+		// client rather than evaluating them just for a warning.
+		if (node.fragment.nodes.length > 0 && !has_only_optional_render_tags(node)) {
+			context.state.init.push(b.stmt(b.call('$.validate_void_dynamic_element', b.thunk(tag))));
 		}
 	}
 

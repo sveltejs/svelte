@@ -6,12 +6,11 @@ export { invalid_default_snippet } from './errors.js';
 
 /**
  * @param {() => string} tag_fn
- * @param {() => boolean} [has_content]
  * @returns {void}
  */
-export function validate_void_dynamic_element(tag_fn, has_content) {
+export function validate_void_dynamic_element(tag_fn) {
 	const tag = tag_fn();
-	if (tag && is_void(tag) && (has_content?.() ?? true)) {
+	if (tag && is_void(tag)) {
 		w.dynamic_void_element_content({ tag });
 	}
 }
