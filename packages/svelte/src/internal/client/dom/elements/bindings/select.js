@@ -12,6 +12,7 @@ import {
 	set_renderer_property
 } from '../../operations.js';
 import { current_renderer } from '../../../custom-renderer/state.js';
+import { untrack } from '../../../runtime.js';
 import { hydrating } from '../../hydration.js';
 
 /**
@@ -23,6 +24,12 @@ export function set_selected(option, selected) {
 	if (current_renderer) {
 		set_renderer_property(current_renderer, option, 'selected', selected);
 		return;
+	}
+
+	if (hydrating) {
+		// This may rewrite the server's selection, so ask what the user did first
+		var select = option.closest('select');
+		if (select !== null) changed_before_hydration(select);
 	}
 
 	if (selected) {
@@ -173,22 +180,24 @@ var user_selections = new WeakMap();
  */
 var replayed = new WeakSet();
 
-/** @param {HTMLSelectElement} select */
+/**
+ * Only looks at the selection while hydrating. Bindings and effects that had to
+ * wait until after that get the answer that was noted then.
+ * @param {HTMLSelectElement} select
+ */
 function changed_before_hydration(select) {
-	if (!hydrating) return false;
-
 	var changed = user_selections.get(select);
-	if (changed === undefined) {
+	if (changed === undefined && hydrating) {
 		user_selections.set(select, (changed = select_selection_changed(select)));
 	}
-	return changed;
+	return changed === true;
 }
 
 /**
  * The one-way `<select {value}>` update: normally assigns the DOM value and
  * re-selects the matching option. While hydrating, a selection the user already
- * made wins over the server value instead: their `change` went unheard (no
- * listener was attached yet), so replay it - the app's handler adopts the DOM
+ * made wins over the server value instead: their `input` and `change` went unheard
+ * (no listener was attached yet), so replay them - the app's handler adopts the DOM
  * selection into state - and leave the DOM alone.
  * @template V
  * @param {HTMLSelectElement} select
@@ -200,10 +209,19 @@ export function set_select_value_preserving_user_selection(select, value, reacti
 	// `user_selections` stays as it is, `defaultValue` may still have to look at it.
 	if (changed_before_hydration(select) && !replayed.has(select)) {
 		replayed.add(select);
-		// The template effect runs before the app's `change` handler is
+		// Like after any other selection, `__value` is the app's value until a handler updates
+		// it. If the app already has the user's value, this won't be called again to set it.
+		if (!reactive || value !== undefined) {
+			// @ts-expect-error
+			select.__value = value;
+		}
+		// The template effect runs before the app's handlers are
 		// registered, so the replay has to wait for init to finish.
 		queueMicrotask(() => {
-			select.dispatchEvent(new Event('change', { bubbles: true }));
+			for (var type of ['input', 'change']) {
+				// It may have been removed in the meantime, by the `input` handler for example
+				if (select.isConnected) select.dispatchEvent(new Event(type, { bubbles: true }));
+			}
 		});
 		return;
 	}
@@ -223,6 +241,9 @@ export function set_select_value_preserving_user_selection(select, value, reacti
  * @param {HTMLSelectElement} select
  */
 export function init_select(select) {
+	// A binding or value that is applied after hydration can no longer find this out
+	changed_before_hydration(select);
+
 	var observer = new MutationObserver((entries) => {
 		// Mutations related to `<selectedcontent>` can never affect the option list.
 		// Reacting to them could revert a user-initiated selection change, because the
@@ -296,7 +317,7 @@ export function bind_select_value(select, get, set = get) {
 
 	listen_to_event_and_reset_event(select, 'change', handler);
 
-	if (changed_before_hydration(select)) {
+	if (changed_before_hydration(select) && has_selected_values(select, untrack(get))) {
 		handler();
 		// The effect below can return early if the user is still in the select
 		mounting = false;
@@ -347,6 +368,23 @@ function get_option_value(option) {
 	} else {
 		return option.value;
 	}
+}
+
+/**
+ * Whether the values of the selected options are known. Options that are still waiting
+ * for an `await` only have the server's string, which must not end up in, say, a number.
+ * @param {HTMLSelectElement} select
+ * @param {unknown} current the bound value
+ */
+function has_selected_values(select, current) {
+	// An option with static text never gets a `__value`, but then it can only match a string
+	var is_text = (is_array(current) ? current : [current]).every(
+		(value) => value == undefined || typeof value === 'string'
+	);
+
+	return Array.from(select.selectedOptions).every(
+		(option) => '__value' in option || (is_text && !has_attribute(option, 'value'))
+	);
 }
 
 /**
