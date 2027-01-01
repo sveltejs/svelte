@@ -2,7 +2,12 @@
 /** @import { Blocker } from '../../reactivity/async.js' */
 import { DEV } from 'esm-env';
 import { hydrating, set_hydrating } from '../hydration.js';
-import { get_descriptor, get_descriptors, get_prototype_of, object_keys } from '../../../shared/utils.js';
+import {
+	get_descriptor,
+	get_descriptors,
+	get_prototype_of,
+	object_keys
+} from '../../../shared/utils.js';
 import { create_event, delegate, delegated } from './events.js';
 import { add_form_reset_listener, autofocus } from './misc.js';
 import * as w from '../../warnings.js';
