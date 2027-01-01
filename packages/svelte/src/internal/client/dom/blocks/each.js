@@ -41,9 +41,10 @@ import {
 } from '../../reactivity/effects.js';
 import { source, mutable_source, internal_set } from '../../reactivity/sources.js';
 import { array_from, is_array } from '../../../shared/utils.js';
+import { validate_each_iterable } from '../../../shared/validate.js';
 import { BRANCH_EFFECT, COMMENT_NODE, DESTROYED, EFFECT_OFFSCREEN, INERT } from '#client/constants';
 import { queue_micro_task } from '../task.js';
-import { get } from '../../runtime.js';
+import { get, untrack } from '../../runtime.js';
 import { DEV } from 'esm-env';
 import { derived_safe_equal } from '../../reactivity/deriveds.js';
 import { current_batch } from '../../reactivity/batch.js';
@@ -276,28 +277,15 @@ export function each(node, flags, get_collection, get_key, render_fn, fallback_f
 	var each_array = derived_safe_equal(() => {
 		var collection = get_collection();
 
+		if (is_array(collection)) return collection;
+		if (collection == null) return [];
+
 		if (DEV) {
-			// Svelte 4 threw in dev for non-iterable each values; the check was lost in
-			// the Svelte 5 rewrite, so e.g. `{#each {} as item}` silently rendered nothing.
-			// Falsy values stay empty: `{#each cond && [item]}` evaluates to `false`
-			// while the condition is false (see `async-each-derived`)
-			if (
-				collection &&
-				typeof collection !== 'string' &&
-				!(typeof collection === 'object' && 'length' in collection) &&
-				!(
-					typeof Symbol === 'function' &&
-					(typeof collection === 'object' || typeof collection === 'function') &&
-					Symbol.iterator in collection
-				)
-			) {
-				e.each_block_not_iterable();
-			}
+			// Checking for length or an iterator must not add dependencies to this derived.
+			untrack(() => validate_each_iterable(collection));
 		}
 
-		return /** @type {V[]} */ (
-			is_array(collection) ? collection : collection == null ? [] : array_from(collection)
-		);
+		return /** @type {V[]} */ (array_from(collection));
 	});
 
 	if (DEV) {

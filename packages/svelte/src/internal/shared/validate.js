@@ -24,6 +24,21 @@ export function validate_dynamic_element_tag(tag_fn) {
 	}
 }
 
+/** @param {unknown} collection */
+export function validate_each_iterable(collection) {
+	// Falsy values are allowed for patterns like `{#each cond && [item] as item}`.
+	if (!collection || typeof collection === 'string') return;
+	if (typeof collection === 'object' && 'length' in collection) return;
+	if (
+		(typeof collection === 'object' || typeof collection === 'function') &&
+		Symbol.iterator in collection
+	) {
+		return;
+	}
+
+	e.each_block_not_iterable();
+}
+
 /**
  * @param {any} store
  * @param {string} name
