@@ -1,10 +1,9 @@
-<script>
-	let volume = $state(await Promise.resolve(1));
-	let muted = $state(await new Promise((r) => setTimeout(() => r(false), 50)));
+<script lang="ts">
+	let { initial_volume, initial_muted } = $props();
+	let ready = false;
+	let volume = $state(await initial_volume);
+	let muted = $state(await initial_muted);
+	ready = true;
 </script>
 
-<audio
-	bind:volume
-	bind:muted
-	onvolumechange={(e) => console.log(volume, e.currentTarget.volume)}
-></audio>
+<audio bind:volume bind:muted onvolumechange={() => console.log(volume, ready ? muted : 'pending')}></audio>

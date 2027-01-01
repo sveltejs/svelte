@@ -1,10 +1,16 @@
-<script>
+<script lang="ts">
 	let open = $state(false);
-	let open_copy = $state(false);
+
+	function toggle() {
+		console.log(open);
+	}
 </script>
 
-<details bind:open ontoggle={() => (open_copy = open)}>
-	<summary>summary</summary>
-</details>
+<details bind:open ontoggle={toggle}>
+	<!-- The child snippet must not shadow the event handler -->
+	{#snippet toggle()}
+		<summary>summary</summary>
+	{/snippet}
 
-<p>{open} {open_copy}</p>
+	{@render toggle()}
+</details>

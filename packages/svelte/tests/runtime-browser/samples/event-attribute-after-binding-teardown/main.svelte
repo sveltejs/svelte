@@ -1,12 +1,11 @@
-<script>
-	let player = $state();
+<script lang="ts">
+	let player = $state<HTMLAudioElement>();
 	let muted = $state(false);
-	let saved = $state(false);
+	let calls = $state<boolean[]>([]);
 </script>
 
 {#if !muted}
-	<audio bind:this={player} bind:muted onvolumechange={() => (saved = player.muted)}></audio>
-	<button onclick={() => (player.muted = true)}>mute</button>
+	<audio bind:this={player} bind:muted onvolumechange={() => calls.push(!!player?.muted && muted)}></audio>
 {/if}
 
-<p>{muted} {saved}</p>
+<output>{calls.join(',')}</output>

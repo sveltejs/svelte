@@ -1,24 +1,27 @@
 import { tick } from 'svelte';
+import { create_deferred } from '../../../helpers';
 import { test } from '../../test';
+
+const volume = create_deferred();
+const muted = create_deferred();
 
 export default test({
 	mode: ['hydrate'],
+	server_props: { initial_volume: 1, initial_muted: false },
+	props: { initial_volume: volume.promise, initial_muted: muted.promise },
 
 	async test({ assert, target, logs }) {
-		const audio = /** @type {HTMLAudioElement} */ (target.querySelector('audio'));
+		const [audio] = target.querySelectorAll('audio');
 
-		// `bind:volume` is attached, `bind:muted` is still waiting for `muted`
-		await new Promise((r) => setTimeout(r, 10));
-		logs.length = 0;
-		audio.volume = 0.25;
-		audio.volume = 0.5;
-		assert.deepEqual(logs, [0.25, 0.25, 0.5, 0.5]);
-
-		// both are attached
-		await new Promise((r) => setTimeout(r, 100));
+		volume.resolve(1);
 		await tick();
-		logs.length = 0;
+		audio.volume = 0.25;
+		assert.deepEqual(logs, [0.25, 'pending']);
+
+		muted.resolve(false);
+		await tick();
+		audio.muted = true;
 		audio.volume = 0.75;
-		assert.deepEqual(logs, [0.75, 0.75]);
+		assert.deepEqual(logs, [0.25, 'pending', 0.25, true, 0.75, true]);
 	}
 });

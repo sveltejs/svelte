@@ -1,14 +1,25 @@
+import { flushSync } from 'svelte';
 import { test } from '../../assert';
 
 export default test({
 	mode: ['client'],
 	async test({ assert, target }) {
-		// This relies on the native event, as microtasks
-		// are not flushed between the listeners of a synthetic one
-		target.querySelector('button')?.click();
-		await new Promise((r) => setTimeout(r, 100));
+		const [audio] = target.querySelectorAll('audio');
+		const [output] = target.querySelectorAll('output');
 
+		// Only native events flush microtasks between listeners
+		const changed = new Promise((resolve) =>
+			audio.addEventListener('volumechange', resolve, { once: true })
+		);
+		audio.muted = true;
+		await changed;
+		flushSync();
 		assert.equal(target.querySelector('audio'), null);
-		assert.htmlEqual(target.querySelector('p')?.innerHTML ?? '', 'true true');
+		assert.htmlEqual(output.innerHTML, 'true');
+
+		// Later events on the detached element are ignored
+		audio.dispatchEvent(new Event('volumechange'));
+		flushSync();
+		assert.htmlEqual(output.innerHTML, 'true');
 	}
 });

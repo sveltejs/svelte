@@ -1,16 +1,10 @@
-<script>
-	let open = $state(await Promise.resolve(false));
-	let open_copy = $state(false);
-	let count = $state(0);
-
-	function ontoggle() {
-		open_copy = open;
-		count += 1;
-	}
+<script lang="ts">
+	let { initial } = $props();
+	let ready = false;
+	let open = $state(await initial);
+	ready = true;
 </script>
 
-<details bind:open {ontoggle}>
+<details bind:open ontoggle={() => console.log(ready ? open : 'pending')}>
 	<summary>summary</summary>
 </details>
-
-<p>{open} {open_copy} {count}</p>
