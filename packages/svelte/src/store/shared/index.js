@@ -10,6 +10,45 @@ import { subscribe_to_store } from '../utils.js';
 const subscriber_queue = [];
 
 /**
+ * How many store `start` notifiers are currently on the stack. A cleanup
+ * triggered while a failed start is unwinding must not run until the
+ * outermost subscribe has unwound: it can signal a reconnect that
+ * resubscribes to an outer derived store which is still starting, and
+ * that retry would join the doomed cycle, receive an uninitialized
+ * value and be left with no active input subscription. Deferring the
+ * cleanup until the chain has unwound lets the retry start a fresh
+ * cycle synchronously instead. Ordinary nested subscriptions during
+ * `start` are unaffected.
+ */
+let start_depth = 0;
+let unwinding_failed_start = 0;
+let flushing_deferred_cleanups = false;
+
+/** @type {Unsubscriber[]} */
+const deferred_cleanups = [];
+
+function flush_deferred_cleanups() {
+	if (flushing_deferred_cleanups) {
+		return;
+	}
+
+	flushing_deferred_cleanups = true;
+
+	try {
+		while (deferred_cleanups.length) {
+			try {
+				/** @type {Unsubscriber} */ (deferred_cleanups.shift())();
+			} catch {
+				// these cleanups were deferred from a failed start whose
+				// original error takes precedence
+			}
+		}
+	} finally {
+		flushing_deferred_cleanups = false;
+	}
+}
+
+/**
  * Creates a `Readable` store that allows reading by subscription.
  *
  * @template T
@@ -131,6 +170,11 @@ function create_writable(value, start = noop, internal = false) {
 		const cleanup = stop;
 		stop = null;
 
+		if (unwinding_failed_start && start_depth) {
+			deferred_cleanups.push(cleanup);
+			return null;
+		}
+
 		try {
 			cleanup();
 			return null;
@@ -161,6 +205,7 @@ function create_writable(value, start = noop, internal = false) {
 
 		if (!stop && !starting) {
 			starting = true;
+			start_depth += 1;
 
 			/** @type {{ current: Unsubscriber | null }} */
 			const start_failure_cleanup = { current: null };
@@ -175,25 +220,39 @@ function create_writable(value, start = noop, internal = false) {
 			} catch (error) {
 				starting = false;
 				stop = null;
+				start_depth -= 1;
 
 				// Remove the failed subscriber and reset startup state
 				// before running partial-start cleanup (a derived store
 				// tearing down its inputs), so a retry triggered by that
 				// cleanup starts a fresh cycle synchronously instead of
-				// receiving an uninitialized value. Preserve the
-				// original error if cleanup throws as well.
-				rollback(subscriber);
+				// receiving an uninitialized value. Stop cleanups
+				// triggered by the teardown are deferred until the
+				// outermost subscribe has unwound, for the same reason.
+				// Preserve the original error if cleanup throws as well.
+				unwinding_failed_start += 1;
 
-				if (start_failure_cleanup.current) {
-					try {
-						start_failure_cleanup.current();
-					} catch {}
+				try {
+					rollback(subscriber);
+
+					if (start_failure_cleanup.current) {
+						try {
+							start_failure_cleanup.current();
+						} catch {}
+					}
+				} finally {
+					unwinding_failed_start -= 1;
+				}
+
+				if (!start_depth) {
+					flush_deferred_cleanups();
 				}
 
 				throw error;
 			}
 
 			starting = false;
+			start_depth -= 1;
 		}
 
 		// Active store, or an ordinary nested subscription during `start`:
@@ -201,9 +260,24 @@ function create_writable(value, start = noop, internal = false) {
 		try {
 			run(/** @type {T} */ (value));
 		} catch (error) {
-			rollback(subscriber);
-			stop_if_idle();
+			unwinding_failed_start += 1;
+
+			try {
+				rollback(subscriber);
+				stop_if_idle();
+			} finally {
+				unwinding_failed_start -= 1;
+			}
+
+			if (!start_depth) {
+				flush_deferred_cleanups();
+			}
+
 			throw error;
+		}
+
+		if (!start_depth) {
+			flush_deferred_cleanups();
 		}
 
 		return unsubscribe;
@@ -265,7 +339,12 @@ export function derived(stores, fn, initial_value) {
 					if (pending) {
 						return;
 					}
-					cleanup();
+					// clear before invoking, so a recomputation that throws
+					// cannot leave teardown to run the same cleanup again
+					const previous_cleanup = cleanup;
+					cleanup = noop;
+					previous_cleanup();
+
 					const result = fn(single ? values[0] : values, set, update);
 					if (auto) {
 						set(result);

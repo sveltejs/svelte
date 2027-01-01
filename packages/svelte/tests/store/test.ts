@@ -898,6 +898,51 @@ describe('derived', () => {
 		assert.deepEqual(seen, ['1', '2']);
 	});
 
+	it('restarts when a cleanup retry resubscribes to the outer derived store', () => {
+		const reconnect = writable(false);
+		let starts = 0;
+
+		const raw = writable('', (set) => {
+			if (++starts > 1) set('1');
+			return () => reconnect.set(true);
+		});
+
+		const parsed = derived(raw, (text) => JSON.parse(text));
+		const doubled = derived(parsed, (n) => n * 2);
+		const seen: string[] = [];
+
+		reconnect.subscribe((retry) => {
+			if (retry) doubled.subscribe((value) => seen.push(String(value)));
+		});
+
+		// the retry targets the same store that is still starting, so the
+		// failed chain must unwind before the input cleanup signals it
+		assert.throws(() => get(doubled));
+		raw.set('2');
+
+		assert.equal(starts, 2);
+		assert.deepEqual(seen, ['2', '4']);
+	});
+
+	it('does not run the mapper cleanup twice when recomputation throws', () => {
+		const raw = writable('1');
+		let starts = 0;
+		let stops = 0;
+
+		const parsed = derived(raw, (text, set) => {
+			set(JSON.parse(text));
+			starts += 1;
+			return () => {
+				stops += 1;
+			};
+		});
+
+		assert.throws(() => parsed.subscribe(() => raw.set('')));
+
+		assert.equal(starts, 1);
+		assert.equal(stops, 1);
+	});
+
 	it('passes optional set function', () => {
 		const number = writable(1);
 		const evens = derived(
