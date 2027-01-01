@@ -211,8 +211,8 @@ test('url.searchParams.set updates url when duplicate values collapse to the sam
 });
 
 test.each([
-	['searchParams.set', (url: SvelteURL) => url.searchParams.set('page', '2')],
-	['href setter', (url: SvelteURL) => (url.href = 'https://svelte.dev/products?page=2')]
+	['searchParams.set', (url: SvelteURL): void => url.searchParams.set('page', '2')],
+	['href setter', (url: SvelteURL): void => void (url.href = 'https://svelte.dev/products?page=2')]
 ] as const)(
 	'url.%s notifies eager href readers once when populating an empty query',
 	(_, update) => {
@@ -242,6 +242,26 @@ test.each([
 		cleanup();
 	}
 );
+
+test('url.href notifies eager readers once with the updated pathname and fragment', () => {
+	const url = new SvelteURL('https://svelte.dev/products?');
+	const log: string[][] = [];
+	const cleanup = effect_root(() => {
+		eager_effect(() => {
+			log.push([url.href, url.pathname, url.hash]);
+		});
+	});
+
+	url.href = 'https://svelte.dev/docs#intro';
+	url.href = 'https://svelte.dev/docs?';
+
+	assert.deepEqual(log, [
+		['https://svelte.dev/products?', '/products', ''],
+		['https://svelte.dev/docs#intro', '/docs', '#intro'],
+		['https://svelte.dev/docs?', '/docs', '']
+	]);
+	cleanup();
+});
 
 test('url.search normalizes value', () => {
 	const url = new SvelteURL('https://svelte.dev');

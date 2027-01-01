@@ -92,11 +92,21 @@ export class SvelteURL extends URL {
 		return super.href.split('#', 1)[0].endsWith('?') ? '?' : '';
 	}
 
-	#sync_search() {
+	/** @param {'href' | 'search'} property */
+	#sync(property) {
 		const search = super.search;
-		// Eager subscribers can read both search and href in the same effect.
+		// Eager subscribers must see all parts of the URL change together.
 		if (eager_effects_used) defer_eager_effects();
 		try {
+			if (property === 'href') {
+				unchecked_set(this.#protocol, super.protocol);
+				unchecked_set(this.#username, super.username);
+				unchecked_set(this.#password, super.password);
+				unchecked_set(this.#hostname, super.hostname);
+				unchecked_set(this.#port, super.port);
+				unchecked_set(this.#hash, super.hash);
+			}
+
 			// Clearing the query can strip trailing spaces from an opaque path.
 			unchecked_set(this.#pathname, super.pathname);
 			unchecked_set(this.#search, search);
@@ -157,13 +167,7 @@ export class SvelteURL extends URL {
 	set href(value) {
 		check_mutation(this.#protocol);
 		super.href = value;
-		unchecked_set(this.#protocol, super.protocol);
-		unchecked_set(this.#username, super.username);
-		unchecked_set(this.#password, super.password);
-		unchecked_set(this.#hostname, super.hostname);
-		unchecked_set(this.#port, super.port);
-		unchecked_set(this.#hash, super.hash);
-		this.#sync_search();
+		this.#sync('href');
 	}
 
 	get password() {
@@ -215,7 +219,7 @@ export class SvelteURL extends URL {
 	set search(value) {
 		check_mutation(this.#search);
 		super.search = value;
-		this.#sync_search();
+		this.#sync('search');
 	}
 
 	get username() {
