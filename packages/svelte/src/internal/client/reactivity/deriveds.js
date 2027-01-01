@@ -455,7 +455,9 @@ export function execute_derived(derived) {
 		!is_destroying_effect &&
 		parent !== null &&
 		derived.v !== UNINITIALIZED && // if it was never evaluated before, it's guaranteed to fail downstream, so we try to execute instead
-		(parent.f & (DESTROYED | INERT)) !== 0
+		((parent.f & DESTROYED) !== 0 ||
+			((parent.f & INERT) !== 0 &&
+				(!async_mode_flag || view_batch === null || view_batch.is_skipped(parent))))
 	) {
 		w.derived_inert();
 

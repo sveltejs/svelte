@@ -5,11 +5,13 @@ import {
 	BLOCK_EFFECT,
 	BRANCH_EFFECT,
 	DESTROYED,
+	DESTROYING,
 	DIRTY,
 	EFFECT,
 	INERT,
 	ROOT_EFFECT,
 	MAYBE_DIRTY,
+	PAUSED,
 	DERIVED,
 	EAGER_EFFECT,
 	ERROR_VALUE,
@@ -321,8 +323,9 @@ export class Batch {
 	 * When the batch is committed (and the DOM is updated), we need to remove old branches
 	 * and append new ones by calling the functions added inside (if/each/key/etc) blocks.
 	 * Each callback maps to the writes that apply in the teardowns it causes, if it was added
-	 * while block effects re-ran eagerly (see `eager_block_writes`)
-	 * @type {Map<(batch: Batch) => void, Map<Value, BatchValue> | null> | null}
+	 * while block effects re-ran eagerly (see `eager_block_writes`), and the owning block effect
+	 * (if any) so ancestor callbacks run before descendant callbacks.
+	 * @type {Map<(batch: Batch) => void, { writes: Map<Value, BatchValue> | null, effect: Effect | null }> | null}
 	 */
 	#commit_callbacks = null;
 
@@ -435,15 +438,16 @@ export class Batch {
 	}
 
 	/**
-	 * Whether `effect` is a branch that this batch skips, that only exists offscreen for other batches,
-	 * or that a batch whose writes are part of this batch's view skips (unless this batch selected it)
+	 * Whether `effect` is a branch that this batch skips, that only exists offscreen for other batches
+	 * or is currently outroing (`PAUSED`), or that a batch whose writes are part of this batch's view
+	 * skips (unless this batch selected it)
 	 * @param {Effect} effect
 	 */
 	#skips(effect) {
 		if (this.#skipped_branches?.has(effect)) return true;
 		if (this.#unskipped_branches?.has(effect)) return false;
 
-		if ((effect.f & EFFECT_OFFSCREEN) !== 0) return true;
+		if ((effect.f & (EFFECT_OFFSCREEN | PAUSED)) !== 0) return true;
 
 		for (var i = this.folded.length - 1; i >= 0; i--) {
 			var batch = this.folded[i];
@@ -502,7 +506,7 @@ export class Batch {
 		if (!async_mode_flag) return true;
 
 		for (var e = /** @type {Effect | null} */ (root); e !== null; e = e.parent) {
-			if ((e.f & (INERT | DESTROYED)) !== 0 || this.#skips(e)) return false;
+			if ((e.f & DESTROYED) !== 0 || this.#skips(e)) return false;
 		}
 
 		for (var b = first_batch; b !== null; b = b.next) {
@@ -532,20 +536,21 @@ export class Batch {
 	 * @param {Effect} effect
 	 */
 	unskip_effect(effect) {
-		if (
+		var should_revalidate =
 			this.#skipped_branches?.delete(effect) ||
 			(!this.#unskipped_branches?.has(effect) &&
-				((effect.f & EFFECT_OFFSCREEN) !== 0 ||
-					(async_mode_flag && this.folded.some((batch) => batch.#skipped_branches?.has(effect)))))
-		) {
-			// This batch adopts a branch that it skipped (whose effects may have been reset, see `reset_branch`),
-			// that so far only existed offscreen (possibly for another batch, whose view of the world its
-			// effects ran in), or that a batch whose writes are part of its view skips (and so didn't run the
-			// effects that its writes affect, or reset them) — re-validate its effects in this batch's view
-			this.revalidate_branch(effect);
-		}
+				((effect.f & (async_mode_flag ? EFFECT_OFFSCREEN | PAUSED : EFFECT_OFFSCREEN)) !== 0 ||
+					(async_mode_flag && this.folded.some((batch) => batch.#skipped_branches?.has(effect)))));
 
 		(this.#unskipped_branches ??= new Set()).add(effect);
+
+		if (should_revalidate) {
+			// This batch adopts a branch that it skipped (whose effects may have been reset, see `reset_branch`),
+			// that so far only existed offscreen or paused/outroing (possibly for another batch, whose view of
+			// the world its effects ran in), or that a batch whose writes are part of its view skips (and so
+			// didn't run the effects that its writes affect, or reset them) — re-validate its effects in this batch's view
+			this.revalidate_branch(effect);
+		}
 	}
 
 	/**
@@ -570,16 +575,24 @@ export class Batch {
 	 * @param {Effect} effect
 	 */
 	revalidate_branch(effect) {
+		if (this.is_skipped(effect)) return;
+		this.#revalidate_branch(effect);
+	}
+
+	/**
+	 * @param {Effect} effect
+	 */
+	#revalidate_branch(effect) {
 		for (var e = effect.first; e !== null; e = e.next) {
 			var flags = e.f;
 
-			// (branches nested inside that exist offscreen for other batches only are not adopted)
-			if ((flags & (DESTROYED | INERT)) === 0 && !this.#skips(e)) {
+			// (branches nested inside that exist offscreen or paused for other batches only are not adopted)
+			if ((flags & (async_mode_flag ? DESTROYED : DESTROYED | INERT)) === 0 && !this.#skips(e)) {
 				if ((flags & (BRANCH_EFFECT | ROOT_EFFECT | EAGER_EFFECT)) === 0 && e.fn !== null) {
 					this.schedule(e, MAYBE_DIRTY);
 				}
 
-				this.revalidate_branch(e);
+				this.#revalidate_branch(e);
 			}
 		}
 	}
@@ -598,10 +611,14 @@ export class Batch {
 		var roots = [];
 
 		for (const effect of this.#scheduled) {
-			// skip effects that are destroyed, inert, or that already ran (e.g. because
-			// they were reached by the traversal that preceded a drain iteration,
-			// or because they were scheduled twice)
-			if ((effect.f & (DESTROYED | INERT)) !== 0 || (effect.f & (DIRTY | MAYBE_DIRTY)) === 0) {
+			// skip effects that are destroyed, inert (unless this async batch adopted the paused branch),
+			// or that already ran (e.g. because they were reached by the traversal that preceded a drain
+			// iteration, or because they were scheduled twice)
+			if (
+				(effect.f & DESTROYED) !== 0 ||
+				((effect.f & INERT) !== 0 && (!async_mode_flag || this.is_skipped(effect))) ||
+				(effect.f & (DIRTY | MAYBE_DIRTY)) === 0
+			) {
 				continue;
 			}
 
@@ -851,13 +868,18 @@ export class Batch {
 			return earlier_batch;
 		}
 
-		// Check before commit callbacks resume branches: their pending boundaries must be
-		// traversed in the next batch before their deferred user effects can run.
+		// Reveal ready boundaries in ancestor-to-descendant order alongside block commit callbacks so
+		// resumed ancestors clear `INERT` on `#pending_effect` before reveal, and `#main_effect` is in
+		// the live DOM before descendant blocks commit.
 		if (async_mode_flag && pending_boundaries.size > 0) {
 			for (const boundary of pending_boundaries) {
 				if (boundary.is_ready(this)) {
-					boundary.reveal();
-					boundary.queue_effects(effects);
+					this.oncommit(() => {
+						if (boundary.is_pending && (boundary.effect.f & (DESTROYED | DESTROYING)) === 0) {
+							boundary.reveal();
+							boundary.queue_effects(effects);
+						}
+					}, boundary.effect);
 				}
 			}
 		}
@@ -866,7 +888,7 @@ export class Batch {
 		this.#release_records(true);
 
 		// append/remove/resume branches
-		this.#run_callbacks(this.#commit_callbacks);
+		this.#run_commit_callbacks();
 
 		var was_flushing_effects = is_flushing_effects;
 		var previous_captured_writes = captured_writes;
@@ -953,7 +975,7 @@ export class Batch {
 				effects.add(effect);
 
 				if (
-					(flags & (EAGER_EFFECT | INERT | DESTROYED)) === 0 &&
+					(flags & (EAGER_EFFECT | DESTROYED)) === 0 &&
 					// branches that this batch skips don't exist in its view of the world
 					!this.is_skipped(effect)
 				) {
@@ -991,7 +1013,9 @@ export class Batch {
 
 			// (eager effects run in the real world, see `flush_eager_effects`, not in the view of the batch)
 			var skip =
-				is_skippable_branch || (flags & (INERT | EAGER_EFFECT)) !== 0 || this.#skips(effect);
+				is_skippable_branch ||
+				(flags & (async_mode_flag ? EAGER_EFFECT : INERT | EAGER_EFFECT)) !== 0 ||
+				this.#skips(effect);
 
 			if (!skip && effect.fn !== null) {
 				if (is_branch) {
@@ -1431,12 +1455,15 @@ export class Batch {
 		});
 	}
 
-	/** @param {(batch: Batch) => void} fn */
-	oncommit(fn) {
-		(this.#commit_callbacks ??= new Map()).set(
-			fn,
-			eager_block_writes?.size ? eager_block_writes : null
-		);
+	/**
+	 * @param {(batch: Batch) => void} fn
+	 * @param {Effect | null} [effect]
+	 */
+	oncommit(fn, effect = null) {
+		(this.#commit_callbacks ??= new Map()).set(fn, {
+			writes: eager_block_writes?.size ? eager_block_writes : null,
+			effect
+		});
 	}
 
 	/** @param {(batch: Batch) => void} fn */
@@ -1448,7 +1475,93 @@ export class Batch {
 	}
 
 	/**
-	 * Runs the commit/discard callbacks.
+	 * @param {(batch: Batch) => void} fn
+	 * @param {Map<Value, BatchValue> | null} writes
+	 */
+	#run_callback(fn, writes) {
+		if (writes === null) {
+			fn(this);
+			return;
+		}
+
+		var context = push_teardown_context();
+
+		for (const [source, write] of writes) {
+			if (context.reverted_values.has(source)) context.reverted_values.set(source, write);
+		}
+
+		try {
+			fn(this);
+		} finally {
+			teardown_context = context.parent;
+		}
+	}
+
+	/**
+	 * Runs `#commit_callbacks` in ancestor-to-descendant order for block callbacks so that a
+	 * resumed ancestor branch clears `INERT` before any nested block reconciles inside it.
+	 */
+	#run_commit_callbacks() {
+		const callbacks = this.#commit_callbacks;
+		if (callbacks === null || callbacks.size === 0) return;
+
+		untrack(() => {
+			if (callbacks.size === 1) {
+				for (const [fn, { writes }] of callbacks) {
+					this.#run_callback(fn, writes);
+				}
+				return;
+			}
+
+			/** @type {Map<Effect, Array<[(batch: Batch) => void, Map<Value, BatchValue> | null]>>} */
+			var by_effect = new Map();
+
+			for (const [fn, { writes, effect }] of callbacks) {
+				if (effect !== null) {
+					var list = by_effect.get(effect);
+					if (list === undefined) {
+						list = [];
+						by_effect.set(effect, list);
+					}
+					list.push([fn, writes]);
+				}
+			}
+
+			for (const [fn, { writes, effect }] of callbacks) {
+				if (effect === null) {
+					this.#run_callback(fn, writes);
+					continue;
+				}
+
+				var group = by_effect.get(effect);
+				if (group === undefined) continue;
+
+				by_effect.delete(effect);
+				var ordered = [group];
+				var ancestor = effect.parent;
+
+				while (ancestor !== null) {
+					var ancestor_group = by_effect.get(ancestor);
+					if (ancestor_group !== undefined) {
+						by_effect.delete(ancestor);
+						ordered.push(ancestor_group);
+					}
+					ancestor = ancestor.parent;
+				}
+
+				for (var i = ordered.length - 1; i >= 0; i--) {
+					for (const [cb, cb_writes] of ordered[i]) {
+						this.#run_callback(cb, cb_writes);
+					}
+				}
+			}
+		});
+
+		callbacks.clear();
+	}
+
+	/**
+	 * Runs the discard callbacks.
 	 * A callback that was added while block effects re-ran eagerly detaches the branches that such a run
 	 * deselected (see `flush_queued_effects`). The teardowns it causes see the writes that applied in the
 	 * run's view, like they would have during the run: of the values that the current teardown context
@@ -1461,22 +1574,7 @@ export class Batch {
 
 		untrack(() => {
 			for (const [fn, writes] of callbacks) {
-				if (writes === null) {
-					fn(this);
-					continue;
-				}
-
-				var context = push_teardown_context();
-
-				for (const [source, write] of writes) {
-					if (context.reverted_values.has(source)) context.reverted_values.set(source, write);
-				}
-
-				try {
-					fn(this);
-				} finally {
-					teardown_context = context.parent;
-				}
+				this.#run_callback(fn, writes);
 			}
 		});
 

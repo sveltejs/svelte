@@ -124,7 +124,7 @@ export function await_block(node, get_input, pending_fn, then_fn, catch_fn) {
 
 		if (async_mode_flag && (fork || forks.has(batch))) {
 			forks.set(batch, run);
-			batch.oncommit(commit);
+			batch.oncommit(commit, effect);
 			batch.ondiscard(discard);
 		}
 

@@ -13,8 +13,17 @@ import {
 	set_hydrating_data,
 	skip_nodes
 } from '../hydration.js';
-import { get_last_child } from '../operations.js';
+import {
+	append_child,
+	create_anchor,
+	create_fragment,
+	get_last_child,
+	insert_before,
+	remove_node
+} from '../operations.js';
 import { append, assign_nodes, comment } from '../template.js';
+import { current_renderer, pop_renderer, push_renderer } from '../../custom-renderer/state.js';
+import { custom_renderers_flag } from '../../../flags/index.js';
 
 /**
  * @param {TemplateNode} node
@@ -65,39 +74,72 @@ export function async(node, blockers = [], expressions = [], fn) {
 		node = anchor;
 	}
 
-	flatten(blockers, [], expressions, (values) => {
-		// get values eagerly to avoid creating blocks if they reject
-		for (const d of values) get(d);
+	var renderer = current_renderer;
 
-		if (!was_hydrating) {
-			fn(node, ...values);
-			return;
-		}
+	flatten(
+		blockers,
+		[],
+		expressions,
+		(values, target) => {
+			// get values eagerly to avoid creating blocks if they reject
+			for (const d of values) get(d);
 
-		var restore = capture();
-		var parent = /** @type {Effect} */ (active_effect);
-		var last = parent.last;
+			if (!was_hydrating) {
+				if (target !== undefined) {
+					var inner = /** @type {DocumentFragment} */ (comment());
+					var inner_anchor = /** @type {TemplateNode} */ (get_last_child(inner));
+					append(target, inner);
+					fn(inner_anchor, ...values);
+				} else {
+					fn(node, ...values);
+				}
+				return;
+			}
 
-		// Once DOM hydration resumes, `hydrating` alone determines whether to reuse
-		// server data, so blocks can turn it off when recovering from a mismatch.
-		set_hydrating_data(false);
-		set_hydrating(true);
-		set_hydrate_node(previous_hydrate_node);
+			var restore = capture();
+			var parent = /** @type {Effect} */ (active_effect);
+			var last = parent.last;
 
-		try {
-			fn(node, ...values);
-			return;
-		} catch (error) {
-			if (error !== HYDRATION_ERROR) throw error;
-		} finally {
-			set_hydrating(false);
-		}
+			// Once DOM hydration resumes, `hydrating` alone determines whether to reuse
+			// server data, so blocks can turn it off when recovering from a mismatch.
+			set_hydrating_data(false);
+			set_hydrating(true);
+			set_hydrate_node(previous_hydrate_node);
 
-		// `hydrate` can only recover synchronously. Undo the interrupted render
-		// and mount just this block with the original component context.
-		restore(null);
-		destroy_effect_children(parent, false, last);
-		set_hydrate_node(previous_hydrate_node);
-		fn(skip_nodes(), ...values);
-	});
+			try {
+				fn(node, ...values);
+				return;
+			} catch (error) {
+				if (error !== HYDRATION_ERROR) throw error;
+			} finally {
+				set_hydrating(false);
+			}
+
+			// `hydrate` can only recover synchronously. Undo the interrupted render
+			// and mount just this block with the original component context.
+			restore(null);
+			destroy_effect_children(parent, false, last);
+			set_hydrate_node(previous_hydrate_node);
+			fn(skip_nodes(), ...values);
+		},
+		was_hydrating
+			? undefined
+			: () => {
+					var fragment = create_fragment();
+					var target = create_anchor();
+					append_child(fragment, target);
+					return {
+						target,
+						commit: () => {
+							var previous_renderer = custom_renderers_flag ? push_renderer(renderer) : null;
+							try {
+								remove_node(/** @type {ChildNode} */ (target));
+								insert_before(node, fragment);
+							} finally {
+								if (custom_renderers_flag) pop_renderer(previous_renderer);
+							}
+						}
+					};
+				}
+	);
 }

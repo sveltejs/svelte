@@ -112,6 +112,10 @@ export class Boundary {
 	/** @type {Effect} */
 	#effect;
 
+	get effect() {
+		return this.#effect;
+	}
+
 	/** @type {Effect | null} */
 	#main_effect = null;
 
@@ -488,7 +492,7 @@ export class Boundary {
 
 			current_batch.oncommit(() => {
 				if (!this.#is_destroyed()) this.#handle_error(error);
-			});
+			}, this.#effect);
 		} else {
 			this.#handle_error(error);
 		}

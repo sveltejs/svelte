@@ -46,6 +46,7 @@ import { component_context, dev_current_component_function, dev_stack } from '..
 import {
 	Batch,
 	collected_effects,
+	current_batch,
 	enqueue_detached_root,
 	set_teardown_context,
 	teardown_context
@@ -102,7 +103,7 @@ function create_effect(type, fn) {
 		}
 	}
 
-	if (parent !== null && (parent.f & INERT) !== 0) {
+	if (parent !== null && (parent.f & INERT) !== 0 && (type & EFFECT_OFFSCREEN) === 0) {
 		type |= INERT;
 	}
 
@@ -143,6 +144,10 @@ function create_effect(type, fn) {
 			Batch.ensure().schedule(effect, DIRTY);
 		}
 	} else if (fn !== null) {
+		if ((type & EFFECT_OFFSCREEN) !== 0) {
+			current_batch?.unskip_new_effect(effect);
+		}
+
 		try {
 			update_effect(effect);
 		} catch (e) {
@@ -452,9 +457,10 @@ export function managed(fn, flags = 0) {
 
 /**
  * @param {(() => void)} fn
+ * @param {number} [flags]
  */
-export function branch(fn) {
-	return create_effect(BRANCH_EFFECT | EFFECT_PRESERVED, fn);
+export function branch(fn, flags = 0) {
+	return create_effect(BRANCH_EFFECT | EFFECT_PRESERVED | flags, fn);
 }
 
 /**

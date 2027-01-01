@@ -108,6 +108,7 @@ export class BranchManager {
 		// A later eager block run may have deselected an ancestor before we commit.
 		if (block && batch.is_skipped(block)) {
 			// If the outro reverses, rerun the block even if its inputs haven't changed.
+			block.dv = null;
 			set_signal_status(block, DIRTY);
 			this.#discard(batch);
 			return;
@@ -226,11 +227,8 @@ export class BranchManager {
 
 				append_child(fragment, target);
 
-				var effect = branch(() => fn(target));
-
 				// until it is committed, the branch only exists for the batches that select it
-				effect.f |= EFFECT_OFFSCREEN;
-				batch.unskip_new_effect(effect);
+				var effect = branch(() => fn(target), EFFECT_OFFSCREEN);
 
 				this.#offscreen.set(key, { effect, fragment });
 			} else {
@@ -267,7 +265,7 @@ export class BranchManager {
 			}
 
 			this.#oncommit ??= this.#commit.bind(this, active_effect);
-			batch.oncommit(this.#oncommit);
+			batch.oncommit(this.#oncommit, active_effect);
 			batch.ondiscard(this.#discard);
 		} else {
 			this.#commit(null, batch);

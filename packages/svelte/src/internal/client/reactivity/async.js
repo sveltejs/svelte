@@ -1,6 +1,13 @@
-/** @import { Effect, Source, Value } from '#client' */
-/** @import { Batch } from './batch.js' */
-import { DESTROYED, EFFECT_TRANSPARENT, STALE_REACTION } from '#client/constants';
+/** @import { Effect, Source, TemplateNode, Value } from '#client' */
+import {
+	DESTROYED,
+	DIRTY,
+	EFFECT_OFFSCREEN,
+	EFFECT_PRESERVED,
+	EFFECT_TRANSPARENT,
+	INERT,
+	STALE_REACTION
+} from '#client/constants';
 import { DEV } from 'esm-env';
 import {
 	component_context,
@@ -9,7 +16,12 @@ import {
 	set_component_context,
 	set_dev_stack
 } from '../context.js';
-import { current_renderer, set_renderer } from '../custom-renderer/state.js';
+import {
+	current_renderer,
+	pop_renderer,
+	push_renderer,
+	set_renderer
+} from '../custom-renderer/state.js';
 import { async_mode_flag, custom_renderers_flag } from '../../flags/index.js';
 import { invoke_error_boundary } from '../error-handling.js';
 import { hydrating, hydrating_data, set_hydrating_data } from '../dom/hydration.js';
@@ -20,7 +32,7 @@ import {
 	set_active_effect,
 	set_active_reaction
 } from '../runtime.js';
-import { current_batch } from './batch.js';
+import { Batch, current_batch } from './batch.js';
 import {
 	reactivity_loss_tracker,
 	derived,
@@ -29,15 +41,17 @@ import {
 	async_expression,
 	is_uninitialized
 } from './deriveds.js';
-import { async_effect, block, branch } from './effects.js';
+import { async_effect, block, branch, destroy_effect, resume_effect } from './effects.js';
+import { set_signal_status } from './status.js';
 
 /**
  * @param {Blocker[]} blockers
  * @param {Array<() => any>} sync
  * @param {Array<() => Promise<any>>} async
- * @param {(values: Value[]) => any} fn
+ * @param {(values: Value[], target?: TemplateNode) => any} fn
+ * @param {() => { target: TemplateNode, commit: () => void }} [create_offscreen]
  */
-export function flatten(blockers, sync, async, fn) {
+export function flatten(blockers, sync, async, fn, create_offscreen) {
 	var parent = /** @type {Effect} */ (active_effect);
 	var deriveds = sync.map(is_runes() ? derived : derived_safe_equal);
 
@@ -63,10 +77,14 @@ export function flatten(blockers, sync, async, fn) {
 
 	if (pending.length > 0) {
 		var restore = capture(hydrating || hydrating_data);
-		var decrement_pending = increment_pending();
 		var p = pending.length === 1 ? pending[0].promise : Promise.all(pending.map((b) => b.promise));
+		var settled = false;
+		/** @type {Set<Batch>} */
+		var waiters = new Set();
 
-		p.then(() => {
+		var ready = p.then(() => {
+			settled = true;
+
 			if ((parent.f & DESTROYED) !== 0) {
 				return;
 			}
@@ -81,7 +99,20 @@ export function flatten(blockers, sync, async, fn) {
 			} finally {
 				unset_context();
 			}
-		}).finally(decrement_pending);
+		});
+
+		async_effect(() => {
+			if (settled) return;
+			var self = /** @type {Effect} */ (active_effect);
+			var batch = merge_target(/** @type {Batch} */ (current_batch));
+			if (waiters.has(batch)) return;
+			waiters.add(batch);
+			var decrement_pending = increment_pending();
+			batch.oncommit(() => {
+				if (!settled) self.dv = null;
+			});
+			ready.finally(decrement_pending);
+		});
 	} else {
 		run();
 	}
@@ -89,7 +120,7 @@ export function flatten(blockers, sync, async, fn) {
 	function run() {
 		if (blockers.some((b) => b.failed)) return;
 
-		if (async.length === 0) {
+		if (async.length === 0 && (parent.f & INERT) === 0) {
 			fn(deriveds);
 			return;
 		}
@@ -99,7 +130,85 @@ export function flatten(blockers, sync, async, fn) {
 		/** @type {Effect | null} */
 		var effect = null;
 
-		block(() => {
+		/** @type {(() => void) | null} */
+		var commit_offscreen = null;
+
+		/** @type {Set<Batch> | null} */
+		var batches = null;
+
+		/** @type {Effect} */
+		var block_effect;
+
+		/** @param {Batch} batch */
+		function discard(batch) {
+			if (batches === null) return;
+
+			for (const b of batches) {
+				if (b === batch || !b.linked) batches.delete(b);
+			}
+
+			if (batches.size === 0) {
+				if (effect !== null && (effect.f & EFFECT_OFFSCREEN) !== 0) {
+					destroy_effect(effect);
+					effect = null;
+					commit_offscreen = null;
+				}
+
+				if (effect === null && (block_effect.f & DESTROYED) === 0) {
+					block_effect.dv = null;
+					set_signal_status(block_effect, DIRTY);
+				}
+			}
+		}
+
+		/** @param {Batch} batch */
+		function commit(batch) {
+			if ((block_effect.f & DESTROYED) !== 0 || !batches?.has(batch)) {
+				return;
+			}
+
+			if ((block_effect.f & INERT) !== 0 || batch.is_skipped(block_effect)) {
+				block_effect.dv = null;
+				set_signal_status(block_effect, DIRTY);
+				discard(batch);
+				return;
+			}
+
+			batches.clear();
+
+			if (effect !== null) {
+				if ((effect.f & EFFECT_OFFSCREEN) !== 0) {
+					commit_offscreen?.();
+					commit_offscreen = null;
+					effect.f &= ~EFFECT_OFFSCREEN;
+					resume_effect(effect);
+				}
+			} else {
+				var previous_effect = active_effect;
+				var previous_ctx = component_context;
+				var previous_renderer = custom_renderers_flag ? push_renderer(block_effect.r) : null;
+
+				set_active_effect(block_effect);
+				set_component_context(block_effect.ctx);
+				Batch.ensure();
+
+				try {
+					effect = branch(() => {
+						try {
+							fn([...deriveds, ...signals]);
+						} catch (error) {
+							invoke_error_boundary(error, parent);
+						}
+					});
+				} finally {
+					set_active_effect(previous_effect);
+					set_component_context(previous_ctx);
+					if (custom_renderers_flag) pop_renderer(previous_renderer);
+				}
+			}
+		}
+
+		block_effect = block(() => {
 			for (var s of signals) {
 				if (is_uninitialized(s)) {
 					get(s);
@@ -107,8 +216,47 @@ export function flatten(blockers, sync, async, fn) {
 				}
 			}
 
+			var self = /** @type {Effect} */ (active_effect);
+			var batch = /** @type {Batch} */ (current_batch);
+
+			if (effect !== null && (effect.f & EFFECT_OFFSCREEN) === 0) {
+				batch.revalidate_branch(effect);
+				return;
+			}
+
+			if ((self.f & INERT) !== 0) {
+				if (batch.is_skipped(self)) {
+					self.dv = null;
+					set_signal_status(self, DIRTY);
+					return;
+				}
+
+				(batches ??= new Set()).add(batch);
+				batch.oncommit(commit, self);
+				batch.ondiscard(discard);
+
+				if (effect !== null) {
+					batch.unskip_effect(effect);
+				} else if (create_offscreen !== undefined) {
+					var offscreen = create_offscreen();
+					effect = branch(() => {
+						try {
+							fn([...deriveds, ...signals], offscreen.target);
+						} catch (error) {
+							invoke_error_boundary(error, parent);
+						}
+					}, EFFECT_OFFSCREEN);
+					commit_offscreen = offscreen.commit;
+				}
+
+				return;
+			}
+
 			if (effect !== null) {
-				/** @type {Batch} */ (current_batch).revalidate_branch(effect);
+				(batches ??= new Set()).add(batch);
+				batch.unskip_effect(effect);
+				batch.oncommit(commit, self);
+				batch.ondiscard(discard);
 			} else {
 				effect = branch(() => {
 					try {
@@ -118,7 +266,13 @@ export function flatten(blockers, sync, async, fn) {
 					}
 				});
 			}
-		}, EFFECT_TRANSPARENT);
+		}, EFFECT_TRANSPARENT | EFFECT_PRESERVED);
+
+		if (pending.length > 0 && (block_effect.f & INERT) !== 0) {
+			for (const blocker of pending) {
+				blocker.run.revalidate_adopters(block_effect);
+			}
+		}
 	}
 }
 
@@ -449,11 +603,19 @@ class Runner {
 
 		async_effect(() => {
 			// Inside an effect so later adopting branches can rerun this
-			var batch = /** @type {Batch} */ (current_batch);
+			if (!this.running) return;
+			var self = /** @type {Effect} */ (active_effect);
+			var batch = merge_target(/** @type {Batch} */ (current_batch));
+			if (this.#adopters.has(batch)) return;
 			this.#adopters.add(batch);
 			var decrement_pending = increment_pending();
+			batch.oncommit(() => {
+				if (this.running) self.dv = null;
+			});
 
 			promise.finally(() => {
+				this.running = false;
+
 				// An adopting batch must also run effects created after it adopted the script's branch.
 				var target = merge_target(batch);
 
@@ -462,12 +624,24 @@ class Runner {
 				}
 
 				decrement_pending();
-
-				this.running = false;
 			});
 		});
 
 		return blockers;
+	}
+
+	/**
+	 * Schedule `effect` in any linked adopting batch that doesn't skip it (for effects
+	 * created after `promise.finally` already revalidated the runner's branch).
+	 * @param {Effect} effect
+	 */
+	revalidate_adopters(effect) {
+		for (const b of this.#adopters) {
+			var target = merge_target(b);
+			if (target.linked && !target.is_skipped(effect)) {
+				target.schedule(effect, DIRTY);
+			}
+		}
 	}
 
 	/**

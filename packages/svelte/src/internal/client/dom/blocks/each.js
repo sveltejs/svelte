@@ -1,4 +1,5 @@
 /** @import { EachItem, EachOutroGroup, EachState, Effect, EffectNodes, MaybeSource, TemplateNode } from '#client' */
+/** @import { Batch } from '../../reactivity/batch.js'; */
 import {
 	EACH_INDEX_REACTIVE,
 	EACH_IS_ANIMATED,
@@ -46,15 +47,14 @@ import {
 	DESTROYED,
 	DIRTY,
 	EFFECT_OFFSCREEN,
-	INERT,
-	MAYBE_DIRTY
+	INERT
 } from '#client/constants';
 import { set_signal_status } from '../../reactivity/status.js';
 import { queue_micro_task } from '../task.js';
-import { get } from '../../runtime.js';
+import { active_effect, get } from '../../runtime.js';
 import { DEV } from 'esm-env';
 import { derived_safe_equal } from '../../reactivity/deriveds.js';
-import { Batch, current_batch } from '../../reactivity/batch.js';
+import { current_batch } from '../../reactivity/batch.js';
 import * as e from '../../errors.js';
 import { tag } from '../../dev/tracing.js';
 
@@ -310,30 +310,9 @@ export function each(node, flags, get_collection, get_key, render_fn, fallback_f
 		// before we commit.
 		if ((state.effect.f & INERT) !== 0 || (batch !== null && batch.is_skipped(state.effect))) {
 			// If the outro reverses, rerun the block even if its inputs haven't changed.
+			state.effect.dv = null;
 			set_signal_status(state.effect, DIRTY);
 			discard(batch);
-			return;
-		}
-
-		// The block is active again, but its inputs changed while an ancestor was inert so
-		// this batch's prepared selection may be stale. Rerun in the next batch and transfer
-		// this batch's pending selection so prepared offscreen items that are still selected
-		// are reused rather than destroyed and re-created.
-		if (async_mode_flag && (state.effect.f & (DIRTY | MAYBE_DIRTY)) !== 0) {
-			var keys = /** @type {Set<any>} */ (state.pending.get(batch));
-			state.pending.delete(batch);
-
-			var next_batch = Batch.ensure();
-			set_signal_status(state.effect, DIRTY);
-			next_batch.schedule(state.effect, DIRTY);
-
-			if (!state.pending.has(next_batch)) {
-				state.pending.set(next_batch, keys);
-				next_batch.oncommit(commit);
-				next_batch.ondiscard(discard);
-			} else {
-				destroy_unselected();
-			}
 			return;
 		}
 
@@ -503,14 +482,15 @@ export function each(node, flags, get_collection, get_key, render_fn, fallback_f
 					index,
 					render_fn,
 					flags,
-					get_collection
+					get_collection,
+					!first_run && defer ? EFFECT_OFFSCREEN : 0
 				);
 
-				if (!first_run) {
+				if (!first_run && !defer) {
 					// until it is committed, the item only exists for the batches that select it
 					item.e.f |= EFFECT_OFFSCREEN;
 				}
-				if (defer) batch.unskip_new_effect(item.e);
+				if (first_run && defer) batch.unskip_new_effect(item.e);
 
 				items.set(key, item);
 			}
@@ -522,10 +502,9 @@ export function each(node, flags, get_collection, get_key, render_fn, fallback_f
 			if (first_run) {
 				fallback = branch(() => fallback_fn(anchor));
 			} else {
-				fallback = branch(() => fallback_fn(get_offscreen_anchor()));
 				// until it is committed, the fallback only exists for the batches that select it
-				fallback.f |= EFFECT_OFFSCREEN;
-				if (defer) batch.unskip_new_effect(fallback);
+				fallback = branch(() => fallback_fn(get_offscreen_anchor()), defer ? EFFECT_OFFSCREEN : 0);
+				if (!defer) fallback.f |= EFFECT_OFFSCREEN;
 			}
 		}
 
@@ -564,7 +543,7 @@ export function each(node, flags, get_collection, get_key, render_fn, fallback_f
 					}
 				}
 
-				batch.oncommit(commit);
+				batch.oncommit(commit, active_effect);
 				batch.ondiscard(discard);
 			} else {
 				commit(batch);
@@ -873,9 +852,20 @@ function reconcile(state, array, anchor, flags, get_key) {
  * @param {(anchor: Node, item: MaybeSource<V>, index: MaybeSource<number>, collection: () => V[]) => void} render_fn
  * @param {number} flags
  * @param {() => V[]} get_collection
+ * @param {number} [branch_flags]
  * @returns {EachItem}
  */
-function create_item(items, anchor, value, key, index, render_fn, flags, get_collection) {
+function create_item(
+	items,
+	anchor,
+	value,
+	key,
+	index,
+	render_fn,
+	flags,
+	get_collection,
+	branch_flags = 0
+) {
 	var v =
 		(flags & EACH_ITEM_REACTIVE) !== 0
 			? (flags & EACH_ITEM_IMMUTABLE) === 0
@@ -903,7 +893,7 @@ function create_item(items, anchor, value, key, index, render_fn, flags, get_col
 			return () => {
 				items.delete(key);
 			};
-		})
+		}, branch_flags)
 	};
 }
 
