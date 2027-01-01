@@ -444,7 +444,7 @@ export function prepare_element_spread_object(element, context, transform) {
 	for (const attribute of element.attributes) {
 		if (
 			attribute.type === 'Attribute' ||
-			attribute.type === 'BindDirective' ||
+			(attribute.type === 'BindDirective' && attribute.name !== 'this') ||
 			attribute.type === 'SpreadAttribute'
 		) {
 			select_attributes.push(attribute);
