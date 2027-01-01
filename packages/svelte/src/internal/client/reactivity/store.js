@@ -3,6 +3,7 @@
 import { subscribe_to_store } from '../../../store/utils.js';
 import { get as get_store } from '../../../store/shared/index.js';
 import { define_property, noop } from '../../shared/utils.js';
+import { preserve_value, teardown_write } from './batch.js';
 import { get, is_destroying_effect } from '../runtime.js';
 import { teardown } from './effects.js';
 import { mutable_source, set } from './sources.js';
@@ -51,6 +52,10 @@ export function store_get(store, store_name, stores) {
 	) {
 		entry.unsubscribe?.();
 		entry.unsubscribe = noop;
+
+		// the synchronous writes below don't go through `set`, but teardowns should still see the old value
+		if (entry.store !== null) preserve_value(entry.source);
+
 		entry.store = store ?? null;
 
 		if (store == null) {
@@ -93,6 +98,9 @@ export function store_get(store, store_name, stores) {
 export function store_unsub(store, store_name, stores) {
 	/** @type {StoreReferencesContainer[''] | undefined} */
 	let entry = stores[store_name];
+
+	// a teardown that assigns the store variable should see the value of the new store
+	if (entry && is_destroying_effect) teardown_write(entry.source);
 
 	if (entry && entry.store !== store) {
 		// The cleanup can read $store and subscribe to the new store.
