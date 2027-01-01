@@ -418,12 +418,78 @@ describe('writable', () => {
 		assert.deepEqual(other, ['invalid', '{}']);
 	});
 
+	it('does not strand the subscriber queue when a cleanup retry throws', () => {
+		const reconnect = writable(false);
+		const raw = writable('', () => () => reconnect.set(true));
+
+		reconnect.subscribe((retry) => {
+			if (retry) raw.subscribe((text) => JSON.parse(text));
+		});
+
+		assert.throws(() => raw.subscribe((text) => JSON.parse(text)));
+
+		const other = writable(0);
+		const seen: number[] = [];
+
+		other.subscribe((n) => seen.push(n));
+		other.set(1);
+		other.set(2);
+
+		assert.deepEqual(seen, [0, 1, 2]);
+	});
+
 	it('no error even if unsubscribe calls twice', () => {
 		let num = 0;
 		const store = writable(num, (set) => set((num += 1)));
 		const unsubscribe = store.subscribe(() => {});
 		unsubscribe();
 		assert.doesNotThrow(() => unsubscribe());
+	});
+
+	it('continues notifying stores after a subscriber throws', () => {
+		const broken = writable(0);
+		const healthy = writable(0);
+		const values: number[] = [];
+		const error = new Error('subscriber failed');
+
+		broken.subscribe((value) => {
+			if (value === 1) throw error;
+		});
+		healthy.subscribe((value) => values.push(value));
+
+		assert.throws(() => broken.set(1), error);
+		healthy.set(1);
+		assert.deepEqual(values, [0, 1]);
+	});
+
+	it('rethrows the first error after notifying the remaining subscribers', () => {
+		const a = writable(0);
+		const b = writable(0);
+		const log: string[] = [];
+		const errors: unknown[] = [];
+
+		a.subscribe((value) => {
+			log.push(`first ${value}`);
+			if (value === 1) {
+				b.set(1);
+				throw undefined;
+			}
+		});
+		a.subscribe((value) => {
+			log.push(`second ${value}`);
+			if (value === 1) throw new Error('second error');
+		});
+		b.subscribe((value) => log.push(`b ${value}`));
+		log.length = 0;
+
+		try {
+			a.set(1);
+		} catch (error) {
+			errors.push(error);
+		}
+
+		assert.deepEqual(errors, [undefined]);
+		assert.deepEqual(log, ['first 1', 'second 1', 'b 1']);
 	});
 });
 
@@ -784,6 +850,54 @@ describe('derived', () => {
 		assert.deepEqual(seen, ['1', '2']);
 	});
 
+	it('restarts synchronously when a cleanup retry subscribes through another derived store', () => {
+		const reconnect = writable(false);
+		let starts = 0;
+
+		const raw = writable('', (set) => {
+			if (++starts > 1) set('1');
+			return () => reconnect.set(true);
+		});
+
+		const parsed = derived(raw, (text) => JSON.parse(text));
+		const doubled = derived(parsed, (n) => n * 2);
+		const seen: string[] = [];
+
+		reconnect.subscribe((retry) => {
+			if (retry) doubled.subscribe((value) => seen.push(String(value)));
+		});
+
+		assert.throws(() => get(parsed));
+		raw.set('2');
+
+		// the retry must not compute with an uninitialized input (NaN)
+		assert.deepEqual(seen, ['2', '4']);
+	});
+
+	it('restarts when a cleanup retry subscribes through an intermediate derived store', () => {
+		const reconnect = writable(false);
+		let starts = 0;
+
+		const raw = writable('', (set) => {
+			if (++starts > 1) set('1');
+			return () => reconnect.set(true);
+		});
+
+		const trimmed = derived(raw, (text) => text.trim());
+		const parsed = derived(trimmed, (text) => JSON.parse(text));
+		const seen: string[] = [];
+
+		reconnect.subscribe((retry) => {
+			if (retry) parsed.subscribe((value) => seen.push(String(value)));
+		});
+
+		assert.throws(() => get(parsed));
+		raw.set('2');
+
+		assert.equal(starts, 2);
+		assert.deepEqual(seen, ['1', '2']);
+	});
+
 	it('passes optional set function', () => {
 		const number = writable(1);
 		const evens = derived(
@@ -1056,6 +1170,47 @@ describe('derived', () => {
 		c.subscribe(() => {});
 		a.set(false);
 		assert.equal(b_started, false);
+	});
+
+	it('keeps updating after an earlier subscriber of an input throws', () => {
+		const a = writable(0);
+		const b = writable(0);
+		const values: number[] = [];
+		const error = new Error('subscriber failed');
+
+		a.subscribe((value) => {
+			if (value === 1) throw error;
+		});
+		derived([a, b], ([$a, $b]) => $a + $b).subscribe((value) => values.push(value));
+
+		assert.throws(() => a.set(1), error);
+		assert.deepEqual(values, [0, 1]);
+
+		b.set(10);
+		b.set(20);
+		assert.deepEqual(values, [0, 1, 11, 21]);
+	});
+
+	it('keeps updating after an input subscriber invalidator throws', () => {
+		const a = writable(0);
+		const b = writable(0);
+		const sums: number[] = [];
+		const values: number[] = [];
+		const error = new Error('subscriber invalidation failed');
+
+		derived([a, b], ([$a, $b]) => $a + $b).subscribe((value) => sums.push(value));
+		a.subscribe(
+			(value) => values.push(value),
+			() => {
+				throw error;
+			}
+		);
+
+		assert.throws(() => a.set(1), error);
+		b.set(10);
+
+		assert.deepEqual(sums, [0, 1, 11]);
+		assert.deepEqual(values, [0, 1]);
 	});
 
 	it('errors on undefined stores #1', () => {
