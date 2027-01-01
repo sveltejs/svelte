@@ -15,10 +15,13 @@ import {
  */
 export function SlotElement(node, context) {
 	/** @type {Property[]} */
-	const props = [];
+	let props = [];
 
-	/** @type {Expression[]} */
-	const spreads = [];
+	/**
+	 * Objects and spreads in source order, so that the last attribute wins
+	 * @type {Expression[]}
+	 */
+	const props_and_spreads = [];
 
 	const optimiser = new PromiseOptimiser();
 
@@ -26,8 +29,13 @@ export function SlotElement(node, context) {
 
 	for (const attribute of node.attributes) {
 		if (attribute.type === 'SpreadAttribute') {
+			if (props.length > 0) {
+				props_and_spreads.push(b.object(props));
+				props = [];
+			}
+
 			let expression = /** @type {Expression} */ (context.visit(attribute));
-			spreads.push(optimiser.transform(expression, attribute.metadata.expression));
+			props_and_spreads.push(optimiser.transform(expression, attribute.metadata.expression));
 		} else if (attribute.type === 'Attribute') {
 			const value = build_attribute_value(
 				attribute.value,
@@ -45,10 +53,15 @@ export function SlotElement(node, context) {
 		}
 	}
 
-	const props_expression =
-		spreads.length === 0
-			? b.object(props)
-			: b.call('$.spread_props', b.array([b.object(props), ...spreads]));
+	const has_spread = props_and_spreads.length > 0;
+
+	if (props.length > 0) {
+		props_and_spreads.push(b.object(props));
+	}
+
+	const props_expression = has_spread
+		? b.call('$.spread_props', b.array(props_and_spreads))
+		: b.object(props);
 
 	const fallback =
 		node.fragment.nodes.length === 0

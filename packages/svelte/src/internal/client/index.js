@@ -25,7 +25,7 @@ export {
 	validate_snippet_renderer
 } from './dom/blocks/snippet.js';
 export { component } from './dom/blocks/svelte-component.js';
-export { element } from './dom/blocks/svelte-element.js';
+export { element, create_snippet_validator } from './dom/blocks/svelte-element.js';
 export { head } from './dom/blocks/svelte-head.js';
 export { append_styles } from './dom/css.js';
 export { action } from './dom/elements/actions.js';
@@ -45,7 +45,14 @@ export {
 	STYLE
 } from './dom/elements/attributes.js';
 export { set_class } from './dom/elements/class.js';
-export { apply, event, delegated, delegate, replay_events } from './dom/elements/events.js';
+export {
+	apply,
+	event,
+	bound_event,
+	delegated,
+	delegate,
+	replay_events
+} from './dom/elements/events.js';
 export { autofocus, remove_textarea_child } from './dom/elements/misc.js';
 export { customizable_select, selectedcontent } from './dom/elements/customizable-select.js';
 export { set_style } from './dom/elements/style.js';

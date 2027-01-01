@@ -1,4 +1,6 @@
-import { render_effect, effect_root } from '../internal/client/reactivity/effects.js';
+import { eager_effect, render_effect, effect_root } from '../internal/client/reactivity/effects.js';
+import { derived } from '../internal/client/reactivity/deriveds.js';
+import { get } from '../internal/client/runtime.js';
 import { flushSync } from '../index-client.js';
 import { SvelteURL } from './url.js';
 import { assert, test } from 'vitest';
@@ -133,6 +135,62 @@ test('url.searchParams writes do not create a reactive dependency', () => {
 	cleanup();
 });
 
+test.each(['set', 'delete'] as const)(
+	'url.searchParams.%s serializes the URL even when its entries are unchanged',
+	(method) => {
+		const url = new SvelteURL('https://svelte.dev/?q=hello%20world');
+		const search: string[] = [];
+		const params: string[] = [];
+		const cleanup = effect_root(() => {
+			render_effect(() => {
+				search.push(url.search);
+			});
+			render_effect(() => {
+				params.push(url.searchParams.toString());
+			});
+		});
+
+		flushSync(() => {
+			if (method === 'set') url.searchParams.set('q', 'hello world');
+			else url.searchParams.delete('missing');
+		});
+
+		assert.deepEqual(search, ['?q=hello%20world', '?q=hello+world']);
+		assert.deepEqual(params, ['q=hello+world']);
+		cleanup();
+	}
+);
+
+test.each([
+	['searchParams.delete', (url: SvelteURL): void => url.searchParams.delete('missing')],
+	['search', (url: SvelteURL): void => void (url.search = '')]
+] as const)('url.%s notifies href when it removes an empty query', (_, update) => {
+	const url = new SvelteURL('https://svelte.dev/products?#a?');
+	const href: string[] = [];
+	const search: string[] = [];
+	const params: string[] = [];
+
+	const cleanup = effect_root(() => {
+		render_effect(() => {
+			href.push(url.href);
+		});
+		render_effect(() => {
+			search.push(url.search);
+		});
+		render_effect(() => {
+			params.push(url.searchParams.toString());
+		});
+	});
+
+	flushSync(() => update(url));
+
+	assert.deepEqual(href, ['https://svelte.dev/products?#a?', 'https://svelte.dev/products#a?']);
+	assert.deepEqual(search, ['']);
+	assert.deepEqual(params, ['']);
+
+	cleanup();
+});
+
 test('url.searchParams.set updates url when duplicate values collapse to the same joined string', () => {
 	const url = new SvelteURL('https://svelte.dev?a=ab&a=c');
 	const log: any = [];
@@ -149,6 +207,59 @@ test('url.searchParams.set updates url when duplicate values collapse to the sam
 
 	assert.deepEqual(log, ['https://svelte.dev/?a=ab&a=c', 'https://svelte.dev/?a=abc']);
 
+	cleanup();
+});
+
+test.each([
+	['searchParams.set', (url: SvelteURL): void => url.searchParams.set('page', '2')],
+	['href setter', (url: SvelteURL): void => void (url.href = 'https://svelte.dev/products?page=2')]
+] as const)(
+	'url.%s notifies eager href readers once when populating an empty query',
+	(_, update) => {
+		const url = new SvelteURL('https://svelte.dev/products?');
+		const log: string[] = [];
+		const search_and_href: Array<[string, string]> = [];
+
+		const cleanup = effect_root(() => {
+			const href = derived(() => url.href);
+			eager_effect(() => {
+				log.push(url.href);
+			});
+			eager_effect(() => {
+				search_and_href.push([url.search, get(href)]);
+			});
+		});
+
+		flushSync(() => {
+			update(url);
+		});
+
+		assert.deepEqual(log, ['https://svelte.dev/products?', 'https://svelte.dev/products?page=2']);
+		assert.deepEqual(search_and_href, [
+			['', 'https://svelte.dev/products?'],
+			['?page=2', 'https://svelte.dev/products?page=2']
+		]);
+		cleanup();
+	}
+);
+
+test('url.href notifies eager readers once with the updated pathname and fragment', () => {
+	const url = new SvelteURL('https://svelte.dev/products?');
+	const log: string[][] = [];
+	const cleanup = effect_root(() => {
+		eager_effect(() => {
+			log.push([url.href, url.pathname, url.hash]);
+		});
+	});
+
+	url.href = 'https://svelte.dev/docs#intro';
+	url.href = 'https://svelte.dev/docs?';
+
+	assert.deepEqual(log, [
+		['https://svelte.dev/products?', '/products', ''],
+		['https://svelte.dev/docs#intro', '/docs', '#intro'],
+		['https://svelte.dev/docs?', '/docs', '']
+	]);
 	cleanup();
 });
 
@@ -325,6 +436,33 @@ test('url.port is updated when the protocol change clears the port', () => {
 	assert.equal(url.port, '');
 	assert.equal(url.href, 'https://example.com/');
 	assert.deepEqual(log, ['443', '']);
+
+	cleanup();
+});
+
+test('url.searchParams.sort normalizes href without notifying unchanged searchParams readers', () => {
+	const url = new SvelteURL('https://svelte.dev/?a=hello%20world&b=1');
+	const params_log: string[] = [];
+	const href_log: string[] = [];
+
+	const cleanup = effect_root(() => {
+		render_effect(() => {
+			params_log.push(url.searchParams.toString());
+		});
+		render_effect(() => {
+			href_log.push(url.href);
+		});
+	});
+
+	flushSync(() => {
+		url.searchParams.sort();
+	});
+
+	assert.deepEqual(params_log, ['a=hello+world&b=1']);
+	assert.deepEqual(href_log, [
+		'https://svelte.dev/?a=hello%20world&b=1',
+		'https://svelte.dev/?a=hello+world&b=1'
+	]);
 
 	cleanup();
 });
