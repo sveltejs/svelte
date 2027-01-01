@@ -14,6 +14,7 @@ import {
 	is_text_attribute
 } from '../../../../utils/ast.js';
 import * as b from '#compiler/builders';
+import { binding_listens_to } from '../../../bindings.js';
 import { is_custom_element_node, is_customizable_select_element } from '../../../nodes.js';
 import { regex_starts_with_newline } from '../../../patterns.js';
 import { clean_nodes, determine_namespace_for_children } from '../../utils.js';
@@ -226,7 +227,15 @@ export function RegularElement(node, context) {
 	} else {
 		for (const attribute of /** @type {AST.Attribute[]} */ (attributes)) {
 			if (is_event_attribute(attribute)) {
-				visit_event_attribute(attribute, context);
+				const event_name = attribute.name.slice(2);
+
+				// With an action the bindings are deferred until after the action has run
+				const bound =
+					!has_use &&
+					!attribute.metadata.delegated &&
+					[...bindings.keys()].some((name) => binding_listens_to(name, event_name));
+
+				visit_event_attribute(attribute, context, bound);
 				continue;
 			}
 
