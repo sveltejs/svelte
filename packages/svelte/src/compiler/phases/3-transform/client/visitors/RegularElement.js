@@ -15,6 +15,7 @@ import {
 } from '../../../../utils/ast.js';
 import * as b from '#compiler/builders';
 import { is_custom_element_node, is_customizable_select_element } from '../../../nodes.js';
+import { regex_starts_with_newline } from '../../../patterns.js';
 import { clean_nodes, determine_namespace_for_children } from '../../utils.js';
 import { build_getter, get_transform } from '../utils.js';
 import {
@@ -339,6 +340,20 @@ export function RegularElement(node, context) {
 		name === 'script' || node.name === 'style' || state.preserve_whitespace,
 		state.options.preserveComments
 	);
+
+	// browsers ignore a newline immediately after `<pre>` when parsing HTML, but
+	// not when the text is set programmatically, so we need to strip it ourselves
+	if (!custom_renderer && name === 'pre' && trimmed[0]?.type === 'Text') {
+		const first_non_text = trimmed.find((node) => node.type !== 'Text');
+
+		if (first_non_text?.type === 'ExpressionTag') {
+			trimmed[0] = {
+				...trimmed[0],
+				raw: trimmed[0].raw.replace(regex_starts_with_newline, ''),
+				data: trimmed[0].data.replace(regex_starts_with_newline, '')
+			};
+		}
+	}
 
 	const has_declarations = !node.fragment.metadata.transparent;
 	const needs_block =
