@@ -1,5 +1,4 @@
 /** @import { EachItem, EachOutroGroup, EachState, Effect, EffectNodes, MaybeSource, TemplateNode } from '#client' */
-/** @import { Batch } from '../../reactivity/batch.js'; */
 import {
 	EACH_INDEX_REACTIVE,
 	EACH_IS_ANIMATED,
@@ -47,14 +46,15 @@ import {
 	DESTROYED,
 	DIRTY,
 	EFFECT_OFFSCREEN,
-	INERT
+	INERT,
+	MAYBE_DIRTY
 } from '#client/constants';
 import { set_signal_status } from '../../reactivity/status.js';
 import { queue_micro_task } from '../task.js';
 import { get } from '../../runtime.js';
 import { DEV } from 'esm-env';
 import { derived_safe_equal } from '../../reactivity/deriveds.js';
-import { current_batch } from '../../reactivity/batch.js';
+import { Batch, current_batch } from '../../reactivity/batch.js';
 import * as e from '../../errors.js';
 import { tag } from '../../dev/tracing.js';
 
@@ -306,13 +306,19 @@ export function each(node, flags, get_collection, get_key, render_fn, fallback_f
 			return;
 		}
 
-		// A later eager block run may have deselected an ancestor before we commit.
-		if (
-			(batch !== null && batch.is_skipped(state.effect)) ||
-			(!async_mode_flag && (state.effect.f & INERT) !== 0)
-		) {
-			// If the outro reverses, rerun the block even if its inputs haven't changed.
+		// A later eager block run or another committing batch may have deselected an ancestor
+		// before we commit, or the block may have been resumed with stale items after its inputs
+		// changed while inert.
+		var inert_or_skipped =
+			(state.effect.f & INERT) !== 0 || (batch !== null && batch.is_skipped(state.effect));
+
+		if (inert_or_skipped || (async_mode_flag && (state.effect.f & (DIRTY | MAYBE_DIRTY)) !== 0)) {
+			// If the outro reverses (or already reversed without resuming this subtree),
+			// rerun the block even if its inputs haven't changed.
 			set_signal_status(state.effect, DIRTY);
+			if (!inert_or_skipped) {
+				Batch.ensure().schedule(state.effect, DIRTY);
+			}
 			discard(batch);
 			return;
 		}
