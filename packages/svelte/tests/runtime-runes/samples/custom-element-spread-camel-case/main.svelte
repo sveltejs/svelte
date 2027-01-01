@@ -3,12 +3,17 @@
 		customElements.define(
 			'camel-case-element',
 			class extends HTMLElement {
-				set camelCase(v) {
-					this.__camel_case = v;
+				set accessKey(value) {
+					this.textContent = value;
 				}
 			}
 		);
 	}
 </script>
 
-<camel-case-element {...{ camelCase: { test: true } }}></camel-case-element>
+<script>
+	let active = $state(true);
+</script>
+
+<camel-case-element {...active ? { accessKey: 'a', tabIndex: -1 } : {}}></camel-case-element>
+<button onclick={() => (active = false)}>clear</button>
