@@ -1,7 +1,7 @@
 /** @import { Expression, Identifier, Literal, VariableDeclarator } from 'estree' */
 /** @import { Binding } from '#compiler' */
 /** @import { Context } from '../types' */
-import { is_derived_rune, is_state_rune } from '../../../../utils.js';
+import { is_derived_deep_rune, is_derived_rune, is_state_rune } from '../../../../utils.js';
 import { get_rune, validate_identifier_name } from '../../scope.js';
 import { ensure_no_module_import_conflict } from './shared/utils.js';
 import * as e from '../../../errors.js';
@@ -47,7 +47,7 @@ export function VariableDeclarator(node, context) {
 								: path.is_rest
 									? 'rest_prop'
 									: 'prop';
-				if (rune === '$derived.deep') {
+				if (is_derived_deep_rune(rune)) {
 					(binding.metadata ??= {}).deep = true;
 				}
 				if (rune === '$props' && binding.kind === 'rest_prop' && node.id.type === 'ObjectPattern') {

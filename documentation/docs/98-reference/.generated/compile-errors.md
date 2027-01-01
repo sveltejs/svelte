@@ -429,6 +429,14 @@ Cannot use `await` in the destructuring pattern of a derived declaration. Move t
 Cannot export derived state from a module. To expose the current derived value, export a function returning its value
 ```
 
+### directive_invalid_shorthand
+
+```
+Directive shorthand requires a JavaScript identifier. Use an explicit value instead
+```
+
+The `class:name` and `style:name` shorthands reference a variable with the same name. For names that are not JavaScript identifiers, specify the value explicitly (for example, `class:some-class={enabled}` or `style:--color={color}`).
+
 ### directive_invalid_value
 
 ```
@@ -597,6 +605,23 @@ Cannot use `await` in deriveds and template expressions, or at the top level of 
 
 ```
 `%name%` is not defined
+```
+
+### for_loop_invalid_assignment
+
+```
+Cannot assign to reactive variables in `for...of` or `for...in` loop heads. Move the assignment into the loop body
+```
+
+`for (selected of items)` works when `selected` is a plain variable. If `selected` is reactive (for example, declared with `$state`), declare a loop variable and assign to `selected` inside the loop so Svelte can track the assignment:
+
+```js
+const items = [1, 2, 3];
+let selected = $state(0);
+// ---cut---
+for (const item of items) {
+	selected = item;
+}
 ```
 
 ### global_reference_invalid
@@ -1232,14 +1257,6 @@ Expected a valid element or component name. Components must have a valid variabl
 ```
 {@%name% ...} tag cannot be %location%
 ```
-
-### template_too_deep
-
-```
-Template nesting exceeds the maximum depth of %limit% levels
-```
-
-Each open element, component or block adds one level of nesting. Each `{:else if}` counts as a nested `{#if}` block. Reduce the nesting or split the template into smaller components.
 
 ### textarea_invalid_content
 

@@ -82,6 +82,8 @@ export class SvelteURL extends URL {
 		check_mutation(this.#hash);
 		super.hash = value;
 		unchecked_set(this.#hash, super.hash);
+		// Clearing the hash can strip trailing spaces from an opaque path.
+		unchecked_set(this.#pathname, super.pathname);
 	}
 
 	get host() {
@@ -183,6 +185,8 @@ export class SvelteURL extends URL {
 		check_mutation(this.#search);
 		super.search = value;
 		unchecked_set(this.#search, super.search);
+		// Clearing the query can strip trailing spaces from an opaque path.
+		unchecked_set(this.#pathname, super.pathname);
 		this.#searchParams[REPLACE](super.searchParams);
 	}
 
@@ -197,9 +201,13 @@ export class SvelteURL extends URL {
 	}
 
 	get origin() {
-		get(this.#protocol);
-		get(this.#hostname);
-		get(this.#port);
+		if (get(this.#protocol) === 'blob:') {
+			// A blob URL embeds its origin in the pathname.
+			get(this.#pathname);
+		} else {
+			get(this.#hostname);
+			get(this.#port);
+		}
 		return super.origin;
 	}
 

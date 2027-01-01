@@ -25,3 +25,12 @@ test('MediaQuery removes its change listener when the last subscriber is destroy
 	expect(add_listener).toHaveBeenCalledTimes(1);
 	expect(remove_listener.mock.calls).toEqual(add_listener.mock.calls);
 });
+
+test.each([
+	['ScReEn', 'ScReEn'],
+	['ONLY PRINT, SCREEN', 'ONLY PRINT, SCREEN'],
+	['min-width: 800px', '(min-width: 800px)']
+])('MediaQuery passes %s to matchMedia as %s', (query, expected) => {
+	new MediaQuery(query);
+	expect(window.matchMedia).toHaveBeenLastCalledWith(expected);
+});
