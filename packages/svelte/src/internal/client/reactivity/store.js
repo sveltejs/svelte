@@ -3,7 +3,8 @@
 import { subscribe_to_store } from '../../../store/utils.js';
 import { get as get_store } from '../../../store/shared/index.js';
 import { define_property, noop } from '../../shared/utils.js';
-import { get } from '../runtime.js';
+import { teardown_context } from './batch.js';
+import { get, is_destroying_effect } from '../runtime.js';
 import { teardown } from './effects.js';
 import { mutable_source, set } from './sources.js';
 import { DEV } from 'esm-env';
@@ -35,6 +36,7 @@ let IS_UNMOUNTED = Symbol('unmounted');
  */
 export function store_get(store, store_name, stores) {
 	const entry = (stores[store_name] ??= {
+		previous: null,
 		store: null,
 		source: mutable_source(undefined),
 		unsubscribe: noop
@@ -45,9 +47,28 @@ export function store_get(store, store_name, stores) {
 	}
 
 	// if the component that setup this is already unmounted we don't want to register a subscription
-	if (entry.store !== store && !(IS_UNMOUNTED in stores)) {
+	const is_unmounted = IS_UNMOUNTED in stores;
+
+	// a teardown can see an earlier store than the one in use, and must not replace the subscription
+	if (
+		is_destroying_effect &&
+		!is_unmounted &&
+		entry.store !== (store ?? null) &&
+		// if the store was replaced after an update, the source reverts to the value from before both
+		!(entry.previous === store && teardown_context?.reverted_values.has(entry.source))
+	) {
+		return store == null ? /** @type {V} */ (undefined) : get_store(store);
+	}
+
+	// (`store_unsub` can't see a derived going back to a store, in which case `unsubscribe` is still `null`)
+	if (
+		!is_destroying_effect &&
+		!is_unmounted &&
+		(entry.store !== store || entry.unsubscribe === null)
+	) {
 		entry.unsubscribe?.();
 		entry.unsubscribe = noop;
+		entry.previous = entry.store;
 		entry.store = store ?? null;
 
 		if (store == null) {
@@ -72,7 +93,7 @@ export function store_get(store, store_name, stores) {
 	// if the component that setup this stores is already unmounted the source will be out of sync
 	// so we just use the `get` for the stores, less performant but it avoids to create a memory leak
 	// and it will keep the value consistent
-	if (store && IS_UNMOUNTED in stores) {
+	if (store && is_unmounted) {
 		return get_store(store);
 	}
 
@@ -98,11 +119,16 @@ export function store_unsub(store, store_name, stores) {
 		entry.unsubscribe = null;
 		unsubscribe?.();
 	} else if (entry && entry.unsubscribe === null && !(IS_UNMOUNTED in stores)) {
-		// We're back at the store we unsubscribed from, without having read another one in between.
-		// store_get can't tell, so subscribe here, where it's safe to `set` the source
-		const { source } = entry;
-		entry.unsubscribe = noop;
-		entry.unsubscribe = subscribe_to_store(store, (v) => set(source, v));
+		if (is_destroying_effect) {
+			// the component may be going away, so leave it to store_get to subscribe again
+			entry.store = entry.previous = null;
+		} else {
+			// We're back at the store we unsubscribed from, without having read another one in between.
+			// store_get can't tell, so subscribe here, where it's safe to `set` the source
+			const { source } = entry;
+			entry.unsubscribe = noop;
+			entry.unsubscribe = subscribe_to_store(store, (v) => set(source, v));
+		}
 	}
 
 	return store;
