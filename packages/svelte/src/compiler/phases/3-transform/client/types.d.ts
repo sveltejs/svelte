@@ -91,6 +91,9 @@ export interface ComponentClientTransformState extends ClientTransformState {
 
 	/** True if the current node is a) a component or render tag and b) the sole child of a block  */
 	readonly is_standalone: boolean;
+
+	/** Checks optional snippets inside a dynamic element in dev mode */
+	readonly validate_snippet?: Identifier;
 }
 
 export type Context = import('zimmerframe').Context<AST.SvelteNode, ClientTransformState>;

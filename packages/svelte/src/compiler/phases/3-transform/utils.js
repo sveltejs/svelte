@@ -526,3 +526,15 @@ export function get_inspect_args(rune, node, visit) {
 			rune === '$inspect' ? 'console.log' : /** @type {Expression} */ (visit(node.arguments[0]))
 	};
 }
+
+/** @param {AST.SvelteElement} node */
+export function has_only_optional_render_tags(node) {
+	let found = false;
+	for (const child of node.fragment.nodes) {
+		if (child.type === 'Comment') continue;
+		if (child.type === 'Text' && !regex_not_whitespace.test(child.data)) continue;
+		if (child.type !== 'RenderTag' || child.expression.type !== 'ChainExpression') return false;
+		found = true;
+	}
+	return found;
+}
