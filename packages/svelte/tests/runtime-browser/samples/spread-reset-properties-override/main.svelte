@@ -1,11 +1,10 @@
-<script>
+<script lang="ts">
 	const camera = new MediaStream();
 	const screen = new MediaStream();
-	let overrides = $state.raw({ srcobject: screen });
-	let video;
+	let swap = $state(false);
 </script>
 
-<button onclick={() => (overrides = {})}>remove</button>
-<button onclick={() => (overrides = { srcobject: screen })}>override</button>
+<button onclick={() => (swap = !swap)}>swap</button>
 
-<video srcObject={camera} {...overrides} bind:this={video}></video>
+<video srcObject={camera} {...(swap ? {} : { srcobject: screen })}></video>
+<video srcObject={swap ? null : camera} {...(swap ? { srcobject: screen } : {})}></video>

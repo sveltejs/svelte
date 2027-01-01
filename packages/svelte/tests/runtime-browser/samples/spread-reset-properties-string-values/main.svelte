@@ -1,24 +1,14 @@
-<script>
-	let string_video_overrides = $state.raw({ MUTED: false });
-	let empty_video_overrides = $state.raw({ MUTED: true });
-	let checkbox_overrides = $state.raw({ INDETERMINATE: false });
+<script lang="ts">
+	let active = $state(true);
 </script>
 
-<button
-	onclick={() => {
-		string_video_overrides = {};
-		empty_video_overrides = {};
-		checkbox_overrides = {};
-	}}>remove</button
->
-<button
-	onclick={() => {
-		string_video_overrides = { MUTED: false };
-		empty_video_overrides = { MUTED: true };
-		checkbox_overrides = { INDETERMINATE: false };
-	}}>override</button
->
+<button onclick={() => (active = !active)}>toggle overrides</button>
 
-<video muted="false" {...string_video_overrides}></video>
-<video muted="" {...empty_video_overrides}></video>
-<input type="checkbox" indeterminate="false" {...checkbox_overrides} />
+<video muted="false" {...(active ? { MUTED: false } : {})}></video>
+<video {...(active ? { MUTED: false } : {})} muted="false"></video>
+<video muted="" {...(active ? { MUTED: true } : {})}></video>
+<video {...{ muted: 'false', ...(active ? { MUTED: 'false' } : {}) }}></video>
+<video {...{ MUTED: true, muted: 'false', ...(active ? { Muted: false } : {}) }}></video>
+
+<input type="checkbox" indeterminate="false" {...(active ? { INDETERMINATE: false } : {})} />
+<input {...(active ? { INDETERMINATE: true } : {})} type="checkbox" indeterminate="false" />
