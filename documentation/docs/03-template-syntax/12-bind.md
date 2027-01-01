@@ -435,7 +435,7 @@ Components also support `bind:this`, allowing you to interact with component ins
 </script>
 ```
 
-> [!NOTE] In case of using [the function bindings](#Function-bindings), the getter is required to ensure that the correct value is nullified on component or element destruction.
+> [!NOTE] With [function bindings](#Function-bindings), use `bind:this={null, set}` to call `set` only when the element or component mounts. To also clear the binding on destruction, provide a getter so Svelte can check that the value still refers to that element or component.
 
 ## bind:_property_ for components
 

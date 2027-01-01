@@ -323,6 +323,11 @@ export function build_bind_this(expression, value, { state, visit }) {
 
 	get = optional(get);
 
+	// Without a getter we can't tell whether this binding still owns the value on teardown.
+	if (getter?.type === 'Literal' && getter.value === null) {
+		get = b.id('$.noop');
+	}
+
 	get =
 		get.type === 'ArrowFunctionExpression'
 			? b.arrow([...ids], get.body)
