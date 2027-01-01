@@ -5,8 +5,7 @@ import {
 	PROPS_IS_IMMUTABLE,
 	PROPS_IS_LAZY_INITIAL,
 	PROPS_IS_RUNES,
-	PROPS_IS_UPDATED,
-	UNINITIALIZED
+	PROPS_IS_UPDATED
 } from '../../../constants.js';
 import { get_descriptor, is_function } from '../../shared/utils.js';
 import { set, source, update } from './sources.js';
@@ -59,7 +58,13 @@ const rest_props_handler = {
 const proxy_targets = new WeakMap();
 
 /**
- * Reads `key` from `obj` in a single pass, returning `UNINITIALIZED` when
+ * Distinct from the reactive runtime's `UNINITIALIZED` sentinel so a derived
+ * returning a missing prop is still tracked properly across disconnects.
+ */
+const MISSING_PROP = Symbol();
+
+/**
+ * Reads `key` from `obj` in a single pass, returning `MISSING_PROP` when
  * absent without invoking separate `has` and `get` traps on internal proxies.
  * @param {unknown} obj
  * @param {string} key
@@ -67,18 +72,18 @@ const proxy_targets = new WeakMap();
  */
 function read_raw_prop(obj, key) {
 	if (typeof obj !== 'object' || obj === null) {
-		return UNINITIALIZED;
+		return MISSING_PROP;
 	}
 
 	const entry = proxy_targets.get(obj);
 	if (entry) {
 		const { kind, target } = entry;
 		if (kind === 'rest') {
-			if (target.exclude.has(key)) return UNINITIALIZED;
+			if (target.exclude.has(key)) return MISSING_PROP;
 			return read_raw_prop(target.props, key);
 		}
 		if (kind === 'legacy_rest') {
-			if (target.exclude.includes(key)) return UNINITIALIZED;
+			if (target.exclude.includes(key)) return MISSING_PROP;
 			get(target.version);
 			if (key in target.special) return target.special[key]();
 			return read_raw_prop(target.props, key);
@@ -93,14 +98,14 @@ function read_raw_prop(obj, key) {
 					? read_raw_prop(p, key)
 					: key in p
 						? p[key]
-						: UNINITIALIZED;
-				if (value !== UNINITIALIZED) return value;
+						: MISSING_PROP;
+				if (value !== MISSING_PROP) return value;
 			}
 		}
-		return UNINITIALIZED;
+		return MISSING_PROP;
 	}
 
-	return key in obj ? /** @type {Record<string, unknown>} */ (obj)[key] : UNINITIALIZED;
+	return key in obj ? /** @type {Record<string, unknown>} */ (obj)[key] : MISSING_PROP;
 }
 
 /**
@@ -416,11 +421,14 @@ export function prop(props, key, flags, fallback) {
 	// Track key presence and raw incoming value in a separate derived so that unrelated
 	// spread object changes don't clear local overrides when this prop remains absent/unchanged.
 	var derive = (flags & PROPS_IS_IMMUTABLE) !== 0 ? derived : derived_safe_equal;
-	var raw = derive(() => /** @type {V} */ (read_raw_prop(props, key)));
+	var raw = proxy_targets.has(props)
+		? derive(() => /** @type {V} */ (read_raw_prop(props, key)))
+		: null;
 	var d = derive(
 		create_getter(() => {
+			if (raw === null) return /** @type {V} */ (props[key]);
 			var value = get(raw);
-			return value === UNINITIALIZED ? /** @type {V} */ (undefined) : value;
+			return value === MISSING_PROP ? /** @type {V} */ (undefined) : value;
 		})
 	);
 
