@@ -1,8 +1,16 @@
 import { DEV } from 'esm-env';
 import { set_dev_metadata } from '../../dev/elements.js';
 import { hydrate_next, hydrating } from '../hydration.js';
-import { append_child, create_element, create_anchor, set_attribute } from '../operations.js';
+import {
+	append_child,
+	create_element,
+	create_anchor,
+	remove_event_listener,
+	set_attribute
+} from '../operations.js';
 import { append } from '../template.js';
+import { create_event } from '../elements/events.js';
+import { render_effect, teardown } from '../../reactivity/effects.js';
 
 /**
  * @param {Comment} anchor
@@ -34,6 +42,8 @@ export function slot(anchor, $$props, name, slot_props, fallback_fn, location) {
 		}
 
 		append(anchor, element);
+		slotchange(element, slot_props, false);
+		slotchange(element, slot_props, true);
 
 		if (fallback_fn !== null) {
 			const fallback_anchor = create_anchor();
@@ -59,6 +69,38 @@ export function slot(anchor, $$props, name, slot_props, fallback_fn, location) {
 	} else {
 		slot_fn(anchor, is_interop ? () => slot_props : slot_props);
 	}
+}
+
+/**
+ * Wires `onslotchange` / `onslotchangecapture` on a native custom element slot.
+ * The listener is added once the handler is first set and always calls the latest one.
+ * @param {Element} element
+ * @param {Record<string, unknown>} slot_props
+ * @param {boolean} capture
+ */
+function slotchange(element, slot_props, capture) {
+	var key = capture ? 'onslotchangecapture' : 'onslotchange';
+	var options = { capture };
+	/** @type {EventListener | null} */
+	var listener = null;
+
+	render_effect(() => {
+		if (listener === null && slot_props[key] != null) {
+			listener = create_event(
+				'slotchange',
+				element,
+				/** @this {Element} */
+				function (event) {
+					/** @type {EventListener | null | undefined} */ (slot_props[key])?.call(this, event);
+				},
+				options
+			);
+		}
+	});
+
+	teardown(() => {
+		if (listener !== null) remove_event_listener(element, 'slotchange', listener, options);
+	});
 }
 
 /**

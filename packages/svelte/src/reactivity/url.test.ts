@@ -328,3 +328,30 @@ test('url.port is updated when the protocol change clears the port', () => {
 
 	cleanup();
 });
+
+test('url.searchParams.sort normalizes href without notifying unchanged searchParams readers', () => {
+	const url = new SvelteURL('https://svelte.dev/?a=hello%20world&b=1');
+	const params_log: string[] = [];
+	const href_log: string[] = [];
+
+	const cleanup = effect_root(() => {
+		render_effect(() => {
+			params_log.push(url.searchParams.toString());
+		});
+		render_effect(() => {
+			href_log.push(url.href);
+		});
+	});
+
+	flushSync(() => {
+		url.searchParams.sort();
+	});
+
+	assert.deepEqual(params_log, ['a=hello+world&b=1']);
+	assert.deepEqual(href_log, [
+		'https://svelte.dev/?a=hello%20world&b=1',
+		'https://svelte.dev/?a=hello+world&b=1'
+	]);
+
+	cleanup();
+});

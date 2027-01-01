@@ -265,3 +265,26 @@ test('params.forEach is reactive', () => {
 
 	cleanup();
 });
+
+test('URLSearchParams.sort only notifies readers when order changes', () => {
+	const params = new SvelteURLSearchParams('b=2&a=1');
+	const log: any = [];
+
+	const cleanup = effect_root(() => {
+		render_effect(() => {
+			log.push(params.toString());
+		});
+	});
+
+	flushSync(() => {
+		params.sort();
+	});
+
+	flushSync(() => {
+		params.sort();
+	});
+
+	assert.deepEqual(log, ['b=2&a=1', 'a=1&b=2']);
+
+	cleanup();
+});

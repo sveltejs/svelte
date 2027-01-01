@@ -15,10 +15,13 @@ export function SlotElement(node, context) {
 	context.state.template.push_comment();
 
 	/** @type {Property[]} */
-	const props = [];
+	let props = [];
 
-	/** @type {Expression[]} */
-	const spreads = [];
+	/**
+	 * Objects and spreads in source order, so that the last attribute wins
+	 * @type {Expression[]}
+	 */
+	const props_and_spreads = [];
 
 	/** @type {ExpressionStatement[]} */
 	const lets = [];
@@ -29,7 +32,18 @@ export function SlotElement(node, context) {
 
 	for (const attribute of node.attributes) {
 		if (attribute.type === 'SpreadAttribute') {
-			spreads.push(b.thunk(/** @type {Expression} */ (context.visit(attribute))));
+			if (props.length > 0) {
+				props_and_spreads.push(b.object(props));
+				props = [];
+			}
+
+			const { expression: metadata } = attribute.metadata;
+			const expression = /** @type {Expression} */ (context.visit(attribute));
+			const memoized = memoizer.add(expression, metadata);
+
+			props_and_spreads.push(
+				b.thunk(memoized === expression ? expression : b.call('$.get', memoized))
+			);
 		} else if (attribute.type === 'Attribute') {
 			const { value, has_state } = build_attribute_value(
 				attribute.value,
@@ -62,8 +76,15 @@ export function SlotElement(node, context) {
 	/** @type {Statement[]} */
 	const statements = memoizer.deriveds(context.state.analysis.runes);
 
-	const props_expression =
-		spreads.length === 0 ? b.object(props) : b.call('$.spread_props', b.object(props), ...spreads);
+	const has_spread = props_and_spreads.length > 0;
+
+	if (props.length > 0) {
+		props_and_spreads.push(b.object(props));
+	}
+
+	const props_expression = has_spread
+		? b.call('$.spread_props', ...props_and_spreads)
+		: b.object(props);
 
 	const fallback =
 		node.fragment.nodes.length === 0

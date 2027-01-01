@@ -2,7 +2,7 @@
 /** @import { Blocker } from '../../reactivity/async.js' */
 import { DEV } from 'esm-env';
 import { hydrating, set_hydrating } from '../hydration.js';
-import { get_descriptors, get_prototype_of, object_keys } from '../../../shared/utils.js';
+import { get_descriptor, get_descriptors, get_prototype_of, object_keys } from '../../../shared/utils.js';
 import { create_event, delegate, delegated } from './events.js';
 import { add_form_reset_listener, autofocus } from './misc.js';
 import * as w from '../../warnings.js';
@@ -34,6 +34,7 @@ import {
 	set_default_select_value,
 	set_selected
 } from './bindings/select.js';
+import { without_reactive_context } from './bindings/shared.js';
 import { flatten } from '../../reactivity/async.js';
 import {
 	has_attribute,
@@ -538,6 +539,22 @@ function set_attributes(
 				var name = key;
 				if (!preserve_attribute_case) {
 					name = normalize_attribute(name);
+
+					// Preserve the case of custom setters, but not inherited properties like tabIndex
+					if (
+						is_custom_element &&
+						name !== key &&
+						setters.has(key) &&
+						key !== key.toLowerCase() &&
+						has_custom_setter(element, key)
+					) {
+						without_reactive_context(() => {
+							// @ts-ignore
+							element[key] = value;
+						});
+						if (key in attributes) attributes[key] = UNINITIALIZED;
+						continue;
+					}
 				}
 
 				var is_default = name === 'defaultValue' || name === 'defaultChecked';
@@ -750,6 +767,20 @@ function get_attributes(element) {
 			[IS_HTML]: current_renderer == null && element.namespaceURI === NAMESPACE_HTML
 		}
 	);
+}
+
+/**
+ * @param {Element} element
+ * @param {string} key
+ */
+function has_custom_setter(element, key) {
+	var proto = element;
+	while (proto && proto !== HTMLElement.prototype) {
+		var descriptor = get_descriptor(proto, key);
+		if (descriptor) return !!descriptor.set;
+		proto = get_prototype_of(proto);
+	}
+	return false;
 }
 
 /** @type {Map<string, Set<string>>} */
