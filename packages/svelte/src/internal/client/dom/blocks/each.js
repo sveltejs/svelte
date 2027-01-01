@@ -307,19 +307,33 @@ export function each(node, flags, get_collection, get_key, render_fn, fallback_f
 		}
 
 		// A later eager block run or another committing batch may have deselected an ancestor
-		// before we commit, or the block may have been resumed with stale items after its inputs
-		// changed while inert.
-		var inert_or_skipped =
-			(state.effect.f & INERT) !== 0 || (batch !== null && batch.is_skipped(state.effect));
-
-		if (inert_or_skipped || (async_mode_flag && (state.effect.f & (DIRTY | MAYBE_DIRTY)) !== 0)) {
-			// If the outro reverses (or already reversed without resuming this subtree),
-			// rerun the block even if its inputs haven't changed.
+		// before we commit.
+		if ((state.effect.f & INERT) !== 0 || (batch !== null && batch.is_skipped(state.effect))) {
+			// If the outro reverses, rerun the block even if its inputs haven't changed.
 			set_signal_status(state.effect, DIRTY);
-			if (!inert_or_skipped) {
-				Batch.ensure().schedule(state.effect, DIRTY);
-			}
 			discard(batch);
+			return;
+		}
+
+		// The block is active again, but its inputs changed while an ancestor was inert so
+		// this batch's prepared selection may be stale. Rerun in the next batch and transfer
+		// this batch's pending selection so prepared offscreen items that are still selected
+		// are reused rather than destroyed and re-created.
+		if (async_mode_flag && (state.effect.f & (DIRTY | MAYBE_DIRTY)) !== 0) {
+			var keys = /** @type {Set<any>} */ (state.pending.get(batch));
+			state.pending.delete(batch);
+
+			var next_batch = Batch.ensure();
+			set_signal_status(state.effect, DIRTY);
+			next_batch.schedule(state.effect, DIRTY);
+
+			if (!state.pending.has(next_batch)) {
+				state.pending.set(next_batch, keys);
+				next_batch.oncommit(commit);
+				next_batch.ondiscard(discard);
+			} else {
+				destroy_unselected();
+			}
 			return;
 		}
 
@@ -347,7 +361,7 @@ export function each(node, flags, get_collection, get_key, render_fn, fallback_f
 						fallback.f ^= EFFECT_OFFSCREEN;
 						move(fallback, null, anchor);
 					}
-				} else {
+				} else if ((fallback.f & EFFECT_OFFSCREEN) === 0) {
 					pause_effect(fallback, () => {
 						// TODO only null out if no pending batch needs it,
 						// otherwise re-add `fallback.fragment` and move the
