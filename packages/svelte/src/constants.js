@@ -16,7 +16,6 @@ export const TRANSITION_OUT = 1 << 1;
 export const TRANSITION_GLOBAL = 1 << 2;
 
 export const TEMPLATE_FRAGMENT = 1;
-export const TEMPLATE_USE_IMPORT_NODE = 1 << 1;
 export const TEMPLATE_USE_SVG = 1 << 2;
 export const TEMPLATE_USE_MATHML = 1 << 3;
 
@@ -54,13 +53,5 @@ export const IGNORABLE_RUNTIME_WARNINGS = /** @type {const} */ ([
 	'ownership_invalid_binding',
 	'ownership_invalid_mutation'
 ]);
-
-/**
- * Whitespace inside one of these elements will not result in
- * a whitespace node being created in any circumstances. (This
- * list is almost certainly very incomplete)
- * TODO this is currently unused
- */
-export const ELEMENTS_WITHOUT_TEXT = ['audio', 'datalist', 'dl', 'optgroup', 'select', 'video'];
 
 export const ATTACHMENT_KEY = '@attach';

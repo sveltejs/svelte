@@ -1,6 +1,5 @@
 <script>
-	export let things;
-	export let soDoesThis;
+	let { things, soDoesThis } = $props();
 </script>
 
 {#each things as thing}

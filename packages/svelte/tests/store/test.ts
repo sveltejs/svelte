@@ -70,6 +70,29 @@ describe('writable', () => {
 		assert.equal(called, 0);
 	});
 
+	it('keeps a subscription started during cleanup', () => {
+		const values: number[] = [];
+		let cleanups = 0;
+		let unsubscribe: () => void;
+
+		const store = writable(0, () => {
+			return () => {
+				cleanups += 1;
+				if (cleanups === 1) {
+					unsubscribe = store.subscribe((value) => values.push(value));
+				}
+			};
+		});
+
+		unsubscribe = store.subscribe(() => {});
+		unsubscribe();
+		store.set(1);
+		unsubscribe();
+
+		assert.deepEqual(values, [0, 1]);
+		assert.equal(cleanups, 2);
+	});
+
 	it('does not assume immutable data', () => {
 		const obj = {};
 		let called = 0;
@@ -397,6 +420,19 @@ describe('derived', () => {
 		unsubscribe();
 	});
 
+	it('prevents glitches with more than 32 inputs', () => {
+		const count = writable(0);
+		const stores = Array.from({ length: 33 }, () => derived(count, (n) => n));
+		const total = derived(stores, (values) => values.reduce((a, b) => a + b));
+		const values: number[] = [];
+		const unsubscribe = total.subscribe((value) => values.push(value));
+
+		count.set(1);
+		assert.deepEqual(values, [0, 33]);
+
+		unsubscribe();
+	});
+
 	it('derived dependency does not update and shared ancestor updates', () => {
 		const root = writable({ a: 0, b: 0 });
 
@@ -692,6 +728,33 @@ describe('fromStore', () => {
 		assert.deepEqual(log, [undefined, {}]);
 
 		teardown();
+	});
+
+	it('creates state from an RxJS-style store', () => {
+		let subscribers = 0;
+		const store = {
+			subscribe: (cb: (value: number) => void) => {
+				subscribers += 1;
+				cb(42);
+				return { unsubscribe: () => (subscribers -= 1) };
+			}
+		};
+
+		const count = fromStore(store as unknown as Readable<number>);
+		const log: number[] = [];
+
+		const teardown = effect_root(() => {
+			render_effect(() => {
+				log.push(count.current);
+			});
+		});
+
+		assert.deepEqual(log, [42]);
+		assert.equal(subscribers, 1);
+
+		teardown();
+		flushSync();
+		assert.equal(subscribers, 0);
 	});
 
 	it('creates state from a readable store', () => {

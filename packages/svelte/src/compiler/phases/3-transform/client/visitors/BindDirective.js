@@ -130,6 +130,13 @@ export function BindDirective(node, context) {
 			case 'currentTime':
 				call = b.call(`$.bind_current_time`, context.state.node, get, set);
 				break;
+			case 'duration':
+				call = b.call(`$.bind_duration`, context.state.node, set ?? get);
+				break;
+			case 'videoWidth':
+			case 'videoHeight':
+				call = b.call(`$.bind_video_size`, context.state.node, b.literal(node.name), set ?? get);
+				break;
 			case 'buffered':
 				call = b.call(`$.bind_buffered`, context.state.node, set ?? get);
 				break;
@@ -205,7 +212,15 @@ export function BindDirective(node, context) {
 				break;
 
 			case 'focused':
-				call = b.call(`$.bind_focused`, context.state.node, set ?? get);
+				if (parent.type === 'SvelteWindow') {
+					call = b.call('$.bind_window_focused', set ?? get);
+				} else if (parent.type === 'SvelteDocument') {
+					call = b.call('$.bind_document_focused', set ?? get);
+				} else if (parent.type === 'SvelteBody') {
+					call = b.call('$.bind_body_focused', set ?? get);
+				} else {
+					call = b.call('$.bind_focused', context.state.node, set ?? get);
+				}
 				break;
 
 			case 'group': {

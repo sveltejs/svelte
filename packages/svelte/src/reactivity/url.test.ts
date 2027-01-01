@@ -181,6 +181,54 @@ test('url.search normalizes value', () => {
 	cleanup();
 });
 
+for (const field of ['hash', 'search', 'searchParams'] as const) {
+	test(`opaque pathname stays synchronized after clearing ${field}`, () => {
+		const input = 'data:text/plain,hello   ?x=1#fragment';
+		const url = new SvelteURL(input);
+		const expected = new URL(input);
+		const initial_pathname = expected.pathname;
+		const log: string[] = [];
+		const cleanup = effect_root(() => {
+			render_effect(() => {
+				log.push(url.pathname);
+			});
+		});
+
+		try {
+			flushSync(() => {
+				if (field === 'hash') {
+					url.search = expected.search = '';
+				} else {
+					url.hash = expected.hash = '';
+				}
+			});
+			assert.equal(url.pathname, expected.pathname);
+			assert.deepEqual(log, [initial_pathname]);
+
+			flushSync(() => {
+				if (field === 'searchParams') {
+					url.searchParams.delete('x');
+					expected.searchParams.delete('x');
+				} else {
+					url[field] = expected[field] = '';
+				}
+			});
+			assert.equal(url.pathname, expected.pathname);
+			assert.equal(url.href, expected.href);
+			assert.equal(url.toString(), expected.toString());
+			assert.equal(url.toJSON(), expected.toJSON());
+			assert.deepEqual(
+				log,
+				initial_pathname === expected.pathname
+					? [initial_pathname]
+					: [initial_pathname, expected.pathname]
+			);
+		} finally {
+			cleanup();
+		}
+	});
+}
+
 test('SvelteURL instanceof URL', () => {
 	assert.ok(new SvelteURL('https://svelte.dev') instanceof URL);
 });
@@ -277,6 +325,33 @@ test('url.port is updated when the protocol change clears the port', () => {
 	assert.equal(url.port, '');
 	assert.equal(url.href, 'https://example.com/');
 	assert.deepEqual(log, ['443', '']);
+
+	cleanup();
+});
+
+test('url.searchParams.sort normalizes href without notifying unchanged searchParams readers', () => {
+	const url = new SvelteURL('https://svelte.dev/?a=hello%20world&b=1');
+	const params_log: string[] = [];
+	const href_log: string[] = [];
+
+	const cleanup = effect_root(() => {
+		render_effect(() => {
+			params_log.push(url.searchParams.toString());
+		});
+		render_effect(() => {
+			href_log.push(url.href);
+		});
+	});
+
+	flushSync(() => {
+		url.searchParams.sort();
+	});
+
+	assert.deepEqual(params_log, ['a=hello+world&b=1']);
+	assert.deepEqual(href_log, [
+		'https://svelte.dev/?a=hello%20world&b=1',
+		'https://svelte.dev/?a=hello+world&b=1'
+	]);
 
 	cleanup();
 });
