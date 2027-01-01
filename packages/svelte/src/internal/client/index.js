@@ -45,7 +45,14 @@ export {
 	STYLE
 } from './dom/elements/attributes.js';
 export { set_class } from './dom/elements/class.js';
-export { apply, event, delegated, delegate, replay_events } from './dom/elements/events.js';
+export {
+	apply,
+	event,
+	bound_event,
+	delegated,
+	delegate,
+	replay_events
+} from './dom/elements/events.js';
 export { autofocus, remove_textarea_child } from './dom/elements/misc.js';
 export { customizable_select, selectedcontent } from './dom/elements/customizable-select.js';
 export { set_style } from './dom/elements/style.js';
@@ -59,6 +66,7 @@ export { bind_checked, bind_files, bind_group, bind_value } from './dom/elements
 export {
 	bind_buffered,
 	bind_current_time,
+	bind_duration,
 	bind_ended,
 	bind_muted,
 	bind_paused,
@@ -67,6 +75,7 @@ export {
 	bind_ready_state,
 	bind_seekable,
 	bind_seeking,
+	bind_video_size,
 	bind_volume
 } from './dom/elements/bindings/media.js';
 export { bind_online } from './dom/elements/bindings/navigator.js';
@@ -149,14 +158,7 @@ export {
 	user_pre_effect
 } from './reactivity/effects.js';
 export { mutable_source, mutate, set, state, update, update_pre } from './reactivity/sources.js';
-export {
-	prop,
-	rest_props,
-	legacy_rest_props,
-	spread_props,
-	update_pre_prop,
-	update_prop
-} from './reactivity/props.js';
+export { prop, rest_props, legacy_rest_props, spread_props } from './reactivity/props.js';
 export {
 	invalidate_store,
 	store_mutate,
@@ -195,7 +197,15 @@ export {
 } from './dom/operations.js';
 export { attr, clsx } from '../shared/attributes.js';
 export { snapshot } from '../shared/clone.js';
-export { noop, fallback, to_array, exclude_from_object, to_property_key } from '../shared/utils.js';
+export {
+	noop,
+	fallback,
+	to_array,
+	exclude_from_object,
+	to_property_key,
+	update_accessor,
+	update_accessor_pre
+} from '../shared/utils.js';
 export {
 	invalid_default_snippet,
 	validate_dynamic_element_tag,

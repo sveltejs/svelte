@@ -21,7 +21,7 @@ import {
 	BOUNDARY_EFFECT,
 	EFFECT_POST_COMMIT
 } from '#client/constants';
-import { async_mode_flag, custom_renderers_flag } from '../../flags/index.js';
+import { abort_signals_used, async_mode_flag, custom_renderers_flag } from '../../flags/index.js';
 import { deferred, define_property } from '../../shared/utils.js';
 import {
 	active_effect,
@@ -736,7 +736,7 @@ export class Batch {
 					this.#traverse(root, effects, render_effects, version);
 				}
 			} catch (e) {
-				const is_deferred = this.#is_deferred();
+				const is_deferred = async_mode_flag && this.#is_deferred();
 
 				if (is_deferred) {
 					// Preserve collected and scheduled effects before resetting the roots clears their status.
@@ -795,7 +795,7 @@ export class Batch {
 		collected_effects = null;
 		legacy_updates = null;
 
-		if (this.merge_requests !== null && this.merge_requests.size > 0) {
+		if (abort_signals_used && this.merge_requests !== null && this.merge_requests.size > 0) {
 			const sorted = Array.from(this.merge_requests, merge_target)
 				.filter((batch) => batch !== this && batch.linked && !batch.is_fork)
 				.sort((a, b) => a.id - b.id);
@@ -890,7 +890,10 @@ export class Batch {
 
 		var next_batch = /** @type {Batch | null} */ (/** @type {unknown} */ (current_batch));
 
-		if (!this.#pending?.size && (this.#scheduled.length === 0 || next_batch !== null)) {
+		if (
+			(!async_mode_flag || !this.#pending?.size) &&
+			(this.#scheduled.length === 0 || next_batch !== null)
+		) {
 			this.#unlink();
 		}
 
@@ -1060,7 +1063,7 @@ export class Batch {
 			invariant(batch.#scheduled.length === 0, 'Batch has scheduled effects');
 		}
 
-		if (batch.merge_requests !== null) {
+		if (abort_signals_used && batch.merge_requests !== null) {
 			for (const target of batch.merge_requests) (this.merge_requests ??= new Set()).add(target);
 			batch.merge_requests.clear();
 		}

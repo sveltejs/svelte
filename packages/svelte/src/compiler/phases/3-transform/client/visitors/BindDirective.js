@@ -136,6 +136,13 @@ export function BindDirective(node, context) {
 			case 'currentTime':
 				call = b.call(`$.bind_current_time`, context.state.node, get, set);
 				break;
+			case 'duration':
+				call = b.call(`$.bind_duration`, context.state.node, set ?? get);
+				break;
+			case 'videoWidth':
+			case 'videoHeight':
+				call = b.call(`$.bind_video_size`, context.state.node, b.literal(node.name), set ?? get);
+				break;
 			case 'buffered':
 				call = b.call(`$.bind_buffered`, context.state.node, set ?? get);
 				break;

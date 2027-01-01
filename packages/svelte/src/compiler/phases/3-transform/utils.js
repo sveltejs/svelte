@@ -4,6 +4,8 @@
 import {
 	regex_ends_with_whitespaces,
 	regex_not_whitespace,
+	regex_raw_ends_with_whitespaces,
+	regex_raw_starts_with_whitespaces,
 	regex_starts_with_whitespaces
 } from '../patterns.js';
 import * as e from '../../errors.js';
@@ -244,7 +246,7 @@ export function clean_nodes(
 		}
 
 		if (first?.type === 'Text') {
-			first.raw = first.raw.replace(regex_starts_with_whitespaces, '');
+			first.raw = first.raw.replace(regex_raw_starts_with_whitespaces, '');
 			first.data = first.data.replace(regex_starts_with_whitespaces, '');
 		}
 
@@ -257,7 +259,7 @@ export function clean_nodes(
 		}
 
 		if (last?.type === 'Text') {
-			last.raw = last.raw.replace(regex_ends_with_whitespaces, '');
+			last.raw = last.raw.replace(regex_raw_ends_with_whitespaces, '');
 			last.data = last.data.replace(regex_ends_with_whitespaces, '');
 		}
 
@@ -294,13 +296,13 @@ export function clean_nodes(
 						prev_is_text_ending_with_whitespace ? '' : ' '
 					);
 					node.raw = node.raw.replace(
-						regex_starts_with_whitespaces,
+						regex_raw_starts_with_whitespaces,
 						prev_is_text_ending_with_whitespace ? '' : ' '
 					);
 				}
 				if (next?.type !== 'ExpressionTag') {
 					node.data = node.data.replace(regex_ends_with_whitespaces, ' ');
-					node.raw = node.raw.replace(regex_ends_with_whitespaces, ' ');
+					node.raw = node.raw.replace(regex_raw_ends_with_whitespaces, ' ');
 				}
 				if (node.data && (node.data !== ' ' || !can_remove_entirely)) {
 					trimmed.push(node);
@@ -320,8 +322,14 @@ export function clean_nodes(
 	var first = trimmed[0];
 
 	// if first text node inside a <pre> is a single newline, discard it, because otherwise
-	// the browser will do it for us which could break hydration
-	if (parent.type === 'RegularElement' && parent.name === 'pre' && first?.type === 'Text') {
+	// the browser will do it for us which could break hydration. If it is followed by more text
+	// (because a comment between them was removed), only this newline is ignored, so keep it
+	if (
+		parent.type === 'RegularElement' &&
+		parent.name === 'pre' &&
+		first?.type === 'Text' &&
+		trimmed[1]?.type !== 'Text'
+	) {
 		if (first.data === '\n' || first.data === '\r\n') {
 			trimmed.shift();
 			first = trimmed[0];

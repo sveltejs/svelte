@@ -2,7 +2,14 @@ import { INERT } from '#client/constants';
 import { effect, render_effect, teardown } from '../../../reactivity/effects.js';
 import { increment, source } from '../../../reactivity/sources.js';
 import { get } from '../../../runtime.js';
-import { is_focused, listen, without_reactive_context } from './shared.js';
+import {
+	add_binding_listener,
+	is_focused,
+	listen,
+	remove_binding_listener,
+	without_reactive_context
+} from './shared.js';
+import { FOCUSED_EVENTS, SCROLL_EVENTS } from '../../../../../binding-events.js';
 
 /**
  * @param {'innerHTML' | 'textContent' | 'innerText'} property
@@ -106,7 +113,7 @@ export function bind_element_scroll(
 		without_reactive_context(update);
 	});
 
-	listen(element, ['scroll'], () => without_reactive_context(update), false);
+	listen(element, SCROLL_EVENTS, () => without_reactive_context(update), false);
 }
 
 /**
@@ -123,7 +130,7 @@ export function bind_property(property, event_name, element, set, get) {
 		set(element[property]);
 	};
 
-	element.addEventListener(event_name, handler);
+	add_binding_listener(element, event_name, handler);
 
 	if (get) {
 		render_effect(() => {
@@ -137,7 +144,7 @@ export function bind_property(property, event_name, element, set, get) {
 	// @ts-ignore
 	if (element === document.body || element === window || element === document) {
 		teardown(() => {
-			element.removeEventListener(event_name, handler);
+			remove_binding_listener(element, event_name, handler);
 		});
 	}
 }
@@ -148,7 +155,7 @@ export function bind_property(property, event_name, element, set, get) {
  * @returns {void}
  */
 export function bind_focused(element, set) {
-	listen(element, ['focus', 'blur'], () => {
+	listen(element, FOCUSED_EVENTS, () => {
 		set(is_focused(element));
 	});
 }

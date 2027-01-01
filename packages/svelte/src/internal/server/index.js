@@ -49,7 +49,15 @@ export function element(renderer, tag, attributes_fn = noop, children_fn = noop)
 		renderer.push(`>`);
 
 		if (!is_void(tag)) {
-			children_fn();
+			const local = renderer.local;
+			// the client matches the options of a dynamic `<select>` against `undefined` when it has no `value`
+			if (tag.toLowerCase() === 'select') renderer.local = { ...local, select_value: undefined };
+			try {
+				children_fn();
+			} finally {
+				// a boundary reuses the renderer for its `failed` snippet
+				renderer.local = local;
+			}
 			if (!is_raw_text_element(tag)) {
 				renderer.push(EMPTY_COMMENT);
 			}
@@ -175,7 +183,7 @@ export function attributes(attrs, css_hash, classes, styles, flags = 0) {
 			}
 		}
 
-		attr_str += attr(name, value, is_html && is_boolean_attribute(name));
+		attr_str += attr(name, value, is_html && is_boolean_attribute(name, lower));
 	}
 
 	return attr_str;
@@ -296,29 +304,41 @@ export function store_mutate(store_values, store_name, store, expression) {
 }
 
 /**
+ * @template {number | bigint} T
  * @param {Record<string, [any, any, any]>} store_values
  * @param {string} store_name
- * @param {Store<number>} store
+ * @param {Store<T>} store
  * @param {1 | -1} [d]
- * @returns {number}
+ * @returns {T}
  */
 export function update_store(store_values, store_name, store, d = 1) {
+	/** @type {T} */
 	let store_value = store_get(store_values, store_name, store);
-	store.set(store_value + d);
-	return store_value;
+	const result = d === 1 ? store_value++ : store_value--;
+
+	store.set(store_value);
+
+	// @ts-expect-error
+	return result;
 }
 
 /**
+ * @template {number | bigint} T
  * @param {Record<string, [any, any, any]>} store_values
  * @param {string} store_name
- * @param {Store<number>} store
+ * @param {Store<T>} store
  * @param {1 | -1} [d]
- * @returns {number}
+ * @returns {T}
  */
 export function update_store_pre(store_values, store_name, store, d = 1) {
-	const value = store_get(store_values, store_name, store) + d;
-	store.set(value);
-	return value;
+	/** @type {T} */
+	let store_value = store_get(store_values, store_name, store);
+
+	if (d === 1) store_value++;
+	else store_value--;
+
+	store.set(store_value);
+	return store_value;
 }
 
 /** @param {Record<string, [any, any, any]>} store_values */
@@ -479,7 +499,14 @@ export { push_element, pop_element, validate_snippet_args } from './dev.js';
 
 export { snapshot } from '../shared/clone.js';
 
-export { fallback, to_array, exclude_from_object, to_property_key } from '../shared/utils.js';
+export {
+	fallback,
+	to_array,
+	exclude_from_object,
+	to_property_key,
+	update_accessor,
+	update_accessor_pre
+} from '../shared/utils.js';
 
 export {
 	invalid_default_snippet,
@@ -517,35 +544,6 @@ function writable_derived(get_value) {
 
 		return updated_value === UNINITIALIZED ? get_value() : updated_value;
 	};
-}
-
-/**
- * @template {number | bigint} T
- * @param {(value?: T) => T} derived
- * @param {1 | -1} [d]
- * @returns {T}
- */
-export function update_derived(derived, d = 1) {
-	const value = derived();
-	let increase = typeof value === 'bigint' ? BigInt(d) : d;
-	// for some reason TS is mad even if T is always number or bigint
-	derived(value + /** @type {*} */ (increase));
-	return value;
-}
-
-/**
- * @template {number | bigint} T
- * @param {(value?: T) => T} derived
- * @param {1 | -1} [d]
- * @returns {T}
- */
-export function update_derived_pre(derived, d = 1) {
-	const old_value = derived();
-	let increase = typeof old_value === 'bigint' ? BigInt(d) : d;
-	// for some reason TS is mad even if T is always number or bigint
-	const value = old_value + /** @type {*} */ (increase);
-	derived(value);
-	return value;
 }
 
 /**
