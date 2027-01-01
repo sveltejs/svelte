@@ -607,6 +607,28 @@ describe('derived', () => {
 		assert.deepEqual(values, [0, 1, 11, 21]);
 	});
 
+	it('keeps updating after an input subscriber invalidator throws', () => {
+		const a = writable(0);
+		const b = writable(0);
+		const sums: number[] = [];
+		const values: number[] = [];
+		const error = new Error('subscriber invalidation failed');
+
+		derived([a, b], ([$a, $b]) => $a + $b).subscribe((value) => sums.push(value));
+		a.subscribe(
+			(value) => values.push(value),
+			() => {
+				throw error;
+			}
+		);
+
+		assert.throws(() => a.set(1), error);
+		b.set(10);
+
+		assert.deepEqual(sums, [0, 1, 11]);
+		assert.deepEqual(values, [0, 1]);
+	});
+
 	it('errors on undefined stores #1', () => {
 		assert.throws(() => {
 			// @ts-expect-error TODO feels like inference should work here
