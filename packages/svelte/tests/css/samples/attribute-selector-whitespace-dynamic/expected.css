@@ -1,0 +1,19 @@
+
+	p[title="Save file"].svelte-xyz {
+		color: red;
+	}
+	b[title="Save file"].svelte-xyz {
+		color: red;
+	}
+	i[style*=" red"].svelte-xyz {
+		color: red;
+	}
+	/* (unused) span[class*=" icon-"] {
+		color: red;
+	}*/
+	span[class^="tab tab-"].svelte-xyz {
+		color: red;
+	}
+	em[class*=" icon-"].svelte-xyz {
+		color: red;
+	}
