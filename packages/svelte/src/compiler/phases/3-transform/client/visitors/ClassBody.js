@@ -4,9 +4,10 @@
 import * as b from '#compiler/builders';
 import { dev } from '../../../../state.js';
 import { should_proxy } from '../../../scope.js';
-import { is_state_rune } from '../../../../../utils.js';
+import { is_derived_by_rune, is_derived_deep_rune, is_state_rune } from '../../../../../utils.js';
 import { class_keys } from '../../utils.js';
 import { get_name, get_state_field } from '../../../nodes.js';
+import { build_deep_derived } from './shared/declarations.js';
 
 /**
  * @param {ClassBody} node
@@ -40,6 +41,7 @@ export function ClassBody(node, context) {
 		// insert backing fields for stuff declared in the constructor
 		if (field.node.type === 'AssignmentExpression') {
 			const member = b.member(b.this, field.key);
+			const value = field.proxy ? b.call('$.proxy', b.id('value')) : b.id('value');
 
 			const key = b.key(name);
 
@@ -48,12 +50,7 @@ export function ClassBody(node, context) {
 
 				b.method('get', key, [], [b.return(b.call('$.get', member))]),
 
-				b.method(
-					'set',
-					key,
-					[b.id('value')],
-					[b.stmt(b.call('$.set', member, b.id('value'), field.proxy && b.true))]
-				)
+				b.method('set', key, [b.id('value')], [b.stmt(b.call('$.set', member, value))])
 			);
 		}
 	}
@@ -86,6 +83,7 @@ export function ClassBody(node, context) {
 			body.push(b.prop_def(definition.key, call));
 		} else {
 			const member = b.member(b.this, field.key);
+			const value = field.proxy ? b.call('$.proxy', b.id('value')) : b.id('value');
 			const [get, set] = class_keys(definition, context);
 
 			body.push(
@@ -97,7 +95,7 @@ export function ClassBody(node, context) {
 					'set',
 					set,
 					[b.id('value')],
-					[b.stmt(b.call('$.set', member, b.id('value'), field.proxy && b.true))],
+					[b.stmt(b.call('$.set', member, value))],
 					definition.computed
 				)
 			);
@@ -116,23 +114,24 @@ export function ClassBody(node, context) {
 export function build_class_field(label, field, context, state) {
 	const arg = /** @type {Expression | undefined} */ (field.value.arguments[0]);
 	const is_state = is_state_rune(field.type);
+	const is_by = is_derived_by_rune(field.type);
 	if (field.node.type === 'AssignmentExpression') state = { ...state, in_constructor: is_state };
-	if (!is_state && field.type !== '$derived.by') state = { ...state, in_async: false };
+	if (!is_state && !is_by) state = { ...state, in_async: false };
 
 	let value;
 	if (arg) {
 		value = /** @type {Expression} */ (context.visit(arg, state));
-		if (field.proxy && should_proxy(arg, state.scope)) {
+		if (field.proxy && !is_by && should_proxy(arg, state.scope)) {
 			value = b.call('$.proxy', value);
+		}
+		if (is_by && is_derived_deep_rune(field.type)) {
+			value = build_deep_derived(value);
 		}
 	}
 
 	const call = is_state
 		? b.call(b.id('$.state', field.value.callee.loc), value)
-		: b.call(
-				'$.derived',
-				field.type === '$derived.by' ? value : b.arrow([], /** @type {Expression} */ (value))
-			);
+		: b.call('$.derived', is_by ? value : b.arrow([], /** @type {Expression} */ (value)));
 
 	if (dev) {
 		const declaration = context.path.findLast(

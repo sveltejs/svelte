@@ -116,7 +116,7 @@ export function Program(node, context) {
 					},
 					update: (node) => {
 						return b.call(
-							node.prefix ? '$.update_pre_prop' : '$.update_prop',
+							node.prefix ? '$.update_accessor_pre' : '$.update_accessor',
 							node.argument,
 							node.operator === '--' && b.literal(-1)
 						);
