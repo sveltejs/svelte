@@ -165,6 +165,9 @@ it.each([
 	'<input bind:value={x}a',
 	'{const x = }',
 	'<div {} />',
+	'<div class:foo-bar />',
+	'<div style:background-color />',
+	'<div class:default />',
 	'{#if a}<span>{/if}',
 	'{#snippet foo}{/snippet}'
 ])('reports the first syntax error while recovering from %s', (source) => {

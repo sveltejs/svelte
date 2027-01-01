@@ -792,7 +792,6 @@ function read_attribute(parser) {
 		// These shorthands are references to variables, not arbitrary expressions.
 		// Unlike binding names, references can be named "eval" or "arguments".
 		if (
-			!parser.loose &&
 			value === true &&
 			(type === 'ClassDirective' || type === 'StyleDirective') &&
 			(read_word(directive_name, 0) !== directive_name.length ||
@@ -801,7 +800,10 @@ function read_attribute(parser) {
 					directive_name !== 'arguments'))
 		) {
 			const name_start = start + colon_index + 1;
-			e.directive_invalid_shorthand({ start: name_start, end: name_start + directive_name.length });
+			parser.recover(e.directive_invalid_shorthand, {
+				start: name_start,
+				end: name_start + directive_name.length
+			});
 		}
 
 		if (type === 'StyleDirective') {
