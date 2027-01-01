@@ -4,6 +4,7 @@ import { is_passive_event } from '../../../../utils.js';
 import { hydrating } from '../hydration.js';
 import { FILENAME } from '../../../../constants.js';
 import * as w from '../../warnings.js';
+import { BOUND_EVENTS } from '../../constants.js';
 import {
 	active_effect,
 	active_reaction,
@@ -143,6 +144,44 @@ export function event(event_name, dom, handler, capture, passive) {
 			remove_event_listener(dom, event_name, target_handler, options);
 		});
 	}
+}
+
+/**
+ * Like `event`, but for events that bindings on the same element listen to as well. The bindings
+ * don't add listeners of their own (see `add_binding_listener`), they are updated right before the
+ * handler is called. Using a single listener matters, because the browser flushes microtasks between
+ * two listeners, in which case an updated binding could destroy the element before the handler runs
+ * @param {string} event_name
+ * @param {Element} dom
+ * @param {EventListener} [handler]
+ * @returns {void}
+ */
+export function bound_event(event_name, dom, handler) {
+	/** @type {Set<(event: Event) => void>} */
+	var bindings = new Set();
+
+	// @ts-expect-error
+	(dom[BOUND_EVENTS] ??= {})[event_name] = bindings;
+
+	event(
+		event_name,
+		dom,
+		/** @this {EventTarget} */
+		function (event) {
+			for (var update of bindings) {
+				try {
+					update(event);
+				} catch (error) {
+					// as with separate listeners, an error must not prevent the others from running
+					queueMicrotask(() => {
+						throw error;
+					});
+				}
+			}
+
+			return handler?.call(this, event);
+		}
+	);
 }
 
 /**

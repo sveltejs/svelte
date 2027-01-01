@@ -4,7 +4,7 @@
 import { dev, locator } from '../../../../state.js';
 import { is_text_attribute } from '../../../../utils/ast.js';
 import * as b from '#compiler/builders';
-import { determine_namespace_for_children } from '../../utils.js';
+import { determine_namespace_for_children, has_only_optional_render_tags } from '../../utils.js';
 import {
 	build_attribute_value,
 	build_attribute_effect,
@@ -112,10 +112,21 @@ export function SvelteElement(node, context) {
 		inner.push(build_render_statement(inner_context.state));
 	}
 	inner.push(...inner_context.state.after_update);
+
+	const validate_snippet =
+		dev && has_only_optional_render_tags(node)
+			? b.id(context.state.scope.generate('validate_snippet'))
+			: undefined;
+
+	if (validate_snippet) {
+		inner.push(b.const(validate_snippet, b.call('$.create_snippet_validator', element_id)));
+	}
+
 	inner.push(
 		.../** @type {BlockStatement} */ (
 			context.visit(node.fragment, {
 				...context.state,
+				validate_snippet,
 				metadata: {
 					...context.state.metadata,
 					namespace: determine_namespace_for_children(node, context.state.metadata.namespace)
@@ -126,7 +137,7 @@ export function SvelteElement(node, context) {
 
 	if (dev) {
 		statements.push(b.stmt(b.call('$.validate_dynamic_element_tag', get_tag)));
-		if (node.fragment.nodes.length > 0) {
+		if (node.fragment.nodes.length > 0 && !validate_snippet) {
 			statements.push(b.stmt(b.call('$.validate_void_dynamic_element', get_tag)));
 		}
 	}

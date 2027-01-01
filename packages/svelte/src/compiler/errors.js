@@ -222,6 +222,16 @@ export function export_undefined(node, values) {
 }
 
 /**
+ * Cannot assign to reactive variables in `for...of` or `for...in` loop heads. Move the assignment into the loop body
+ * @param {null | number | NodeLike} node
+ * @param {void} values
+ * @returns {never}
+ */
+export function for_loop_invalid_assignment(node, values) {
+	e(node, 'for_loop_invalid_assignment', `${`Cannot assign to reactive variables in \`for...of\` or \`for...in\` loop heads. Move the assignment into the loop body`}\nhttps://svelte.dev/e/${'for_loop_invalid_assignment'}`);
+}
+
+/**
  * `%name%` is an illegal variable name. To reference a global variable called `%name%`, use `globalThis.%name%`
  * @param {null | number | NodeLike} node
  * @param {{ "name": string }} values
