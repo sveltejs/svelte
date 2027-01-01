@@ -5,6 +5,7 @@ import { writable } from '../store/shared/index.js';
 import { loop } from '../internal/client/loop.js';
 import { raf } from '../internal/client/timing.js';
 import { is_date } from './utils.js';
+import { current_batch } from '../internal/client/reactivity/batch.js';
 import { set, state } from '../internal/client/reactivity/sources.js';
 import { render_effect } from '../internal/client/reactivity/effects.js';
 import { tag } from '../internal/client/dev/tracing.js';
@@ -250,12 +251,8 @@ class SpringMotion {
 
 	/** @param {T} value */
 	reset(value) {
-		// Instant changes discard velocity but retain the mass recovered in complete steps.
-		if (!this.settled && this.inv_mass < 1) {
-			const steps = Math.floor(this.update_time(raf.now()) + 1e-9);
-			const recovered = Math.max(0, steps - (this.coasting ? 1 : 0));
-			this.inv_mass = Math.min(1, this.inv_mass + recovered * this.recovery);
-		}
+		this.inv_mass = 1;
+		this.recovery = 0;
 		this.coasting = false;
 		this.previous = this.current = this.last_target = value;
 		this.velocity = undefined;
@@ -303,13 +300,15 @@ class SpringMotion {
 	advance(now, target = this.last_target, rendering = false) {
 		let elapsed = this.update_time(now);
 		// A displayed value can reflect a change made in place since the last set.
-		if (
-			rendering &&
-			(elapsed > 0 || this.has_dates) &&
-			target !== null &&
-			typeof target === 'object'
-		) {
+		if (rendering && target !== null && typeof target === 'object') {
 			target = this.last_target = snapshot_target(target);
+			// A subscriber can start this spring in the current frame. Apply the
+			// new shape without moving existing entries before time has passed.
+			if (elapsed <= 1e-9) {
+				this.current = snap(target, this.current);
+				// Don't carry a removed entry's velocity into a later insertion.
+				this.previous = snap(this.current, this.previous);
+			}
 		}
 		while (elapsed - this.elapsed > 1e-9 && !this.settled) {
 			const complete = elapsed >= 1 - 1e-9;
@@ -632,6 +631,19 @@ export class Spring {
 		return d.promise;
 	}
 
+	/**
+	 * @param {keyof TickContext['opts']} key
+	 * @param {{ v: number }} source
+	 */
+	#configure(key, source) {
+		// A fork updates the committed value without running the setter again.
+		if (current_batch?.is_fork) {
+			current_batch.oncommit(() => this.#motion.configure(key, source.v));
+		} else {
+			this.#motion.configure(key, source.v);
+		}
+	}
+
 	get current() {
 		return get(this.#current);
 	}
@@ -642,7 +654,7 @@ export class Spring {
 
 	set damping(v) {
 		set(this.#damping, clamp(v, 0, 1));
-		this.#motion.configure('damping', this.#damping.v);
+		this.#configure('damping', this.#damping);
 	}
 
 	get precision() {
@@ -651,7 +663,7 @@ export class Spring {
 
 	set precision(v) {
 		set(this.#precision, v);
-		this.#motion.configure('precision', this.#precision.v);
+		this.#configure('precision', this.#precision);
 	}
 
 	get stiffness() {
@@ -660,7 +672,7 @@ export class Spring {
 
 	set stiffness(v) {
 		set(this.#stiffness, clamp(v, 0, 1));
-		this.#motion.configure('stiffness', this.#stiffness.v);
+		this.#configure('stiffness', this.#stiffness);
 	}
 
 	get target() {

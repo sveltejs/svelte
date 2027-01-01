@@ -5,6 +5,8 @@ import { effect_root, proxy, render_effect } from 'svelte/internal/client';
 import { get } from 'svelte/store';
 import { spring, tweened, Spring, Tween, type TweenOptions } from 'svelte/motion';
 import { raf } from '../animation-helpers.js';
+import { fork } from 'svelte';
+import { disable_async_mode_flag, enable_async_mode_flag } from '../../src/internal/flags';
 
 describe('motion', () => {
 	for (const legacy of [false, true]) {
@@ -20,6 +22,40 @@ describe('motion', () => {
 					s.set(value, legacy ? { soft: ms / 1000 } : { preserveMomentum: ms })
 			};
 		}
+
+		it(`${api} snaps new entries when started by a subscriber in the same frame`, () => {
+			raf.reset();
+			const progress = spring(0);
+			const items = legacy ? spring([10]) : new Spring([10]);
+			const unsubscribe = progress.subscribe((n) => {
+				if (n > 0) items.set([110, 20]);
+			});
+
+			progress.set(100);
+			raf.tick(1000 / 60);
+			unsubscribe();
+			assert.deepEqual(legacy ? get(items) : items.current, [10, 20]);
+
+			items.set([110, 120]);
+			raf.tick(1000 / 30);
+			assert.deepEqual(legacy ? get(items) : items.current, [25, 35]);
+		});
+
+		it(`${api} starts a reinserted entry at rest when the clock has not advanced`, () => {
+			raf.reset();
+			const items = legacy ? spring([0, 0]) : new Spring([0, 0]);
+			const read = () => (legacy ? get(items) : items.current);
+			items.set([100, 100]);
+			raf.tick(1000 / 60);
+			items.set([100]);
+			raf.tick(1000 / 60);
+			assert.deepEqual(read(), [15]);
+			items.set([100, 1000]);
+			raf.tick(1000 / 60);
+			assert.deepEqual(read(), [15, 1000]);
+			raf.tick(1000 / 30);
+			assert.deepEqual(read(), [30.75, 1000]);
+		});
 
 		it(`${api} follows the 60 Hz trajectory across frame rates`, () => {
 			const schedules = [[1, 2], [0.5, 1, 1.5, 2], [2], [0.5, 2]];
@@ -212,11 +248,8 @@ describe('motion', () => {
 			assert.closeTo(motion.read(), 2.5, 1e-10);
 		});
 
-		it(`${api} keeps only completed recovery steps across an instant update`, () => {
-			for (const [time, expected] of [
-				[0, 20.5],
-				[25, 21]
-			]) {
+		it(`${api} clears a partial recovery on an instant update`, () => {
+			for (const time of [0, 25]) {
 				for (const render of [false, true]) {
 					for (const repeat of [false, true]) {
 						const motion = create();
@@ -228,8 +261,8 @@ describe('motion', () => {
 						motion.set(120);
 						assert.equal(motion.read(), 20);
 						raf.tick(time + 1000 / 60);
-						// 500 ms corresponds to 30 steps. Each adds 15 / 30 to the first move.
-						assert.closeTo(motion.read(), expected, 1e-10);
+						// The first step has full strength, even between frames.
+						assert.closeTo(motion.read(), 35, 1e-10);
 					}
 				}
 			}
@@ -573,9 +606,48 @@ describe('motion', () => {
 				{ value: 20, completed_value: 20 }
 			);
 		});
+
+		it('resets soft momentum after a hard set', () => {
+			raf.reset();
+			const baseline = spring(0);
+			const size = spring(0);
+
+			size.set(100, { soft: 1 });
+			raf.tick(16);
+
+			size.set(0, { hard: true });
+			assert.equal(get(size), 0);
+
+			size.set(100);
+			baseline.set(100);
+			raf.tick(32);
+
+			assert.equal(get(size), get(baseline));
+		});
 	});
 
 	describe('Spring', () => {
+		it('uses the committed spring options after a fork', async () => {
+			raf.reset();
+			enable_async_mode_flag();
+			try {
+				const s = new Spring(0, { stiffness: 0 });
+				await fork(() => {
+					s.stiffness = 0.8;
+					s.damping = 1;
+					s.precision = 25;
+				}).commit();
+
+				s.set(100);
+				raf.tick(1000 / 60);
+				assert.equal(s.current, 80);
+				raf.tick(1000 / 30);
+				assert.equal(s.current, 100);
+			} finally {
+				disable_async_mode_flag();
+			}
+		});
+
 		it.each([
 			{ from: [1], to: [2, 3], snapped: { 1: 3 } },
 			{ from: [1, 2], to: [2], snapped: {} },
@@ -691,6 +763,24 @@ describe('motion', () => {
 			size.set(-100, { preserveMomentum: 1000 });
 			raf.tick(64);
 			assert.isAbove(size.current, current);
+		});
+
+		it('resets momentum after an instant set', () => {
+			raf.reset();
+			const baseline = new Spring(0);
+			const size = new Spring(0);
+
+			size.set(100, { preserveMomentum: 1000 });
+			raf.tick(16);
+
+			size.set(0, { instant: true });
+			assert.equal(size.current, 0);
+
+			size.set(100);
+			baseline.set(100);
+			raf.tick(32);
+
+			assert.equal(size.current, baseline.current);
 		});
 	});
 

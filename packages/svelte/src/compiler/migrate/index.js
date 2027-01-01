@@ -18,7 +18,7 @@ import {
 import { migrate_svelte_ignore } from '../utils/extract_svelte_ignore.js';
 import { validate_component_options } from '../validate-options.js';
 import { is_reserved, is_svg, is_void } from '../../utils.js';
-import { regex_is_valid_identifier } from '../phases/patterns.js';
+import { regex_is_valid_identifier, regex_not_whitespace } from '../phases/patterns.js';
 
 const regex_style_tags = /(<style[^>]+>)([\S\s]*?)(<\/style>)/g;
 const style_placeholder = '/*$$__STYLE_CONTENT__$$*/';
@@ -921,10 +921,31 @@ const instance_script = {
 				start = /** @type {number} */ (parent.start);
 				end = /** @type {number} */ (parent.end);
 			}
-			// remove the declaration's whole line, or what there is of it inside the script
+
+			// Remove the declaration's whole line when it contains nothing else. If another
+			// statement shares the line, remove only the declaration and one separator.
 			const script = /** @type {{ start: number; end: number }} */ (state.analysis.instance.ast);
-			while (start > script.start && state.str.original[start] !== '\n') start--;
-			while (end < script.end && state.str.original[end] !== '\n') end++;
+			let line_start = start;
+			let line_end = end;
+			while (line_start > script.start && state.str.original[line_start] !== '\n') line_start--;
+			while (line_end < script.end && state.str.original[line_end] !== '\n') line_end++;
+
+			const before = state.str.snip(line_start, start).toString();
+			const after = state.str.snip(end, line_end).toString();
+			if (/^\s*$/.test(before) && /^\s*$/.test(after)) {
+				start = line_start;
+				end = line_end;
+			} else if (/^\s*$/.test(before)) {
+				while (end < line_end && /[ \t]/.test(state.str.original[end])) end++;
+				// insert before the rest of the line. If the insertion point is already after the
+				// removed part, don't separate the declaration from comments still left on the line
+				if (state.props_insertion_point < end || !/^\s*\/[/*]/.test(after)) {
+					state.props_insertion_point = line_start;
+				}
+			} else {
+				while (start > line_start && /[ \t]/.test(state.str.original[start - 1])) start--;
+				state.props_insertion_point = start;
+			}
 			state.str.update(start, end, '');
 		}
 	},
@@ -1206,9 +1227,12 @@ const template = {
 						state.str.original.lastIndexOf('\n', position) + 1,
 						position
 					);
+					// if something else precedes `position` on the same line, a line break could add
+					// whitespace to the markup, so we keep the tag on that line
+					const separator = regex_not_whitespace.test(indent) ? '' : `\n${indent}`;
 					state.str.appendRight(
 						position,
-						`{@const ${expression} = ${current_expression}}\n${indent}`
+						`{@const ${expression} = ${current_expression}}${separator}`
 					);
 					needs_derived = false;
 					break;

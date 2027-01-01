@@ -167,7 +167,7 @@ export function proxy(value) {
 		});
 
 	return new Proxy(target, {
-		defineProperty(_, prop, descriptor) {
+		defineProperty(target, prop, descriptor) {
 			if (
 				!('value' in descriptor) ||
 				descriptor.configurable === false ||
@@ -184,17 +184,20 @@ export function proxy(value) {
 			check_mutation(version);
 
 			var s = sources.get(prop);
+			var existing = s === undefined ? get_descriptor(target, prop) : undefined;
+			var has = s === undefined ? existing !== undefined : batch_value(s) !== UNINITIALIZED;
+
 			if (s === undefined) {
-				with_parent(() => {
-					var s = source(descriptor.value, stack);
-					sources.set(prop, s);
-					if (DEV && typeof prop === 'string') {
-						tag(s, get_label(path, prop));
-					}
-					return s;
-				});
-			} else {
-				unchecked_set(s, descriptor.value, true);
+				// start from the previous state, so that batches and forks can revert the change
+				s = initial_source(prop, existing);
+				sources.set(prop, s);
+			}
+
+			unchecked_set(s, proxy(descriptor.value));
+
+			// adding (or restoring) a property changes the keys of the object
+			if (!has) {
+				unchecked_increment(version);
 			}
 
 			return true;

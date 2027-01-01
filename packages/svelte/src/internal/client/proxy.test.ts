@@ -1,4 +1,6 @@
 import { proxy } from './proxy';
+import { render_effect, effect_root } from './reactivity/effects.js';
+import { flushSync } from '../../index-client.js';
 import { assert, test } from 'vitest';
 import { disable_async_mode_flag, enable_async_mode_flag } from '../flags';
 import { fork } from './reactivity/batch';
@@ -435,4 +437,147 @@ test('keeps fork-local proxy changes when a fork is committed', async () => {
 	} finally {
 		disable_async_mode_flag();
 	}
+});
+
+test('notifies key readers when a property is added with Object.defineProperty', () => {
+	const state: Record<string, number> = proxy({ a: 1 });
+	const log: string[] = [];
+
+	const cleanup = effect_root(() => {
+		render_effect(() => {
+			log.push(Object.keys(state).join());
+		});
+	});
+
+	flushSync(() => {
+		Object.defineProperty(state, 'b', {
+			value: 2,
+			writable: true,
+			enumerable: true,
+			configurable: true
+		});
+	});
+
+	assert.deepEqual(log, ['a', 'a,b']);
+
+	cleanup();
+});
+
+test('notifies key readers when a deleted property is restored with Object.defineProperty', () => {
+	const state: Record<string, number> = proxy({ a: 1, b: 2 });
+	const log: string[] = [];
+
+	const cleanup = effect_root(() => {
+		render_effect(() => {
+			log.push(JSON.stringify(state));
+		});
+	});
+
+	flushSync(() => {
+		delete state.b;
+	});
+
+	flushSync(() => {
+		Object.defineProperty(state, 'b', {
+			value: 3,
+			writable: true,
+			enumerable: true,
+			configurable: true
+		});
+	});
+
+	assert.deepEqual(log, ['{"a":1,"b":2}', '{"a":1}', '{"a":1,"b":3}']);
+
+	cleanup();
+});
+
+test('notifies key readers when a property shadowing an inherited one is added with Object.defineProperty', () => {
+	const state: Record<string, unknown> = proxy({ a: 1 });
+	const log: string[] = [];
+
+	const cleanup = effect_root(() => {
+		render_effect(() => {
+			log.push(Object.keys(state).join());
+		});
+	});
+
+	flushSync(() => {
+		Object.defineProperty(state, 'toString', {
+			value: 2,
+			writable: true,
+			enumerable: true,
+			configurable: true
+		});
+	});
+
+	assert.deepEqual(log, ['a', 'a,toString']);
+
+	cleanup();
+});
+
+test('effect teardowns see the keys from before Object.defineProperty added one', () => {
+	const state: Record<string, number> = proxy({ a: 1 });
+	const log: string[] = [];
+
+	const cleanup = effect_root(() => {
+		render_effect(() => {
+			log.push('run:' + Object.keys(state).join());
+
+			return () => {
+				log.push('teardown:' + Object.keys(state).join());
+			};
+		});
+	});
+
+	flushSync(() => {
+		Object.defineProperty(state, 'b', {
+			value: 2,
+			writable: true,
+			enumerable: true,
+			configurable: true
+		});
+	});
+
+	assert.deepEqual(log, ['run:a', 'teardown:a', 'run:a,b']);
+
+	cleanup();
+});
+
+test('discards a property added with Object.defineProperty inside of a fork', () => {
+	enable_async_mode_flag();
+
+	try {
+		const added: Record<string, number> = proxy({});
+
+		fork(() => {
+			Object.defineProperty(added, 'x', {
+				value: 1,
+				writable: true,
+				enumerable: true,
+				configurable: true
+			});
+
+			assert.deepEqual(Object.keys(added), ['x']);
+		}).discard();
+
+		assert.equal('x' in added, false);
+		assert.deepEqual(Object.keys(added), []);
+	} finally {
+		disable_async_mode_flag();
+	}
+});
+
+test('proxies an object added with Object.defineProperty', () => {
+	const state: Record<string, { n: number }> = proxy({});
+	const value = { n: 1 };
+
+	Object.defineProperty(state, 'x', {
+		value,
+		writable: true,
+		enumerable: true,
+		configurable: true
+	});
+
+	assert.notEqual(state.x, value);
+	assert.equal(state.x.n, 1);
 });
