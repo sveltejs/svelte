@@ -8,7 +8,12 @@ import { add_form_reset_listener, autofocus } from './misc.js';
 import * as w from '../../warnings.js';
 import { ATTRIBUTES_CACHE, FORM_RESET_HANDLER, IS_XHTML } from '#client/constants';
 import { queue_micro_task } from '../task.js';
-import { is_capture_event, can_delegate_event, normalize_attribute } from '../../../../utils.js';
+import {
+	is_capture_event,
+	can_delegate_event,
+	is_non_reflected_boolean_attribute,
+	normalize_attribute
+} from '../../../../utils.js';
 import {
 	active_effect,
 	active_reaction,
@@ -215,6 +220,10 @@ export function set_default_value(element, value) {
 export function set_attribute(element, attribute, value, skip_warning) {
 	var attributes = get_attributes(element);
 
+	if (is_non_reflected_boolean_attribute(attribute) && attributes[IS_HTML]) {
+		value = value || value === '' ? '' : null;
+	}
+
 	if (hydrating) {
 		attributes[attribute] = get_attribute(element, attribute);
 
@@ -296,10 +305,15 @@ export function set_custom_element_data(node, prop, value) {
 			// @ts-expect-error
 			node[prop] = value;
 		} else {
-			// We did getters etc checks already, stringify before passing to set_attribute
-			// to ensure it doesn't invoke the same logic again, and potentially populating
-			// the setters cache too early.
-			set_attribute(node, prop, value == null ? value : String(value));
+			var lower = prop.toLowerCase();
+			if (is_non_reflected_boolean_attribute(lower)) {
+				// Preserve the distinction between false (absent) and "false" (present).
+				prop = lower;
+			} else if (value != null) {
+				// Stringify to avoid populating the setters cache before the element has upgraded.
+				value = String(value);
+			}
+			set_attribute(node, prop, value);
 		}
 	} finally {
 		set_active_reaction(previous_reaction);
@@ -531,7 +545,7 @@ function set_attributes(
 				if (is_select_element && name === 'defaultValue') continue;
 
 				if (value == null && !is_custom_element && !is_default) {
-					attributes[key] = null;
+					attributes[name] = null;
 					if ((name === 'value' || name === 'checked') && current_renderer == null) {
 						// removing value/checked also removes defaultValue/defaultChecked — preserve
 						let input = /** @type {HTMLInputElement} */ (element);

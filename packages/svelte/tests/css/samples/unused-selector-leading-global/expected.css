@@ -1,0 +1,18 @@
+
+	/* (unused) .x .unused,*/
+	.b.svelte-xyz {
+		color: red;
+	}
+
+	/* (unused) .x.unused,
+	.y .unused,*/
+	.b.svelte-xyz {
+		color: green;
+	}
+
+	@media (min-width: 1px) {
+		/* (unused) .x .unused,*/
+		.b.svelte-xyz {
+			color: blue;
+		}
+	}

@@ -66,16 +66,8 @@ export default function Select_with_rich_content($$anchor) {
 	$.each(select_1, 5, () => items, $.index, ($$anchor, item) => {
 		var option_5 = root_4();
 		var text = $.only_child(option_5, true);
-		var option_5_value = {};
 
-		$.template_effect(() => {
-			$.set_text(text, $.get(item));
-
-			if (option_5_value !== (option_5_value = $.get(item))) {
-				option_5.__value = option_5_value;
-			}
-		});
-
+		$.template_effect(() => $.set_text(text, option_5.__value = $.get(item)));
 		$.append($$anchor, option_5);
 	});
 
@@ -126,16 +118,8 @@ export default function Select_with_rich_content($$anchor) {
 		const x = $.derived_safe_equal(() => $.get(item) * 2);
 		var option_8 = root_4();
 		var text_1 = $.only_child(option_8, true);
-		var option_8_value = {};
 
-		$.template_effect(() => {
-			$.set_text(text_1, $.get(x));
-
-			if (option_8_value !== (option_8_value = $.get(x))) {
-				option_8.__value = option_8_value;
-			}
-		});
-
+		$.template_effect(() => $.set_text(text_1, option_8.__value = $.get(x)));
 		$.append($$anchor, option_8);
 	});
 
@@ -161,16 +145,8 @@ export default function Select_with_rich_content($$anchor) {
 	$.each(optgroup_1, 5, () => items, $.index, ($$anchor, item) => {
 		var option_10 = root_4();
 		var text_2 = $.only_child(option_10, true);
-		var option_10_value = {};
 
-		$.template_effect(() => {
-			$.set_text(text_2, $.get(item));
-
-			if (option_10_value !== (option_10_value = $.get(item))) {
-				option_10.__value = option_10_value;
-			}
-		});
-
+		$.template_effect(() => $.set_text(text_2, option_10.__value = $.get(item)));
 		$.append($$anchor, option_10);
 	});
 
@@ -222,16 +198,8 @@ export default function Select_with_rich_content($$anchor) {
 			$.each(node_4, 1, () => items, $.index, ($$anchor, item) => {
 				var option_13 = root_4();
 				var text_4 = $.only_child(option_13, true);
-				var option_13_value = {};
 
-				$.template_effect(() => {
-					$.set_text(text_4, $.get(item));
-
-					if (option_13_value !== (option_13_value = $.get(item))) {
-						option_13.__value = option_13_value;
-					}
-				});
-
+				$.template_effect(() => $.set_text(text_4, option_13.__value = $.get(item)));
 				$.append($$anchor, option_13);
 			});
 

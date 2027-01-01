@@ -183,7 +183,7 @@ export function attributes(attrs, css_hash, classes, styles, flags = 0) {
 			}
 		}
 
-		attr_str += attr(name, value, is_html && is_boolean_attribute(name));
+		attr_str += attr(name, value, is_html && is_boolean_attribute(name, lower));
 	}
 
 	return attr_str;

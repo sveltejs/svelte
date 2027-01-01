@@ -1,6 +1,6 @@
 /** @import * as ESTree from 'estree' */
 /** @import { Binding, AST, ValidatedCompileOptions, ValidatedModuleCompileOptions } from '#compiler' */
-/** @import { AnalysisState, Visitors } from './types' */
+/** @import { AnalysisState, Context, Visitors } from './types' */
 /** @import { Analysis, ComponentAnalysis, Js, ReactiveStatement, Template } from '../types' */
 /** @import { Scope } from '../scope.js' */
 /** @import { RuneName } from '../../../utils.js' */
@@ -19,7 +19,12 @@ import {
 import * as b from '#compiler/builders';
 import { ScopeRoot, create_scopes, get_rune, set_scope } from '../scope.js';
 import check_graph_for_cycles from '../../utils/check_graph_for_cycles.js';
-import { create_attribute, is_component_node, is_custom_element_node } from '../nodes.js';
+import {
+	create_attribute,
+	get_state_field,
+	is_component_node,
+	is_custom_element_node
+} from '../nodes.js';
 import { analyze_css } from './css/css-analyze.js';
 import { prune } from './css/css-prune.js';
 import { hash, is_rune, is_derived_rune } from '../../../utils.js';
@@ -120,6 +125,51 @@ function get_template_ignores(nodes, index, runes, start) {
 }
 
 /**
+ * @param {ESTree.ForInStatement | ESTree.ForOfStatement} node
+ * @param {Context} context
+ */
+function visit_for_loop(node, context) {
+	const { state } = context;
+	const is_await = node.type === 'ForOfStatement' && node.await;
+
+	if (node.left.type !== 'VariableDeclaration') {
+		for (const target of unwrap_pattern(node.left)) {
+			validate_assignment(node, target, context);
+
+			// Top-level `for await` already rewrites the target as an assignment.
+			if (is_await && state.ast_type === 'instance' && state.function_depth === 1) continue;
+
+			if (target.type === 'Identifier') {
+				const binding = state.scope.get(target.name);
+				if (binding) {
+					// Don't inline a plain variable's initial value after the loop.
+					binding.reassigned = true;
+					state.analysis.loop_assignments.push([target, binding]);
+				}
+			} else if (
+				target.property.type === 'PrivateIdentifier' &&
+				get_state_field(state.state_fields, target)
+			) {
+				e.for_loop_invalid_assignment(target);
+			}
+		}
+	}
+
+	if (is_await) return AwaitExpression(node, context);
+	context.next();
+}
+
+/** @param {Analysis} analysis */
+function validate_loop_assignments(analysis) {
+	// A function containing the loop can precede the declaration of its target.
+	for (const [target, binding] of analysis.loop_assignments) {
+		if (binding.kind !== 'normal' && binding.kind !== 'static' && binding.kind !== 'rest_prop') {
+			e.for_loop_invalid_assignment(target);
+		}
+	}
+}
+
+/**
  * @type {Visitors}
  */
 const visitors = {
@@ -187,21 +237,8 @@ const visitors = {
 	ExportNamedDeclaration,
 	ExportSpecifier,
 	ExpressionTag,
-	ForOfStatement(node, context) {
-		if (node.await) {
-			if (
-				context.state.ast_type === 'instance' &&
-				context.state.function_depth === 1 &&
-				node.left.type !== 'VariableDeclaration'
-			) {
-				for (const target of unwrap_pattern(node.left)) {
-					validate_assignment(node, target, context);
-				}
-			}
-			return AwaitExpression(node, context);
-		}
-		context.next();
-	},
+	ForInStatement: visit_for_loop,
+	ForOfStatement: visit_for_loop,
 	Fragment,
 	FunctionDeclaration,
 	FunctionExpression,
@@ -323,6 +360,7 @@ export function analyze_module(source, options) {
 		tracing: false,
 		async_deriveds: new Set(),
 		comments,
+		loop_assignments: [],
 		classes: new Map()
 	};
 
@@ -356,6 +394,7 @@ export function analyze_module(source, options) {
 		visitors
 	);
 
+	validate_loop_assignments(analysis);
 	return analysis;
 }
 
@@ -572,6 +611,7 @@ export function analyze_component(root, source, options) {
 		// We also check for reactive statements and exported `let`s below.
 		maybe_runes: !runes && runes_option !== false && !props && !rest_props,
 		tracing: false,
+		loop_assignments: [],
 		classes: new Map(),
 		immutable: runes || options.immutable,
 		exports: [],
@@ -911,6 +951,8 @@ export function analyze_component(root, source, options) {
 		analysis.reactive_statements = order_reactive_statements(analysis.reactive_statements);
 	}
 
+	validate_loop_assignments(analysis);
+
 	if (root.module) {
 		const context = root.module.attributes.find((attribute) => attribute.name === 'context');
 		if (context) {
@@ -1205,12 +1247,8 @@ function calculate_blockers(instance, analysis) {
 		function update(node, scope) {
 			for (const pattern of unwrap_pattern(node)) {
 				const node = object(pattern);
-				if (!node) return;
-
-				const binding = scope.get(node.name);
-				if (!binding) return;
-
-				writes.add(binding);
+				const binding = node && scope.get(node.name);
+				if (binding) writes.add(binding);
 			}
 		}
 
@@ -1236,16 +1274,22 @@ function calculate_blockers(instance, analysis) {
 				AssignmentExpression(node, context) {
 					update(node.left, context.state.scope);
 				},
+				ForInStatement(node, context) {
+					if (node.left.type !== 'VariableDeclaration') update(node.left, context.state.scope);
+					context.next();
+				},
 				ForOfStatement(node, context) {
-					if (node.await) {
-						if (node.left.type !== 'VariableDeclaration') {
-							update(node.left, context.state.scope);
-						} else if (node.left.kind === 'var' && context.state.scope.function_depth === 1) {
-							// `var` escapes the async thunk, unlike `let` and `const`.
-							const pattern = node.left.declarations[0].id;
-							analysis.instance_body.declarations.push(...extract_identifiers(pattern));
-							update(pattern, context.state.scope);
-						}
+					if (node.left.type !== 'VariableDeclaration') {
+						update(node.left, context.state.scope);
+					} else if (
+						node.await &&
+						node.left.kind === 'var' &&
+						context.state.scope.function_depth === 1
+					) {
+						// `var` escapes the async thunk, unlike `let` and `const`.
+						const pattern = node.left.declarations[0].id;
+						analysis.instance_body.declarations.push(...extract_identifiers(pattern));
+						update(pattern, context.state.scope);
 					}
 					context.next();
 				},
