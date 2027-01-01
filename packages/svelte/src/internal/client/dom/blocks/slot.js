@@ -11,8 +11,9 @@ import { append } from '../template.js';
  * @param {Record<string, unknown>} slot_props
  * @param {null | ((anchor: Comment) => void)} fallback_fn
  * @param {[string, number, number]} [location] the filename, line and column of the slot
+ * @param {string} [css_hash]
  */
-export function slot(anchor, $$props, name, slot_props, fallback_fn, location) {
+export function slot(anchor, $$props, name, slot_props, fallback_fn, location, css_hash) {
 	if (hydrating) {
 		hydrate_next();
 	}
@@ -22,6 +23,7 @@ export function slot(anchor, $$props, name, slot_props, fallback_fn, location) {
 	if ($$props.$$host?.$$shadowRoot) {
 		const element = create_element('slot');
 		if (name !== 'default') set_attribute(element, 'name', name);
+		if (css_hash) set_attribute(element, 'class', css_hash);
 
 		if (DEV && location) {
 			// Native slots are created outside the template, so mark their ownership
