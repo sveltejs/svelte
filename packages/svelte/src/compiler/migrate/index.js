@@ -944,6 +944,7 @@ const instance_script = {
 				}
 			} else {
 				while (start > line_start && /[ \t]/.test(state.str.original[start - 1])) start--;
+				state.props_insertion_point = start;
 			}
 			state.str.update(start, end, '');
 		}
