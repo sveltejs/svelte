@@ -184,7 +184,7 @@ export type StoreReferencesContainer = Record<
 	string,
 	{
 		store: Store<any> | null;
-		/** `null` if the store was unsubscribed from and not read since */
+		/** `null` if the store variable changed and nothing subscribed since */
 		unsubscribe: Function | null;
 		source: Source<any>;
 	}

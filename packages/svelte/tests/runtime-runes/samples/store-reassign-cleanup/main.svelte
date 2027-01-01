@@ -1,45 +1,28 @@
 <script lang="ts">
-	import { readable, writable, type Readable } from 'svelte/store';
+	import { readable } from 'svelte/store';
 
 	let id = 0;
-	const a: Readable<number> = readable(0, (set) => set(++id));
-	const b: Readable<number> = writable(100);
+	const a = readable(0, (set) => set(++id));
 
-	let store = $state.raw<Readable<number> | null>(a);
-	let assign = false;
+	let store = $state.raw<typeof a | null>(a);
 
 	$effect(() => {
 		console.log('open', $store);
-
-		return () => {
-			if (assign) store = b;
-			console.log('close', $store);
-		};
+		return () => console.log('close', $store);
 	});
 
 	function reset() {
 		store = null;
 		store = a;
 	}
+
+	function reset_and_read() {
+		reset();
+		console.log('read', $store);
+	}
 </script>
 
 <button onclick={reset}>reset</button>
-<button
-	onclick={() => {
-		reset();
-		console.log('read', $store);
-	}}
->
-	reset and read
-</button>
-<button onclick={() => (store = b)}>switch</button>
-<button
-	onclick={() => {
-		assign = true;
-		reset();
-	}}
->
-	assign in cleanup
-</button>
+<button onclick={reset_and_read}>reset and read</button>
 
 <p>{$store}</p>

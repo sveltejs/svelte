@@ -112,26 +112,6 @@ export function push_teardown_context(values) {
 }
 
 /**
- * Keep the value of a source for teardowns before it is overwritten without `set` or `capture`
- * @param {Value} source
- */
-export function preserve_value(source) {
-	// outside of a flush, the next one creates its teardown context from the batch
-	var values = teardown_context?.reverted_values ?? current_batch?.previous;
-
-	if (is_destroying_effect || values === undefined || values.has(source)) return;
-
-	values.set(source, {
-		v: source.v,
-		wv: source.wv,
-		e: (source.f & ERROR_VALUE) !== 0,
-		assigned: false
-	});
-
-	teardown_context?.derived_cache?.clear();
-}
-
-/**
  * A write in a teardown remains visible after returning to an enclosing teardown view,
  * and the deriveds that teardowns evaluated may depend on it
  * @param {Value} source

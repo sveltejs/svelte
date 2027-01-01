@@ -3,8 +3,7 @@
 import { subscribe_to_store } from '../../../store/utils.js';
 import { get as get_store } from '../../../store/shared/index.js';
 import { define_property, noop } from '../../shared/utils.js';
-import { preserve_value, teardown_write } from './batch.js';
-import { get, is_destroying_effect } from '../runtime.js';
+import { get } from '../runtime.js';
 import { teardown } from './effects.js';
 import { mutable_source, set } from './sources.js';
 import { DEV } from 'esm-env';
@@ -45,17 +44,10 @@ export function store_get(store, store_name, stores) {
 		entry.source.label = store_name;
 	}
 
-	// A teardown can read the previous store. Only resubscribe on a live read.
-	if (
-		(entry.store !== store || (entry.unsubscribe === null && !is_destroying_effect)) &&
-		!(IS_UNMOUNTED in stores)
-	) {
+	// if the component that setup this is already unmounted we don't want to register a subscription
+	if (entry.store !== store && !(IS_UNMOUNTED in stores)) {
 		entry.unsubscribe?.();
 		entry.unsubscribe = noop;
-
-		// the synchronous writes below don't go through `set`, but teardowns should still see the old value
-		if (entry.store !== null) preserve_value(entry.source);
-
 		entry.store = store ?? null;
 
 		if (store == null) {
@@ -99,14 +91,18 @@ export function store_unsub(store, store_name, stores) {
 	/** @type {StoreReferencesContainer[''] | undefined} */
 	let entry = stores[store_name];
 
-	// a teardown that assigns the store variable should see the value of the new store
-	if (entry && is_destroying_effect) teardown_write(entry.source);
-
 	if (entry && entry.store !== store) {
-		// The cleanup can read $store and subscribe to the new store.
+		// Don't reset store yet, so that store_get above can resubscribe to new store if necessary.
+		// The cleanup can read $store and subscribe to the new store, so mark it as inactive first
 		const unsubscribe = entry.unsubscribe;
 		entry.unsubscribe = null;
 		unsubscribe?.();
+	} else if (entry && entry.unsubscribe === null && !(IS_UNMOUNTED in stores)) {
+		// We're back at the store we unsubscribed from, without having read another one in between.
+		// store_get can't tell, so subscribe here, where it's safe to `set` the source
+		const { source } = entry;
+		entry.unsubscribe = noop;
+		entry.unsubscribe = subscribe_to_store(store, (v) => set(source, v));
 	}
 
 	return store;
