@@ -82,5 +82,17 @@
 			"line": 9,
 			"column": 22
 		}
+	},
+	{
+		"code": "a11y_consider_explicit_label",
+		"end": {
+			"column": 53,
+			"line": 17
+		},
+		"message": "Buttons and links should either contain text or have an `aria-label`, `aria-labelledby` or `title` attribute",
+		"start": {
+			"column": 0,
+			"line": 17
+		}
 	}
 ]

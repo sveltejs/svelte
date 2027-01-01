@@ -12,3 +12,6 @@
 <input TYPE="text" aria-label="label" />
 <input type="TEXT" ARIA-LABEL="label" />
 <input type="HIDDEN" onclick={() => {}} />
+<video SRC="movie.mp4"><track KIND="captions" /></video>
+<button><img ALT="meaningful" /></button>
+<button><span POPOVER>popover content</span></button>

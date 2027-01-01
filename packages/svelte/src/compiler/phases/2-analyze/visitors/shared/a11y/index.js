@@ -541,7 +541,7 @@ export function check_element(node, context) {
 						(a) =>
 							a.type === 'SpreadAttribute' ||
 							(a.type === 'Attribute' &&
-								a.name === 'kind' &&
+								a.name.toLowerCase() === 'kind' &&
 								String(get_static_value(a)).toLowerCase() === 'captions')
 					)
 			);
@@ -809,13 +809,17 @@ function has_content(element) {
 		}
 
 		if (node.type === 'RegularElement' || node.type === 'SvelteElement') {
-			if (node.attributes.some((a) => a.type === 'Attribute' && a.name === 'popover')) {
+			if (
+				node.attributes.some((a) => a.type === 'Attribute' && a.name.toLowerCase() === 'popover')
+			) {
 				continue;
 			}
 
 			if (
 				node.name === 'img' &&
-				node.attributes.some((node) => node.type === 'Attribute' && node.name === 'alt')
+				node.attributes.some(
+					(attribute) => attribute.type === 'Attribute' && attribute.name.toLowerCase() === 'alt'
+				)
 			) {
 				return true;
 			}
