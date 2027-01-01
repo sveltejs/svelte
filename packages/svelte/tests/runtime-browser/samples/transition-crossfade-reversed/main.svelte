@@ -29,7 +29,6 @@
 
 <style>
 	.transformed {
-		transform-box: content-box;
 		transform-origin: 3px 5px;
 		transform: rotate(30deg);
 		border: 4px solid;

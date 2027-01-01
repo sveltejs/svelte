@@ -60,7 +60,7 @@
 			class="to"
 			in:receive={{ key: tag + transform }}
 			style:transform
-			style="position: absolute; overflow: scroll; transform-box: content-box; transform-origin: 3px 5px; border: 1.5px solid; padding: 1px 4px 3px 2px; left: 30px; top: 20px; width: 24.5px; height: 18.5px"
+			style="position: absolute; overflow: scroll; transform-origin: 3px 5px; border: 1.5px solid; padding: 1px 4px 3px 2px; left: 30px; top: 20px; width: 24.5px; height: 18.5px"
 		></svelte:element>
 	{:else}
 		<svelte:element
@@ -73,38 +73,57 @@
 	{/if}
 {/each}
 
-<svg style="position: absolute; left: 0; top: 0; width: 500px; height: 500px">
-	{#if moved}
-		<g class="to" in:receive={{ key: 'g' }} transform="translate(100, 50) rotate(30)">
-			<rect x="5" y="10" width="80" height="40" />
-		</g>
-	{:else}
-		<g class="from" out:send={{ key: 'g' }} transform="translate(200, 100)">
-			<rect x="5" y="10" width="20" height="30" />
-		</g>
-	{/if}
+{#if moved}
+	<div
+		class="to content-box"
+		in:receive={{ key: 'content-box' }}
+		style="left: 300px; top: 200px"
+	></div>
+{:else}
+	<div
+		class="from content-box"
+		out:send={{ key: 'content-box' }}
+		style="left: 100px; top: 50px"
+	></div>
+{/if}
 
-	{#if moved}
-		<svg
-			class="to"
-			in:receive={{ key: 'nested' }}
-			transform="translate(100, 50)"
-			viewBox="0 0 24 24"
-			width="160"
-			height="160"
-		>
-			<circle cx="12" cy="12" r="12" />
-		</svg>
-	{:else}
-		<svg
-			class="from"
-			out:send={{ key: 'nested' }}
-			transform="translate(200, 100)"
-			viewBox="0 0 24 24"
-			width="40"
-			height="40"
-		>
-			<circle cx="12" cy="12" r="12" />
-		</svg>
-	{/if}
+<svg style="position: absolute; left: 0; top: 0; width: 500px; height: 500px">
+	{#each [undefined, 'transform-box: fill-box; transform-origin: center'] as style, i}
+		{#if moved}
+			<svg
+				class="to"
+				in:receive={{ key: 'nested-' + i }}
+				transform="translate(100, 50)"
+				{style}
+				viewBox="0 0 24 24"
+				width="160"
+				height="160"
+			>
+				<circle cx="12" cy="12" r="12" />
+			</svg>
+		{:else}
+			<svg
+				class="from"
+				out:send={{ key: 'nested-' + i }}
+				transform="translate(200, 100)"
+				{style}
+				viewBox="0 0 24 24"
+				width="40"
+				height="40"
+			>
+				<circle cx="12" cy="12" r="12" />
+			</svg>
+		{/if}
+	{/each}
 </svg>
+
+<style>
+	.content-box {
+		position: absolute;
+		width: 100px;
+		padding: 10px 40px;
+		transform-box: content-box;
+		translate: -50% 0;
+		transform: translateY(-8px);
+	}
+</style>

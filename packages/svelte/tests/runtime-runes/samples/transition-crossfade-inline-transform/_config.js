@@ -10,7 +10,8 @@ export default test({
 		const elements = target.querySelectorAll('div');
 		assert.equal(elements.length, 2);
 		for (const element of elements) {
-			assert.match(element.style.transform, /^translate\(/);
+			// jsdom doesn't resolve `transform` and `transform-origin` like browsers do
+			assert.match(element.style.transform, /translate\(.+\) scale\(.+\)$/);
 		}
 	}
 });
