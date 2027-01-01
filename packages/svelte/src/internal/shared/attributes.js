@@ -250,7 +250,9 @@ export function to_style(value, styles) {
 			for (var i = 0; i <= len; i++) {
 				var c = value[i];
 
-				if (in_str) {
+				if (c === '\\') {
+					if (i + 1 < len) i++;
+				} else if (in_str) {
 					if (in_str === c) {
 						in_str = false;
 					}
