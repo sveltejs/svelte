@@ -2,11 +2,23 @@
 /** @import { Blocker } from '../../reactivity/async.js' */
 import { DEV } from 'esm-env';
 import { hydrating, set_hydrating } from '../hydration.js';
-import { get_descriptor, get_descriptors, get_prototype_of } from '../../../shared/utils.js';
+import {
+	get_descriptor,
+	get_descriptors,
+	get_prototype_of,
+	noop,
+	run_all
+} from '../../../shared/utils.js';
 import { create_event, delegate, delegated } from './events.js';
-import { add_form_reset_listener, autofocus } from './misc.js';
+import { add_form_reset_listener, autofocus, get_form_elements } from './misc.js';
 import * as w from '../../warnings.js';
-import { ATTRIBUTES_CACHE, FORM_RESET_HANDLER, IS_XHTML } from '#client/constants';
+import {
+	ATTRIBUTES_CACHE,
+	DOCUMENT_FRAGMENT_NODE,
+	FORM_RESET_HANDLER,
+	IS_XHTML,
+	TEXT_NODE
+} from '#client/constants';
 import { queue_micro_task } from '../task.js';
 import {
 	is_capture_event,
@@ -36,6 +48,7 @@ import {
 import { without_reactive_context } from './bindings/shared.js';
 import { flatten } from '../../reactivity/async.js';
 import {
+	create_text,
 	has_attribute,
 	get_attribute,
 	remove_attribute,
@@ -120,6 +133,167 @@ export function set_property(element, property, value) {
 
 	// @ts-expect-error
 	element[property] = value;
+}
+
+/** @param {Event} event */
+function capture_output_reset(event) {
+	var form = /** @type {HTMLFormElement} */ (event.target);
+	if (Object.prototype.toString.call(form) !== '[object HTMLFormElement]') return;
+
+	var pending = [];
+	for (const element of get_form_elements(form)) {
+		if (element.localName !== 'output') continue;
+		var handler = /** @type {any} */ (element)[FORM_RESET_HANDLER];
+		if (handler?.(event)) pending.push(handler);
+	}
+	if (pending.length) setTimeout(run_all, 0, pending);
+}
+
+/**
+ * @param {HTMLOutputElement} output
+ * @returns {(value: unknown) => void}
+ */
+export function output_text(output) {
+	// A user clearing an editable output before hydration can leave a <br>.
+	var node = output.firstChild;
+	if (node && node.nodeType !== TEXT_NODE) return noop;
+	if (node?.nextSibling?.nodeType === TEXT_NODE) {
+		output.normalize();
+		node = output.firstChild;
+	}
+
+	// Capture the text before an async expression can suspend.
+	var rendered = node?.nodeValue ?? '';
+	var expected = rendered;
+	var default_value = '';
+	/** @type {Event | undefined} */
+	var input;
+	var editing = false;
+	/** @type {Event | undefined} */
+	var reset;
+
+	/** @param {Event} [event] */
+	function on_reset(event) {
+		if (reset && !reset.eventPhase) {
+			if (!reset.defaultPrevented && output.value === default_value) {
+				node = null;
+				expected = default_value;
+			}
+			reset = undefined;
+		}
+
+		if (event || reset) {
+			// Refresh the default during an onreset flush and on the way out.
+			// After dispatch, another edit could also change the default.
+			var next_default = output.defaultValue;
+			var changed = event?.eventPhase === Event.BUBBLING_PHASE && default_value !== next_default;
+			default_value = next_default;
+
+			// Leave an unaccepted edit alone if reset won't change it.
+			if (
+				event &&
+				event !== reset &&
+				(changed || output.value === expected || output.value !== default_value)
+			) {
+				reset = event;
+				return true;
+			}
+		}
+	}
+
+	// Typing over a selection can replace the text node. Leave rich content alone.
+	output.addEventListener('input', (event) => {
+		// Native events can flush during dispatch. For synchronous dispatch,
+		// the delegated input handler queues its update after this listener.
+		input = event;
+		editing = true;
+		queueMicrotask(() => {
+			queueMicrotask(() => {
+				editing = false;
+			});
+		});
+		var first = output.firstChild;
+		node = first?.nodeType === TEXT_NODE && !first.nextSibling ? first : null;
+	});
+
+	// Editability can change independently of the text. Watch the form if it
+	// moves with this output, and its root if the output moves to another form.
+	/** @type {any} */ (output)[FORM_RESET_HANDLER] = on_reset;
+	/** @type {Node | undefined} */
+	var root;
+	function listen() {
+		var target = output.getRootNode();
+		if (root === target) return;
+		root = target;
+		// Form controls can be named addEventListener.
+		var add = EventTarget.prototype.addEventListener;
+		add.call(root, 'reset', capture_output_reset, true);
+		add.call(root, 'reset', capture_output_reset);
+		if (output.form) add.call(output.form, 'reset', capture_output_reset, true);
+	}
+	// A fragment's form owner may only be known after insertion, before onMount.
+	if (output.isConnected) listen();
+	else effect(listen);
+
+	return (value) => {
+		listen();
+		var text = value == null ? '' : `${value}`;
+		if (rendered === text) return;
+
+		var editable = output.isContentEditable;
+		if (editable) {
+			// form.reset() can finish before the deferred handler runs.
+			on_reset();
+		}
+
+		if (!node || !output.contains(node)) {
+			var first = output.firstChild;
+			if (first && (first.nodeType !== TEXT_NODE || first.nextSibling)) return;
+			if (editable && first && first.nodeValue !== expected) {
+				// A reset handler may replace the text before this update runs.
+				if (reset?.eventPhase || first.nodeValue === text) rendered = text;
+				return;
+			}
+			node = first;
+		}
+
+		if (editable) {
+			var current = node?.nodeValue ?? '';
+			if (current !== expected) {
+				// An input handler accepted the edit. Don't move the caret.
+				if (current === text) {
+					rendered = expected = text;
+					return;
+				}
+				// A handler may transform the edit instead of echoing it.
+				if (!node || (!editing && !input?.eventPhase)) return;
+
+				// Replacing the text moves the caret to the start on each keystroke.
+				var selection = output.ownerDocument.getSelection();
+				if (selection?.isCollapsed && selection.rangeCount) {
+					var range =
+						root?.nodeType === DOCUMENT_FRAGMENT_NODE &&
+						'host' in root &&
+						selection.getComposedRanges
+							? selection.getComposedRanges({ shadowRoots: [/** @type {ShadowRoot} */ (root)] })[0]
+							: selection.getRangeAt(0);
+					if (range?.startContainer === node) {
+						var offset = range.startOffset;
+						node.nodeValue = rendered = expected = text;
+						selection.collapse(
+							node,
+							offset === current.length ? text.length : Math.min(offset, text.length)
+						);
+						return;
+					}
+				}
+			}
+		}
+
+		rendered = expected = text;
+		if (node) node.nodeValue = text;
+		else node = output.appendChild(create_text(text));
+	};
 }
 
 /**
