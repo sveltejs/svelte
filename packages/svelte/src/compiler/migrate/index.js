@@ -40,12 +40,11 @@ class MigrationError extends Error {
  */
 function migrate_css(state) {
 	if (!state.analysis.css.ast?.start) return;
-	const css_contents = state.str
-		.snip(state.analysis.css.ast.start, /** @type {number} */ (state.analysis.css.ast?.end))
-		.toString()
-		// pseudo-class names are ASCII case-insensitive, but Svelte 5's CSS compiler is not —
-		// normalise them so migrated selectors are understood and `:global` is stripped
-		.replace(/:(has|is|where|not|global)(?=\s*\()/gi, (match) => match.toLowerCase());
+	const css_contents = normalise_pseudo_classes(
+		state.str
+			.snip(state.analysis.css.ast.start, /** @type {number} */ (state.analysis.css.ast?.end))
+			.toString()
+	);
 	let code = css_contents;
 	let starting = 0;
 
@@ -96,6 +95,60 @@ function migrate_css(state) {
 		code = code.substring(1);
 	}
 	state.str.update(state.analysis.css.ast?.start, state.analysis.css.ast?.end, str.toString());
+}
+
+const functional_pseudo_classes = new Set(['has', 'is', 'where', 'not', 'global']);
+
+/**
+ * Pseudo-class names are ASCII case-insensitive, but Svelte 5's CSS compiler is not —
+ * normalise the ones it recognises so migrated selectors are understood and `:global` is
+ * stripped. Strings and comments are left untouched.
+ * @param {string} css
+ */
+function normalise_pseudo_classes(css) {
+	let result = '';
+	let i = 0;
+
+	while (i < css.length) {
+		const char = css[i];
+
+		if (char === '/' && css[i + 1] === '*') {
+			const end = css.indexOf('*/', i + 2);
+			const stop = end === -1 ? css.length : end + 2;
+			result += css.slice(i, stop);
+			i = stop;
+			continue;
+		}
+
+		if (char === '"' || char === "'") {
+			let j = i + 1;
+			while (j < css.length && css[j] !== char) {
+				if (css[j] === '\\') j += 1;
+				j += 1;
+			}
+			result += css.slice(i, j + 1);
+			i = j + 1;
+			continue;
+		}
+
+		if (char === ':') {
+			const match = /^[a-zA-Z]+/.exec(css.slice(i + 1));
+			if (
+				match &&
+				functional_pseudo_classes.has(match[0].toLowerCase()) &&
+				/^\s*\(/.test(css.slice(i + 1 + match[0].length))
+			) {
+				result += ':' + match[0].toLowerCase();
+				i += 1 + match[0].length;
+				continue;
+			}
+		}
+
+		result += char;
+		i += 1;
+	}
+
+	return result;
 }
 
 /**

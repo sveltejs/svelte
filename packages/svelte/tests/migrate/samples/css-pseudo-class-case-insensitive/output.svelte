@@ -9,4 +9,7 @@
 	div:has(    :global(span)) {}
 	:global(button:has(.x)) {}
 	div:has(:global(:is(span))) {}
+	div[data-x=":HAS("] {}
+	/* div:HAS(span) {} */
+	div::before { content: ':IS('; }
 </style>
