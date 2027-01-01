@@ -33,6 +33,7 @@ const button: HTMLButtonAttributes = {
 const dialog: HTMLDialogAttributes = { oncommand: (event) => event.currentTarget.tagName };
 const div: HTMLAttributes<HTMLDivElement> = {
 	onanimationcancel: () => {},
+	oncommand: (event) => event.command,
 	onsecuritypolicyviolation: (event) => event.violatedDirective,
 	exportparts: 'foo: bar'
 };

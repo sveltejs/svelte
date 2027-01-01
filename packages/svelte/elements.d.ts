@@ -566,8 +566,8 @@ export interface DOMAttributes<T extends EventTarget> {
 	'on:close'?: EventHandler<Event, T> | undefined | null;
 	onclose?: EventHandler<Event, T> | undefined | null;
 	onclosecapture?: EventHandler<Event, T> | undefined | null;
-	oncommand?: EventHandler<Event, T> | undefined | null;
-	oncommandcapture?: EventHandler<Event, T> | undefined | null;
+	oncommand?: EventHandler<CommandEvent, T> | undefined | null;
+	oncommandcapture?: EventHandler<CommandEvent, T> | undefined | null;
 	oncontextlost?: EventHandler<Event, T> | undefined | null;
 	oncontextlostcapture?: EventHandler<Event, T> | undefined | null;
 	oncontextrestored?: EventHandler<Event, T> | undefined | null;
