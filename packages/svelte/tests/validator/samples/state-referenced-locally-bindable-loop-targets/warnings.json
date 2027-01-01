@@ -1,0 +1,38 @@
+[
+	{
+		"code": "state_referenced_locally",
+		"message": "This reference only captures the initial value of `items`. Did you mean to reference it inside a closure instead?",
+		"start": {
+			"line": 11,
+			"column": 20
+		},
+		"end": {
+			"line": 11,
+			"column": 25
+		}
+	},
+	{
+		"code": "state_referenced_locally",
+		"message": "This reference only captures the initial value of `key`. Did you mean to reference it inside a closure instead?",
+		"start": {
+			"line": 14,
+			"column": 9
+		},
+		"end": {
+			"line": 14,
+			"column": 12
+		}
+	},
+	{
+		"code": "state_referenced_locally",
+		"message": "This reference only captures the initial value of `key`. Did you mean to reference it inside a closure instead?",
+		"start": {
+			"line": 15,
+			"column": 26
+		},
+		"end": {
+			"line": 15,
+			"column": 29
+		}
+	}
+]

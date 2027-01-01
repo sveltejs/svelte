@@ -205,8 +205,8 @@ export function Identifier(node, context) {
 }
 
 /**
- * Whether the given identifier is a write target within an assignment pattern (e.g. `[a] = ...`),
- * excluding reads in computed keys or default values
+ * Whether the given identifier is a write target within an assignment or loop assignment pattern
+ * (e.g. `[a] = ...` or `for (a of ...)`), excluding reads in iterables, computed keys or default values
  * @param {Identifier} node
  * @param {Context} context
  */
@@ -218,6 +218,8 @@ function is_assignment_target(node, context) {
 
 		switch (parent.type) {
 			case 'AssignmentExpression':
+			case 'ForOfStatement':
+			case 'ForInStatement':
 				return parent.left === child;
 			case 'ArrayPattern':
 			case 'ObjectPattern':
