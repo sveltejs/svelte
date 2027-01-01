@@ -45,11 +45,16 @@ If you push a new object to the array, it will also be proxified:
 ```js
 let todos = [{ done: false, text: 'add more todos' }];
 // ---cut---
-todos.push({
-	done: false,
-	text: 'eat lunch'
-});
+const todo = { done: false, text: 'eat lunch' };
+todos.push(todo);
+
+const added = todos[todos.length - 1];
+setTimeout(() => {
+	added.done = true; // updates the UI
+}, 1000);
 ```
+
+Here, `todo` still refers to the original object. Setting `todo.done` would not trigger an update. Reading the item back from `todos` gives you its proxy. Saving that proxy before the timeout also means the callback updates the same todo even if more items are added.
 
 > [!NOTE] When you update properties of proxies, the original object is _not_ mutated. If you need to use your own proxy handlers in a state proxy, [you should wrap the object _after_ wrapping it in `$state`](https://svelte.dev/playground/hello-world?version=latest#H4sIAAAAAAAACpWR3WoDIRCFX2UqhWyIJL3erAulL9C7XnQLMe5ksbUqOpsfln33YuyGFNJC8UKdc2bOhw7Myk9kJXsJ0nttO9jcR5KEG9AWJDwHdzwxznbaYGTl68Do5JM_FRifuh-9X8Y9Gkq1rYx4q66cJbQUWcmqqIL2VDe2IYMEbvuOikBADi-GJDSkXG-phId0G-frye2DO2psQYDFQ0Ys8gQO350dUkEydEg82T0GOs0nsSG9g2IqgxACZueo2ZUlpdvoDC6N64qsg1QKY8T2bpZp8gpIfbCQ85Zn50Ud82HkeY83uDjspenxv3jXcSDyjPWf9L1vJf0GH666J-jLu1ery4dV257IWXBWGa0-xFDMQdTTn2ScxWKsn86ROsLwQxqrVR5QM84Ij8TKFD2-cUZSm4O2LSt30kQcvwCgCmfZnAIAAA==).
 
