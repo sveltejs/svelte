@@ -14,6 +14,8 @@ export default test({
 			<input id="spread" autofocus="">
 			<input id="initial">
 			<input id="plain">
+			<input id="empty-attr" autofocus="">
+			<input id="empty-spread" autofocus="">
 		</output>
 	`,
 
@@ -39,7 +41,17 @@ export default test({
 		assert.equal(initial.autofocus, false);
 		assert.equal(window.document.activeElement, spread);
 
-		for (const state of ['false', 'null', 'undefined', 'empty', 'remove']) {
+		for (const id of ['empty-attr', 'empty-spread']) {
+			const input = /** @type {HTMLInputElement} */ (target.querySelector('#' + id));
+			assert.equal(input.getAttribute('autofocus'), '');
+			assert.equal(input.autofocus, true);
+		}
+
+		// An empty string represents a present boolean attribute
+		click('empty');
+		check(true);
+
+		for (const state of ['false', 'null', 'undefined', 'remove']) {
 			click(state);
 			check(false);
 			// Disabling autofocus does not move the current focus

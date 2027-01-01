@@ -1,5 +1,6 @@
 <script lang="ts">
 	let attrs: Record<string, any> = $state({ autofocus: true });
+	const rest = {};
 	let direct = $state(false);
 </script>
 
@@ -18,4 +19,8 @@
 	<input id="initial" {...{ autofocus: false }} />
 	<!-- svelte-ignore a11y_autofocus -->
 	<input id="plain" autofocus={direct} />
+	<!-- svelte-ignore a11y_autofocus -->
+	<input id="empty-attr" autofocus="" {...rest} />
+	<!-- svelte-ignore a11y_autofocus -->
+	<input id="empty-spread" {...{ autofocus: '' }} />
 </output>

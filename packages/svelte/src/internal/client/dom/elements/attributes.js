@@ -488,7 +488,7 @@ function set_attributes(
 				set_attribute(element, key, value);
 			} else if (key === 'autofocus') {
 				if (current_renderer == null) {
-					if (value) {
+					if (value || value === '') {
 						autofocus(/** @type {HTMLElement} */ (element), true);
 					} else {
 						/** @type {HTMLElement} */ (element).autofocus = false;
