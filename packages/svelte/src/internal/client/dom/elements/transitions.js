@@ -53,11 +53,14 @@ function css_to_keyframe(css) {
 	const keyframe = {};
 	const parts = css.split(';');
 	for (const part of parts) {
-		const [property, value] = part.split(':');
-		if (!property || value === undefined) break;
+		const colon = part.indexOf(':');
+		if (colon === -1) continue;
 
-		const formatted_property = css_property_to_camelcase(property.trim());
-		keyframe[formatted_property] = value.trim();
+		const property = part.slice(0, colon).trim();
+		if (!property) continue;
+
+		const formatted_property = css_property_to_camelcase(property);
+		keyframe[formatted_property] = part.slice(colon + 1).trim();
 	}
 	return keyframe;
 }
@@ -259,6 +262,7 @@ export function transition(flags, element, get_fn, get_params) {
 			if (!is_intro) {
 				outro?.abort();
 				outro?.reset?.();
+				current_options = undefined;
 				return;
 			}
 

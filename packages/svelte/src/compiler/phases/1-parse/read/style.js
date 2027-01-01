@@ -622,7 +622,10 @@ function read_identifier(parser) {
 		if (char === '\\') {
 			const sequence = parser.match_regex(REGEX_UNICODE_SEQUENCE);
 			if (sequence) {
-				const character = String.fromCodePoint(parseInt(sequence.slice(1), 16));
+				const code = parseInt(sequence.slice(1), 16);
+				// null, surrogates and anything above the maximum code point become U+FFFD
+				const invalid = code === 0 || code > 0x10ffff || (code >= 0xd800 && code <= 0xdfff);
+				const character = invalid ? '\ufffd' : String.fromCodePoint(code);
 				identifier += character === '\\' ? '\\\\' : character;
 				parser.index += sequence.length;
 			} else {

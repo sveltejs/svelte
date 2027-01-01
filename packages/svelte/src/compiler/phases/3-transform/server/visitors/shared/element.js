@@ -1,4 +1,4 @@
-/** @import { ArrayExpression, Expression, Literal, ObjectExpression } from 'estree' */
+/** @import { ArrayExpression, Expression, Literal, ObjectExpression, TemplateLiteral } from 'estree' */
 /** @import { AST } from '#compiler' */
 /** @import { ComponentContext, ComponentServerTransformState } from '../../types.js' */
 /** @import { ExpressionMetadata } from '../../../../nodes.js' */
@@ -16,7 +16,8 @@ import { build_attribute_value, build_getter } from './utils.js';
 import {
 	is_boolean_attribute,
 	is_content_editable_binding,
-	is_load_error_element
+	is_load_error_element,
+	is_non_reflected_boolean_attribute
 } from '../../../../../../utils.js';
 import { escape_html } from '../../../../../../escaping.js';
 
@@ -117,9 +118,9 @@ export function build_element_attributes(node, context, transform) {
 				attributes.some(
 					(attr) =>
 						attr.type === 'Attribute' &&
-						attr.name === 'type' &&
+						attr.name.toLowerCase() === 'type' &&
 						is_text_attribute(attr) &&
-						attr.value[0].data === 'file'
+						attr.value[0].data.toLowerCase() === 'file'
 				)
 			) {
 				continue;
@@ -154,9 +155,9 @@ export function build_element_attributes(node, context, transform) {
 				const is_checkbox = node.attributes.some(
 					(attr) =>
 						attr.type === 'Attribute' &&
-						attr.name === 'type' &&
+						attr.name.toLowerCase() === 'type' &&
 						is_text_attribute(attr) &&
-						attr.value[0].data === 'checkbox'
+						attr.value[0].data.toLowerCase() === 'checkbox'
 				);
 
 				attributes.push({
@@ -258,12 +259,16 @@ export function build_element_attributes(node, context, transform) {
 				continue;
 			}
 
-			const value = build_attribute_value(
+			let value = build_attribute_value(
 				attribute.value,
 				context,
 				transform,
 				WHITESPACE_INSENSITIVE_ATTRIBUTES.includes(name)
 			);
+
+			if (is_boolean_property(node, attribute, name)) {
+				value = b.unary('!', b.unary('!', value));
+			}
 
 			// pre-escape and inline literal attributes :
 			if (can_use_literal && value.type === 'Literal' && typeof value.value === 'string') {
@@ -271,6 +276,17 @@ export function build_element_attributes(node, context, transform) {
 					value.value = (value.value + ' ' + css_hash).trim();
 				}
 				context.state.template.push(b.literal(` ${name}="${escape_html(value.value, true)}"`));
+			} else if (
+				can_use_literal &&
+				value.type === 'TemplateLiteral' &&
+				Array.isArray(attribute.value) &&
+				// a lone `{expression}` is the user's own value: `${null}` gives "null" there, not ''
+				attribute.value.length > 1 &&
+				can_inline_template_attribute(name, value)
+			) {
+				context.state.template.push(
+					build_template_attribute(name, value, name === 'class' ? css_hash : null)
+				);
 			} else if (name === 'class') {
 				context.state.template.push(
 					build_attr_class(class_directives, value, context, css_hash, transform)
@@ -295,6 +311,38 @@ export function build_element_attributes(node, context, transform) {
 }
 
 /**
+ * Returns true if `$.attr`, `$.attr_class` or `$.attr_style` would only escape this value.
+ * @param {string} name
+ * @param {TemplateLiteral} value
+ */
+function can_inline_template_attribute(name, value) {
+	if (name === 'class' || name === 'style') {
+		return value.quasis.some((quasi) => quasi.value.cooked !== '');
+	}
+
+	return name !== 'hidden' && name !== 'translate' && !is_boolean_attribute(name);
+}
+
+/**
+ * @param {string} name
+ * @param {TemplateLiteral} value
+ * @param {string | null} css_hash
+ */
+function build_template_attribute(name, value, css_hash) {
+	const strings = value.quasis.map((quasi) =>
+		escape_html(/** @type {string} */ (quasi.value.cooked), true)
+	);
+
+	strings[0] = ` ${name}="` + strings[0];
+	strings[strings.length - 1] += css_hash ? ` ${css_hash}"` : '"';
+
+	return b.template(
+		strings.map((cooked, i) => b.quasi(cooked, i === strings.length - 1)),
+		value.expressions.map((expression) => b.call('$.escape', expression, b.true))
+	);
+}
+
+/**
  * @param {AST.RegularElement | AST.SvelteElement} element
  * @param {AST.Attribute | AST.BindDirective} attribute
  */
@@ -306,6 +354,30 @@ function get_attribute_name(element, attribute) {
 		// check for the lowercase variants of boolean attributes
 	}
 	return name;
+}
+
+/**
+ * Returns true if the client sets this attribute as a boolean DOM property, for which `''` is
+ * falsy. Everywhere else, `''` means that the attribute is present, which is how `$.attr` treats it.
+ * @param {AST.RegularElement | AST.SvelteElement} element
+ * @param {AST.Attribute} attribute
+ * @param {string} name
+ */
+function is_boolean_property(element, attribute, name) {
+	if (
+		element.type !== 'RegularElement' ||
+		element.metadata.has_spread ||
+		is_custom_element_node(element) ||
+		attribute.value === true ||
+		is_text_attribute(attribute)
+	) {
+		return false;
+	}
+
+	if (name === 'multiple' && element.name === 'select') return false;
+	if (name === 'defaultchecked') return element.name === 'input';
+
+	return is_boolean_attribute(name) && !is_non_reflected_boolean_attribute(name);
 }
 
 /**
@@ -323,12 +395,16 @@ export function build_spread_object(element, attributes, context, transform) {
 			} else if (attribute.type === 'Attribute') {
 				let name = get_attribute_name(element, attribute);
 				if (is_select && name === 'defaultvalue') name = 'defaultValue';
-				const value = build_attribute_value(
+				let value = build_attribute_value(
 					attribute.value,
 					context,
 					transform,
 					WHITESPACE_INSENSITIVE_ATTRIBUTES.includes(name)
 				);
+
+				if (name !== 'checked' && is_boolean_property(element, attribute, name)) {
+					value = b.unary('!', b.unary('!', value));
+				}
 
 				return b.prop('init', b.key(name), value);
 			} else if (attribute.type === 'BindDirective') {
@@ -515,7 +591,8 @@ function build_attr_class(class_directives, expression, context, hash, transform
 
 	if (hash) {
 		if (expression.type === 'Literal' && typeof expression.value === 'string') {
-			expression.value = (expression.value + ' ' + hash).trim();
+			// create a new literal, because the printer would use the original node's `raw` text
+			expression = b.literal((expression.value + ' ' + hash).trim());
 		} else {
 			css_hash = b.literal(hash);
 		}

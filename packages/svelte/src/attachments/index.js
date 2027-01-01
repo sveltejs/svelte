@@ -5,6 +5,7 @@ import { ATTACHMENT_KEY } from '../constants.js';
 import { untrack } from '../index-client.js';
 import { teardown } from '../internal/client/reactivity/effects.js';
 import { EFFECT_POST_COMMIT } from '../internal/client/constants.js';
+import { deep_read_state } from '../internal/client/runtime.js';
 
 /**
  * Creates an object key that will be recognised as an attachment when the object is spread onto an element,
@@ -102,6 +103,10 @@ export function fromAction(action, fn = /** @type {() => T} */ (noop)) {
 			var ran = false;
 			render_effect(() => {
 				const arg = fn();
+
+				// like `use:`, update when `$state` is mutated in place
+				deep_read_state(arg);
+
 				if (ran) update(arg);
 			}, EFFECT_POST_COMMIT);
 			ran = true;

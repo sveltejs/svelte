@@ -148,10 +148,31 @@ function read_declaration(parser) {
 	}
 
 	parser.index = /** @type {number} */ (declaration.end);
-	parser.allow_whitespace();
+	skip_trailing_comments(parser);
 	parser.eat('}', true);
 
 	return declaration;
+}
+
+/**
+ * Advances past whitespace and any comments that acorn found while looking for the token after
+ * a node. Only comments that directly follow `parser.index` are skipped: in loose mode, acorn may
+ * have read comments beyond the closing `}` before it failed
+ * @param {Parser} parser
+ */
+function skip_trailing_comments(parser) {
+	const comments = parser.root.comments;
+	let i = comments.length;
+	while (i > 0 && comments[i - 1].start >= parser.index) i -= 1;
+
+	parser.allow_whitespace();
+
+	for (; i < comments.length; i += 1) {
+		if (comments[i].start === parser.index) {
+			parser.index = comments[i].end;
+			parser.allow_whitespace();
+		}
+	}
 }
 
 /**

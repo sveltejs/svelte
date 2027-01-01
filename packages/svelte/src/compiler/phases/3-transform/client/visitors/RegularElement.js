@@ -14,11 +14,7 @@ import {
 	is_text_attribute
 } from '../../../../utils/ast.js';
 import * as b from '#compiler/builders';
-import {
-	create_attribute,
-	is_custom_element_node,
-	is_customizable_select_element
-} from '../../../nodes.js';
+import { is_custom_element_node, is_customizable_select_element } from '../../../nodes.js';
 import { clean_nodes, determine_namespace_for_children } from '../../utils.js';
 import { build_getter, get_transform } from '../utils.js';
 import {
@@ -339,7 +335,8 @@ export function RegularElement(node, context) {
 		context.path,
 		state.metadata.namespace,
 		state,
-		name === 'script' || state.preserve_whitespace,
+		// the parser leaves the text of a `<style>` undecoded, and checks the name as written
+		name === 'script' || node.name === 'style' || state.preserve_whitespace,
 		state.options.preserveComments
 	);
 
@@ -382,7 +379,38 @@ export function RegularElement(node, context) {
 		) &&
 		trimmed.some((node) => node.type === 'ExpressionTag');
 
-	if (use_text_content) {
+	const synthetic_value_node =
+		needs_special_value_handling && !has_spread ? node.metadata.synthetic_value_node : null;
+
+	if (synthetic_value_node) {
+		// this node is an `option` that doesn't have a `value` attribute, but has a single-expression
+		// child, so we treat the value of that expression as the value of the option. The value is
+		// assigned where the text is set, so that the expression is only evaluated once
+		const { bound_contenteditable } = child_state.metadata;
+
+		// the text of a bound contenteditable is only set once, outside of any effect,
+		// so its expressions are not memoized: there is no effect to declare them
+		const { value, has_state } = build_attribute_value(
+			[synthetic_value_node],
+			{ ...context, state: child_state },
+			(value, metadata) =>
+				bound_contenteditable ? value : child_state.memoizer.add(value, metadata)
+		);
+
+		const assignment = b.assignment('=', b.member(node_id, '__value'), value);
+
+		if (has_state && !bound_contenteditable) {
+			const text_id = b.id(child_state.scope.generate('text'));
+
+			child_state.template.push_text([{ type: 'Text', data: ' ', raw: ' ', start: -1, end: -1 }]);
+			child_state.init.push(b.var(text_id, b.call('$.only_child', node_id, b.true)));
+			child_state.update.push(b.stmt(b.call('$.set_text', text_id, assignment)));
+		} else {
+			child_state.init.push(
+				b.stmt(b.assignment('=', b.member(node_id, 'textContent'), assignment))
+			);
+		}
+	} else if (use_text_content) {
 		const { value } = build_template_chunk(trimmed, context, child_state);
 		const empty_string = value.type === 'Literal' && value.value === '';
 
@@ -525,29 +553,12 @@ export function RegularElement(node, context) {
 	}
 
 	if (!has_spread && needs_special_value_handling) {
-		if (node.metadata.synthetic_value_node) {
-			const synthetic_node = node.metadata.synthetic_value_node;
-			const synthetic_attribute = create_attribute(
-				'value',
-				null,
-				synthetic_node.start,
-				synthetic_node.end,
-				[synthetic_node]
-			);
-			// this node is an `option` that didn't have a `value` attribute, but had
-			// a single-expression child, so we treat the value of that expression as
-			// the value of the option
-			build_element_special_value_attribute(name, node_id, synthetic_attribute, context, {
-				synthetic: true
-			});
-		} else {
-			for (const attribute of /** @type {AST.Attribute[]} */ (attributes)) {
-				if (attribute.name === 'value') {
-					build_element_special_value_attribute(name, node_id, attribute, context, {
-						async_multiple
-					});
-					break;
-				}
+		for (const attribute of /** @type {AST.Attribute[]} */ (attributes)) {
+			if (attribute.name === 'value') {
+				build_element_special_value_attribute(name, node_id, attribute, context, {
+					async_multiple
+				});
+				break;
 			}
 		}
 	}
@@ -633,27 +644,8 @@ export function build_style_directives_object(
 }
 
 /**
- * Serializes an assignment to an element property by adding relevant statements to either only
- * the init or the init and update arrays, depending on whether or not the value is dynamic.
- * Resulting code for static looks something like this:
- * ```js
- * element.property = value;
- * // or
- * $.set_attribute(element, property, value);
- * });
- * ```
- * Resulting code for dynamic looks something like this:
- * ```js
- * let value;
- * $.template_effect(() => {
- * 	if (value !== (value = 'new value')) {
- * 		element.property = value;
- * 		// or
- * 		$.set_attribute(element, property, value);
- * 	}
- * });
- * ```
- * Returns true if attribute is deemed reactive, false otherwise.
+ * Builds an attribute or property update, using cached setters so that unrelated
+ * updates in the same template effect do not overwrite changes made by the user.
  * @param {AST.RegularElement} element
  * @param {Identifier} node_id
  * @param {string} name
@@ -661,11 +653,6 @@ export function build_style_directives_object(
  * @param {Array<AST.Attribute | AST.SpreadAttribute>} attributes
  */
 function build_element_attribute_update(element, node_id, name, value, attributes) {
-	if (name === 'muted' && !custom_renderer) {
-		// Special case for Firefox who needs it set as a property in order to work
-		return b.assignment('=', b.member(node_id, b.id('muted')), value);
-	}
-
 	if (name === 'value') {
 		return b.call('$.set_value', node_id, value);
 	}
@@ -703,11 +690,11 @@ function build_element_attribute_update(element, node_id, name, value, attribute
 	}
 
 	if (is_dom_property(name) && !custom_renderer) {
-		return b.assignment('=', b.member(node_id, name), value);
+		return b.call('$.set_property', node_id, b.literal(name), value);
 	}
 
 	return b.call(
-		name.startsWith('xlink') && !custom_renderer ? '$.set_xlink_attribute' : '$.set_attribute',
+		'$.set_attribute',
 		node_id,
 		b.literal(name),
 		value,
@@ -774,14 +761,14 @@ function build_isolated_attribute_update(node_id, attribute, context, is_custom_
  * @param {Identifier} node_id
  * @param {AST.Attribute} attribute
  * @param {ComponentContext} context
- * @param {{ synthetic?: boolean, async_multiple?: boolean }} [options]
+ * @param {{ async_multiple?: boolean }} [options]
  */
 function build_element_special_value_attribute(
 	element,
 	node_id,
 	attribute,
 	context,
-	{ synthetic, async_multiple } = {}
+	{ async_multiple } = {}
 ) {
 	const state = context.state;
 	const is_select_with_value =
@@ -815,9 +802,7 @@ function build_element_special_value_attribute(
 						// mutation observer wouldn't notice.
 						b.call('$.select_option', node_id, value)
 					])
-				: synthetic
-					? assignment
-					: set_value_assignment
+				: set_value_assignment
 		);
 	};
 

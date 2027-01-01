@@ -1,5 +1,169 @@
 # svelte
 
+## 5.64.0
+
+### Minor Changes
+
+- feat: add `$derived.deep.by` ([#19947](https://github.com/sveltejs/svelte/pull/19947))
+
+### Patch Changes
+
+- fix: remove the `value` attribute of `<progress>`, `<meter>` and `<li>` when the value is null or undefined instead of setting it to `0` ([#19923](https://github.com/sveltejs/svelte/pull/19923))
+
+- fix: don't crash on out-of-range escape sequences in CSS identifiers ([#20174](https://github.com/sveltejs/svelte/pull/20174))
+
+- fix: hydrate `{@html ...}` content that contains empty comments ([#20077](https://github.com/sveltejs/svelte/pull/20077))
+
+- fix: scope keyframes when a tab or newline follows `@keyframes`, or whitespace precedes the colon of an `animation` declaration ([#19673](https://github.com/sveltejs/svelte/pull/19673))
+
+- fix: recognize capture event handlers in accessibility checks ([#20108](https://github.com/sveltejs/svelte/pull/20108))
+
+- fix: recognize mixed-case media types in `MediaQuery` ([#20176](https://github.com/sveltejs/svelte/pull/20176))
+
+- fix: prevent `derived` stores with more than 32 inputs from emitting inconsistent intermediate values ([#20167](https://github.com/sveltejs/svelte/pull/20167))
+
+- fix: compute CSP script hashes on server runtimes without a global `Buffer` ([#19592](https://github.com/sveltejs/svelte/pull/19592))
+
+- fix: treat CSS attribute selector `i`/`s` flags case-insensitively ([#20093](https://github.com/sveltejs/svelte/pull/20093))
+
+- fix: allow comments at the end of `{const ...}` and `{let ...}` declaration tags ([`8d9eda8`](https://github.com/sveltejs/svelte/commit/8d9eda86e4e18409d1ec40594bd114fdfb9487d1))
+
+- fix: correct legacy svelte-ignore mapping for module script reactive declarations ([#19971](https://github.com/sveltejs/svelte/pull/19971))
+
+- fix: re-evaluate `out:` transitions after a previous outro was interrupted ([#20112](https://github.com/sveltejs/svelte/pull/20112))
+
+- fix: preserve legacy component instance methods (`$on`, `$set`, `$destroy`) with HMR enabled ([#19485](https://github.com/sveltejs/svelte/pull/19485))
+
+- perf: treeshake state proxies from apps that don't need them ([#20163](https://github.com/sveltejs/svelte/pull/20163))
+
+- fix: update `bind:paused` when a playing media element loses its source ([#20084](https://github.com/sveltejs/svelte/pull/20084))
+
+- fix: synchronize opaque URL pathnames when clearing the query or fragment ([#18973](https://github.com/sveltejs/svelte/pull/18973))
+
+- fix: keep the quotes around a single expression in a `class` attribute value in `print` ([#19231](https://github.com/sveltejs/svelte/pull/19231))
+
+- fix: assign to private fields in dev when the assignment is used as an expression ([#19983](https://github.com/sveltejs/svelte/pull/19983))
+
+- fix: don't crash during SSR when calling the function returned from `createBubbler` ([#20113](https://github.com/sveltejs/svelte/pull/20113))
+
+- fix: respect disabled intros around dynamic elements ([#19991](https://github.com/sveltejs/svelte/pull/19991))
+
+- fix: keep CSS selectors that match when `null` contributes an empty string to an interpolated attribute ([#20145](https://github.com/sveltejs/svelte/pull/20145))
+
+- fix: don't duplicate markup when migrating a `<svelte:component>` that shares a line with its block ([#19998](https://github.com/sveltejs/svelte/pull/19998))
+
+- fix: pass `+0` to the `SvelteMap.getOrInsertComputed` callback for a `-0` key ([#20023](https://github.com/sveltejs/svelte/pull/20023))
+
+- fix: allow event listeners in environments without HTMLMediaElement ([#20165](https://github.com/sveltejs/svelte/pull/20165))
+
+- fix: render an empty `value` for `<option>` elements with a nullish `value` during SSR ([#19999](https://github.com/sveltejs/svelte/pull/19999))
+
+- fix: preserve __proto__ as an own property in rest props ([#20004](https://github.com/sveltejs/svelte/pull/20004))
+
+- perf: skip the server renderer's cleanup walk when no callbacks were registered ([#19617](https://github.com/sveltejs/svelte/pull/19617))
+
+- fix: update bindings when a form inside a shadow root is reset ([#19981](https://github.com/sveltejs/svelte/pull/19981))
+
+- fix: update `bind:seeking` when a media element is emptied ([#20005](https://github.com/sveltejs/svelte/pull/20005))
+
+- fix: allow `role="separator"` on `<button>` without an a11y warning ([#19595](https://github.com/sveltejs/svelte/pull/19595))
+
+- fix: preserve literal quotes when matching CSS attribute selectors ([#20104](https://github.com/sveltejs/svelte/pull/20104))
+
+- fix: support RxJS-style stores in `fromStore` ([#20017](https://github.com/sveltejs/svelte/pull/20017))
+
+- fix: update `bind:seekable` when the media duration changes ([#20178](https://github.com/sveltejs/svelte/pull/20178))
+
+- perf: list each ancestor once when pruning CSS for a snippet rendered in several places ([#19992](https://github.com/sveltejs/svelte/pull/19992))
+
+- perf: build interpolated attributes into the SSR template instead of calling `$.attr` at runtime ([#19019](https://github.com/sveltejs/svelte/pull/19019))
+
+- fix: don't mark an `<option>` with an `undefined` value as `selected` on the server when its `<select>` has no value or spread attributes ([#20049](https://github.com/sveltejs/svelte/pull/20049))
+
+- fix: increment and decrement props, stores and server-side deriveds that contain a bigint or a string ([#20059](https://github.com/sveltejs/svelte/pull/20059))
+
+- fix: preserve transition CSS declarations with empty segments or colons in values ([#19997](https://github.com/sveltejs/svelte/pull/19997))
+
+- fix: trim whitespace written as a character reference, like `&[#32](https://github.com/sveltejs/svelte/issues/32);`, in client templates as on the server ([#19090](https://github.com/sveltejs/svelte/pull/19090))
+
+- fix: type `onerror` on `<svelte:window>` with `ErrorEvent` ([#19982](https://github.com/sveltejs/svelte/pull/19982))
+
+## 5.63.1
+
+### Patch Changes
+
+- fix: emit a proper compile error instead of throwing for `bind:group` on an undeclared target ([#20056](https://github.com/sveltejs/svelte/pull/20056))
+
+- fix: update `SvelteURL.origin` when a blob URL changes origin ([#20048](https://github.com/sveltejs/svelte/pull/20048))
+
+- fix: hydrate server-rendered HTML regions when the client value is empty ([#19266](https://github.com/sveltejs/svelte/pull/19266))
+
+- fix: avoid repeatedly scanning rejected trailing-comment gaps in nested expressions ([#19892](https://github.com/sveltejs/svelte/pull/19892))
+
+- fix: reject invalid class and style directive shorthand names ([#20027](https://github.com/sveltejs/svelte/pull/20027))
+
+- fix: call the action's `update` in `fromAction` when a `$state` argument is mutated in place ([#19939](https://github.com/sveltejs/svelte/pull/19939))
+
+- fix: handle new array entries and object properties in springs ([#19918](https://github.com/sveltejs/svelte/pull/19918))
+
+- fix: fall back to `defaultValue`/`defaultChecked` during server rendering when `value`/`checked` is null or undefined ([#19897](https://github.com/sveltejs/svelte/pull/19897))
+
+- fix: update `bind:buffered`, `bind:seekable` and `bind:played` when a media element is emptied ([#19951](https://github.com/sveltejs/svelte/pull/19951))
+
+- fix: resolve private reactive fields from enclosing classes ([#19945](https://github.com/sveltejs/svelte/pull/19945))
+
+- perf: skip comment and parenthesis walks that cannot change an expression ([#19880](https://github.com/sveltejs/svelte/pull/19880))
+
+- fix: warn about ARIA attributes prohibited by explicit and implicit roles ([#19840](https://github.com/sveltejs/svelte/pull/19840))
+
+- chore: remove `aria-query` and `axobject-query` dependencies ([#19889](https://github.com/sveltejs/svelte/pull/19889))
+
+- fix: don't warn about a missing `href` on `<a>` elements with a dynamic `id` or `name` ([#20146](https://github.com/sveltejs/svelte/pull/20146))
+
+- fix: keep failed boundaries from retrying when error handler dependencies change ([#19968](https://github.com/sveltejs/svelte/pull/19968))
+
+- fix: warn about classes declared inside top-level functions in `.svelte.js` and `.svelte.ts` modules ([#19729](https://github.com/sveltejs/svelte/pull/19729))
+
+- fix: avoid rewriting unchanged DOM properties during unrelated template updates ([#19139](https://github.com/sveltejs/svelte/pull/19139))
+
+- fix: preserve component updates when a derived cleans up an effect that was already unlinked ([#18815](https://github.com/sveltejs/svelte/pull/18815))
+
+- fix: preserve text selected in server-rendered inputs before hydration ([#19935](https://github.com/sveltejs/svelte/pull/19935))
+
+- fix: don't update the length of a `$state` array when a non-index string key is assigned ([#19929](https://github.com/sveltejs/svelte/pull/19929))
+
+- fix: wait for async dependencies when choosing a snippet in `{@render}` ([#20062](https://github.com/sveltejs/svelte/pull/20062))
+
+- perf: skip derived updates for source dependencies ([#19616](https://github.com/sveltejs/svelte/pull/19616))
+
+- fix: omit `in undefined` from the component stack of errors in development ([#19822](https://github.com/sveltejs/svelte/pull/19822))
+
+- fix: remove `xlink:*` attributes when their value is `null` or `undefined` ([#19932](https://github.com/sveltejs/svelte/pull/19932))
+
+- fix: scope quoted keyframe names inside the quotes ([#19943](https://github.com/sveltejs/svelte/pull/19943))
+
+- fix: drop removed listeners from the custom element queue ([#19957](https://github.com/sveltejs/svelte/pull/19957))
+
+- fix: don't HTML-escape constant `class` values on elements with scoped styles ([#18935](https://github.com/sveltejs/svelte/pull/18935))
+
+- fix: keep the scoping class during SSR when a literal `class={'...'}` is combined with `class:` directives ([#20063](https://github.com/sveltejs/svelte/pull/20063))
+
+- fix: update `Spring` readers when the first `set` follows an initial `null` value ([#19925](https://github.com/sveltejs/svelte/pull/19925))
+
+- fix: use `Object.is` when matching `<option>` values during server-side rendering ([#20130](https://github.com/sveltejs/svelte/pull/20130))
+
+- fix: avoid duplicating boundary content when dependencies of the `pending` prop change ([#19970](https://github.com/sveltejs/svelte/pull/19970))
+
+- fix: notify stores when binding to a member of a store value in a runes child ([#19054](https://github.com/sveltejs/svelte/pull/19054))
+
+- fix: count fractional stroke widths in the `draw` transition's length ([#20035](https://github.com/sveltejs/svelte/pull/20035))
+
+- fix: explain unsupported device pixel content box bindings ([#19893](https://github.com/sveltejs/svelte/pull/19893))
+
+- fix: recognize case-insensitive CSS keyframes at-rules ([#19212](https://github.com/sveltejs/svelte/pull/19212))
+
+- fix: accept a leading `+` sign in string values passed to the `fly` and `blur` transitions ([#20128](https://github.com/sveltejs/svelte/pull/20128))
+
 ## 5.63.0
 
 ### Minor Changes
