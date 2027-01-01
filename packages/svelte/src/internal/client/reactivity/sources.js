@@ -6,9 +6,7 @@ import {
 	get,
 	record_write,
 	untrack,
-	update_effect,
 	current_sources,
-	is_dirty,
 	untracking,
 	push_reaction_value,
 	is_destroying_effect
@@ -36,34 +34,10 @@ import {
 	batch_values,
 	eager_fallback,
 	legacy_updates,
-	in_real_world,
 	teardown_write,
 	source_stacks
 } from './batch.js';
 import { execute_derived } from './deriveds.js';
-import { set_signal_status } from './status.js';
-
-/** @type {Set<Effect>} */
-export let eager_effects = new Set();
-
-/**
- * @param {Set<any>} v
- */
-export function set_eager_effects(v) {
-	eager_effects = v;
-}
-
-export let eager_effects_deferred = 0;
-
-export function defer_eager_effects() {
-	eager_effects_deferred++;
-}
-
-export function flush_deferred_eager_effects() {
-	if (--eager_effects_deferred === 0 && eager_effects.size > 0) {
-		flush_eager_effects();
-	}
-}
 
 /**
  * @template V
@@ -264,38 +238,6 @@ export function internal_set(source, value, updated_during_traversal = null) {
 	}
 
 	return value;
-}
-
-export function flush_eager_effects() {
-	// eager effects run in the real world, not in the view of a batch
-	in_real_world(run_eager_effects);
-}
-
-function run_eager_effects() {
-	for (const effect of eager_effects) {
-		// Mark clean inspect-effects as maybe dirty and then check their dirtiness
-		// instead of just updating the effects - this way we avoid overfiring.
-		if ((effect.f & (DIRTY | MAYBE_DIRTY)) === 0) {
-			set_signal_status(effect, MAYBE_DIRTY);
-		}
-
-		let dirty;
-
-		try {
-			dirty = is_dirty(effect);
-		} catch {
-			// Dirty-checking can evaluate derived dependencies and throw in cases where
-			// parent effects are about to destroy this eager effect. Run the effect so
-			// its own error handling can deal with transient failures.
-			dirty = true;
-		}
-
-		if (dirty) {
-			update_effect(effect);
-		}
-	}
-
-	eager_effects.clear();
 }
 
 /**

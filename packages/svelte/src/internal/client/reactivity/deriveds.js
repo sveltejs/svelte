@@ -42,7 +42,7 @@ import { equals, safe_equals } from './equality.js';
 import * as e from '../errors.js';
 import * as w from '../warnings.js';
 import { async_effect, destroy_effect, destroy_effect_children, teardown } from './effects.js';
-import { eager_effects, set_eager_effects, source } from './sources.js';
+import { source } from './sources.js';
 import { get_error, invariant } from '../../shared/dev.js';
 import { async_mode_flag, tracing_mode_flag } from '../../flags/index.js';
 import { component_context } from '../context.js';
@@ -472,10 +472,7 @@ export function execute_derived(derived) {
 
 	set_active_effect(parent);
 
-	var prev_eager_effects = eager_effects;
-
 	if (DEV) {
-		set_eager_effects(new Set());
 		stack.push(derived);
 	}
 
@@ -486,7 +483,6 @@ export function execute_derived(derived) {
 		set_active_effect(prev_active_effect);
 
 		if (DEV) {
-			set_eager_effects(prev_eager_effects);
 			stack.pop();
 		}
 	}

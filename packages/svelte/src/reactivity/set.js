@@ -8,6 +8,7 @@ import {
 	unchecked_increment
 } from '../internal/client/reactivity/sources.js';
 import { label, tag } from '../internal/client/dev/tracing.js';
+import { inspect_once } from '../internal/client/dev/inspect.js';
 import { get, update_version } from '../internal/client/runtime.js';
 
 var read_methods = ['forEach', 'isDisjointFrom', 'isSubsetOf', 'isSupersetOf'];
@@ -222,5 +223,11 @@ export class SvelteSet extends Set {
 
 	get size() {
 		return get(this.#size);
+	}
+}
+
+if (DEV) {
+	for (const method of /** @type {const} */ (['add', 'delete', 'clear'])) {
+		SvelteSet.prototype[method] = inspect_once(/** @type {any} */ (SvelteSet.prototype[method]));
 	}
 }

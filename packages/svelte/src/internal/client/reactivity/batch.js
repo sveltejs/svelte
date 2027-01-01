@@ -44,13 +44,8 @@ import * as w from '../warnings.js';
 import { flush_tasks, queue_micro_task } from '../dom/task.js';
 import { DEV } from 'esm-env';
 import { invoke_error_boundary } from '../error-handling.js';
-import {
-	eager_effects,
-	eager_effects_deferred,
-	flush_eager_effects,
-	source,
-	increment
-} from './sources.js';
+import { source, increment } from './sources.js';
+import { flush_inspect_effects, inspect_effects } from '../dev/inspect.js';
 import { eager_effect, eager_effects_used, unlink_effect } from './effects.js';
 import { UNINITIALIZED } from '../../../constants.js';
 import { set_signal_status, update_derived_status } from './status.js';
@@ -992,7 +987,7 @@ export class Batch {
 			// this can be simplified to `effect.wv !== version`.
 			var is_skippable_branch = is_branch && effect.wv < version;
 
-			// (eager effects run in the real world, see `flush_eager_effects`, not in the view of the batch)
+			// (eager effects run in the real world, see `flush_inspect_effects`, not in the view of the batch)
 			var skip =
 				is_skippable_branch || (flags & (INERT | EAGER_EFFECT)) !== 0 || this.#skips(effect);
 
@@ -1261,9 +1256,7 @@ export class Batch {
 
 			// Only $inspect flushes synchronously, to preserve the stack trace.
 			// $state.eager waits until the next microtask (see `eager_flush`).
-			if (DEV && eager_effects_used && eager_effects.size > 0 && eager_effects_deferred === 0) {
-				flush_eager_effects();
-			}
+			if (DEV) flush_inspect_effects();
 		}
 	}
 
@@ -1628,7 +1621,7 @@ export class Batch {
 					// Only $inspect keeps its function. $state.eager clears `fn` after
 					// the initial read because the reader recreates the effect instead.
 					if (DEV && eager.fn !== null) {
-						eager_effects.add(eager);
+						inspect_effects.add(eager);
 					} else {
 						// Don't check $state.eager dependencies until the parent has had a
 						// chance to remove the branch (e.g. when switching components)
@@ -2413,9 +2406,7 @@ export function fork(fn) {
 				}
 			}
 
-			if (DEV && eager_effects.size > 0) {
-				flush_eager_effects();
-			}
+			if (DEV) flush_inspect_effects();
 
 			batch.flush();
 			await settled;

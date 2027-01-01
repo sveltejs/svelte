@@ -5,11 +5,9 @@ import {
 	state,
 	check_mutation,
 	unchecked_set,
-	unchecked_increment,
-	defer_eager_effects,
-	flush_deferred_eager_effects
+	unchecked_increment
 } from '../internal/client/reactivity/sources.js';
-import { eager_effects_used } from '../internal/client/reactivity/effects.js';
+import { inspect_once } from '../internal/client/dev/inspect.js';
 import { label, tag } from '../internal/client/dev/tracing.js';
 import { get, update_version } from '../internal/client/runtime.js';
 
@@ -206,16 +204,12 @@ export class SvelteMap extends Map {
 		var res = super.set(key, value);
 
 		if (!existed || prev_res !== value) {
-			// Eager effects must observe all of the map's sources changing together.
-			if (eager_effects_used) defer_eager_effects();
-
 			if (!existed) {
 				unchecked_set(this.#size, super.size);
 			} else if (s !== undefined) {
 				unchecked_increment(s);
 			}
 			unchecked_increment(this.#version);
-			if (eager_effects_used) flush_deferred_eager_effects();
 		}
 
 		return res;
@@ -231,8 +225,6 @@ export class SvelteMap extends Map {
 		var res = super.delete(key);
 
 		if (res) {
-			if (eager_effects_used) defer_eager_effects();
-
 			if (s !== undefined) {
 				sources.delete(key);
 				unchecked_set(s, -1);
@@ -240,7 +232,6 @@ export class SvelteMap extends Map {
 
 			unchecked_set(this.#size, super.size);
 			unchecked_increment(this.#version);
-			if (eager_effects_used) flush_deferred_eager_effects();
 		}
 
 		return res;
@@ -255,7 +246,6 @@ export class SvelteMap extends Map {
 		// Clear first, so we get nice console.log outputs with $inspect
 		super.clear();
 		var sources = this.#sources;
-		if (eager_effects_used) defer_eager_effects();
 
 		unchecked_set(this.#size, 0);
 		for (var s of sources.values()) {
@@ -263,7 +253,6 @@ export class SvelteMap extends Map {
 		}
 		sources.clear();
 		unchecked_increment(this.#version);
-		if (eager_effects_used) flush_deferred_eager_effects();
 	}
 
 	keys() {
@@ -288,5 +277,11 @@ export class SvelteMap extends Map {
 	get size() {
 		get(this.#size);
 		return super.size;
+	}
+}
+
+if (DEV) {
+	for (const method of /** @type {const} */ (['set', 'delete', 'clear'])) {
+		SvelteMap.prototype[method] = inspect_once(/** @type {any} */ (SvelteMap.prototype[method]));
 	}
 }

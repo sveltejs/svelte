@@ -23,10 +23,9 @@ import {
 	state as source,
 	check_mutation,
 	unchecked_set,
-	unchecked_increment,
-	defer_eager_effects,
-	flush_deferred_eager_effects
+	unchecked_increment
 } from './reactivity/sources.js';
+import { inspect_once } from './dev/inspect.js';
 import { COMPONENT_SYMBOL, PROXY_PATH_SYMBOL, STATE_SYMBOL } from '#client/constants';
 import { UNINITIALIZED } from '../../constants.js';
 import * as e from './errors.js';
@@ -166,7 +165,8 @@ export function proxy(value) {
 			return s;
 		});
 
-	return new Proxy(target, {
+	/** @type {ProxyHandler<any>} */
+	var handler = {
 		defineProperty(_, prop, descriptor) {
 			if (
 				!('value' in descriptor) ||
@@ -429,7 +429,14 @@ export function proxy(value) {
 		setPrototypeOf() {
 			e.state_prototype_fixed();
 		}
-	});
+	};
+
+	if (DEV) {
+		handler.set = inspect_once(/** @type {any} */ (handler.set));
+		handler.deleteProperty = inspect_once(/** @type {any} */ (handler.deleteProperty));
+	}
+
+	return new Proxy(target, handler);
 }
 
 /**
@@ -513,18 +520,7 @@ function inspectable_array(array) {
 				return value;
 			}
 
-			/**
-			 * @this {any[]}
-			 * @param {any[]} args
-			 */
-			return function (...args) {
-				defer_eager_effects();
-				try {
-					return value.apply(this, args);
-				} finally {
-					flush_deferred_eager_effects();
-				}
-			};
+			return inspect_once(value);
 		}
 	});
 }

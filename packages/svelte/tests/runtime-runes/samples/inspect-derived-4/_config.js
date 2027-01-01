@@ -25,11 +25,11 @@ export default test({
 		assert.deepEqual(normalise_inspect_logs(logs), [
 			[0, 1, 2],
 			[1, 2],
-			'at SvelteSet.add',
+			'at HTMLButtonElement.click',
 			[2],
-			'at SvelteSet.add',
+			'at HTMLButtonElement.click',
 			[],
-			'at SvelteSet.add'
+			'at HTMLButtonElement.click'
 		]);
 	}
 });
