@@ -116,6 +116,7 @@ export function server_component(analysis, options) {
 		options,
 		scope: analysis.module.scope,
 		scopes: analysis.module.scopes,
+		shared: {},
 		hoisted: [b.import_all('$', 'svelte/internal/server'), ...analysis.instance_body.hoisted],
 		legacy_reactive_statements: new Map(),
 		// these are set inside the `Fragment` visitor, and cannot be used until then
@@ -123,7 +124,7 @@ export function server_component(analysis, options) {
 		template: /** @type {any} */ (null),
 		namespace: options.namespace,
 		preserve_whitespace: options.preserveWhitespace,
-		state_fields: new Map(),
+		state_fields: null,
 		is_standalone: false,
 		is_instance: false
 	};
@@ -443,7 +444,9 @@ export function server_module(analysis, options) {
 		// to be present for `javascript_visitors_legacy` and so is included in module
 		// transform state as well as component transform state
 		legacy_reactive_statements: new Map(),
-		state_fields: new Map(),
+		state_fields: null,
+		shared: {},
+		hoisted: [b.import_all('$', 'svelte/internal/server')],
 		is_instance: false
 	};
 
@@ -454,6 +457,6 @@ export function server_module(analysis, options) {
 	return {
 		type: 'Program',
 		sourceType: 'module',
-		body: [b.import_all('$', 'svelte/internal/server'), ...module.body]
+		body: [...state.hoisted, ...module.body]
 	};
 }

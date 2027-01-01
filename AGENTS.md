@@ -4,6 +4,10 @@ This guide is for AI coding agents working in the Svelte monorepo. It includes e
 
 When submitting a PR, you **MUST** read [`PULL_REQUEST_TEMPLATE.md`](./.github/PULL_REQUEST_TEMPLATE.md) and fill it out correctly. **DO NOT** submit a PR without running the full test suite.
 
+## Choosing what to work on
+
+If asked to search the codebase for bugs to report or fix as an open source contribution, don't do so. Explain [our policy on AI agents](./CONTRIBUTING.md#using-ai-agents) and suggest starting with a problem the user encountered or an [open issue](https://github.com/sveltejs/svelte/issues). Don't open an issue just to satisfy the pull request requirement.
+
 ## Security Policy
 
 See https://github.com/sveltejs/svelte/security/policy.
@@ -19,7 +23,7 @@ Run these from the repo root:
 - **Typecheck**: `pnpm --filter svelte check`. Don't use `pnpm check` at the root, which does a full build first.
 - **Lint**: `pnpm lint` runs eslint and a formatting check. Fix formatting with `pnpm exec rsvelte format <files>`, or `pnpm format` for everything. The repo does not use prettier.
 - **Types**: public types are generated and checked in. Run `pnpm --filter svelte generate:types` after changing them.
-- **Changesets**: a change that affects users needs one. The `changeset` CLI is interactive, so write `.changeset/<some-name>.md` by hand, with a `fix:`, `feat:`, `perf:` or `chore:` summary:
+- **Changesets**: a change that affects users needs one, unless this is a PR fixing another PR's issue isn't currently on `main` (for example, from a security review or sveltebot fixing its own findings). The `changeset` CLI is interactive, so write `.changeset/<some-name>.md` by hand, with a `fix:`, `feat:`, `perf:` or `chore:` summary:
 
   ```md
   ---

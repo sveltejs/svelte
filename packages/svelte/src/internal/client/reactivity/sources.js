@@ -34,12 +34,12 @@ import { component_context, is_runes } from '../context.js';
 import {
 	Batch,
 	batch_values,
+	eager_fallback,
 	legacy_updates,
 	in_real_world,
 	teardown_write,
 	source_stacks
 } from './batch.js';
-import { proxy } from '../proxy.js';
 import { execute_derived } from './deriveds.js';
 import { set_signal_status } from './status.js';
 
@@ -71,7 +71,6 @@ export function flush_deferred_eager_effects() {
  * @param {Error | null} [stack]
  * @returns {Source<V>}
  */
-// TODO rename this to `state` throughout the codebase
 export function source(v, stack) {
 	/** @type {Source<V>} */
 	var signal = {
@@ -150,13 +149,16 @@ export function mutate(source, value) {
  * @param {Value} source
  */
 export function check_mutation(source) {
+	if (active_reaction === null) return;
+
+	// A fallback tracks dependencies on the reader, but has the same mutation
+	// restrictions as the original eager effect, even inside untrack.
+	var flags =
+		eager_fallback && active_reaction === eager_fallback ? EAGER_EFFECT : active_reaction.f;
 	if (
-		active_reaction !== null &&
-		// since we are untracking the function inside `$inspect.with` we need to add this check
-		// to ensure we error if state is set inside an inspect effect
-		(!untracking || (active_reaction.f & EAGER_EFFECT) !== 0) &&
+		((flags & EAGER_EFFECT) !== 0 ||
+			(!untracking && (flags & (DERIVED | BLOCK_EFFECT | ASYNC)) !== 0)) &&
 		is_runes() &&
-		(active_reaction.f & (DERIVED | BLOCK_EFFECT | ASYNC | EAGER_EFFECT)) !== 0 &&
 		(current_sources === null || !current_sources.has(source))
 	) {
 		e.state_unsafe_mutation();
@@ -167,47 +169,28 @@ export function check_mutation(source) {
  * @template V
  * @param {Value<V>} source
  * @param {V} value
- * @param {boolean} [should_proxy]
  * @returns {V}
  */
-export function set(source, value, should_proxy = false) {
+export function set(source, value) {
 	check_mutation(source);
-	return unchecked_set(source, value, should_proxy);
+	return unchecked_set(source, value);
 }
 
 /**
  * Like `set`, but without `check_mutation`. Only use this after checking a source that
  * belongs to the same object (such as its version)
- * TOOD 6.0 many calls to `unchecked_set` could be `internal_set`, once we
+ * TODO 6.0 many calls to `unchecked_set` could be `internal_set`, once we
  * get rid of `legacy_updates`
  * @template V
  * @param {Value<V>} source
  * @param {V} value
- * @param {boolean} [should_proxy]
  * @returns {V}
  */
-export function unchecked_set(source, value, should_proxy = false) {
-	let new_value = should_proxy ? proxy(value) : value;
-
+export function unchecked_set(source, value) {
 	if (DEV) {
-		tag_proxy(new_value, /** @type {string} */ (source.label));
+		tag_proxy(value, /** @type {string} */ (source.label));
 	}
 
-	return internal_set(source, new_value, legacy_updates);
-}
-
-/**
- * Equivalent to `set(source, value)` for a number/bigint (used by `update`, `update_pre` and `increment`).
- * It exists so those functions don't reference `set` → `unchecked_set` → `proxy`, which would
- * otherwise keep all of `proxy.js` in bundles that only increment/decrement state.
- * Skipping `tag_proxy` is fine: it is a no-op for primitives
- * @template {number | bigint} V
- * @param {Value<V>} source
- * @param {V} value
- * @returns {V}
- */
-function set_number(source, value) {
-	check_mutation(source);
 	return internal_set(source, value, legacy_updates);
 }
 
@@ -325,7 +308,8 @@ export function update(source, d = 1) {
 	var value = get(source);
 	var result = d === 1 ? value++ : value--;
 
-	set_number(source, value);
+	check_mutation(source);
+	unchecked_set(source, value);
 
 	// @ts-expect-error
 	return result;
@@ -340,9 +324,11 @@ export function update(source, d = 1) {
 export function update_pre(source, d = 1) {
 	var value = get(source);
 
+	check_mutation(source);
+
 	// @ts-expect-error
 	// eslint-disable-next-line no-useless-assignment -- `++`/`--` used for return value, not side effect on `value`
-	return set_number(source, d === 1 ? ++value : --value);
+	return unchecked_set(source, d === 1 ? ++value : --value);
 }
 
 /**
@@ -350,7 +336,8 @@ export function update_pre(source, d = 1) {
  * @param {Source<number>} source
  */
 export function increment(source) {
-	set_number(source, source.v + 1);
+	check_mutation(source);
+	unchecked_increment(source);
 }
 
 /**

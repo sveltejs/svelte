@@ -48,7 +48,7 @@ export default function read_expression(parser, opening_token, parse = parse_exp
 
 		parser.index = index;
 
-		return /** @type {Expression} */ (remove_parens(node));
+		return /** @type {Expression} */ (remove_parens(node, parser.template));
 	} catch (err) {
 		if (parser.loose) {
 			const expression = get_loose_identifier(parser, opening_token);
@@ -123,7 +123,7 @@ function read_simple_expression(parser) {
  * @param {number} start
  * @returns {number} the end of the identifier starting at `start`, or -1
  */
-function read_word(template, start) {
+export function read_word(template, start) {
 	if (start >= template.length) return -1;
 
 	const code = /** @type {number} */ (template.codePointAt(start));

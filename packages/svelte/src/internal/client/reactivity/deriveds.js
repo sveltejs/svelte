@@ -93,6 +93,7 @@ export function derived(fn) {
 		f: flags,
 		fn,
 		reactions: null,
+		mv: 0,
 		rv: 0,
 		v: /** @type {V} */ (UNINITIALIZED),
 		wv: 0,
@@ -224,9 +225,9 @@ export function async_expression(fn, label, location, onready) {
 		var batch = /** @type {Batch} */ (current_batch);
 		var decrement_pending = increment_pending();
 
-		batch.async_deriveds.get(effect)?.reject(OBSOLETE);
+		batch.async_deriveds?.get(effect)?.reject(OBSOLETE);
 		deferreds.add(d);
-		batch.async_deriveds.set(effect, d);
+		(batch.async_deriveds ??= new Map()).set(effect, d);
 
 		/**
 		 * @param {any} value
@@ -248,7 +249,9 @@ export function async_expression(fn, label, location, onready) {
 					waiting.push(() => {
 						var obsolete =
 							(effect.f & DESTROYED) !== 0 ||
-							(batch.linked ? batch.async_deriveds.get(effect) !== d : !merge_target(batch).linked);
+							(batch.linked
+								? batch.async_deriveds?.get(effect) !== d
+								: !merge_target(batch).linked);
 
 						handler(value, obsolete ? OBSOLETE : error);
 					});
@@ -269,7 +272,7 @@ export function async_expression(fn, label, location, onready) {
 					resolver !== null &&
 					(deferreds.size > 0 || error === OBSOLETE) &&
 					merge_target(resolver) === merge_target(batch) &&
-					merge_target(batch).async_deriveds.get(effect) === d
+					merge_target(batch).async_deriveds?.get(effect) === d
 				) {
 					resolver = null;
 					flush_waiting();
@@ -299,7 +302,10 @@ export function async_expression(fn, label, location, onready) {
 
 				setTimeout(() => {
 					if (recent_async_deriveds.has(signal) && (effect.f & DESTROYED) === 0) {
-						w.await_waterfall(/** @type {string} */ (signal.label), location);
+						w.await_waterfall({
+							name: /** @type {string} */ (signal.label),
+							location
+						});
 						recent_async_deriveds.delete(signal);
 					}
 				});
@@ -358,8 +364,8 @@ export function async_derived(fn, label, location) {
 							get(s);
 
 							var pending = /** @type {Batch} */ (current_batch).async_deriveds;
-							pending.get(effect)?.reject(OBSOLETE);
-							pending.delete(effect);
+							pending?.get(effect)?.reject(OBSOLETE);
+							pending?.delete(effect);
 							return UNINITIALIZED;
 						}
 					}
@@ -489,14 +495,10 @@ export function execute_derived(derived) {
 /**
  * Update the global state of a derived, adopting the active batch's run if its view has
  * become the real world (e.g. because a fork was committed), or re-evaluating it otherwise.
- * `signal` can be a source, too, which is cheaper than checking first (this is called for every dependency that
- * is checked): only reactions ever get a dirty status, so `is_dirty` returns `false` for a source right away
- * @param {Value} signal
+ * @param {Derived} derived
  * @returns {void}
  */
-export function update_derived(signal) {
-	var derived = /** @type {Derived} */ (signal);
-
+export function update_derived(derived) {
 	if (!is_dirty(derived)) return;
 
 	var records = view_batch?.records;

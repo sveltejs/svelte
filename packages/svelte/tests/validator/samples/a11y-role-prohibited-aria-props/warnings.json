@@ -1,0 +1,50 @@
+[
+	{
+		"code": "a11y_role_supports_aria_props",
+		"end": {
+			"column": 39,
+			"line": 1
+		},
+		"message": "The attribute 'aria-label' is not supported by the role 'presentation'",
+		"start": {
+			"column": 25,
+			"line": 1
+		}
+	},
+	{
+		"code": "a11y_role_supports_aria_props",
+		"end": {
+			"column": 43,
+			"line": 2
+		},
+		"message": "The attribute 'aria-labelledby' is not supported by the role 'generic'",
+		"start": {
+			"column": 20,
+			"line": 2
+		}
+	},
+	{
+		"code": "a11y_role_supports_aria_props_implicit",
+		"end": {
+			"column": 17,
+			"line": 3
+		},
+		"message": "The attribute 'aria-label' is not supported by the role 'paragraph'. This role is implicit on the element `<p>`",
+		"start": {
+			"column": 3,
+			"line": 3
+		}
+	},
+	{
+		"code": "a11y_role_supports_aria_props_implicit",
+		"end": {
+			"column": 29,
+			"line": 4
+		},
+		"message": "The attribute 'aria-labelledby' is not supported by the role 'code'. This role is implicit on the element `<code>`",
+		"start": {
+			"column": 6,
+			"line": 4
+		}
+	}
+]
