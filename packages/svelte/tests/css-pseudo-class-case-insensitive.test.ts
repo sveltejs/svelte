@@ -152,6 +152,37 @@ describe('css pseudo-class case-insensitivity', () => {
 			input: ':root:HAS(input:checked) .panel { background: pink; }',
 			expected: '/* (unused) :root:HAS(input:checked) .panel { background: pink; }*/',
 			warnings: ['css_unused_selector']
+		},
+		{
+			description: 'keeps chained :root:has() rule when targets are separate top-level siblings',
+			template: '<div class="a"></div><div class="b"></div><div class="target"></div>',
+			input: ':root:has(.a):has(.b) .target { color: red; }',
+			expected:
+				':root:has(.a:where(.svelte-xyz)):has(.b:where(.svelte-xyz)) .target:where(.svelte-xyz) { color: red; }',
+			warnings: []
+		},
+		{
+			description: 'keeps chained :root:HAS() rule when targets are separate top-level siblings',
+			template: '<div class="a"></div><div class="b"></div><div class="target"></div>',
+			input: ':root:HAS(.a):HAS(.b) .target { color: red; }',
+			expected:
+				':root:HAS(.a:where(.svelte-xyz)):HAS(.b:where(.svelte-xyz)) .target:where(.svelte-xyz) { color: red; }',
+			warnings: []
+		},
+		{
+			description: 'keeps chained :root:HAS() rule combining local and global targets',
+			template: '<div class="a"></div><div class="target"></div>',
+			input: ':root:HAS(.a):HAS(:global(.dark)) .target { color: red; }',
+			expected:
+				':root:HAS(.a:where(.svelte-xyz)):HAS(.dark) .target:where(.svelte-xyz) { color: red; }',
+			warnings: []
+		},
+		{
+			description: 'prunes chained :root:HAS() rule when one target is unused',
+			template: '<div class="a"></div><div class="target"></div>',
+			input: ':root:HAS(.a):HAS(.missing) .target { color: red; }',
+			expected: '/* (unused) :root:HAS(.a):HAS(.missing) .target { color: red; }*/',
+			warnings: ['css_unused_selector']
 		}
 	];
 

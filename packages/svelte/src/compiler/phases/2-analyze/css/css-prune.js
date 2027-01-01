@@ -266,18 +266,38 @@ function truncate(node) {
  * @returns {boolean}
  */
 function match_root_has(relative_selector, rule) {
-	const detached = relative_selector.combinator
-		? { ...relative_selector, combinator: null }
-		: relative_selector;
-	let matched = false;
+	if (relative_selector.selectors.length === 0) return false;
 
-	for (const element of scopable_elements) {
-		if (apply_selector([detached], rule, element, BACKWARD)) {
-			matched = true;
+	// Check each :has() independently so chained conditions can match
+	// elements in separate top-level sibling subtrees under :root.
+	let all_matched = true;
+
+	for (const selector of relative_selector.selectors) {
+		const single = {
+			...relative_selector,
+			combinator: null,
+			selectors: [selector],
+			metadata: { ...relative_selector.metadata }
+		};
+		let selector_matched = false;
+
+		for (const element of scopable_elements) {
+			if (apply_selector([single], rule, element, BACKWARD)) {
+				selector_matched = true;
+			}
+		}
+
+		if (!selector_matched) {
+			all_matched = false;
+			break;
 		}
 	}
 
-	return matched;
+	if (all_matched && !is_outer_global(relative_selector)) {
+		relative_selector.metadata.scoped = true;
+	}
+
+	return all_matched;
 }
 
 /**
