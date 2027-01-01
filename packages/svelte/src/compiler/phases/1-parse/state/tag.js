@@ -28,12 +28,7 @@ export default function tag(parser) {
 	parser.allow_whitespace();
 
 	if (parser.eat('#')) return open(parser);
-	if (parser.eat(':')) {
-		const block = parser.current();
-		next(parser);
-		parser.confirm_block(block);
-		return;
-	}
+	if (parser.eat(':')) return next(parser);
 	if (parser.eat('@')) return special(parser);
 	if (parser.match('/')) {
 		if (!parser.match('/*') && !parser.match('//')) {
@@ -209,7 +204,7 @@ function open(parser) {
 		parser.allow_whitespace();
 		parser.eat('}', true);
 
-		parser.push(block);
+		parser.stack.push(block);
 		parser.fragments.push(block.consequent);
 
 		return;
@@ -328,7 +323,7 @@ function open(parser) {
 			metadata: /** @type {any} */ (null) // filled in later
 		});
 
-		parser.push(block);
+		parser.stack.push(block);
 		parser.fragments.push(block.body);
 
 		return;
@@ -415,7 +410,7 @@ function open(parser) {
 			}
 		}
 
-		parser.push(block);
+		parser.stack.push(block);
 
 		return;
 	}
@@ -440,7 +435,7 @@ function open(parser) {
 			}
 		});
 
-		parser.push(block);
+		parser.stack.push(block);
 		parser.fragments.push(block.fragment);
 
 		return;
@@ -499,7 +494,7 @@ function open(parser) {
 				sites: new Set()
 			}
 		});
-		parser.push(block);
+		parser.stack.push(block);
 		parser.fragments.push(block.body);
 
 		return;
@@ -552,7 +547,7 @@ function next(parser) {
 				}
 			});
 
-			parser.push(child);
+			parser.stack.push(child);
 			parser.fragments.pop();
 			parser.fragments.push(child.consequent);
 		} else {
@@ -646,7 +641,6 @@ function close(parser) {
 			parser.allow_whitespace();
 			parser.eat('}', true);
 
-			parser.confirm_block(block);
 			while (block.elseif) {
 				block.end = parser.index;
 				parser.pop();
@@ -671,10 +665,7 @@ function close(parser) {
 			break;
 
 		case 'RegularElement':
-			// Backtracking may have left an implicitly closed element in the loose AST.
-			if (!parser.strict_stack || parser.strict_stack.at(-1)?.node === block) {
-				parser.recover(e.block_unexpected_close, start);
-			}
+			parser.recover(e.block_unexpected_close, start);
 			matched = false;
 			break;
 
@@ -691,7 +682,6 @@ function close(parser) {
 
 	parser.allow_whitespace();
 	parser.eat('}', true);
-	parser.confirm_block(block);
 	block.end = parser.index;
 	parser.pop();
 }

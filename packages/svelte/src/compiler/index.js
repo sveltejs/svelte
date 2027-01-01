@@ -1,5 +1,5 @@
 /** @import { LegacyRoot } from './types/legacy-nodes.js' */
-/** @import { CompileOptions, CompileResult, ValidatedCompileOptions, ModuleCompileOptions, ParseOptions, CompileError } from '#compiler' */
+/** @import { CompileOptions, CompileResult, ValidatedCompileOptions, ModuleCompileOptions, ParseOptions } from '#compiler' */
 /** @import { AST } from './public.js' */
 import { walk as zimmerframe_walk } from 'zimmerframe';
 import { convert } from './legacy.js';
@@ -166,10 +166,10 @@ export function parse(source, { modern, loose, onRecoverableError } = {}) {
 	source = remove_bom(source);
 	state.reset({ warning: () => false, filename: undefined });
 
-	/** @type {CompileError[] | undefined} */
-	const errors = loose && onRecoverableError ? [] : undefined;
-	const ast = to_public_ast(source, _parse(source, loose, errors), modern);
-	if (errors?.length) onRecoverableError?.(errors[0]);
+	/** @type {import('./phases/1-parse/index.js').Diagnostic | undefined} */
+	const diagnostic = loose && onRecoverableError ? {} : undefined;
+	const ast = to_public_ast(source, _parse(source, loose, diagnostic), modern);
+	if (diagnostic?.error) onRecoverableError?.(diagnostic.error);
 	return ast;
 }
 
