@@ -149,20 +149,6 @@ export function RegularElement(node, context) {
 	/** @type {typeof state} */
 	const element_state = { ...context.state, init: [], after_update: [] };
 
-	for (const attribute of other_directives) {
-		if (attribute.type === 'OnDirective') {
-			const handler = /** @type {Expression} */ (context.visit(attribute));
-
-			if (has_use) {
-				element_state.init.push(b.stmt(b.call('$.effect', b.thunk(handler))));
-			} else {
-				element_state.after_update.push(b.stmt(handler));
-			}
-		} else {
-			context.visit(attribute, element_state);
-		}
-	}
-
 	if (name === 'input') {
 		const has_value_attribute = attributes.some(
 			(attribute) =>
@@ -211,22 +197,82 @@ export function RegularElement(node, context) {
 		!custom_renderer &&
 		(name === 'option' || name === 'select' || bindings.has('group') || bindings.has('checked'));
 
+	/** @type {{ body: Statement[], call: import('estree').CallExpression } | undefined} */
+	let deferred_bindings;
+
 	if (has_spread) {
 		if (is_html && name === 'select') {
 			// A spread can contain `multiple` — see build_isolated_attribute_update.
 			context.state.template.set_prop('multiple', '');
 		}
 
-		build_attribute_effect(
+		const input_bindings = [bindings.get('checked'), bindings.get('files')].filter(Boolean);
+
+		if (input_bindings.length > 0) {
+			// the spread and these bindings can be applied after hydration, so record what
+			// the user changed on the input before then
+			context.state.init.push(b.stmt(b.call('$.capture_input_state', node_id)));
+		}
+
+		deferred_bindings = build_attribute_effect(
 			attributes,
 			class_directives,
 			style_directives,
 			context,
 			node,
 			node_id,
-			should_remove_defaults
+			should_remove_defaults,
+			input_bindings.length > 0,
+			input_bindings.some((binding) => binding?.metadata.expression.is_async())
 		);
-	} else {
+	}
+
+	const deferred_blockers = deferred_bindings ? new Memoizer() : null;
+	const deferred_state = deferred_bindings
+		? { ...element_state, init: deferred_bindings.body, after_update: deferred_bindings.body }
+		: null;
+
+	for (const attribute of other_directives) {
+		// Keep order-sensitive directives together in the deferred callback so bindings,
+		// event handlers, actions, and attachments preserve their declared order on mount and hydrate.
+		const is_deferred =
+			deferred_state !== null &&
+			(attribute.type === 'OnDirective' ||
+				attribute.type === 'UseDirective' ||
+				attribute.type === 'AttachTag' ||
+				(attribute.type === 'BindDirective' && attribute.name !== 'this'));
+
+		if (is_deferred && deferred_blockers !== null && attribute.metadata?.expression) {
+			deferred_blockers.check_blockers(attribute.metadata.expression);
+		}
+
+		if (attribute.type === 'OnDirective') {
+			const handler = /** @type {Expression} */ (context.visit(attribute));
+			const target =
+				is_deferred && deferred_bindings
+					? deferred_bindings.body
+					: has_use
+						? element_state.init
+						: element_state.after_update;
+
+			if (has_use) {
+				target.push(b.stmt(b.call('$.effect', b.thunk(handler))));
+			} else {
+				target.push(b.stmt(handler));
+			}
+		} else {
+			context.visit(attribute, is_deferred && deferred_state ? deferred_state : element_state);
+		}
+	}
+
+	if (deferred_bindings && deferred_blockers) {
+		const directive_blockers = deferred_blockers.blockers();
+		if (directive_blockers) {
+			deferred_bindings.call.arguments.push(directive_blockers);
+		}
+	}
+
+	if (!has_spread) {
 		for (const attribute of /** @type {AST.Attribute[]} */ (attributes)) {
 			if (is_event_attribute(attribute)) {
 				visit_event_attribute(attribute, context);

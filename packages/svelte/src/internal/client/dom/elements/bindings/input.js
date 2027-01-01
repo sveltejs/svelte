@@ -1,8 +1,10 @@
+/** @import { InputState } from '#client' */
 /** @import { Batch } from '../../../reactivity/batch.js' */
 import { DEV } from 'esm-env';
 import { render_effect, teardown } from '../../../reactivity/effects.js';
 import { is_selected, listen_to_event_and_reset_event } from './shared.js';
 import * as e from '../../../errors.js';
+import { INPUT_STATE } from '../../../constants.js';
 import { is } from '../../../proxy.js';
 import { queue_micro_task } from '../../task.js';
 import { hydrating } from '../../hydration.js';
@@ -222,24 +224,46 @@ export function bind_group(inputs, group_index, input, get, set = get) {
  * @returns {void}
  */
 export function bind_checked(input, get, set = get) {
+	// only there for a server-rendered input with a spread attribute, see `capture_input_state`
+	var state = /** @type {InputState | undefined} */ (/** @type {any} */ (input)[INPUT_STATE]);
+
 	listen_to_event_and_reset_event(input, 'change', (is_reset) => {
 		var value = is_reset ? input.defaultChecked : input.checked;
 		set(value);
 	});
 
-	if (
+	// on a spread input, the effect around a `use:` binding must not depend on what the setter
+	// reads here: running again would write the user's change into whatever is bound by then
+	var initialize = state ? (/** @type {boolean} */ value) => untrack(() => set(value)) : set;
+
+	if (state && state.checked !== null) {
+		initialize(state.checked);
+	} else if (
 		// If we are hydrating and the value has since changed,
 		// then use the update value from the input instead.
-		(hydrating && input.defaultChecked !== input.checked) ||
-		// If defaultChecked is set, then checked == defaultChecked
-		untrack(get) == null
+		(!state && hydrating && input.defaultChecked !== input.checked) ||
+		// If defaultChecked is set, then checked == defaultChecked.
+		// A spread that has not been applied yet may still set it
+		(!state?.pending && untrack(get) == null)
 	) {
-		set(input.checked);
+		initialize(input.checked);
 	}
 
 	render_effect(() => {
 		var value = get();
+		// keep the server-rendered state until the spread has said what the initial value is
+		if (value == null && state?.pending) return;
 		input.checked = Boolean(value);
+	});
+
+	state?.pending?.push(() => {
+		var value = untrack(get);
+
+		if (value == null) {
+			set(input.checked);
+		} else {
+			input.checked = Boolean(value);
+		}
 	});
 }
 
@@ -307,7 +331,17 @@ export function bind_files(input, get, set = get) {
 		}
 	);
 
-	if (
+	// only there for a server-rendered input with a spread attribute, see `capture_input_state`
+	var state = /** @type {InputState | undefined} */ (/** @type {any} */ (input)[INPUT_STATE]);
+
+	if (state) {
+		// the binding can be created after hydration. An untouched picker must not replace
+		// files that the bound state was initialized with
+		if (input.files && (state.files || untrack(get) == null)) {
+			// untracked for the same reason as in `bind_checked`
+			untrack(() => set(input.files));
+		}
+	} else if (
 		// If we are hydrating and the value has since changed,
 		// then use the updated value from the input instead.
 		hydrating &&

@@ -69,7 +69,7 @@ export function BindDirective(node, context) {
 					if (node.name !== 'value' || type.value === true) {
 						e.attribute_invalid_type(type);
 					}
-				} else {
+				} else if (type || !parent.metadata.has_spread) {
 					const type_value = type?.value[0].data.toLowerCase();
 
 					if (node.name === 'checked' && type_value !== 'checkbox') {

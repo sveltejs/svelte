@@ -12,6 +12,16 @@ declare global {
 	}
 }
 
+/** What a server-rendered input with a spread attribute looked like before it was hydrated */
+export type InputState = {
+	/** Set if the user changed it */
+	checked: boolean | null;
+	/** Set once the user has picked files or otherwise changed the input */
+	files: boolean;
+	/** While the spread attributes are being waited for, what to run once they are applied */
+	pending: null | Array<() => void>;
+};
+
 type EventCallback = (event: Event) => boolean;
 export type EventCallbackMap = Record<string, EventCallback | EventCallback[]>;
 
