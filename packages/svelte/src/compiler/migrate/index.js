@@ -939,7 +939,7 @@ const instance_script = {
 				while (end < line_end && /[ \t]/.test(state.str.original[end])) end++;
 				// insert before the rest of the line. If the insertion point is already after the
 				// removed part, don't separate the declaration from comments still left on the line
-				if (state.props_insertion_point < end || !/\/[/*]/.test(after)) {
+				if (state.props_insertion_point < end || !/^\s*\/[/*]/.test(after)) {
 					state.props_insertion_point = line_start;
 				}
 			} else {
