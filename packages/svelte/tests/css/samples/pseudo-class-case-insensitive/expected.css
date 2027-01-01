@@ -1,0 +1,15 @@
+
+	.foo { color: red; }
+	:ROOT { color: black; }
+	:HOST(.a) { color: purple; }
+	.a.svelte-xyz:HAS(> p:where(.svelte-xyz)) { color: orange; }
+	:IS(.a.svelte-xyz /* (unused) .b*/) { color: blue; }
+	:WHERE(.a.svelte-xyz) { color: pink; }
+	.svelte-xyz:NOT(.foo) { color: gray; }
+	::VIEW-TRANSITION { color: teal; }
+
+	/* :GLOBAL {*/
+		.global-block {
+			color: navy;
+		}
+	/*}*/

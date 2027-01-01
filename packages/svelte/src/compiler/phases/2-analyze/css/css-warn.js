@@ -19,7 +19,7 @@ const visitors = {
 		}
 	},
 	PseudoClassSelector(node, context) {
-		if (node.name === 'is' || node.name === 'where') {
+		if (node.name.toLowerCase() === 'is' || node.name.toLowerCase() === 'where') {
 			context.next();
 		}
 	},
