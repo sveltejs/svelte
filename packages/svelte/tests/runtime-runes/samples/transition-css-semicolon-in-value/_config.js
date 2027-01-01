@@ -14,5 +14,6 @@ export default test({
 		// jsdom serializes `url("...")` without the quotes
 		assert.equal(div.style.backgroundImage, 'url(data:image/png;base64,AAAA)');
 		assert.equal(div.style.opacity, '0.5');
+		assert.equal(div.style.color, 'red');
 	}
 });

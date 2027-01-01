@@ -5,7 +5,7 @@
 		return {
 			duration: 100,
 			css: (/** @type {number} */ t) =>
-				`background-image: url("data:image/png;base64,AAAA"); opacity: ${t};`
+				`background-image: url("data:image/png;base64,AAAA"); /* " ) ; */ opacity: ${t}; font-family: a\\)b; color: red;`
 		};
 	}
 </script>

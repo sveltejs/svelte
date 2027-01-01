@@ -51,37 +51,81 @@ function css_property_to_camelcase(style) {
 function css_to_keyframe(css) {
 	/** @type {Keyframe} */
 	const keyframe = {};
+	const cleaned = strip_comments(css);
 	let start = 0;
 	let quote = '';
 	let parens = 0;
+	let i = 0;
 
-	for (let i = 0; i <= css.length; i++) {
-		const c = css[i];
+	const add = (/** @type {string} */ part) => {
+		const colon = part.indexOf(':');
+		if (colon === -1) return;
+
+		const property = part.slice(0, colon).trim();
+		if (property) {
+			keyframe[css_property_to_camelcase(property)] = part.slice(colon + 1).trim();
+		}
+	};
+
+	while (i < cleaned.length) {
+		const c = cleaned[i];
 
 		if (quote) {
 			// Semicolons and parentheses inside quoted strings do not end a declaration
 			if (c === '\\') i++;
 			else if (c === quote) quote = '';
+		} else if (c === '\\') {
+			// an escaped character (e.g. `\)`) is part of the value, not a delimiter
+			i++;
 		} else if (c === '"' || c === "'") {
 			quote = c;
 		} else if (c === '(') {
 			parens++;
 		} else if (c === ')') {
 			parens--;
-		} else if ((c === ';' && parens === 0) || i === css.length) {
-			const part = css.slice(start, i);
-			const colon = part.indexOf(':');
-			if (colon !== -1) {
-				const property = part.slice(0, colon).trim();
-				if (property) {
-					keyframe[css_property_to_camelcase(property)] = part.slice(colon + 1).trim();
-				}
-			}
+		} else if (c === ';' && parens === 0) {
+			add(cleaned.slice(start, i));
 			start = i + 1;
+		}
+
+		i++;
+	}
+
+	add(cleaned.slice(start));
+
+	return keyframe;
+}
+
+/**
+ * Removes CSS comments, leaving quoted strings untouched.
+ * @param {string} css
+ */
+function strip_comments(css) {
+	let result = '';
+	let quote = '';
+
+	for (let i = 0; i < css.length; i++) {
+		const c = css[i];
+
+		if (quote) {
+			result += c;
+			if (c === '\\') {
+				result += css[++i] ?? '';
+			} else if (c === quote) {
+				quote = '';
+			}
+		} else if (c === '"' || c === "'") {
+			quote = c;
+			result += c;
+		} else if (c === '/' && css[i + 1] === '*') {
+			const end = css.indexOf('*/', i + 2);
+			i = end === -1 ? css.length : end + 1;
+		} else {
+			result += c;
 		}
 	}
 
-	return keyframe;
+	return result;
 }
 
 /** @param {number} t */
