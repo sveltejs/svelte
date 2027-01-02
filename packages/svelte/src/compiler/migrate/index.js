@@ -16,6 +16,7 @@ import {
 	is_text_attribute
 } from '../utils/ast.js';
 import { migrate_svelte_ignore } from '../utils/extract_svelte_ignore.js';
+import { sanitize_template_string } from '../utils/sanitize_template_string.js';
 import { validate_component_options } from '../validate-options.js';
 import { is_reserved, is_svg, is_void } from '../../utils.js';
 import { regex_is_valid_identifier, regex_not_whitespace } from '../phases/patterns.js';
@@ -1319,19 +1320,40 @@ const template = {
 						attr.value === true || Array.isArray(attr.value) ? attr.value : [attr.value];
 					let value = 'true';
 					if (attr_value !== true) {
-						const first = attr_value[0];
-						const last = attr_value[attr_value.length - 1];
-						for (const attr of attr_value) {
-							visit(attr);
+						for (const chunk of attr_value) {
+							visit(chunk);
 						}
-						value = state.str
-							.snip(
-								first.type === 'Text'
-									? first.start - 1
-									: /** @type {number} */ (first.expression.start),
-								last.type === 'Text' ? last.end + 1 : /** @type {number} */ (last.expression.end)
-							)
-							.toString();
+
+						if (attr_value.length === 1) {
+							const chunk = attr_value[0];
+							if (chunk.type === 'Text') {
+								const quote = state.str.original[chunk.start - 1];
+								const is_quoted =
+									(quote === '"' || quote === "'") && state.str.original[chunk.end] === quote;
+								value =
+									is_quoted && chunk.raw === chunk.data && !/[\n\r\\]/.test(chunk.raw)
+										? state.str.snip(chunk.start - 1, chunk.end + 1).toString()
+										: JSON.stringify(chunk.data);
+							} else {
+								value = snip_expression(state, chunk.expression);
+							}
+						} else {
+							value =
+								'`' +
+								attr_value
+									.map((chunk) => {
+										if (chunk.type === 'Text') {
+											return sanitize_template_string(chunk.data)
+												.replace(/\r/g, '\\r')
+												.replace(/\n/g, '\\n');
+										}
+
+										const expr = format_template_expression(state, chunk.expression);
+										return expr === null ? '' : `\${${expr}}`;
+									})
+									.join('') +
+								'`';
+						}
 					}
 					slot_props += value === attr.name ? `${value}, ` : `${attr.name}: ${value}, `;
 				}
@@ -1935,6 +1957,86 @@ function snip_expression(state, node) {
 }
 
 /**
+ * Returns `true` when an expression is statically known never to evaluate to `null` or `undefined`.
+ * @param {Expression} node
+ * @returns {boolean}
+ */
+function is_non_nullish(node) {
+	switch (node.type) {
+		case 'Literal':
+			return node.value != null;
+		case 'TemplateLiteral':
+		case 'ArrayExpression':
+		case 'ObjectExpression':
+		case 'FunctionExpression':
+		case 'ArrowFunctionExpression':
+		case 'ClassExpression':
+		case 'NewExpression':
+		case 'UpdateExpression':
+		case 'BinaryExpression':
+			return true;
+		case 'UnaryExpression':
+			return node.operator !== 'void';
+		case 'ConditionalExpression':
+			return is_non_nullish(node.consequent) && is_non_nullish(node.alternate);
+		case 'LogicalExpression':
+			if (node.operator === '&&') {
+				return is_non_nullish(node.left) && is_non_nullish(node.right);
+			}
+			return is_non_nullish(node.right);
+		case 'AssignmentExpression':
+			if (node.operator === '&&=') {
+				return false;
+			}
+			if (node.operator === '=' || node.operator === '||=' || node.operator === '??=') {
+				return is_non_nullish(node.right);
+			}
+			return true;
+		case 'SequenceExpression':
+			return is_non_nullish(/** @type {Expression} */ (node.expressions.at(-1)));
+		default:
+			return false;
+	}
+}
+
+/**
+ * Formats an expression for interpolation inside a template literal so that
+ * `null` and `undefined` evaluate to `''`, matching Svelte's attribute semantics.
+ * Returns `null` when the expression is statically `null` or unshadowed `undefined`.
+ * @param {State} state
+ * @param {Expression} node
+ * @returns {string | null}
+ */
+function format_template_expression(state, node) {
+	if (node.type === 'Literal' && node.value === null) {
+		return null;
+	}
+
+	if (node.type === 'Identifier' && node.name === 'undefined' && !state.scope.get('undefined')) {
+		return null;
+	}
+
+	const code = snip_expression(state, node);
+
+	if (is_non_nullish(node)) {
+		return code;
+	}
+
+	const no_parens =
+		node.type === 'Identifier' ||
+		node.type === 'MemberExpression' ||
+		node.type === 'ChainExpression' ||
+		node.type === 'CallExpression' ||
+		node.type === 'ThisExpression' ||
+		node.type === 'SequenceExpression' ||
+		node.type === 'UnaryExpression' ||
+		node.type === 'AwaitExpression' ||
+		/** @type {string} */ (node.type) === 'TSNonNullExpression';
+
+	return no_parens ? `${code} ?? ''` : `(${code}) ?? ''`;
+}
+
+/**
  * @param {Identifier} node
  * @param {State} state
  * @param {any[]} path
@@ -1954,7 +2056,11 @@ function handle_identifier(node, state, path) {
 		} else {
 			const binding = state.scope.get(node.name);
 			if (binding?.kind === 'bindable_prop' && binding.node !== node) {
-				state.str.prependLeft(/** @type {number} */ (node.start), `${state.names.props}.`);
+				state.str.update(
+					/** @type {number} */ (node.start),
+					/** @type {number} */ (node.end),
+					`${state.names.props}.${node.name}`
+				);
 			}
 		}
 	} else if (node.name === '$$restProps' && state.analysis.uses_rest_props) {
