@@ -1,0 +1,26 @@
+[class~="md\:flex"].svelte-xyz { color: green; }
+	[class*='md\:'].svelte-xyz { color: green; }
+	[href="\/a\.b"].svelte-xyz { color: green; }
+	[href$=\.b].svelte-xyz { color: green; }
+	[title="caf\e9"].svelte-xyz { color: green; }
+	[title="\63 af\0000e9"].svelte-xyz { color: green; }
+	[title="ca\
+fé"].svelte-xyz { color: green; }
+	[data-quote="say \"hi\""].svelte-xyz { color: green; }
+	[data-path="a\\b"].svelte-xyz { color: green; }
+	[a\.b="1"].svelte-xyz { color: green; }
+	[title="caf\e9 noir"].svelte-xyz { color: green; }
+	[data-double='"a\:b"'].svelte-xyz { color: green; }
+	[data-single="'a\:b'"].svelte-xyz { color: green; }
+	[data-leading='"a\:b'].svelte-xyz { color: green; }
+	[data-size=\32 xl].svelte-xyz { color: green; }
+	[data-size=\32 XL i].svelte-xyz { color: green; }
+	[data-status^=\34 04\ ].svelte-xyz { color: green; }
+	[data-status^="404\ "].svelte-xyz { color: green; }
+	[data-invalid="\0"].svelte-xyz { color: green; }
+	[data-invalid="\d800"].svelte-xyz { color: green; }
+	[data-invalid="\ffffff"].svelte-xyz { color: green; }
+
+	/* (unused) [class~="md\:grid"] { color: red; }*/
+	/* (unused) [title="\ffffff"] { color: red; }*/
+	/* (unused) [data-other-size=\32 xl] { color: red; }*/

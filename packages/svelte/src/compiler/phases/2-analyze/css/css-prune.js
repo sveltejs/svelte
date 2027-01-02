@@ -428,6 +428,7 @@ function is_global(selector, rule) {
 }
 
 const regex_backslash_and_following_character = /\\(.)/g;
+const regex_css_escape = /\\(?:([0-9a-f]{1,6})(?:\r\n|[ \t\n\r\f])?|(\r\n|[^]))/gi;
 
 /**
  * Ensure that `element` satisfies each simple selector in `relative_selector`
@@ -608,14 +609,14 @@ function relative_selector_might_apply_to_node(relative_selector, rule, element,
 				const whitelisted = whitelist_attribute_selector.get(element.name.toLowerCase());
 				const flags = selector.flags?.toLowerCase() ?? '';
 				if (
-					!whitelisted?.includes(selector.name.toLowerCase()) &&
+					!whitelisted?.includes(name.toLowerCase()) &&
 					!attribute_matches(
 						element,
-						selector.name,
-						selector.value,
+						name,
+						selector.value && unescape_css(selector.value),
 						selector.matcher,
 						flags.includes('i') ||
-							(!flags.includes('s') && case_insensitive_attributes.has(selector.name.toLowerCase()))
+							(!flags.includes('s') && case_insensitive_attributes.has(name.toLowerCase()))
 					)
 				) {
 					return false;
@@ -843,6 +844,24 @@ function attribute_matches(node, name, expected_value, operator, case_insensitiv
 	}
 
 	return false;
+}
+
+/**
+ * Decode the escape sequences in the value of an attribute selector
+ * @see {@link https://www.w3.org/TR/css-syntax-3/#consume-escaped-code-point CSS Syntax Module Level 3}
+ * @param {string} str
+ */
+function unescape_css(str) {
+	return str.replace(regex_css_escape, (_, hex, char) => {
+		if (hex) {
+			const code = parseInt(hex, 16);
+			const invalid = code === 0 || code > 0x10ffff || (code >= 0xd800 && code <= 0xdfff);
+			return invalid ? '\ufffd' : String.fromCodePoint(code);
+		}
+
+		// an escaped newline continues the string on the next line
+		return /[\n\r\f]/.test(char) ? '' : char;
+	});
 }
 
 /**
