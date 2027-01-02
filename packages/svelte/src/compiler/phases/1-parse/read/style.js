@@ -1,6 +1,7 @@
 /** @import { AST } from '#compiler' */
 /** @import { Parser } from '../index.js' */
 import * as e from '../../../errors.js';
+import { contains_descriptors, is_lone_global_block } from '../../css.js';
 
 const REGEX_MATCHER = /[~^$*|]?=/y;
 const REGEX_CLOSING_BRACKET = /[\s\]]/;
@@ -71,9 +72,10 @@ function read_body(parser, finished) {
 
 /**
  * @param {Parser} parser
+ * @param {boolean} nested whether this at-rule is inside a style rule or another at-rule with descriptors
  * @returns {AST.CSS.Atrule}
  */
-function read_at_rule(parser) {
+function read_at_rule(parser, nested = false) {
 	const start = parser.index;
 	parser.eat('@', true);
 
@@ -86,7 +88,9 @@ function read_at_rule(parser) {
 
 	if (parser.match('{')) {
 		// e.g. `@media (...) {...}`
-		block = read_block(parser);
+		const is_nested = nested || contains_descriptors(name);
+		// `@scope` can contain declarations itself, but e.g. a `@media` inside it can't
+		block = read_block(parser, is_nested, is_nested || name.toLowerCase() === 'scope');
 	} else {
 		// e.g. `@import '...'`
 		parser.eat(';', true);
@@ -104,15 +108,21 @@ function read_at_rule(parser) {
 
 /**
  * @param {Parser} parser
+ * @param {boolean} nested whether this rule is inside another style rule
+ * @param {boolean} allow_empty whether the parent block can contain empty declarations
  * @returns {AST.CSS.Rule}
  */
-function read_rule(parser) {
+function read_rule(parser, nested = false, allow_empty = nested) {
 	const start = parser.index;
+	const prelude = read_selector_list(parser);
 
 	return {
 		type: 'Rule',
-		prelude: read_selector_list(parser),
-		block: read_block(parser),
+		prelude,
+		// `:global {...}` is unwrapped, so its contents end up wherever the rule itself is
+		block: is_lone_global_block(prelude)
+			? read_block(parser, nested, allow_empty)
+			: read_block(parser, true, true),
 		start,
 		end: parser.index,
 		metadata: {
@@ -418,9 +428,11 @@ function read_combinator(parser) {
 
 /**
  * @param {Parser} parser
+ * @param {boolean} nested whether this block is, or is inside, a style rule or an at-rule with descriptors
+ * @param {boolean} allow_empty whether this block can contain empty declarations
  * @returns {AST.CSS.Block}
  */
-function read_block(parser) {
+function read_block(parser, nested, allow_empty) {
 	const start = parser.index;
 
 	parser.eat('{', true);
@@ -433,9 +445,15 @@ function read_block(parser) {
 
 		if (parser.match('}')) {
 			break;
-		} else {
-			children.push(read_block_item(parser));
 		}
+
+		// a stray `;` is an empty declaration, which is valid CSS. In a list of rules (e.g. the
+		// contents of a top-level `@media`) it would become part of the next selector instead
+		if (allow_empty && parser.eat(';')) {
+			continue;
+		}
+
+		children.push(read_block_item(parser, nested, allow_empty));
 	}
 
 	parser.eat('}', true);
@@ -452,11 +470,13 @@ function read_block(parser) {
  * Reads a declaration, rule or at-rule
  *
  * @param {Parser} parser
+ * @param {boolean} nested whether this item is inside a style rule or an at-rule with descriptors
+ * @param {boolean} allow_empty whether the parent block can contain empty declarations
  * @returns {AST.CSS.Declaration | AST.CSS.Rule | AST.CSS.Atrule}
  */
-function read_block_item(parser) {
+function read_block_item(parser, nested, allow_empty) {
 	if (parser.match('@')) {
-		return read_at_rule(parser);
+		return read_at_rule(parser, nested);
 	}
 
 	// read ahead to understand whether we're dealing with a declaration or a nested rule.
@@ -466,7 +486,7 @@ function read_block_item(parser) {
 	const char = parser.template[parser.index];
 	parser.index = start;
 
-	return char === '{' ? read_rule(parser) : read_declaration(parser);
+	return char === '{' ? read_rule(parser, nested, allow_empty) : read_declaration(parser);
 }
 
 /**
