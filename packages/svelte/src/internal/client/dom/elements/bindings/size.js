@@ -1,6 +1,5 @@
 import * as e from '../../../errors.js';
-import { effect, teardown } from '../../../reactivity/effects.js';
-import { untrack } from '../../../runtime.js';
+import { teardown } from '../../../reactivity/effects.js';
 
 /**
  * We create one listener for all elements
@@ -18,9 +17,6 @@ class ResizeObserverSingleton {
 
 	/** @type {(() => never) | undefined} */
 	#unsupported;
-
-	/** @static */
-	static entries = new WeakMap();
 
 	/**
 	 * @param {ResizeObserverOptions} options
@@ -67,9 +63,15 @@ class ResizeObserverSingleton {
 			(this.#observer = new ResizeObserver(
 				/** @param {any} entries */ (entries) => {
 					for (var entry of entries) {
-						ResizeObserverSingleton.entries.set(entry.target, entry);
 						for (var listener of this.#listeners.get(entry.target) || []) {
-							listener(entry);
+							try {
+								listener(entry);
+							} catch (error) {
+								// A throwing setter must not prevent other bindings from receiving their sizes
+								queueMicrotask(() => {
+									throw error;
+								});
+							}
 						}
 					}
 				}
@@ -115,10 +117,5 @@ export function bind_resize_observer(element, type, set) {
  */
 export function bind_element_size(element, type, set) {
 	var unsub = resize_observer_border_box.observe(element, () => set(element[type]));
-
-	effect(() => {
-		// The update could contain reads which should be ignored
-		untrack(() => set(element[type]));
-		return unsub;
-	});
+	teardown(unsub);
 }
