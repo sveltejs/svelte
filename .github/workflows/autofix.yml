@@ -50,11 +50,13 @@ jobs:
         if: github.event_name == 'workflow_dispatch' || steps.pr.outcome == 'success'
         with:
           ref: ${{ github.event_name == 'workflow_dispatch' && github.ref || steps.pr.outputs.ref }}
-      - uses: pnpm/setup@a0881977cd8ea73b1ed212236c99ca10dcc80cf4 # v3.1.1
+      # The checked-out PR may still pin pnpm 10, which pnpm/setup does not support.
+      - uses: pnpm/action-setup@0e279bb959325dab635dd2c09392533439d90093 # v6.0.8
+      - uses: actions/setup-node@48b55a011bda9f5d6aeb4c2d9c7362e8dae4041e # v6
         with:
-          runtime: node@24
-          # don't cache pnpm for workflows with write access to circumvent cache poisoning
-          cache: false
+          node-version: 24
+          package-manager-cache: false
+      - run: pnpm install --frozen-lockfile
       - name: Build
         run: pnpm -F svelte build
       - name: Format
