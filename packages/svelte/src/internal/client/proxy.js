@@ -5,8 +5,10 @@ import {
 	active_effect,
 	update_version,
 	active_reaction,
+	untracking,
 	set_update_version,
 	set_active_reaction,
+	set_untracking,
 	is_destroying_effect,
 	teardown_version
 } from './runtime.js';
@@ -88,6 +90,7 @@ export function proxy(value) {
 
 	var stack = DEV && tracing_mode_flag ? get_error('created at') : null;
 	var parent_version = update_version;
+	var parent_untracking = untracking;
 
 	/**
 	 * Executes the proxy in the context of the reaction it was originally created in, if any
@@ -95,24 +98,29 @@ export function proxy(value) {
 	 * @param {() => T} fn
 	 */
 	var with_parent = (fn) => {
-		if (update_version === parent_version) {
+		if (update_version === parent_version && untracking === parent_untracking) {
 			return fn();
 		}
 
-		// child source is being created after the initial proxy —
-		// prevent it from being associated with the current reaction
+		// child source is being created after the initial proxy (or with a different tracking state) —
+		// restore the proxy's creation context so it doesn't leak into the current reaction
 		var reaction = active_reaction;
 		var version = update_version;
+		var previous_untracking = untracking;
 
-		set_active_reaction(null);
-		set_update_version(parent_version);
+		if (update_version !== parent_version) {
+			set_active_reaction(null);
+			set_update_version(parent_version);
+		}
+		set_untracking(parent_untracking);
 
-		var result = fn();
-
-		set_active_reaction(reaction);
-		set_update_version(version);
-
-		return result;
+		try {
+			return fn();
+		} finally {
+			set_active_reaction(reaction);
+			set_update_version(version);
+			set_untracking(previous_untracking);
+		}
 	};
 
 	var target = /** @type {any} */ (value);
@@ -378,7 +386,10 @@ export function proxy(value) {
 			if (s === undefined) {
 				if (!has || descriptor?.writable) {
 					s = initial_source(prop, descriptor);
-					unchecked_set(s, proxy(value));
+					unchecked_set(
+						s,
+						with_parent(() => proxy(value))
+					);
 
 					sources.set(prop, s);
 				}

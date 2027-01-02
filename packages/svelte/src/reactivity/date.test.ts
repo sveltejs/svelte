@@ -1,5 +1,7 @@
 import { render_effect, effect_root } from '../internal/client/reactivity/effects.js';
-import { flushSync } from '../index-client.js';
+import { push, pop } from '../internal/client/context.js';
+import { disable_async_mode_flag, enable_async_mode_flag } from '../internal/flags/index.js';
+import { flushSync, untrack } from '../index-client.js';
 import { SvelteDate } from './date.js';
 import { assert, test } from 'vitest';
 import { derived, get } from 'svelte/internal/client';
@@ -672,3 +674,68 @@ test('Date methods shared between deriveds', () => {
 
 	cleanup();
 });
+
+for (const async of [false, true]) {
+	test(`tracks SvelteDate created inside untrack when read outside untrack (async: ${async})`, () => {
+		if (async) enable_async_mode_flag();
+
+		let date: SvelteDate | undefined;
+		let effect_date: SvelteDate | undefined;
+		const derived_log: number[] = [];
+		const effect_log: number[] = [];
+		const mutate_log: number[] = [];
+
+		push({}, true);
+		const cleanup = effect_root(() => {
+			const d = derived(() => {
+				untrack(() => {
+					date ??= new SvelteDate(1000);
+				});
+				return date!.getTime();
+			});
+
+			const d_mutate = derived(() => {
+				let local: SvelteDate;
+				untrack(() => {
+					local = new SvelteDate(1000);
+				});
+				local!.setTime(2000);
+				return local!.getTime();
+			});
+
+			render_effect(() => {
+				derived_log.push(get(d));
+			});
+
+			render_effect(() => {
+				mutate_log.push(get(d_mutate));
+			});
+
+			render_effect(() => {
+				untrack(() => {
+					effect_date ??= new SvelteDate(3000);
+				});
+				effect_log.push(effect_date!.getTime());
+			});
+		});
+		pop();
+
+		try {
+			flushSync();
+			assert.deepEqual(derived_log, [1000]);
+			assert.deepEqual(mutate_log, [2000]);
+			assert.deepEqual(effect_log, [3000]);
+
+			flushSync(() => {
+				date!.setTime(4000);
+				effect_date!.setTime(5000);
+			});
+
+			assert.deepEqual(derived_log, [1000, 4000]);
+			assert.deepEqual(effect_log, [3000, 5000]);
+		} finally {
+			cleanup();
+			if (async) disable_async_mode_flag();
+		}
+	});
+}

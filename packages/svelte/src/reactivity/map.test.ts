@@ -7,6 +7,8 @@ import {
 	flush_deferred_eager_effects
 } from '../internal/client/reactivity/sources.js';
 import { flushSync, untrack } from '../index-client.js';
+import { push, pop } from '../internal/client/context.js';
+import { disable_async_mode_flag, enable_async_mode_flag } from '../internal/flags/index.js';
 import { SvelteMap } from './map.js';
 import { assert, test } from 'vitest';
 
@@ -810,3 +812,84 @@ test('eager_effect iterating entries fires once per SvelteMap mutation', () => {
 
 	cleanup();
 });
+
+for (const async of [false, true]) {
+	test(`tracks SvelteMap created inside untrack when read outside untrack (async: ${async})`, () => {
+		if (async) enable_async_mode_flag();
+
+		let map: SvelteMap<string, number> | undefined;
+		let has_map: SvelteMap<string, number> | undefined;
+		let effect_map: SvelteMap<string, number> | undefined;
+		const get_log: Array<number | undefined> = [];
+		const has_log: boolean[] = [];
+		const effect_log: Array<number | undefined> = [];
+		const mutate_log: Array<number | undefined> = [];
+
+		push({}, true);
+		const cleanup = effect_root(() => {
+			const d_get = derived(() => {
+				untrack(() => {
+					map ??= new SvelteMap([['a', 1]]);
+				});
+				return map!.get('a');
+			});
+
+			const d_has = derived(() => {
+				untrack(() => {
+					has_map ??= new SvelteMap([['a', 1]]);
+				});
+				return has_map!.has('a');
+			});
+
+			const d_mutate = derived(() => {
+				let local: SvelteMap<string, number>;
+				untrack(() => {
+					local = new SvelteMap([['a', 1]]);
+				});
+				local!.set('a', 2);
+				return local!.get('a');
+			});
+
+			render_effect(() => {
+				get_log.push(get(d_get));
+			});
+
+			render_effect(() => {
+				has_log.push(get(d_has));
+			});
+
+			render_effect(() => {
+				mutate_log.push(get(d_mutate));
+			});
+
+			render_effect(() => {
+				untrack(() => {
+					effect_map ??= new SvelteMap([['a', 10]]);
+				});
+				effect_log.push(effect_map!.get('a'));
+			});
+		});
+		pop();
+
+		try {
+			flushSync();
+			assert.deepEqual(get_log, [1]);
+			assert.deepEqual(has_log, [true]);
+			assert.deepEqual(mutate_log, [2]);
+			assert.deepEqual(effect_log, [10]);
+
+			flushSync(() => {
+				map!.set('a', 2);
+				has_map!.delete('a');
+				effect_map!.set('a', 20);
+			});
+
+			assert.deepEqual(get_log, [1, 2]);
+			assert.deepEqual(has_log, [true, false]);
+			assert.deepEqual(effect_log, [10, 20]);
+		} finally {
+			cleanup();
+			if (async) disable_async_mode_flag();
+		}
+	});
+}

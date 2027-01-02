@@ -11,7 +11,7 @@ import {
 } from '../internal/client/reactivity/sources.js';
 import { eager_effects_used } from '../internal/client/reactivity/effects.js';
 import { label, tag } from '../internal/client/dev/tracing.js';
-import { get, update_version } from '../internal/client/runtime.js';
+import { get, set_untracking, untracking, update_version } from '../internal/client/runtime.js';
 
 /**
  * A reactive version of the built-in [`Map`](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Map) object.
@@ -65,12 +65,15 @@ export class SvelteMap extends Map {
 	#version = state(0);
 	#size = state(0);
 	#update_version = update_version || -1;
+	#untracking = false;
 
 	/**
 	 * @param {Iterable<readonly [K, V]> | null | undefined} [value]
 	 */
 	constructor(value) {
 		super();
+
+		this.#untracking = untracking;
 
 		if (DEV) {
 			// If the value is invalid then the native exception will fire here
@@ -90,15 +93,27 @@ export class SvelteMap extends Map {
 
 	/**
 	 * If the source is being created inside the same reaction as the SvelteMap instance,
-	 * we use `state` so that it will not be a dependency of the reaction. Otherwise we
-	 * use `source` so it will be.
+	 * we use `state` (restoring the instance's creation-time `untracking` state) so it behaves
+	 * like an eagerly created source. Otherwise we use `source` so it will be a dependency.
 	 *
 	 * @template T
 	 * @param {T} value
 	 * @returns {Source<T>}
 	 */
 	#source(value) {
-		return update_version === this.#update_version ? state(value) : source(value);
+		if (update_version !== this.#update_version) {
+			return source(value);
+		}
+
+		if (untracking === this.#untracking) {
+			return state(value);
+		}
+
+		var previous_untracking = untracking;
+		set_untracking(this.#untracking);
+		var s = state(value);
+		set_untracking(previous_untracking);
+		return s;
 	}
 
 	/** @param {K} key */

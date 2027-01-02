@@ -3867,4 +3867,247 @@ describe('signals', () => {
 			flushSync();
 		}
 	});
+
+	for (const async of [false, true]) {
+		test(`tracks signals created inside untrack when read outside untrack (async: ${async})`, () => {
+			if (async) enable_async_mode_flag();
+
+			let cached_state: Source<number> | undefined;
+			let cached_derived: Derived<number> | undefined;
+			const multiplier = state(1);
+
+			const derived_from_state = derived(() => {
+				$.untrack(() => {
+					cached_state ??= state(10);
+				});
+				return $.get(cached_state!);
+			});
+
+			const derived_from_derived = derived(() => {
+				$.untrack(() => {
+					cached_derived ??= user_derived(() => $.get(multiplier) * 2);
+				});
+				return $.get(cached_derived!);
+			});
+
+			let effect_state: Source<number> | undefined;
+			const state_log: number[] = [];
+			const derived_log: number[] = [];
+			const effect_log: number[] = [];
+
+			render_effect(() => {
+				state_log.push($.get(derived_from_state));
+			});
+
+			render_effect(() => {
+				derived_log.push($.get(derived_from_derived));
+			});
+
+			render_effect(() => {
+				$.untrack(() => {
+					effect_state ??= state(100);
+				});
+				effect_log.push($.get(effect_state!));
+			});
+
+			return () => {
+				try {
+					flushSync();
+					assert.deepEqual(state_log, [10]);
+					assert.deepEqual(derived_log, [2]);
+					assert.deepEqual(effect_log, [100]);
+
+					flushSync(() => {
+						set(cached_state!, 20);
+						set(multiplier, 3);
+						set(effect_state!, 200);
+					});
+
+					assert.deepEqual(state_log, [10, 20]);
+					assert.deepEqual(derived_log, [2, 6]);
+					assert.deepEqual(effect_log, [100, 200]);
+				} finally {
+					if (async) disable_async_mode_flag();
+				}
+			};
+		});
+
+		test(`allows mutating local state created inside untrack within the same reaction (async: ${async})`, () => {
+			if (async) enable_async_mode_flag();
+
+			let effect_runs = 0;
+			const local_derived = derived(() => {
+				let local: Source<number>;
+				$.untrack(() => {
+					local = state(1);
+				});
+				set(local!, 2);
+				return $.get(local!);
+			});
+
+			const derived_log: number[] = [];
+
+			render_effect(() => {
+				derived_log.push($.get(local_derived));
+			});
+
+			if (!async) {
+				render_effect(() => {
+					effect_runs++;
+					let local: Source<number>;
+					$.untrack(() => {
+						local = state(10);
+					});
+					$.get(local!);
+					set(local!, 20);
+				});
+			}
+
+			return () => {
+				try {
+					flushSync();
+					assert.deepEqual(derived_log, [2]);
+					if (!async) {
+						assert.equal(effect_runs, 1);
+					}
+				} finally {
+					if (async) disable_async_mode_flag();
+				}
+			};
+		});
+
+		test(`tracks lazy proxy sources created inside untrack when read outside untrack (async: ${async})`, () => {
+			if (async) enable_async_mode_flag();
+
+			let cached_obj:
+				| { current?: string; nested: { value: number }; extra?: { count: number } }
+				| undefined;
+			let cached_arr: number[] | undefined;
+			let cached_in: { flag?: number } | undefined;
+			let effect_obj: { current: number } | undefined;
+
+			const derived_prop = derived(() => {
+				$.untrack(() => {
+					cached_obj ??= proxy({ current: undefined as string | undefined, nested: { value: 1 } });
+				});
+				return `${cached_obj!.current ?? 'none'}:${cached_obj!.nested.value}`;
+			});
+
+			const derived_arr = derived(() => {
+				$.untrack(() => {
+					cached_arr ??= proxy([10]);
+				});
+				return cached_arr![0];
+			});
+
+			const derived_in = derived(() => {
+				$.untrack(() => {
+					cached_in ??= proxy({});
+				});
+				return 'flag' in cached_in!;
+			});
+
+			const prop_log: string[] = [];
+			const arr_log: number[] = [];
+			const in_log: boolean[] = [];
+			const effect_log: number[] = [];
+
+			render_effect(() => {
+				prop_log.push($.get(derived_prop));
+			});
+
+			render_effect(() => {
+				arr_log.push($.get(derived_arr));
+			});
+
+			render_effect(() => {
+				in_log.push($.get(derived_in));
+			});
+
+			render_effect(() => {
+				$.untrack(() => {
+					effect_obj ??= proxy({ current: 1 });
+				});
+				effect_log.push(effect_obj!.current);
+			});
+
+			return () => {
+				try {
+					flushSync();
+					assert.deepEqual(prop_log, ['none:1']);
+					assert.deepEqual(arr_log, [10]);
+					assert.deepEqual(in_log, [false]);
+					assert.deepEqual(effect_log, [1]);
+
+					flushSync(() => {
+						cached_obj!.current = 'ready';
+						cached_obj!.nested.value = 2;
+						cached_arr![0] = 20;
+						cached_in!.flag = 1;
+						effect_obj!.current = 2;
+					});
+
+					assert.deepEqual(prop_log, ['none:1', 'ready:2']);
+					assert.deepEqual(arr_log, [10, 20]);
+					assert.deepEqual(in_log, [false, true]);
+					assert.deepEqual(effect_log, [1, 2]);
+				} finally {
+					if (async) disable_async_mode_flag();
+				}
+			};
+		});
+
+		test(`allows mutating proxy state created inside untrack within the same reaction (async: ${async})`, () => {
+			if (async) enable_async_mode_flag();
+
+			let cached_obj: { count: number; extra?: { value: number } } | undefined;
+			let effect_runs = 0;
+
+			const local_derived = derived(() => {
+				$.untrack(() => {
+					cached_obj ??= proxy({ count: 1 });
+				});
+				if (!cached_obj!.extra) {
+					cached_obj!.count = 2;
+					cached_obj!.extra = { value: 10 };
+				}
+				return cached_obj!.count + cached_obj!.extra.value;
+			});
+
+			const derived_log: number[] = [];
+
+			render_effect(() => {
+				derived_log.push($.get(local_derived));
+			});
+
+			if (!async) {
+				render_effect(() => {
+					effect_runs++;
+					let local: { count: number };
+					$.untrack(() => {
+						local = proxy({ count: 1 });
+					});
+					void local!.count;
+					local!.count = 2;
+				});
+			}
+
+			return () => {
+				try {
+					flushSync();
+					assert.deepEqual(derived_log, [12]);
+					if (!async) {
+						assert.equal(effect_runs, 1);
+					}
+
+					flushSync(() => {
+						cached_obj!.extra!.value = 20;
+					});
+					assert.deepEqual(derived_log, [12, 22]);
+				} finally {
+					if (async) disable_async_mode_flag();
+				}
+			};
+		});
+	}
 });

@@ -2,7 +2,13 @@
 import { derived } from '../internal/client/index.js';
 import { state, check_mutation, unchecked_set } from '../internal/client/reactivity/sources.js';
 import { tag } from '../internal/client/dev/tracing.js';
-import { active_reaction, get, set_active_reaction } from '../internal/client/runtime.js';
+import {
+	active_reaction,
+	get,
+	set_active_reaction,
+	set_untracking,
+	untracking
+} from '../internal/client/runtime.js';
 import { DEV } from 'esm-env';
 
 var inited = false;
@@ -46,11 +52,15 @@ export class SvelteDate extends Date {
 	#deriveds = new Map();
 
 	#reaction = active_reaction;
+	#untracking = false;
 
 	/** @param {any[]} params */
 	constructor(...params) {
 		// @ts-ignore
 		super(...params);
+
+		this.#reaction = active_reaction;
+		this.#untracking = untracking;
 
 		if (DEV) {
 			tag(this.#time, 'SvelteDate.#time');
@@ -87,7 +97,9 @@ export class SvelteDate extends Date {
 						// lazily create the derived, but as though it were being
 						// created at the same time as the class instance
 						const reaction = active_reaction;
+						const previous_untracking = untracking;
 						set_active_reaction(this.#reaction);
+						set_untracking(this.#untracking);
 
 						d = derived(() => {
 							get(this.#time);
@@ -102,6 +114,7 @@ export class SvelteDate extends Date {
 						this.#deriveds.set(method, d);
 
 						set_active_reaction(reaction);
+						set_untracking(previous_untracking);
 					}
 
 					return get(d);
