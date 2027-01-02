@@ -1,0 +1,10 @@
+{
+	"extends": "./tsconfig.json",
+	"compilerOptions": {
+		// make sure the public types also work in projects that use `exactOptionalPropertyTypes`
+		"exactOptionalPropertyTypes": true,
+		// the source files aren't meant to be checked with `exactOptionalPropertyTypes`, only the public types are
+		"checkJs": false
+	},
+	"include": ["./renderer.ts"]
+}
