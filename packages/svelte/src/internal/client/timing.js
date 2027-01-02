@@ -24,6 +24,7 @@ export const raf = {
 		return (BROWSER ? requestAnimationFrame : noop)(_);
 	},
 	now: () => now(),
+	scheduled: false,
 	tasks: new Set()
 };
 

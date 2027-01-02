@@ -5,19 +5,20 @@ import { queue_micro_task } from '../src/internal/client/dom/task.js';
 export const raf = {
 	/** @type {Set<Animation>} */
 	animations: new Set(),
-	/** @type {Set<(n: number) => void>} */
-	ticks: new Set(),
+	/** @type {Array<(n: number) => void>} */
+	ticks: [],
 	tick,
 	time: 0,
 	reset() {
 		this.time = 0;
 		this.animations.clear();
-		this.ticks.clear();
+		this.ticks.length = 0;
 
 		svelte_raf.tick = (f) => {
-			raf.ticks.add(f);
+			raf.ticks.push(f);
 		};
 		svelte_raf.now = () => raf.time;
+		svelte_raf.scheduled = false;
 		svelte_raf.tasks.clear();
 	}
 };
@@ -31,7 +32,7 @@ function tick(time) {
 	for (const animation of raf.animations) {
 		animation._update();
 	}
-	for (const tick of raf.ticks) {
+	for (const tick of raf.ticks.splice(0)) {
 		tick(raf.time);
 	}
 }

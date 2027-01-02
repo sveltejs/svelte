@@ -311,6 +311,37 @@ describe('motion', () => {
 			}
 		);
 
+		it('skips superseded snaps even when a frame misses both deadlines', async () => {
+			raf.reset();
+			const size = tweened(0, { duration: 0 });
+			const values: number[] = [];
+			size.subscribe((value) => values.push(value));
+
+			size.set(1, { delay: 100 }).then(() => size.set(-1));
+			const done = size.set(2, { delay: 50 });
+			raf.tick(101);
+			await done;
+			assert.deepEqual(values, [0, 2]);
+		});
+
+		it('runs unrelated tweens once per frame after canceling a delayed snap', () => {
+			raf.reset();
+			const size = tweened(0, { duration: 0 });
+			size.set(1, { delay: 100 });
+			size.set(0);
+
+			let calls = 0;
+			tweened(0).set(100, {
+				easing: (t) => {
+					calls++;
+					return t;
+				}
+			});
+			raf.tick(16);
+			raf.tick(32);
+			assert.equal(calls, 2);
+		});
+
 		it('does not interpolate a delayed zero-duration tween', async () => {
 			raf.reset();
 			const size = tweened(0);

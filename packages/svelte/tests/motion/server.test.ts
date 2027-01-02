@@ -46,7 +46,10 @@ it.each(['constructors', 'of', 'set'])(
 
 it('zero-duration tweens set immediately during SSR even with a delay', async () => {
 	const size = tweened(0);
-	const done = size.set(100, { duration: 0, delay: 100 });
+	size.set(100);
+	assert.equal(get(size), 0);
+
+	const done = size.update((target) => target, { duration: 0, delay: 100 });
 
 	assert.equal(get(size), 100);
 	assert.equal(raf.tasks.size, 0);

@@ -4,10 +4,20 @@ import { noop } from '../shared/utils.js';
 
 // TODO move this into timing.js where it probably belongs
 
+// Aborting the last task doesn't cancel its pending frame.
+function schedule() {
+	if (!raf.scheduled) {
+		raf.tick(run_tasks);
+		raf.scheduled = true;
+	}
+}
+
 /**
  * @returns {void}
  */
 function run_tasks() {
+	raf.scheduled = false;
+
 	// use `raf.now()` instead of the `requestAnimationFrame` callback argument, because
 	// otherwise things can get wonky https://github.com/sveltejs/svelte/pull/14541
 	const now = raf.now();
@@ -20,7 +30,7 @@ function run_tasks() {
 	});
 
 	if (raf.tasks.size !== 0) {
-		raf.tick(run_tasks);
+		schedule();
 	}
 }
 
@@ -38,9 +48,7 @@ export function loop(callback) {
 	/** @type {TaskEntry} */
 	let task;
 
-	if (raf.tasks.size === 0) {
-		raf.tick(run_tasks);
-	}
+	schedule();
 
 	return {
 		promise: new Promise((fulfill) => {
