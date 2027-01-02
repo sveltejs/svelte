@@ -129,38 +129,37 @@ var pending_sizes = new Set();
 var read_count = 0;
 
 /**
- * The elements whose attachment ran while sizes were pending, with the `read_count` at that time
+ * Elements whose actions or attachments ran while sizes were pending, with the `read_count` at that time
  * @type {WeakMap<Element, number>}
  */
-var attached = new WeakMap();
+var invalidated = new WeakMap();
 
-/** The `read_count` at the time the last attachment was recorded in `attached` */
-var last_attached = -1;
+/** The `read_count` at the time of the last invalidation */
+var last_invalidation = -1;
 
 /**
- * An attachment is handed an element so that it can change it, for example to move it elsewhere or
- * to open it as a dialog. A size inside that element that was read before the attachment ran may
- * no longer be right, so `read_initial_size` measures it again
+ * An action or attachment can move an element elsewhere or open it as a dialog.
+ * Sizes read earlier in that subtree may be stale, so `read_initial_size` measures them again.
  * @param {Element} element
  */
 export function invalidate_initial_sizes(element) {
 	if (pending_sizes.size > 0) {
-		attached.set(element, (last_attached = read_count));
+		invalidated.set(element, (last_invalidation = read_count));
 	}
 }
 
 /**
- * Whether an attachment ran on the element or one of its ancestors after its size was read ahead
+ * Whether an action or attachment ran on the element or an ancestor after its size was read ahead
  * @param {InitialSize} initial
  */
 function is_stale(initial) {
-	if (last_attached < initial.read) return false;
+	if (last_invalidation < initial.read) return false;
 
 	/** @type {Node | null} */
 	var node = initial.element;
 
 	while (node !== null) {
-		var count = attached.get(/** @type {Element} */ (node));
+		var count = invalidated.get(/** @type {Element} */ (node));
 		if (count !== undefined && count >= initial.read) return true;
 
 		node = node.parentNode ?? /** @type {ShadowRoot} */ (node).host ?? null;
@@ -175,7 +174,7 @@ function is_stale(initial) {
  * initial read of a flush also reads every other pending element, while one layout calculation
  * covers them all. Each setter still runs in its own effect, in the usual order. If an element is
  * resized between this read and its setter, the `ResizeObserver` reports the new size afterwards,
- * unless an attachment could have done it, in which case the element is measured again
+ * unless an action or attachment could have done it, in which case the element is measured again
  * @param {InitialSize} initial
  */
 function read_initial_size(initial) {

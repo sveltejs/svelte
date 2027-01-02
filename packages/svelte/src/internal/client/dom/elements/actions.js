@@ -3,6 +3,7 @@ import { EFFECT_POST_COMMIT } from '#client/constants';
 import { effect, render_effect } from '../../reactivity/effects.js';
 import { safe_not_equal } from '../../reactivity/equality.js';
 import { deep_read_state, untrack } from '../../runtime.js';
+import { invalidate_initial_sizes } from './bindings/size.js';
 
 /**
  * @template P
@@ -13,6 +14,7 @@ import { deep_read_state, untrack } from '../../runtime.js';
  */
 export function action(dom, action, get_value) {
 	effect(() => {
+		invalidate_initial_sizes(dom);
 		var payload = untrack(() => action(dom, get_value?.()) || {});
 
 		if (get_value && payload?.update) {
