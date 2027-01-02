@@ -16,6 +16,7 @@ import {
 	is_text_attribute
 } from '../utils/ast.js';
 import { migrate_svelte_ignore } from '../utils/extract_svelte_ignore.js';
+import { sanitize_template_string } from '../utils/sanitize_template_string.js';
 import { validate_component_options } from '../validate-options.js';
 import { is_reserved, is_svg, is_void } from '../../utils.js';
 import { regex_is_valid_identifier, regex_not_whitespace } from '../phases/patterns.js';
@@ -1319,19 +1320,35 @@ const template = {
 						attr.value === true || Array.isArray(attr.value) ? attr.value : [attr.value];
 					let value = 'true';
 					if (attr_value !== true) {
-						const first = attr_value[0];
-						const last = attr_value[attr_value.length - 1];
-						for (const attr of attr_value) {
-							visit(attr);
+						for (const chunk of attr_value) {
+							visit(chunk);
 						}
-						value = state.str
-							.snip(
-								first.type === 'Text'
-									? first.start - 1
-									: /** @type {number} */ (first.expression.start),
-								last.type === 'Text' ? last.end + 1 : /** @type {number} */ (last.expression.end)
-							)
-							.toString();
+
+						if (attr_value.length === 1) {
+							const chunk = attr_value[0];
+							if (chunk.type === 'Text') {
+								const quote = state.str.original[chunk.start - 1];
+								const is_quoted =
+									(quote === '"' || quote === "'") && state.str.original[chunk.end] === quote;
+								value =
+									is_quoted && chunk.raw === chunk.data && !/[\n\r\\]/.test(chunk.raw)
+										? state.str.snip(chunk.start - 1, chunk.end + 1).toString()
+										: JSON.stringify(chunk.data);
+							} else {
+								value = snip_expression(state, chunk.expression);
+							}
+						} else {
+							value =
+								'`' +
+								attr_value
+									.map((chunk) =>
+										chunk.type === 'Text'
+											? sanitize_template_string(chunk.data).replace(/\r/g, '\\r')
+											: `\${${format_template_expression(state, chunk.expression)}}`
+									)
+									.join('') +
+								'`';
+						}
 					}
 					slot_props += value === attr.name ? `${value}, ` : `${attr.name}: ${value}, `;
 				}
@@ -1935,6 +1952,50 @@ function snip_expression(state, node) {
 }
 
 /**
+ * Formats an expression for interpolation inside a template literal so that
+ * `null` and `undefined` evaluate to `''`, matching Svelte's attribute semantics.
+ * @param {State} state
+ * @param {Expression} node
+ */
+function format_template_expression(state, node) {
+	const code = snip_expression(state, node);
+
+	if (
+		(node.type === 'Literal' && node.value != null) ||
+		node.type === 'TemplateLiteral' ||
+		node.type === 'ArrayExpression' ||
+		node.type === 'ObjectExpression' ||
+		node.type === 'FunctionExpression' ||
+		node.type === 'ArrowFunctionExpression' ||
+		node.type === 'ClassExpression' ||
+		node.type === 'NewExpression' ||
+		node.type === 'UpdateExpression' ||
+		node.type === 'BinaryExpression' ||
+		(node.type === 'UnaryExpression' && node.operator !== 'void') ||
+		(node.type === 'LogicalExpression' &&
+			node.operator === '??' &&
+			node.right.type === 'Literal' &&
+			node.right.value != null)
+	) {
+		return code;
+	}
+
+	const no_parens =
+		node.type === 'Identifier' ||
+		node.type === 'MemberExpression' ||
+		node.type === 'ChainExpression' ||
+		node.type === 'CallExpression' ||
+		node.type === 'ThisExpression' ||
+		node.type === 'SequenceExpression' ||
+		node.type === 'Literal' ||
+		node.type === 'UnaryExpression' ||
+		node.type === 'AwaitExpression' ||
+		/** @type {string} */ (node.type) === 'TSNonNullExpression';
+
+	return no_parens ? `${code} ?? ''` : `(${code}) ?? ''`;
+}
+
+/**
  * @param {Identifier} node
  * @param {State} state
  * @param {any[]} path
@@ -1954,7 +2015,11 @@ function handle_identifier(node, state, path) {
 		} else {
 			const binding = state.scope.get(node.name);
 			if (binding?.kind === 'bindable_prop' && binding.node !== node) {
-				state.str.prependLeft(/** @type {number} */ (node.start), `${state.names.props}.`);
+				state.str.update(
+					/** @type {number} */ (node.start),
+					/** @type {number} */ (node.end),
+					`${state.names.props}.${node.name}`
+				);
 			}
 		}
 	} else if (node.name === '$$restProps' && state.analysis.uses_rest_props) {
