@@ -389,6 +389,13 @@ export class Batch {
 	is_fork = false;
 
 	/**
+	 * Pending work of this fork, per boundary, that `$effect.pending()` includes once the fork is committed.
+	 * Not derived from `#pending`, because an effect loses its boundary when it's destroyed
+	 * @type {Map<Boundary, number> | null}
+	 */
+	#fork_pending = null;
+
+	/**
 	 * The batch that this one was merged into, if any (see `#merge`). Its async work that is still in flight
 	 * continues as part of that one
 	 * @type {Batch | null}
@@ -1434,6 +1441,39 @@ export class Batch {
 		});
 	}
 
+	/**
+	 * Updates `$effect.pending()` inside `boundary`, or only keeps count while this is an uncommitted fork
+	 * @param {Boundary} boundary
+	 * @param {1 | -1} d
+	 */
+	update_effect_pending(boundary, d) {
+		if (!async_mode_flag) return;
+
+		if (this.is_fork) {
+			this.#fork_pending ??= new Map();
+			this.#fork_pending.set(boundary, (this.#fork_pending.get(boundary) ?? 0) + d);
+		} else {
+			boundary.update_effect_pending(d);
+		}
+	}
+
+	/**
+	 * Turns this fork into a regular batch, whose pending work shows up in `$effect.pending()`
+	 */
+	commit_fork() {
+		if (!async_mode_flag) return;
+
+		this.is_fork = false;
+
+		if (this.#fork_pending !== null) {
+			for (const [boundary, count] of this.#fork_pending) {
+				if (count > 0) boundary.update_effect_pending(count);
+			}
+
+			this.#fork_pending = null;
+		}
+	}
+
 	/** @param {(batch: Batch) => void} fn */
 	oncommit(fn) {
 		(this.#commit_callbacks ??= new Map()).set(
@@ -2395,7 +2435,7 @@ export function fork(fn) {
 			}
 
 			committed = true;
-			batch.is_fork = false;
+			batch.commit_fork();
 
 			// Apply the changes to the real world. They keep the versions they had in the fork,
 			// so that everything the fork computed remains valid (processing the batch

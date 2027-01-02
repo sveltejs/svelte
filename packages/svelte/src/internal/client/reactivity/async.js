@@ -544,11 +544,11 @@ export function increment_pending() {
 	var batch = merge_target(/** @type {Batch} */ (current_batch));
 
 	batch.increment(effect);
-	boundary?.update_effect_pending(1);
+	if (boundary) batch.update_effect_pending(boundary, 1);
 
 	return () => {
 		// Update the pending source before the batch can flush and commit the resolved content.
-		boundary?.update_effect_pending(-1);
+		if (boundary) batch.update_effect_pending(boundary, -1);
 		merge_target(batch).decrement(effect);
 	};
 }
