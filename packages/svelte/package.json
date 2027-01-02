@@ -21,6 +21,9 @@
   "main": "src/index-client.js",
   "exports": {
     ".": {
+      "svelte-strict": {
+        "types": "./types/strict.d.ts"
+      },
       "types": "./types/index.d.ts",
       "svelte-custom-renderer": "./src/index-client.js",
       "worker": "./src/index-server.js",
@@ -29,22 +32,37 @@
     },
     "./package.json": "./package.json",
     "./action": {
+      "svelte-strict": {
+        "types": "./types/strict.d.ts"
+      },
       "types": "./types/index.d.ts"
     },
     "./animate": {
+      "svelte-strict": {
+        "types": "./types/strict.d.ts"
+      },
       "types": "./types/index.d.ts",
       "default": "./src/animate/index.js"
     },
     "./attachments": {
+      "svelte-strict": {
+        "types": "./types/strict.d.ts"
+      },
       "types": "./types/index.d.ts",
       "default": "./src/attachments/index.js"
     },
     "./compiler": {
+      "svelte-strict": {
+        "types": "./types/strict.d.ts"
+      },
       "types": "./types/index.d.ts",
       "require": "./compiler/index.js",
       "default": "./src/compiler/index.js"
     },
     "./easing": {
+      "svelte-strict": {
+        "types": "./types/strict.d.ts"
+      },
       "types": "./types/index.d.ts",
       "default": "./src/easing/index.js"
     },
@@ -83,6 +101,9 @@
       "default": "./src/internal/server/index.js"
     },
     "./legacy": {
+      "svelte-strict": {
+        "types": "./types/strict.d.ts"
+      },
       "types": "./types/index.d.ts",
       "svelte-custom-renderer": "./src/legacy/legacy-client.js",
       "worker": "./src/legacy/legacy-server.js",
@@ -90,10 +111,16 @@
       "default": "./src/legacy/legacy-server.js"
     },
     "./motion": {
+      "svelte-strict": {
+        "types": "./types/strict.d.ts"
+      },
       "types": "./types/index.d.ts",
       "default": "./src/motion/index.js"
     },
     "./reactivity": {
+      "svelte-strict": {
+        "types": "./types/strict.d.ts"
+      },
       "types": "./types/index.d.ts",
       "svelte-custom-renderer": "./src/reactivity/index-client.js",
       "worker": "./src/reactivity/index-server.js",
@@ -101,20 +128,32 @@
       "default": "./src/reactivity/index-server.js"
     },
     "./reactivity/window": {
+      "svelte-strict": {
+        "types": "./types/strict.d.ts"
+      },
       "types": "./types/index.d.ts",
       "default": "./src/reactivity/window/index.js"
     },
     "./renderer": {
+      "svelte-strict": {
+        "types": "./types/strict.d.ts"
+      },
       "types": "./types/index.d.ts",
       "svelte-custom-renderer": "./src/renderer/index.js",
       "browser": "./src/renderer/index.js",
       "default": "./src/renderer/index-server.js"
     },
     "./server": {
+      "svelte-strict": {
+        "types": "./types/strict.d.ts"
+      },
       "types": "./types/index.d.ts",
       "default": "./src/server/index.js"
     },
     "./store": {
+      "svelte-strict": {
+        "types": "./types/strict.d.ts"
+      },
       "types": "./types/index.d.ts",
       "svelte-custom-renderer": "./src/store/index-client.js",
       "worker": "./src/store/index-server.js",
@@ -122,10 +161,16 @@
       "default": "./src/store/index-server.js"
     },
     "./transition": {
+      "svelte-strict": {
+        "types": "./types/strict.d.ts"
+      },
       "types": "./types/index.d.ts",
       "default": "./src/transition/index.js"
     },
     "./events": {
+      "svelte-strict": {
+        "types": "./types/strict.d.ts"
+      },
       "types": "./types/index.d.ts",
       "default": "./src/events/index.js"
     }
@@ -160,7 +205,7 @@
   "scripts": {
     "build": "node scripts/build.js",
     "dev": "node scripts/process-messages -w & rollup -cw",
-    "check": "tsc --project tsconfig.runtime.json && tsc && cd ./tests/types && tsc && tsc -p tsconfig.non-strict.json",
+    "check": "tsc --project tsconfig.runtime.json && tsc && cd ./tests/types && tsc && tsc -p tsconfig.non-strict.json && tsc -p strict",
     "check:tsgo": "tsgo --project tsconfig.runtime.json --skipLibCheck && tsgo --skipLibCheck",
     "check:watch": "tsc --watch",
     "generate": "node scripts/process-messages && node ./scripts/generate-types.js && pnpm generate:browser-support",

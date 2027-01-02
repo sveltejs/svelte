@@ -71,6 +71,23 @@ When using TypeScript, make sure your `tsconfig.json` is setup correctly.
 - Set [`verbatimModuleSyntax`](https://www.typescriptlang.org/tsconfig/#verbatimModuleSyntax) to `true` so that imports are left as-is
 - Set [`isolatedModules`](https://www.typescriptlang.org/tsconfig/#isolatedModules) to `true` so that each file is looked at in isolation. TypeScript has a few features which require cross-file analysis and compilation, which the Svelte compiler and tooling like Vite don't do.
 
+### Checking component imports
+
+By default, Svelte provides a fallback type for imports ending in `.svelte`. This lets projects without Svelte tooling import components, but also means TypeScript won't report a missing component if you mistype its filename.
+
+If you're using TypeScript 7.1 or newer with [`@sveltejs/ts-content-mapper`](https://www.npmjs.com/package/@sveltejs/ts-content-mapper), add `"svelte-strict"` to [`compilerOptions.customConditions`](https://www.typescriptlang.org/tsconfig/#customConditions) to disable the fallback. Keep any other conditions you use, including those inherited from a base config:
+
+```json
+{
+	"compilerOptions": {
+		"customConditions": ["svelte", "svelte-strict"]
+	},
+	"contentMappers": [{ "package": "@sveltejs/ts-content-mapper" }]
+}
+```
+
+Run `tsc --noEmit --runExternalCode` to check your project with the mapper enabled.
+
 ## Typing `$props`
 
 Type `$props` just like a regular object with certain properties.

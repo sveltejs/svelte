@@ -396,9 +396,7 @@ type GiantUnion = Component<HTMLButtonAttributes | HTMLAnchorAttributes, {}, 'cl
 
 // --------------------------------------------------------------------------- *.svelte components
 
-// import from a nonexistent file to trigger the declare module '*.svelte' in ambient.d.ts
-// this could show an error in the future in the editor (because language tools intercepts and knows this is an error)
-// but should always pass in tsc (because it will never know about this fact)
+// Without svelte-strict, an unresolved component import still gets the fallback type.
 import Foo from './doesntexist.svelte';
 
 Foo(null as unknown as ComponentInternals, { a: true });
