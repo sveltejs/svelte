@@ -14,11 +14,12 @@ import {
 	append_child,
 	create_comment,
 	insert_before,
+	node_name,
 	node_type,
-	remove_child
+	remove_node
 } from '../operations.js';
-import { block, teardown } from '../../reactivity/effects.js';
-import { set_should_intro } from '../../render.js';
+import { block } from '../../reactivity/effects.js';
+import { set_should_intro, should_intro } from '../../render.js';
 import { active_effect } from '../../runtime.js';
 import { component_context } from '../../context.js';
 import { DEV } from 'esm-env';
@@ -31,6 +32,22 @@ import { set_dev_metadata } from '../../dev/elements.js';
 import { current_renderer } from '../../custom-renderer/state.js';
 import { get_prototype_of } from '../../../shared/utils.js';
 import * as w from '../../warnings.js';
+import { validate_void_dynamic_element } from '../../../shared/validate.js';
+
+/**
+ * Warn once when the first optional snippet resolves, without reading the snippet twice.
+ * @param {Element} element
+ */
+export function create_snippet_validator(element) {
+	let checked = false;
+	return (/** @type {unknown} */ snippet) => {
+		if (!checked && snippet != null) {
+			checked = true;
+			validate_void_dynamic_element(() => node_name(element).toLowerCase());
+		}
+		return snippet;
+	};
+}
 
 /**
  * @param {Comment | Element} node
@@ -67,6 +84,7 @@ export function element(node, get_tag, is_svg, render_fn, get_namespace, locatio
 	var parent_effect = /** @type {Effect} */ (active_effect);
 
 	var branches = new BranchManager(anchor, false);
+	var has_element = false;
 
 	block(() => {
 		const next_tag = get_tag() || null;
@@ -77,10 +95,13 @@ export function element(node, get_tag, is_svg, render_fn, get_namespace, locatio
 				: undefined;
 
 		if (next_tag === null) {
+			has_element = false;
 			branches.ensure(null, null);
-			set_should_intro(true);
 			return;
 		}
+
+		var replacing = has_element;
+		has_element = true;
 
 		branches.ensure(next_tag, (anchor) => {
 			if (next_tag) {
@@ -105,7 +126,7 @@ export function element(node, get_tag, is_svg, render_fn, get_namespace, locatio
 					is_svg_tag(next_tag) &&
 					create_element(next_tag) instanceof HTMLUnknownElement
 				) {
-					w.svelte_element_invalid_namespace(next_tag);
+					w.svelte_element_invalid_namespace({ tag: next_tag });
 				}
 
 				assign_nodes(element, element);
@@ -138,11 +159,18 @@ export function element(node, get_tag, is_svg, render_fn, get_namespace, locatio
 					// need to call `render_fn` in order to run actions etc. If the element
 					// contains children, it's a user error (which is warned on elsewhere)
 					// and the DOM will be silently discarded
-					render_fn(element, child_anchor);
-					if (tmp_comment) {
-						remove_child(element, tmp_comment);
+					// A tag change skips intros only inside this element.
+					var previous_intro = should_intro;
+					if (replacing) set_should_intro(false);
+					try {
+						render_fn(element, child_anchor);
+					} finally {
+						set_should_intro(previous_intro);
+						set_animation_effect_override(null);
 					}
-					set_animation_effect_override(null);
+					if (tmp_comment) {
+						remove_node(tmp_comment);
+					}
 				}
 
 				// we do this after calling `render_fn` so that child effects don't override `nodes.end`
@@ -156,22 +184,7 @@ export function element(node, get_tag, is_svg, render_fn, get_namespace, locatio
 				set_hydrate_node(anchor);
 			}
 		});
-
-		// revert to the default state after the effect has been created
-		set_should_intro(true);
-
-		return () => {
-			if (next_tag) {
-				// if we're in this callback because we're re-running the effect,
-				// disable intros (unless no element is currently displayed)
-				set_should_intro(false);
-			}
-		};
 	}, EFFECT_TRANSPARENT);
-
-	teardown(() => {
-		set_should_intro(true);
-	});
 
 	if (was_hydrating) {
 		set_hydrating(true);

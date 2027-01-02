@@ -1,0 +1,5 @@
+	[class~="ACTIVE" i].svelte-xyz { color: red; }
+	[class~="active" i].svelte-xyz { color: green; }
+	[class~="active"].svelte-xyz { color: blue; }
+	/* (unused) [class~="missing" i] { color: pink; }*/
+	/* (unused) .ACTIVE { color: orange; }*/

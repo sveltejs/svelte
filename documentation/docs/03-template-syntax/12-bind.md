@@ -29,6 +29,8 @@ You can also use `bind:property={get, set}`, where `get` and `set` are functions
 />
 ```
 
+`bind:group` doesn’t support function bindings. Svelte uses the binding expression to determine which inputs belong to the same group. Bind to a variable or an object property instead. If you need custom logic, use a property with a getter and setter, as in `bind:group={selection.value}`.
+
 In the case of readonly bindings like [dimension bindings](#Dimensions), the `get` value should be `null`:
 
 ```svelte
@@ -79,7 +81,7 @@ In the case of a numeric input (`type="number"` or `type="range"`), the value wi
 ```
 <!-- codeblock:end -->
 
-If the input is empty or invalid (in the case of `type="number"`), the value is `undefined`.
+Clearing a `type="number"` input sets the bound value to `null`, as does entering an incomplete number that the browser reports as an empty value. An initially `undefined` binding remains `undefined` on mount if the input has no initial value.
 
 Since 5.6.0, if an `<input>` has a `defaultValue` and is part of a form, it will revert to that value instead of the empty string when the form is reset. Note that for the initial render the value of the binding takes precedence unless it is `null` or `undefined`.
 
@@ -331,6 +333,30 @@ Elements with the `contenteditable` attribute support the following bindings:
 <div contenteditable="true" bind:innerHTML={html}></div>
 ```
 
+## Scroll position
+
+Use `bind:scrollTop` and `bind:scrollLeft` to read and set an element's vertical and horizontal scroll position in pixels.
+
+```svelte
+<script>
+	let y = $state(0);
+</script>
+
+<div style="height: 10rem; overflow: auto" bind:scrollTop={y}>
+	<!-- scrollable content -->
+</div>
+
+<button onclick={() => (y = 0)}>Back to top</button>
+```
+
+On mount, Svelte scrolls the element to the position you specify. If the initial value is `null` or `undefined`, Svelte reads the position from the element instead. During hydration, a nonzero offset takes precedence on that axis, so Svelte preserves positions restored by the browser or set by scroll snapping.
+
+If you set `y` to `500` and the element can only scroll `300` pixels, `y` stays at `500`. The same applies when the browser rounds the position or snaps it to a nearby item. A hidden element may not scroll at all. Set `y` once the content is there and visible. To retry the same value, clear it with `undefined` and set it again after the update.
+
+With a [function binding](#Function-bindings), the setter must store the new position straight away. If it stores a scroll later or stores a different number, the element moves back, which can stop a smooth scroll.
+
+> [!NOTE] With `scroll-behavior: smooth`, the binding receives intermediate positions. Writing one axis can stop a smooth scroll on the other. Use the default `auto` when setting both axes, sharing a position between elements or animating with a spring or tween. Scroll snapping can also interfere with an animation.
+
 ## Dimensions
 
 All visible elements have the following readonly bindings, updated via a [`ResizeObserver`](https://developer.mozilla.org/en-US/docs/Web/API/ResizeObserver):
@@ -397,6 +423,22 @@ To get a reference to a DOM node, use `bind:this`. The value will be `undefined`
 
 <canvas bind:this={canvas}></canvas>
 ```
+
+If a [`$derived`]($derived) expression reads the reference before the element mounts, declare the reference with [`$state`]($state). In this example, `context` is initially `undefined`. When Svelte assigns the element to `canvas`, `context` updates and the button becomes enabled.
+
+<!-- codeblock:start {"title":"Using bind:this with $derived"} -->
+```svelte
+<!--- file: App.svelte --->
+<script>
+	/** @type {HTMLCanvasElement | undefined} */
+	let canvas = $state();
+	const context = $derived(canvas?.getContext('2d'));
+</script>
+
+<canvas bind:this={canvas}></canvas>
+<button disabled={!context} onclick={() => context?.fillRect(0, 0, 50, 50)}>Draw</button>
+```
+<!-- codeblock:end -->
 
 Components also support `bind:this`, allowing you to interact with component instances programmatically.
 

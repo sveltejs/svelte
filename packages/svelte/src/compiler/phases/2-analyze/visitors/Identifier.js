@@ -1,6 +1,7 @@
 /** @import { Expression, Identifier } from 'estree' */
 /** @import { Binding } from '#compiler' */
 /** @import { Context } from '../types' */
+import { extract_identifiers } from '../../../utils/ast.js';
 import is_reference from 'is-reference';
 import { should_proxy, get_rune } from '../../scope.js';
 import * as e from '../../../errors.js';
@@ -55,22 +56,22 @@ export function Identifier(node, context) {
 
 				if (!is_rune(name)) {
 					if (name === '$effect.active') {
-						e.rune_renamed(parent, '$effect.active', '$effect.tracking');
+						e.rune_renamed(parent, { name: '$effect.active', replacement: '$effect.tracking' });
 					}
 
 					if (name === '$state.frozen') {
-						e.rune_renamed(parent, '$state.frozen', '$state.raw');
+						e.rune_renamed(parent, { name: '$state.frozen', replacement: '$state.raw' });
 					}
 
 					if (name === '$state.is') {
-						e.rune_removed(parent, '$state.is');
+						e.rune_removed(parent, { name: '$state.is' });
 					}
 
-					e.rune_invalid_name(parent, name);
+					e.rune_invalid_name(parent, { name });
 				}
 			}
 
-			if (parent.type !== 'CallExpression') {
+			if (parent.type !== 'CallExpression' || parent.callee !== current) {
 				e.rune_missing_parentheses(current);
 			}
 		}
@@ -111,22 +112,24 @@ export function Identifier(node, context) {
 			binding.scope.function_depth <= declaration_tag_depth;
 
 		if (
-			context.state.analysis.runes &&
 			node !== binding.node &&
 			(context.state.function_depth === binding.scope.function_depth || is_declaration_tag_read) &&
-			// If we have $state that can be proxied or frozen and isn't re-assigned, then that means
-			// it's likely not using a primitive value and thus this warning isn't that helpful.
-			((binding.kind === 'state' &&
-				(binding.reassigned ||
-					(binding.initial?.type === 'CallExpression' &&
-						binding.initial.arguments.length === 1 &&
-						binding.initial.arguments[0].type !== 'SpreadElement' &&
-						!should_proxy(binding.initial.arguments[0], context.state.scope)))) ||
-				binding.kind === 'raw_state' ||
-				binding.kind === 'derived' ||
-				binding.kind === 'prop' ||
-				binding.kind === 'rest_prop' ||
-				// items can change in place unless the item itself is the key
+			((context.state.analysis.runes &&
+				// If we have $state that can be proxied or frozen and isn't re-assigned, then that means
+				// it's likely not using a primitive value and thus this warning isn't that helpful.
+				((binding.kind === 'state' &&
+					(binding.reassigned ||
+						(binding.initial?.type === 'CallExpression' &&
+							binding.initial.arguments.length === 1 &&
+							binding.initial.arguments[0].type !== 'SpreadElement' &&
+							!should_proxy(binding.initial.arguments[0], context.state.scope)))) ||
+					binding.kind === 'raw_state' ||
+					binding.kind === 'derived' ||
+					binding.kind === 'prop' ||
+					binding.kind === 'bindable_prop' ||
+					binding.kind === 'rest_prop')) ||
+				// declaration tags can also be used when not explicitly in runes mode, so these
+				// don't depend on it. items can change in place unless the item itself is the key
 				(is_declaration_tag_read &&
 					((binding.kind === 'each' && !is_identity_keyed_each_binding(binding, context)) ||
 						// indexes of keyed each blocks are updated in place when items move
@@ -134,8 +137,13 @@ export function Identifier(node, context) {
 						// snippet parameters are getters and can change without re-rendering the snippet
 						binding.kind === 'snippet'))) &&
 			// We're only concerned with reads here
-			(parent.type !== 'AssignmentExpression' || parent.left !== node) &&
-			parent.type !== 'UpdateExpression'
+			parent.type !== 'UpdateExpression' &&
+			!context.path.some(
+				(ancestor, index) =>
+					ancestor.type === 'AssignmentExpression' &&
+					ancestor.left === (context.path[index + 1] ?? node) &&
+					extract_identifiers(ancestor.left).includes(node)
+			)
 		) {
 			let type = 'closure';
 
@@ -157,7 +165,7 @@ export function Identifier(node, context) {
 				}
 			}
 
-			w.state_referenced_locally(node, node.name, type);
+			w.state_referenced_locally(node, { name: node.name, type });
 		}
 
 		if (
@@ -192,7 +200,7 @@ export function Identifier(node, context) {
 							? grand_parent.metadata.scopes.default === binding.scope
 							: context.state.scopes.get(parent) === binding.scope
 					) {
-						e.const_tag_invalid_reference(node, node.name);
+						e.const_tag_invalid_reference(node, { name: node.name });
 					} else {
 						break;
 					}

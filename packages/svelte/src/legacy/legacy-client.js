@@ -72,6 +72,9 @@ class Svelte4Component {
 	/** @type {Record<string, any>} */
 	#instance;
 
+	/** @type {Record<string, any>} */
+	#props;
+
 	/**
 	 * @param {ComponentConstructorOptions & {
 	 *  component: any;
@@ -134,6 +137,7 @@ class Svelte4Component {
 		}
 
 		this.#events = props.$$events;
+		this.#props = props;
 
 		for (const key of Object.keys(this.#instance)) {
 			if (key === '$set' || key === '$destroy' || key === '$on') continue;
@@ -148,19 +152,11 @@ class Svelte4Component {
 				enumerable: true
 			});
 		}
-
-		this.#instance.$set = /** @param {Record<string, any>} next */ (next) => {
-			Object.assign(props, next);
-		};
-
-		this.#instance.$destroy = () => {
-			unmount(this.#instance);
-		};
 	}
 
 	/** @param {Record<string, any>} props */
 	$set(props) {
-		this.#instance.$set(props);
+		Object.assign(this.#props, props);
 	}
 
 	/**
@@ -180,7 +176,7 @@ class Svelte4Component {
 	}
 
 	$destroy() {
-		this.#instance.$destroy();
+		unmount(this.#instance);
 	}
 }
 
@@ -202,7 +198,7 @@ export function run(fn) {
 				// @ts-ignore
 				filename = dev_current_component_function?.[FILENAME] ?? filename;
 			}
-			w.legacy_recursive_reactive_block(filename);
+			w.legacy_recursive_reactive_block({ filename });
 			set_signal_status(effect, MAYBE_DIRTY);
 		}
 	});
@@ -254,7 +250,7 @@ export function handlers(...handlers) {
 export function createBubbler() {
 	const active_component_context = component_context;
 	if (active_component_context === null) {
-		e.lifecycle_outside_component('createBubbler');
+		e.lifecycle_outside_component({ name: 'createBubbler' });
 	}
 
 	return (/**@type {string}*/ type) => (/**@type {Event}*/ event) => {

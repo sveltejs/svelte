@@ -4,6 +4,7 @@ import { is_passive_event } from '../../../../utils.js';
 import { hydrating } from '../hydration.js';
 import { FILENAME } from '../../../../constants.js';
 import * as w from '../../warnings.js';
+import { BOUND_EVENTS } from '../../constants.js';
 import {
 	active_effect,
 	active_reaction,
@@ -18,6 +19,9 @@ import {
 	remove_event_listener
 } from '../operations.js';
 import { current_renderer } from '../../custom-renderer/state.js';
+import { all_registered_events, form_reset_handler, root_event_handles } from './event-roots.js';
+
+export { delegate } from './event-roots.js';
 
 /**
  * Used on elements, as a map of event type -> event handler,
@@ -27,12 +31,6 @@ export const event_symbol = Symbol('events');
 
 // The native listener boundary at which a delegated descendant stopped propagation.
 const propagation_stopped_at = Symbol('propagation stopped at');
-
-/** @type {Set<string>} */
-export const all_registered_events = new Set();
-
-/** @type {Set<(events: Array<string>) => void>} */
-export const root_event_handles = new Set();
 
 /**
  * SSR adds onload and onerror attributes to catch those events before the hydration.
@@ -140,12 +138,50 @@ export function event(event_name, dom, handler, capture, passive) {
 			// @ts-ignore
 			dom === document ||
 			// Firefox has quirky behavior, it can happen that we still get "canplay" events when the element is already removed
-			dom instanceof HTMLMediaElement)
+			(typeof HTMLMediaElement !== 'undefined' && dom instanceof HTMLMediaElement))
 	) {
 		teardown(() => {
 			remove_event_listener(dom, event_name, target_handler, options);
 		});
 	}
+}
+
+/**
+ * Like `event`, but for events that bindings on the same element listen to as well. The bindings
+ * don't add listeners of their own (see `add_binding_listener`), they are updated right before the
+ * handler is called. Using a single listener matters, because the browser flushes microtasks between
+ * two listeners, in which case an updated binding could destroy the element before the handler runs
+ * @param {string} event_name
+ * @param {Element} dom
+ * @param {EventListener} [handler]
+ * @returns {void}
+ */
+export function bound_event(event_name, dom, handler) {
+	/** @type {Set<(event: Event) => void>} */
+	var bindings = new Set();
+
+	// @ts-expect-error
+	(dom[BOUND_EVENTS] ??= {})[event_name] = bindings;
+
+	event(
+		event_name,
+		dom,
+		/** @this {EventTarget} */
+		function (event) {
+			for (var update of bindings) {
+				try {
+					update(event);
+				} catch (error) {
+					// as with separate listeners, an error must not prevent the others from running
+					queueMicrotask(() => {
+						throw error;
+					});
+				}
+			}
+
+			return handler?.call(this, event);
+		}
+	);
 }
 
 /**
@@ -160,20 +196,6 @@ export function delegated(event_name, element, handler) {
 }
 
 /**
- * @param {Array<string>} events
- * @returns {void}
- */
-export function delegate(events) {
-	for (var i = 0; i < events.length; i++) {
-		all_registered_events.add(events[i]);
-	}
-
-	for (var fn of root_event_handles) {
-		fn(events);
-	}
-}
-
-/**
  * How many delegation roots are listening to each event type on each node
  * @type {Map<EventTarget, Map<string, number>>}
  */
@@ -185,8 +207,10 @@ const delegated_listeners = new Map();
  * them to the handlers set with `delegated(...)`. Used for `mount`/`hydrate` targets,
  * and for DOM containers that DOM content is rendered into from a custom renderer.
  *
- * This always uses DOM methods directly (rather than renderer-aware operations),
- * since it may be torn down while a custom renderer is active.
+ * This always uses DOM prototype methods directly (rather than renderer-aware operations),
+ * since named form controls can shadow instance methods, and it may be torn down
+ * while a custom renderer is active. The methods come from `Node` because the global
+ * `EventTarget` can be the one from Node.js, which rejects jsdom nodes.
  * @param {EventTarget} target
  * @returns {() => void} stops listening
  */
@@ -198,6 +222,17 @@ export function listen_to_delegated_events(target) {
 	var event_handle = (events) => {
 		for (var i = 0; i < events.length; i++) {
 			var event_name = events[i];
+
+			if (form_reset_handler !== null && event_name === 'reset') {
+				// `reset` can't leave a shadow root, and the form can be outside the target, so we also need
+				// the root node. These listeners are never removed, because elements that were moved into the
+				// same root may rely on them. Adding the same listener twice has no effect
+				for (const node of [target, Node.prototype.getRootNode.call(target)]) {
+					// In the capture phase to guarantee we get noticed of it (no possibility of stopPropagation)
+					Node.prototype.addEventListener.call(node, event_name, form_reset_handler, true);
+				}
+				continue;
+			}
 
 			if (registered_events.has(event_name)) continue;
 			registered_events.add(event_name);
@@ -221,7 +256,9 @@ export function listen_to_delegated_events(target) {
 				var count = counts.get(event_name);
 
 				if (count === undefined) {
-					node.addEventListener(event_name, handle_event_propagation, { passive });
+					Node.prototype.addEventListener.call(node, event_name, handle_event_propagation, {
+						passive
+					});
 					counts.set(event_name, 1);
 				} else {
 					counts.set(event_name, count + 1);
@@ -240,7 +277,7 @@ export function listen_to_delegated_events(target) {
 				var count = /** @type {number} */ (counts.get(event_name));
 
 				if (--count == 0) {
-					node.removeEventListener(event_name, handle_event_propagation);
+					Node.prototype.removeEventListener.call(node, event_name, handle_event_propagation);
 					counts.delete(event_name);
 
 					if (counts.size === 0) {
@@ -479,7 +516,7 @@ export function apply(
 		const description = `\`${event_name}\` handler${location}`;
 		const suggestion = remove_parens ? 'remove the trailing `()`' : 'add a leading `() =>`';
 
-		w.event_handler_invalid(description, suggestion);
+		w.event_handler_invalid({ handler: description, suggestion });
 
 		if (error) {
 			throw error;

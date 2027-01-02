@@ -4,7 +4,7 @@
 /** @import { MaybePromise } from '#shared' */
 import { async_mode_flag } from '../flags/index.js';
 import { STALE_REACTION } from '../client/constants.js';
-import { pop, push, set_ssr_context, ssr_context } from './context.js';
+import { pop, push, set_ssr_context, ssr_context, with_ssr_context } from './context.js';
 import * as e from './errors.js';
 import * as w from './warnings.js';
 import { BLOCK_CLOSE, BLOCK_OPEN, EMPTY_COMMENT } from './hydration.js';
@@ -15,6 +15,12 @@ import { sha256 } from './crypto.js';
 import * as devalue from 'devalue';
 import { has_own_property, is_array, noop, push_array } from '../shared/utils.js';
 import { escape_html } from '../../escaping.js';
+
+/** `select_value` when nothing should be matched against it, unlike an explicit `value={undefined}` */
+const NO_SELECT_VALUE = Symbol();
+
+// matches empty comments and the hashes that `{@html ...}` puts around its content
+const regex_hydration_comment = /<!--[a-z0-9]*-->/g;
 
 /** @typedef {'head' | 'body'} RendererType */
 /** @typedef {{ [key in RendererType]: string }} AccumulatedContent */
@@ -156,6 +162,12 @@ export class Renderer {
 	#parent;
 
 	/**
+	 * Set by {@link copy}: the renderer that {@link subsume} appends this copy to.
+	 * @type {Renderer | null}
+	 */
+	#copy_of = null;
+
+	/**
 	 * Asynchronous work associated with this renderer
 	 * @type {Promise<void> | undefined}
 	 */
@@ -185,7 +197,7 @@ export class Renderer {
 		this.#parent = parent;
 
 		this.global = global;
-		this.local = parent ? { ...parent.local } : { select_value: undefined, multiple: false };
+		this.local = parent ? { ...parent.local } : { select_value: NO_SELECT_VALUE, multiple: false };
 		this.type = parent ? parent.type : 'body';
 	}
 
@@ -221,16 +233,7 @@ export class Renderer {
 			const context = ssr_context;
 
 			callback = (renderer) => {
-				return Promise.all(blockers).then(() => {
-					const previous_context = ssr_context;
-
-					try {
-						set_ssr_context(context);
-						return fn(renderer);
-					} finally {
-						set_ssr_context(previous_context);
-					}
-				});
+				return Promise.all(blockers).then(() => with_ssr_context(context, () => fn(renderer)));
 			};
 		}
 
@@ -243,25 +246,19 @@ export class Renderer {
 	run(thunks) {
 		const context = ssr_context;
 
-		let promise = Promise.resolve(thunks[0]());
+		let promise = Promise.resolve(with_ssr_context(context, thunks[0]));
 		const promises = [promise];
 
-		if (context !== null && thunks.length > 1) {
-			// the remaining thunks run after an `await`, by which point it is too late to set context
+		if (
+			context !== null &&
+			(thunks.length > 1 || (context.r === this && this.#is_component_body))
+		) {
+			// Later thunks and continuations within the first thunk run after initialization.
 			context.i = true;
 		}
 
 		for (const fn of thunks.slice(1)) {
-			promise = promise.then(() => {
-				const previous_context = ssr_context;
-				set_ssr_context(context);
-
-				try {
-					return fn();
-				} finally {
-					set_ssr_context(previous_context);
-				}
-			});
+			promise = promise.then(() => with_ssr_context(context, fn));
 
 			promises.push(promise);
 		}
@@ -294,22 +291,20 @@ export class Renderer {
 
 		const parent = ssr_context;
 
-		set_ssr_context({
-			...ssr_context,
-			p: parent,
-			c: null,
-			r: child,
-			i: ssr_context?.i ?? false
-		});
-
-		const result = fn(child);
-
-		set_ssr_context(parent);
+		const result = with_ssr_context(
+			{
+				...ssr_context,
+				p: parent,
+				c: null,
+				r: child,
+				i: ssr_context?.i ?? false
+			},
+			() => fn(child)
+		);
 
 		if (result instanceof Promise) {
 			// catch to avoid unhandled promise rejections - we'll end up throwing in `collect_async` if something fails
 			result.catch(noop);
-			result.finally(() => set_ssr_context(null)).catch(noop);
 
 			if (child.global.mode === 'sync') {
 				e.await_invalid();
@@ -346,18 +341,17 @@ export class Renderer {
 			};
 		}
 
-		set_ssr_context({
-			...ssr_context,
-			p: parent_context,
-			c: null,
-			r: child,
-			i: ssr_context?.i ?? false
-		});
-
 		try {
-			const result = children_fn(child);
-
-			set_ssr_context(parent_context);
+			const result = with_ssr_context(
+				{
+					...ssr_context,
+					p: parent_context,
+					c: null,
+					r: child,
+					i: ssr_context?.i ?? false
+				},
+				() => children_fn(child)
+			);
 
 			if (result instanceof Promise) {
 				if (child.global.mode === 'sync') {
@@ -368,13 +362,11 @@ export class Renderer {
 			}
 		} catch (error) {
 			// synchronous errors are handled here, async errors will be handled in #collect_content_async
-			set_ssr_context(parent_context);
-
 			const failed_snippet = props.failed;
 
 			if (!failed_snippet) throw error;
 
-			const result = this.global.transformError(error);
+			const result = with_ssr_context(parent_context, () => this.global.transformError(error));
 
 			child.#out.length = 0;
 			child.#boundary = null;
@@ -386,17 +378,20 @@ export class Renderer {
 
 				child.promise = child.global.track(
 					/** @type {Promise<unknown>} */ (result).then((transformed) => {
-						set_ssr_context(parent_context);
-						child.#out.push(Renderer.#serialize_failed_boundary(transformed));
-						failed_snippet(child, transformed, noop);
-						child.#out.push(BLOCK_CLOSE);
+						with_ssr_context(parent_context, () => {
+							child.#out.push(Renderer.#serialize_failed_boundary(transformed));
+							failed_snippet(child, transformed, noop);
+							child.#out.push(BLOCK_CLOSE);
+						});
 					})
 				);
 				child.promise.catch(noop);
 			} else {
-				child.#out.push(Renderer.#serialize_failed_boundary(result));
-				failed_snippet(child, result, noop);
-				child.#out.push(BLOCK_CLOSE);
+				with_ssr_context(parent_context, () => {
+					child.#out.push(Renderer.#serialize_failed_boundary(result));
+					failed_snippet(child, result, noop);
+					child.#out.push(BLOCK_CLOSE);
+				});
 			}
 		}
 	}
@@ -451,7 +446,17 @@ export class Renderer {
 	 * @param {boolean | undefined} [is_rich]
 	 */
 	option(attrs, body, css_hash, classes, styles, flags, is_rich) {
-		this.#out.push(`<option${attributes(attrs, css_hash, classes, styles, flags)}`);
+		// Without a `value` attribute the value of an <option> is its text content. As on
+		// the client, render nullish values as an empty string to prevent that
+		const option_attrs =
+			has_own_property.call(attrs, 'value') && attrs.value == null
+				? { ...attrs, value: '' }
+				: attrs;
+
+		this.#out.push(`<option${attributes(option_attrs, css_hash, classes, styles, flags)}`);
+
+		// read now, `element` restores `this.local` before an async body has finished
+		const local = this.local;
 
 		/**
 		 * @param {Renderer} renderer
@@ -463,14 +468,14 @@ export class Renderer {
 				value = attrs.value;
 			}
 
-			var select_value = this.local.select_value;
+			var select_value = local.select_value;
 
 			if (
 				// Super edge-case, but theoretically someone could use arrays with non-multiple selects,
 				// so we gotta check for the multiple attribute presence, too.
-				this.local.multiple && is_array(select_value)
+				local.multiple && is_array(select_value)
 					? select_value.includes(value)
-					: value === select_value
+					: Object.is(value, select_value)
 			) {
 				renderer.#out.push(' selected=""');
 			}
@@ -490,11 +495,11 @@ export class Renderer {
 
 				if (this.global.mode === 'async') {
 					return r.#collect_content_async().then((content) => {
-						close(renderer, content.body.replaceAll('<!---->', ''), content);
+						close(renderer, content.body.replace(regex_hydration_comment, ''), content);
 					});
 				} else {
 					const content = r.#collect_content();
-					close(renderer, content.body.replaceAll('<!---->', ''), content);
+					close(renderer, content.body.replace(regex_hydration_comment, ''), content);
 				}
 			});
 		} else {
@@ -529,6 +534,7 @@ export class Renderer {
 	 * @param {() => void} fn
 	 */
 	on_destroy(fn) {
+		this.global.may_have_cleanup = true;
 		(this.#on_destroy ??= []).push(fn);
 	}
 
@@ -537,9 +543,12 @@ export class Renderer {
 	 */
 	copy() {
 		const copy = new Renderer(this.global, this.#parent);
+		copy.#copy_of = this;
 		copy.type = this.type;
+		copy.local = { select_value: this.local.select_value, multiple: this.local.multiple };
 		copy.#is_title = this.#is_title;
-		copy.#out = this.#out.map((item) => (item instanceof Renderer ? item.copy() : item));
+		// The retry loop is synchronous and is the only writer, so the content before it stays
+		// in place and the copy starts empty. A full copy costs O(page) on each retry.
 		copy.promise = this.promise;
 		return copy;
 	}
@@ -555,17 +564,26 @@ export class Renderer {
 			);
 		}
 
+		// Adopted children can register callbacks against a different render state.
+		if (this.global !== other.global) this.global.may_have_cleanup = true;
+
 		this.local = other.local;
-		this.#out = other.#out.map((item, i) => {
-			const current = this.#out[i];
 
-			if (current instanceof Renderer && item instanceof Renderer) {
-				current.subsume(item);
-				return current;
-			}
+		if (other.#copy_of === this) {
+			for (const item of other.#out) this.#out.push(item);
+		} else {
+			this.#out = other.#out.map((item, i) => {
+				const current = this.#out[i];
 
-			return item;
-		});
+				if (current instanceof Renderer && item instanceof Renderer) {
+					current.subsume(item);
+					return current;
+				}
+
+				return item;
+			});
+		}
+
 		this.promise = other.promise;
 		this.type = other.type;
 		this.#is_title = other.#is_title;
@@ -618,6 +636,8 @@ export class Renderer {
 	 * @param {boolean} suppress_errors so callback errors on a failed render do not mask the render error
 	 */
 	#run_on_destroy(suppress_errors) {
+		if (!this.global.may_have_cleanup) return;
+
 		let first_error;
 		let has_error = false;
 
@@ -801,20 +821,17 @@ export class Renderer {
 
 						const { context, failed, transformError } = item.#boundary;
 
-						set_ssr_context(context);
-
-						let promise = transformError(error);
-						set_ssr_context(null);
-
+						let promise = with_ssr_context(context, () => transformError(error));
 						let transformed = await promise;
-						set_ssr_context(context);
 
 						// Render the failed snippet instead of the partial children content
 						const failed_renderer = new Renderer(item.global, item);
 						failed_renderer.type = item.type;
-						failed_renderer.#out.push(Renderer.#serialize_failed_boundary(transformed));
-						failed(failed_renderer, transformed, noop);
-						failed_renderer.#out.push(BLOCK_CLOSE);
+						with_ssr_context(context, () => {
+							failed_renderer.#out.push(Renderer.#serialize_failed_boundary(transformed));
+							failed(failed_renderer, transformed, noop);
+							failed_renderer.#out.push(BLOCK_CLOSE);
+						});
 						await failed_renderer.#collect_content_async(content);
 					}
 				} else {
@@ -832,7 +849,10 @@ export class Renderer {
 		for (const [_, key] of ctx.unresolved_promises) {
 			// this is a problem -- it means we've finished the render but we're still waiting on a promise to resolve so we can
 			// serialize it, so we're blocking the response on useless content.
-			w.unresolved_hydratable(key, ctx.lookup.get(key)?.stack ?? '<missing stack trace>');
+			w.unresolved_hydratable({
+				key,
+				stack: ctx.lookup.get(key)?.stack ?? '<missing stack trace>'
+			});
 		}
 
 		for (const comparison of ctx.comparisons) {
@@ -944,6 +964,8 @@ export class Renderer {
 }
 
 export class SSRState {
+	may_have_cleanup = false;
+
 	/** @readonly @type {Csp & { script_hashes: Sha256Source[] }} */
 	csp;
 

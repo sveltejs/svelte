@@ -1,11 +1,12 @@
 /** @import { Expression, Identifier, Literal, VariableDeclarator } from 'estree' */
 /** @import { Binding } from '#compiler' */
 /** @import { Context } from '../types' */
+import { is_derived_deep_rune, is_derived_rune, is_state_rune } from '../../../../utils.js';
 import { get_rune, validate_identifier_name } from '../../scope.js';
 import { ensure_no_module_import_conflict } from './shared/utils.js';
 import * as e from '../../../errors.js';
 import * as w from '../../../warnings.js';
-import { extract_paths } from '../../../utils/ast.js';
+import { extract_paths, has_await_expression } from '../../../utils/ast.js';
 import { equal } from '../../../utils/assert.js';
 import * as b from '#compiler/builders';
 
@@ -16,9 +17,15 @@ import * as b from '#compiler/builders';
 export function VariableDeclarator(node, context) {
 	ensure_no_module_import_conflict(node, context.state);
 
+	const init = node.init;
+	const rune = get_rune(init, context.state.scope);
+
 	if (context.state.analysis.runes) {
-		const init = node.init;
-		const rune = get_rune(init, context.state.scope);
+		// Each destructured path is evaluated in a synchronous derived getter.
+		if (is_derived_rune(rune) && node.id.type !== 'Identifier' && has_await_expression(node.id)) {
+			e.derived_invalid_await(node.id);
+		}
+
 		const { paths } = extract_paths(node.id, b.id('dummy'));
 
 		for (const path of paths) {
@@ -26,26 +33,23 @@ export function VariableDeclarator(node, context) {
 		}
 
 		// TODO feels like this should happen during scope creation?
-		if (
-			rune === '$state' ||
-			rune === '$state.raw' ||
-			rune === '$derived' ||
-			rune === '$derived.by' ||
-			rune === '$props'
-		) {
+		if (is_state_rune(rune) || is_derived_rune(rune) || rune === '$props') {
 			for (const path of paths) {
 				// @ts-ignore this fails in CI for some insane reason
 				const binding = /** @type {Binding} */ (context.state.scope.get(path.node.name));
 				binding.kind =
-					rune === '$state'
+					rune === '$state' || rune === '$state.deep'
 						? 'state'
 						: rune === '$state.raw'
 							? 'raw_state'
-							: rune === '$derived' || rune === '$derived.by'
+							: is_derived_rune(rune)
 								? 'derived'
 								: path.is_rest
 									? 'rest_prop'
 									: 'prop';
+				if (is_derived_deep_rune(rune)) {
+					(binding.metadata ??= {}).deep = true;
+				}
 				if (rune === '$props' && binding.kind === 'rest_prop' && node.id.type === 'ObjectPattern') {
 					const { properties } = node.id;
 					/** @type {string[]} */
@@ -141,13 +145,13 @@ export function VariableDeclarator(node, context) {
 				(callee.name === '$state' || callee.name === '$derived' || callee.name === '$props') &&
 				context.state.scope.get(callee.name)?.kind !== 'store_sub'
 			) {
-				e.rune_invalid_usage(node.init, callee.name);
+				e.rune_invalid_usage(node.init, { rune: callee.name });
 			}
 		}
 	}
 
-	if (node.init && get_rune(node.init, context.state.scope) === '$props') {
-		// prevent erroneous `state_referenced_locally` warnings on prop fallbacks
+	if (node.init && (rune === '$props' || is_derived_rune(rune))) {
+		// Prop fallbacks and destructured derived paths run inside getters.
 		context.visit(node.id, {
 			...context.state,
 			function_depth: context.state.function_depth + 1

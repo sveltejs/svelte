@@ -29,16 +29,17 @@ export function BindDirective(node, context) {
 		parent?.type === 'SvelteBody'
 	) {
 		if (custom_renderer && node.name !== 'this') {
-			e.incompatible_with_custom_renderer(node, '`bind:`');
+			e.incompatible_with_custom_renderer(node, { message: '`bind:`' });
 		}
 		if (node.name in binding_properties) {
 			const property = binding_properties[node.name];
 			if (property.valid_elements && !property.valid_elements.includes(parent.name)) {
-				e.bind_invalid_target(
-					node,
-					node.name,
-					property.valid_elements.map((valid_element) => `\`<${valid_element}>\``).join(', ')
-				);
+				e.bind_invalid_target(node, {
+					name: node.name,
+					elements: property.valid_elements
+						.map((valid_element) => `\`<${valid_element}>\``)
+						.join(', ')
+				});
 			}
 
 			if (property.invalid_elements && property.invalid_elements.includes(parent.name)) {
@@ -53,16 +54,15 @@ export function BindDirective(node, context) {
 					.map(([property_name]) => property_name)
 					.sort();
 
-				e.bind_invalid_name(
-					node,
-					node.name,
-					`Possible bindings for <${parent.name}> are ${valid_bindings.join(', ')}`
-				);
+				e.bind_invalid_name(node, {
+					name: node.name,
+					explanation: `Possible bindings for <${parent.name}> are ${valid_bindings.join(', ')}`
+				});
 			}
 
 			if (parent.name === 'input' && node.name !== 'this') {
 				const type = /** @type {AST.Attribute | undefined} */ (
-					parent.attributes.find((a) => a.type === 'Attribute' && a.name === 'type')
+					parent.attributes.find((a) => a.type === 'Attribute' && a.name.toLowerCase() === 'type')
 				);
 
 				if (type && !is_text_attribute(type)) {
@@ -70,16 +70,17 @@ export function BindDirective(node, context) {
 						e.attribute_invalid_type(type);
 					}
 				} else {
-					if (node.name === 'checked' && type?.value[0].data !== 'checkbox') {
-						e.bind_invalid_target(
-							node,
-							node.name,
-							`\`<input type="checkbox">\`${type?.value[0].data === 'radio' ? ` — for \`<input type="radio">\`, use \`bind:group\`` : ''}`
-						);
+					const type_value = type?.value[0].data.toLowerCase();
+
+					if (node.name === 'checked' && type_value !== 'checkbox') {
+						e.bind_invalid_target(node, {
+							name: node.name,
+							elements: `\`<input type="checkbox">\`${type_value === 'radio' ? ` — for \`<input type="radio">\`, use \`bind:group\`` : ''}`
+						});
 					}
 
-					if (node.name === 'files' && type?.value[0].data !== 'file') {
-						e.bind_invalid_target(node, node.name, '`<input type="file">`');
+					if (node.name === 'files' && type_value !== 'file') {
+						e.bind_invalid_target(node, { name: node.name, elements: '`<input type="file">`' });
 					}
 				}
 			}
@@ -99,11 +100,10 @@ export function BindDirective(node, context) {
 			}
 
 			if (node.name === 'offsetWidth' && is_svg(parent.name)) {
-				e.bind_invalid_target(
-					node,
-					node.name,
-					`non-\`<svg>\` elements. Use \`bind:clientWidth\` for \`<svg>\` instead`
-				);
+				e.bind_invalid_target(node, {
+					name: node.name,
+					elements: `non-\`<svg>\` elements. Use \`bind:clientWidth\` for \`<svg>\` instead`
+				});
 			}
 
 			if (is_content_editable_binding(node.name)) {
@@ -123,11 +123,11 @@ export function BindDirective(node, context) {
 			if (match) {
 				const property = binding_properties[match];
 				if (!property.valid_elements || property.valid_elements.includes(parent.name)) {
-					e.bind_invalid_name(node, node.name, `Did you mean '${match}'?`);
+					e.bind_invalid_name(node, { name: node.name, explanation: `Did you mean '${match}'?` });
 				}
 			}
 
-			e.bind_invalid_name(node, node.name);
+			e.bind_invalid_name(node, { name: node.name });
 		}
 	}
 
@@ -149,7 +149,7 @@ export function BindDirective(node, context) {
 				// if the parenthesis is in a leading comment we don't need to throw the error
 				!leading_comments.some((comment) => comment.start <= i && i < comment.end)
 			) {
-				e.bind_invalid_parens(node, node.name);
+				e.bind_invalid_parens(node, { name: node.name });
 			}
 		}
 
@@ -209,7 +209,7 @@ export function BindDirective(node, context) {
 
 	if (node.name === 'group') {
 		if (!binding) {
-			throw new Error('Cannot find declaration for bind:group');
+			e.bind_invalid_value(node.expression);
 		}
 
 		if (binding.kind === 'snippet') {
@@ -269,7 +269,7 @@ export function BindDirective(node, context) {
 	}
 
 	if (binding?.kind === 'each' && binding.metadata?.inside_rest) {
-		w.bind_invalid_each_rest(binding.node, binding.node.name);
+		w.bind_invalid_each_rest(binding.node, { name: binding.node.name });
 	}
 
 	context.next({ ...context.state, expression: node.metadata.expression });

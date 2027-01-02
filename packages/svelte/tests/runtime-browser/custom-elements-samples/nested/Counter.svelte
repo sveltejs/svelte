@@ -9,7 +9,7 @@
 </script>
 
 <slot />
-<button on:click={() => (count += 1)}>count: {count}</button>
+<button onclick={() => (count += 1)}>count: {count}</button>
 <p>Context {context}</p>
 
 <style>
