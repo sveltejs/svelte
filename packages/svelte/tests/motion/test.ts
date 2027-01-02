@@ -296,6 +296,22 @@ describe('motion', () => {
 			assert.equal(get(size), 100);
 		});
 
+		it('cancels both running and delayed tweens on reset', () => {
+			raf.reset();
+			const size = tweened(0);
+			size.set(100, { duration: 100 });
+			size.set(200, { delay: 150, duration: 0 });
+
+			raf.tick(50);
+			assert.equal(get(size), 50);
+
+			size.set(0, { duration: 0 });
+			raf.tick(101);
+			assert.equal(get(size), 0);
+			raf.tick(150);
+			assert.equal(get(size), 0);
+		});
+
 		it('updates correctly when initialized with a `null`-ish value', () => {
 			const size = tweened(undefined as unknown as number, { duration: 0 });
 
