@@ -55,7 +55,6 @@ export function bind_element_scroll(
 	is_hydrating = element.isConnected
 ) {
 	var scrolls = source(0);
-	var missed = source(0);
 
 	/** @type {number | undefined} */
 	var position;
@@ -66,18 +65,10 @@ export function bind_element_scroll(
 		var next = element[property];
 
 		// Don't feed our own scroll events back into a spring or tween
-		if (next === position) return;
-
-		if ((sync.f & INERT) !== 0) {
-			// Outgoing elements don't update the state. If they come back, `sync` only runs if
-			// the state was written in the meantime, and has to apply it even if it's the same
-			value = NaN;
-			increment(missed);
-			return;
+		if (next !== position && (sync.f & INERT) === 0) {
+			set_value((value = position = next));
+			increment(scrolls);
 		}
-
-		set_value((value = position = next));
-		increment(scrolls);
 	}
 
 	// Wait until the element and its contents are in the DOM
@@ -104,10 +95,8 @@ export function bind_element_scroll(
 	});
 
 	// Read the initial position once `sync` is subscribed, so that it applies what the setter stored.
-	// Also catch up with a reversed outro, unless `sync` has just applied a newer value
 	effect(() => {
-		get(missed);
-		without_reactive_context(update);
+		if (position === undefined) without_reactive_context(update);
 	});
 
 	listen(element, SCROLL_EVENTS, () => without_reactive_context(update), false);
