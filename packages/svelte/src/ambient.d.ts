@@ -74,9 +74,9 @@ declare namespace $state {
 	type NonReactive<T> = T extends Date
 		? Date
 		: T extends Map<infer K, infer V>
-			? Map<K, V>
+			? Map<Snapshot<K>, Snapshot<V>>
 			: T extends Set<infer K>
-				? Set<K>
+				? Set<Snapshot<K>>
 				: T;
 
 	type Snapshot<T> = T extends Primitive | Function
@@ -99,7 +99,7 @@ declare namespace $state {
 						? T
 						: T extends { [key: string]: any }
 							? { [K in keyof T]: Snapshot<T[K]> }
-							: never;
+							: T;
 
 	/**
 	 * Like `$state`, but can also be used in any expression to create a deeply reactive

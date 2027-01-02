@@ -4,14 +4,6 @@ import * as w from './warnings.js';
 import { define_property, get_prototype_of, is_array, object_prototype } from './utils.js';
 
 /**
- * In dev, we keep track of which properties could not be cloned. In prod
- * we don't bother, but we keep a dummy array around so that the
- * signature stays the same
- * @type {string[]}
- */
-const empty = [];
-
-/**
  * @template T
  * @param {T} value
  * @param {boolean} [skip_warning]
@@ -41,7 +33,20 @@ export function snapshot(value, skip_warning = false, no_tojson = false) {
 		return copy;
 	}
 
-	return clone(value, new Map(), '', empty, null, no_tojson);
+	return clone(value, new Map(), '', null, null, no_tojson);
+}
+
+/**
+ * Register the copy before visiting its contents so cycles and shared references survive.
+ * @param {Map<any, any>} cloned
+ * @param {any} value
+ * @param {any} original
+ * @param {Snapshot<any>} copy
+ */
+function register(cloned, value, original, copy) {
+	cloned.set(value, copy);
+	if (original !== null) cloned.set(original, copy);
+	return copy;
 }
 
 /**
@@ -49,7 +54,7 @@ export function snapshot(value, skip_warning = false, no_tojson = false) {
  * @param {T} value
  * @param {Map<T, Snapshot<T>>} cloned
  * @param {string} path
- * @param {string[]} paths
+ * @param {string[] | null} paths
  * @param {null | T} [original] The original value, if `value` was produced from a `toJSON` call
  * @param {boolean} [no_tojson]
  * @returns {Snapshot<T>}
@@ -59,39 +64,53 @@ function clone(value, cloned, path, paths, original = null, no_tojson = false) {
 		var unwrapped = cloned.get(value);
 		if (unwrapped !== undefined) return unwrapped;
 
-		if (value instanceof Map) return /** @type {Snapshot<T>} */ (new Map(value));
-		if (value instanceof Set) return /** @type {Snapshot<T>} */ (new Set(value));
+		if (value instanceof Map) {
+			var map = register(cloned, value, original, new Map());
 
-		if (is_array(value)) {
-			var copy = /** @type {Snapshot<any>} */ (Array(value.length));
-			cloned.set(value, copy);
-
-			if (original !== null) {
-				cloned.set(original, copy);
+			var i = 0;
+			for (var [map_key, map_value] of value) {
+				var prefix = DEV ? `${path}.entries()[${i++}]` : path;
+				map.set(
+					clone(map_key, cloned, DEV ? `${prefix}[0]` : path, paths, null, no_tojson),
+					clone(map_value, cloned, DEV ? `${prefix}[1]` : path, paths, null, no_tojson)
+				);
 			}
 
-			for (var i = 0; i < value.length; i += 1) {
+			return map;
+		}
+
+		if (value instanceof Set) {
+			var set = register(cloned, value, original, new Set());
+
+			i = 0;
+			for (var entry of value) {
+				set.add(
+					clone(entry, cloned, DEV ? `${path}.values()[${i++}]` : path, paths, null, no_tojson)
+				);
+			}
+
+			return set;
+		}
+
+		if (is_array(value)) {
+			var array = register(cloned, value, original, Array(value.length));
+
+			for (i = 0; i < value.length; i += 1) {
 				var element = value[i];
 				if (i in value) {
-					copy[i] = clone(element, cloned, DEV ? `${path}[${i}]` : path, paths, null, no_tojson);
+					array[i] = clone(element, cloned, DEV ? `${path}[${i}]` : path, paths, null, no_tojson);
 				}
 			}
 
-			return copy;
+			return array;
 		}
 
 		if (get_prototype_of(value) === object_prototype) {
-			/** @type {Snapshot<any>} */
-			copy = {};
-			cloned.set(value, copy);
-
-			if (original !== null) {
-				cloned.set(original, copy);
-			}
+			var object = register(cloned, value, original, {});
 
 			for (var key of Object.keys(value)) {
 				// Define an own data property so `__proto__` cannot invoke an inherited setter.
-				define_property(copy, key, {
+				define_property(object, key, {
 					value: clone(
 						// @ts-expect-error
 						value[key],
@@ -107,16 +126,16 @@ function clone(value, cloned, path, paths, original = null, no_tojson = false) {
 				});
 			}
 
-			return copy;
+			return object;
 		}
 
 		if (value instanceof Date) {
 			// Ensure SvelteDate snapshots are tracked
 			value.getTime();
-			return /** @type {Snapshot<T>} */ (structuredClone(value));
-		}
-
-		if (typeof (/** @type {T & { toJSON?: any } } */ (value).toJSON) === 'function' && !no_tojson) {
+		} else if (
+			!no_tojson &&
+			typeof (/** @type {T & { toJSON?: any } } */ (value).toJSON) === 'function'
+		) {
 			return clone(
 				/** @type {T & { toJSON(): any } } */ (value).toJSON(),
 				cloned,
@@ -134,10 +153,14 @@ function clone(value, cloned, path, paths, original = null, no_tojson = false) {
 	}
 
 	try {
-		return /** @type {Snapshot<T>} */ (structuredClone(value));
+		var copy = /** @type {Snapshot<T>} */ (structuredClone(value));
+		if (typeof value === 'object' && value !== null) {
+			register(cloned, value, original, copy);
+		}
+		return copy;
 	} catch (e) {
 		if (DEV) {
-			paths.push(path);
+			paths?.push(path);
 		}
 
 		return /** @type {Snapshot<T>} */ (value);
