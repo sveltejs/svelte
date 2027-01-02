@@ -39,10 +39,10 @@ class MigrationError extends Error {
  * @param {State} state
  */
 function migrate_css(state) {
-	if (!state.analysis.css.ast?.start) return;
-	const css_contents = state.str
-		.snip(state.analysis.css.ast.start, /** @type {number} */ (state.analysis.css.ast?.end))
-		.toString();
+	const ast = state.analysis.css.ast;
+	if (!ast || ast.content.start === ast.content.end) return;
+
+	const css_contents = state.str.snip(ast.content.start, ast.content.end).toString();
 	let code = css_contents;
 	let starting = 0;
 
@@ -92,7 +92,9 @@ function migrate_css(state) {
 		starting++;
 		code = code.substring(1);
 	}
-	state.str.update(state.analysis.css.ast?.start, state.analysis.css.ast?.end, str.toString());
+	if (str.hasChanged()) {
+		state.str.update(ast.content.start, ast.content.end, str.toString());
+	}
 }
 
 /**
