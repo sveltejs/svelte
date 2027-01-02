@@ -252,16 +252,10 @@ export function BindDirective(node, context) {
 				break;
 
 			case 'group': {
-				const indexes = node.metadata.parent_each_blocks.map((each) => {
-					// if we have a keyed block with an index, the index is wrapped in a source
-					return each.metadata.keyed && each.index
-						? b.call('$.get', each.metadata.index)
-						: each.metadata.index;
-				});
-
-				// We need to additionally invoke the value attribute signal to register it as a dependency,
-				// so that when the value is updated, the group binding is updated
-				let group_getter = get;
+				// We need to additionally invoke the value attribute signal to register it as a dependency
+				// in the render effect without evaluating it during event-time selection reads
+				/** @type {Expression | undefined} */
+				let value_getter;
 
 				if (parent?.type === 'RegularElement') {
 					const value = /** @type {any[]} */ (
@@ -277,19 +271,18 @@ export function BindDirective(node, context) {
 					);
 
 					if (value !== undefined) {
-						group_getter = b.thunk(
-							b.block([b.stmt(build_attribute_value(value, context).value), b.return(expression)])
-						);
+						value_getter = b.thunk(build_attribute_value(value, context).value);
 					}
 				}
 
 				call = b.call(
 					'$.bind_group',
 					node.metadata.binding_group_name,
-					b.array(indexes),
+					b.array([]),
 					context.state.node,
-					group_getter,
-					set ?? get
+					get,
+					set ?? get,
+					...(value_getter ? [value_getter] : [])
 				);
 				break;
 			}

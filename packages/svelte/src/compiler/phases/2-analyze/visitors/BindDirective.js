@@ -232,8 +232,6 @@ export function BindDirective(node, context) {
 				const references = ids.filter((id) => parent.metadata.declarations.has(id.name));
 
 				if (references.length > 0) {
-					parent.metadata.contains_group_binding = true;
-
 					each_blocks.push(parent);
 					ids = ids.filter((id) => !references.includes(id));
 					ids.push(...extract_all_identifiers_from_expression(parent.expression)[1]);
@@ -246,9 +244,13 @@ export function BindDirective(node, context) {
 		// (there's an edge case where `bind:group={a[i]}` will be in a different group than `bind:group={a[j]}` even when i == j,
 		//  but this is a limitation of the current static analysis we do; it also never worked in Svelte 4)
 		const bindings = expression_ids.map((id) => context.state.scope.get(id.name));
+		const binding_groups =
+			each_blocks.length > 0
+				? each_blocks[0].metadata.binding_groups
+				: context.state.analysis.binding_groups;
 		let group_name;
 
-		outer: for (const [[key, b], group] of context.state.analysis.binding_groups) {
+		outer: for (const [[key, b], group] of binding_groups) {
 			if (b.length !== bindings.length || key !== keypath) continue;
 			for (let i = 0; i < bindings.length; i++) {
 				if (bindings[i] !== b[i]) continue outer;
@@ -258,7 +260,7 @@ export function BindDirective(node, context) {
 
 		if (!group_name) {
 			group_name = context.state.scope.root.unique('binding_group');
-			context.state.analysis.binding_groups.set([keypath, bindings], group_name);
+			binding_groups.set([keypath, bindings], group_name);
 		}
 
 		node.metadata = {
