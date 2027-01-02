@@ -6,6 +6,7 @@ import * as e from '../../../errors.js';
 import { create_fragment, ExpressionMetadata } from '../../nodes.js';
 import {
 	parse_each_expression_at,
+	parse_optional_expression_at,
 	parse_parameters_at,
 	parse_statement_at,
 	parse_type_parameters_at
@@ -51,7 +52,7 @@ export default function tag(parser) {
 		return;
 	}
 
-	const expression = read_expression(parser);
+	const expression = read_expression(parser, undefined, parse_optional_expression_at);
 
 	parser.allow_whitespace();
 	parser.eat('}', true);

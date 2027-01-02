@@ -128,6 +128,24 @@ export function parse_expression_at(parser, index) {
 }
 
 /**
+ * Like `parse_expression_at`, but an empty (or comment-only) expression is shorthand for `undefined`
+ * @param {Parser} parser
+ * @param {number} index
+ * @returns {acorn.Expression}
+ */
+export function parse_optional_expression_at(parser, index) {
+	const read = (/** @type {any} */ p) => {
+		if (p.type !== acorn.tokTypes.braceR) return p.parseExpression();
+
+		const node = p.startNode();
+		node.name = 'undefined';
+		return p.finishNodeAt(node, 'Identifier', p.start, p.startLoc);
+	};
+
+	return parse_at(parser, index, read, true);
+}
+
+/**
  * Parses the expression of an `{#each}` block
  * @param {Parser} parser
  * @param {number} index

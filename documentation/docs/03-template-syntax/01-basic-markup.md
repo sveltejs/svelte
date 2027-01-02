@@ -228,3 +228,14 @@ You can also put JavaScript-style comments within tags between attributes:
   foo bar
 </div>
 ```
+
+An expression can be empty or contain only a comment, in which case it is treated as `{undefined}`. Unlike HTML comments, these can be used inside markup that is itself commented out:
+
+```svelte
+<!--
+<section>
+	{/* this is a comment! */}
+	<p>Hello world</p>
+</section>
+-->
+```

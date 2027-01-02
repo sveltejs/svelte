@@ -95,7 +95,17 @@
 									"type": "Identifier",
 									"start": 25,
 									"end": 25,
-									"name": ""
+									"loc": {
+										"start": {
+											"line": 2,
+											"column": 10
+										},
+										"end": {
+											"line": 2,
+											"column": 10
+										}
+									},
+									"name": "undefined"
 								}
 							}
 						]

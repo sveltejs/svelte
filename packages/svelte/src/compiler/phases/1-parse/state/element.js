@@ -3,6 +3,7 @@
 /** @import { AST } from '#compiler' */
 /** @import { Parser } from '../index.js' */
 import { is_reserved, is_void, REGEX_VALID_TAG_NAME } from '../../../../utils.js';
+import { parse_optional_expression_at } from '../acorn.js';
 import read_expression, { read_word } from '../read/expression.js';
 import { read_script } from '../read/script.js';
 import read_style from '../read/style.js';
@@ -914,7 +915,7 @@ function read_sequence(parser, done, location) {
 			flush(parser.index - 1);
 
 			parser.allow_whitespace();
-			const expression = read_expression(parser);
+			const expression = read_expression(parser, undefined, parse_optional_expression_at);
 			parser.allow_whitespace();
 			parser.eat('}', true);
 
