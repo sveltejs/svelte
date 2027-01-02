@@ -34,6 +34,7 @@ import {
 	get,
 	derived_checks_version,
 	get_view_check,
+	set_view_check,
 	derived_checks,
 	get_live_effect,
 	is_destroyed
@@ -533,7 +534,6 @@ export function get_view(derived) {
 
 	if (entry !== undefined) return entry;
 
-	// (only allocated once checks get expensive, see `is_current`)
 	if (derived_checks !== null && (derived.f & CONNECTED) === 0) {
 		entry = get_view_check(derived);
 		if (entry !== undefined) return entry;
@@ -578,8 +578,8 @@ export function get_view(derived) {
 
 	if ((derived.f & CONNECTED) !== 0) {
 		cache.set(derived, entry);
-	} else if (derived_checks !== null) {
-		derived_checks.set(derived, { entry, wv: entry.wv });
+	} else {
+		set_view_check(derived, entry);
 	}
 
 	return entry;
