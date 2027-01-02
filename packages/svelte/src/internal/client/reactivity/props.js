@@ -64,6 +64,80 @@ const proxy_targets = new WeakMap();
 const MISSING_PROP = Symbol();
 
 /**
+ * @typedef {{
+ * 	props: Record<string | symbol, unknown>,
+ * 	exclude: Array<string | symbol>,
+ * 	special: Record<string | symbol, (v?: unknown) => unknown>,
+ * 	version: Source<number>,
+ * 	keys: Map<string | symbol, Source<number>> | null,
+ * 	parent_effect: Effect
+ * }} LegacyRestTarget
+ */
+
+/**
+ * Tracks reads of a specific key on a legacy `$$restProps` / `$$props` target so
+ * unrelated key writes don't invalidate forwarded props whose key was untouched.
+ * @param {LegacyRestTarget} target
+ * @param {string | symbol} key
+ */
+function track_legacy_rest_key(target, key) {
+	var keys = (target.keys ??= new Map());
+	var version = keys.get(key);
+	if (version === undefined) {
+		version = source(0);
+		keys.set(key, version);
+	}
+	get(version);
+}
+
+/**
+ * Notifies listeners tracking a specific key on a legacy `$$restProps` / `$$props` target.
+ * @param {LegacyRestTarget} target
+ * @param {string | symbol} key
+ */
+function update_legacy_rest_key(target, key) {
+	var version = target.keys?.get(key);
+	if (version !== undefined) {
+		update(version);
+	}
+}
+
+/**
+ * Whether `key` resolves directly to a property on an explicit plain-object
+ * entry in `props` that cannot be overridden by a later spread or internal proxy.
+ * @param {unknown} obj
+ * @param {string} key
+ * @returns {boolean}
+ */
+function has_direct_prop(obj, key) {
+	const entry = proxy_targets.get(/** @type {object} */ (obj));
+	if (!entry) return true;
+
+	const { kind, target } = entry;
+	if (kind === 'spread') {
+		let i = target.props.length;
+		while (i--) {
+			const p = target.props[i];
+			if (is_function(p) || typeof p !== 'object' || p === null) {
+				return false;
+			}
+			if (proxy_targets.has(p)) {
+				if (has_direct_prop(p, key)) return true;
+				return false;
+			}
+			if (STATE_SYMBOL in p || LEGACY_PROPS in p) {
+				return false;
+			}
+			if (key in p) {
+				return true;
+			}
+		}
+	}
+
+	return false;
+}
+
+/**
  * Reads `key` from `obj` in a single pass, returning `MISSING_PROP` when
  * absent without invoking separate `has` and `get` traps on internal proxies.
  * @param {unknown} obj
@@ -84,7 +158,7 @@ function read_raw_prop(obj, key) {
 		}
 		if (kind === 'legacy_rest') {
 			if (target.exclude.includes(key)) return MISSING_PROP;
-			get(target.version);
+			track_legacy_rest_key(target, key);
 			if (key in target.special) return target.special[key]();
 			return read_raw_prop(target.props, key);
 		}
@@ -124,7 +198,7 @@ export function rest_props(props, exclude, name) {
 
 /**
  * The proxy handler for legacy $$restProps and $$props
- * @type {ProxyHandler<{ props: Record<string | symbol, unknown>, exclude: Array<string | symbol>, special: Record<string | symbol, (v?: unknown) => unknown>, version: Source<number>, parent_effect: Effect }>}}
+ * @type {ProxyHandler<LegacyRestTarget>}
  */
 const legacy_rest_props_handler = {
 	get(target, key) {
@@ -156,6 +230,7 @@ const legacy_rest_props_handler = {
 		}
 
 		target.special[key](value);
+		update_legacy_rest_key(target, key);
 		update(target.version); // $$props is coarse-grained: when $$props.x is updated, usages of $$props.y etc are also rerun
 		return true;
 	},
@@ -173,6 +248,7 @@ const legacy_rest_props_handler = {
 		// Svelte 4 allowed for deletions on $$restProps
 		if (target.exclude.includes(key)) return true;
 		target.exclude.push(key);
+		update_legacy_rest_key(target, key);
 		update(target.version);
 		return true;
 	},
@@ -192,11 +268,13 @@ const legacy_rest_props_handler = {
  * @returns {Record<string, unknown>}
  */
 export function legacy_rest_props(props, exclude) {
+	/** @type {LegacyRestTarget} */
 	const target = {
 		props,
 		exclude,
 		special: {},
 		version: source(0),
+		keys: null,
 		// TODO this is only necessary because we need to track component
 		// destruction inside `prop`, because of `bind:this`, but it
 		// seems likely that we can simplify `bind:this` instead
@@ -313,6 +391,7 @@ export function prop(props, key, flags, fallback) {
 	var lazy = (flags & PROPS_IS_LAZY_INITIAL) !== 0;
 
 	var fallback_value = /** @type {V} */ (fallback);
+	var fallback_dirty = true;
 	var fallback_signal = /** @type {Derived<V> | undefined} */ (undefined);
 
 	var get_fallback = () => {
@@ -321,8 +400,12 @@ export function prop(props, key, flags, fallback) {
 			return get(fallback_signal);
 		}
 
-		if (lazy) {
-			return (fallback_value = untrack(/** @type {() => V} */ (fallback)));
+		if (fallback_dirty) {
+			fallback_dirty = false;
+
+			fallback_value = lazy
+				? untrack(/** @type {() => V} */ (fallback))
+				: /** @type {V} */ (fallback);
 		}
 
 		return fallback_value;
@@ -369,6 +452,7 @@ export function prop(props, key, flags, fallback) {
 			? () => {
 					var value = read();
 					if (value === undefined) return get_fallback();
+					fallback_dirty = true;
 					return value;
 				}
 			: () => {
@@ -421,9 +505,9 @@ export function prop(props, key, flags, fallback) {
 	// Track key presence and raw incoming value in a separate derived so that unrelated
 	// spread object changes don't clear local overrides when this prop remains absent/unchanged.
 	var derive = (flags & PROPS_IS_IMMUTABLE) !== 0 ? derived : derived_safe_equal;
-	var raw = proxy_targets.has(props)
-		? derive(() => /** @type {V} */ (read_raw_prop(props, key)))
-		: null;
+	var raw = has_direct_prop(props, key)
+		? null
+		: derive(() => /** @type {V} */ (read_raw_prop(props, key)));
 	var d = derive(
 		create_getter(() => {
 			if (raw === null) return /** @type {V} */ (props[key]);
@@ -448,7 +532,7 @@ export function prop(props, key, flags, fallback) {
 
 				set(d, new_value);
 
-				if (!runes && fallback_value !== undefined) {
+				if ((raw === null || !runes) && fallback_value !== undefined) {
 					fallback_value = new_value;
 				}
 

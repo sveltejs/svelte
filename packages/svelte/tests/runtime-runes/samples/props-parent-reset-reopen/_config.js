@@ -4,14 +4,17 @@ import { test } from '../../test';
 export default test({
 	test({ assert, target }) {
 		const toggle = /** @type {HTMLButtonElement} */ (target.querySelector('.toggle'));
-		const edit = /** @type {HTMLButtonElement} */ (target.querySelector('.name'));
+		const cases = ['.direct', '.mixed', '.dynamic-mixed'];
 
-		assert.htmlEqual(edit?.textContent ?? '', 'Alice');
+		for (const sel of cases) {
+			const edit = /** @type {HTMLButtonElement} */ (target.querySelector(`${sel} .name`));
+			assert.htmlEqual(edit?.textContent ?? '', 'Alice');
 
-		flushSync(() => {
-			edit.click();
-		});
-		assert.htmlEqual(target.querySelector('.name')?.textContent ?? '', 'Bob');
+			flushSync(() => {
+				edit.click();
+			});
+			assert.htmlEqual(target.querySelector(`${sel} .name`)?.textContent ?? '', 'Bob');
+		}
 
 		flushSync(() => {
 			toggle.click();
@@ -20,6 +23,8 @@ export default test({
 			toggle.click();
 		});
 
-		assert.htmlEqual(target.querySelector('.name')?.textContent ?? '', 'Alice');
+		for (const sel of cases) {
+			assert.htmlEqual(target.querySelector(`${sel} .name`)?.textContent ?? '', 'Alice');
+		}
 	}
 });
