@@ -1,5 +1,5 @@
 import { flushSync } from 'svelte';
-import { test } from '../../assert';
+import { assert_ok, test } from '../../assert';
 
 export default test({
 	async test({ assert, target }) {
@@ -13,7 +13,8 @@ export default test({
 		assert.equal(item.getBoundingClientRect().width, 0);
 		assert.equal(item.getBoundingClientRect().height, 0);
 
-		// Moving that item produces a NaN FLIP duration, which should be skipped.
+		// Moving that item animates `translate` without producing a NaN duration or
+		// aborting the delayed scale intro.
 		button.click();
 		flushSync();
 		await new Promise(requestAnimationFrame);
@@ -24,9 +25,15 @@ export default test({
 		assert.equal(item.getBoundingClientRect().width, 0);
 		assert.equal(item.getBoundingClientRect().height, 0);
 
-		// Skipping FLIP must not abort the delayed scale intro or leave an animation behind.
 		const animations = item.getAnimations();
-		assert.equal(animations.length, 1);
-		assert.equal(animations[0].effect?.getTiming().duration, 2000);
+		assert.equal(animations.length, 2);
+		assert_ok(animations.some((a) => a.effect?.getTiming().duration === 2000));
+		assert_ok(
+			animations.some((a) =>
+				/** @type {KeyframeEffect | null} */ (a.effect)
+					?.getKeyframes()
+					.some((keyframe) => 'translate' in keyframe)
+			)
+		);
 	}
 });
