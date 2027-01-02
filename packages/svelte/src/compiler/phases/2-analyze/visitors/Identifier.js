@@ -1,6 +1,7 @@
 /** @import { Expression, Identifier } from 'estree' */
 /** @import { Binding } from '#compiler' */
 /** @import { Context } from '../types' */
+import { extract_identifiers } from '../../../utils/ast.js';
 import is_reference from 'is-reference';
 import { should_proxy, get_rune } from '../../scope.js';
 import * as e from '../../../errors.js';
@@ -125,6 +126,7 @@ export function Identifier(node, context) {
 					binding.kind === 'raw_state' ||
 					binding.kind === 'derived' ||
 					binding.kind === 'prop' ||
+					binding.kind === 'bindable_prop' ||
 					binding.kind === 'rest_prop')) ||
 				// declaration tags can also be used when not explicitly in runes mode, so these
 				// don't depend on it. items can change in place unless the item itself is the key
@@ -135,8 +137,13 @@ export function Identifier(node, context) {
 						// snippet parameters are getters and can change without re-rendering the snippet
 						binding.kind === 'snippet'))) &&
 			// We're only concerned with reads here
-			(parent.type !== 'AssignmentExpression' || parent.left !== node) &&
-			parent.type !== 'UpdateExpression'
+			parent.type !== 'UpdateExpression' &&
+			!context.path.some(
+				(ancestor, index) =>
+					ancestor.type === 'AssignmentExpression' &&
+					ancestor.left === (context.path[index + 1] ?? node) &&
+					extract_identifiers(ancestor.left).includes(node)
+			)
 		) {
 			let type = 'closure';
 
