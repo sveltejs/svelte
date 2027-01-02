@@ -97,11 +97,7 @@ export function writable(value, start = noop) {
 		/** @type {SubscribeInvalidateTuple<T>} */
 		const subscriber = [run, invalidate];
 		subscribers.add(subscriber);
-		if (subscribers.size === 1) {
-			stop = start(set, update) || noop;
-		}
-		run(/** @type {T} */ (value));
-		return () => {
+		const unsubscribe = () => {
 			subscribers.delete(subscriber);
 			if (subscribers.size === 0 && stop) {
 				// Cleanup can start a new subscription with its own stop function.
@@ -110,6 +106,16 @@ export function writable(value, start = noop) {
 				cleanup();
 			}
 		};
+		try {
+			if (subscribers.size === 1) {
+				stop = start(set, update) || noop;
+			}
+			run(/** @type {T} */ (value));
+		} catch (error) {
+			unsubscribe();
+			throw error;
+		}
+		return unsubscribe;
 	}
 	return { set, update, subscribe };
 }

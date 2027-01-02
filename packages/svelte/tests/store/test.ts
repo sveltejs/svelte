@@ -70,6 +70,26 @@ describe('writable', () => {
 		assert.equal(called, 0);
 	});
 
+	it('cleans up a subscription when the initial subscriber call throws', () => {
+		let cleanup_called = 0;
+		let subscriber_called = 0;
+		const store = writable(0, () => () => cleanup_called++);
+
+		assert.throws(
+			() =>
+				store.subscribe(() => {
+					subscriber_called++;
+					throw new Error('boom');
+				}),
+			/boom/
+		);
+
+		assert.equal(cleanup_called, 1);
+		assert.equal(subscriber_called, 1);
+		assert.doesNotThrow(() => store.set(1));
+		assert.equal(subscriber_called, 1);
+	});
+
 	it('keeps a subscription started during cleanup', () => {
 		const values: number[] = [];
 		let cleanups = 0;
