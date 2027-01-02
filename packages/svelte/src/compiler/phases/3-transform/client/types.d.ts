@@ -32,6 +32,8 @@ export interface ClientTransformState extends TransformState {
 			read: (id: Identifier) => Expression;
 			/** turn `foo = bar` into e.g. `$.set(foo, bar)` */
 			assign?: (node: Identifier, value: Expression, proxy?: boolean) => Expression;
+			/** turn `foo` into something that can be assigned to, if that isn't what `read` returns, e.g. `$.get(item).foo` */
+			target?: (node: Identifier) => Expression;
 			/** turn `foo.bar = baz` into e.g. `$.mutate(foo, $.get(foo).bar = baz);` */
 			mutate?: (node: Identifier, mutation: AssignmentExpression | UpdateExpression) => Expression;
 			/** turn `foo++` into e.g. `$.update(foo)` */

@@ -2,7 +2,11 @@
 /** @import { ComponentContext } from '../types' */
 import { build_getter, is_prop_source } from '../utils.js';
 import * as b from '#compiler/builders';
-import { add_state_transformers } from './shared/declarations.js';
+import {
+	add_state_transformers,
+	build_mutation_target,
+	wrap_mutation
+} from './shared/declarations.js';
 import { transform_body } from '../../shared/transform-async.js';
 
 /**
@@ -30,7 +34,7 @@ export function Program(node, context) {
 
 					context.state.transform[name] = {
 						read: (_) => b.call(id),
-						mutate: (_, mutation) => b.call(id, mutation)
+						mutate: (_, mutation) => b.call(id, wrap_mutation(mutation))
 					};
 
 					context.state.legacy_reactive_imports.push(
@@ -68,7 +72,10 @@ export function Program(node, context) {
 							return {
 								...n,
 								object: replace(/** @type {Expression} */ (n.object)),
-								property: n.property
+								property:
+									n.computed && !context.state.analysis.runes
+										? build_mutation_target(/** @type {Expression} */ (n.property))
+										: n.property
 							};
 						}
 

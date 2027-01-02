@@ -1,6 +1,7 @@
-/** @import { Expression, Identifier, Statement } from 'estree' */
+/** @import { AssignmentExpression, Expression, Identifier, MemberExpression, Node, Statement, UpdateExpression } from 'estree' */
 /** @import { ComponentClientTransformState, ComponentContext, Context } from '../../types' */
 /** @import { DestructuredAssignment } from '../../../../../utils/ast.js' */
+import { walk } from 'zimmerframe';
 import { dev } from '../../../../../state.js';
 import { is_state_source } from '../../utils.js';
 import * as b from '#compiler/builders';
@@ -11,6 +12,77 @@ import * as b from '#compiler/builders';
  */
 export function get_value(node) {
 	return b.call('$.get', node);
+}
+
+/**
+ * Turns `$.get(foo).bar` into `$.mutation_target(() => $.get(foo).bar)`
+ * @param {Expression} expression
+ * @returns {Expression}
+ */
+export function build_mutation_target(expression) {
+	if (expression.type === 'Identifier' || expression.type === 'Literal') {
+		return expression;
+	}
+
+	if (can_move_into_function(expression)) {
+		return b.call('$.mutation_target', b.thunk(expression));
+	}
+
+	return expression.type === 'MemberExpression' ? wrap_member(expression) : expression;
+}
+
+/**
+ * @param {MemberExpression} node
+ * @returns {MemberExpression}
+ */
+function wrap_member(node) {
+	return {
+		...node,
+		object: build_mutation_target(/** @type {Expression} */ (node.object)),
+		property: node.computed
+			? build_mutation_target(/** @type {Expression} */ (node.property))
+			: node.property
+	};
+}
+
+/**
+ * Turns `$.get(foo).bar[$.get(baz)] = 1` into
+ * `$.mutation_target(() => $.get(foo).bar)[$.mutation_target(() => $.get(baz))] = 1`
+ * @param {AssignmentExpression | UpdateExpression} mutation
+ */
+export function wrap_mutation(mutation) {
+	const target = mutation.type === 'AssignmentExpression' ? mutation.left : mutation.argument;
+	if (target.type !== 'MemberExpression') return mutation;
+
+	return mutation.type === 'AssignmentExpression'
+		? { ...mutation, left: wrap_member(target) }
+		: { ...mutation, argument: wrap_member(target) };
+}
+
+/**
+ * `false` if the expression suspends the function that it belongs to, or has side effects
+ * @param {Expression} expression
+ */
+function can_move_into_function(expression) {
+	let result = true;
+
+	/** @param {unknown} _ @param {{ stop: () => void }} context */
+	const bail = (_, { stop }) => {
+		result = false;
+		stop();
+	};
+
+	walk(/** @type {Node} */ (expression), null, {
+		AwaitExpression: bail,
+		YieldExpression: bail,
+		AssignmentExpression: bail,
+		UpdateExpression: bail,
+		// don't traverse into these
+		FunctionExpression() {},
+		ArrowFunctionExpression() {}
+	});
+
+	return result;
 }
 
 /**
@@ -74,7 +146,7 @@ export function add_state_transformers(context) {
 						return mutation;
 					}
 
-					return b.call('$.mutate', node, mutation);
+					return b.call('$.mutate', node, wrap_mutation(mutation));
 				},
 				update: (node) => {
 					return b.call(

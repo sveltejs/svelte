@@ -171,7 +171,7 @@ export {
 	mark_store_binding
 } from './reactivity/store.js';
 export { boundary, pending } from './dom/blocks/boundary.js';
-export { invalidate_inner_signals } from './legacy.js';
+export { invalidate_inner_signals, mutation_target } from './legacy.js';
 export { set_text } from './render.js';
 export {
 	get,

@@ -1,4 +1,4 @@
-import { set, source } from '../../reactivity/sources.js';
+import { increment, source } from '../../reactivity/sources.js';
 import { get } from '../../runtime.js';
 import { is_array } from '../../../shared/utils.js';
 
@@ -12,7 +12,7 @@ export function reactive_import(fn) {
 
 	return function () {
 		if (arguments.length === 1) {
-			set(s, get(s) + 1);
+			increment(s);
 			return arguments[0];
 		} else {
 			get(s);
