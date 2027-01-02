@@ -7,7 +7,13 @@ import {
 	PROPS_IS_RUNES,
 	PROPS_IS_UPDATED
 } from '../../../constants.js';
-import { get_descriptor, is_function } from '../../shared/utils.js';
+import {
+	get_descriptor,
+	get_prototype_of,
+	has_own_property,
+	is_function,
+	object_prototype
+} from '../../shared/utils.js';
 import { set, source, update } from './sources.js';
 import { derived, derived_safe_equal } from './deriveds.js';
 import { active_effect, get, set_active_effect, untrack } from '../runtime.js';
@@ -16,6 +22,43 @@ import { DESTROYED, LEGACY_PROPS, STATE_SYMBOL } from '#client/constants';
 import { proxy } from '../proxy.js';
 import { capture_store_binding } from './store.js';
 import { legacy_mode_flag } from '../../flags/index.js';
+
+/**
+ * Like `key in p`, but ignores anything inherited from `Object.prototype` (e.g. `toString`),
+ * so that it doesn't shadow an earlier prop with the same name. Doesn't invoke getters
+ * @param {object} p
+ * @param {string | symbol} key
+ */
+function has_prop(p, key) {
+	if (!(key in object_prototype)) return key in p;
+
+	/** @type {object | null} */
+	var object = p;
+
+	while (object !== null && object !== object_prototype) {
+		if (has_own_property.call(object, key)) return true;
+		object = get_prototype_of(object);
+	}
+
+	return false;
+}
+
+/**
+ * Property descriptor for a prop that is exposed through one of the proxies below
+ * @param {Record<string | symbol, unknown>} props
+ * @param {string | symbol} key
+ * @returns {PropertyDescriptor | undefined}
+ */
+function describe_prop(props, key) {
+	if (!has_prop(props, key)) return;
+
+	// `has_prop` reads descriptors for these keys, so don't run the getter here
+	if (key in object_prototype) {
+		return { enumerable: true, configurable: true, get: () => props[key] };
+	}
+
+	return { enumerable: true, configurable: true, value: props[key] };
+}
 
 /**
  * The proxy handler for rest props (i.e. `const { x, ...rest } = $props()`).
@@ -37,13 +80,7 @@ const rest_props_handler = {
 	},
 	getOwnPropertyDescriptor(target, key) {
 		if (target.exclude.has(key)) return;
-		if (key in target.props) {
-			return {
-				enumerable: true,
-				configurable: true,
-				value: target.props[key]
-			};
-		}
+		return describe_prop(target.props, key);
 	},
 	has(target, key) {
 		if (target.exclude.has(key)) return false;
@@ -104,13 +141,7 @@ const legacy_rest_props_handler = {
 	},
 	getOwnPropertyDescriptor(target, key) {
 		if (target.exclude.includes(key)) return;
-		if (key in target.props) {
-			return {
-				enumerable: true,
-				configurable: true,
-				value: target.props[key]
-			};
-		}
+		return describe_prop(target.props, key);
 	},
 	deleteProperty(target, key) {
 		// Svelte 4 allowed for deletions on $$restProps
@@ -161,8 +192,10 @@ const spread_props_handler = {
 		while (i--) {
 			let p = target.props[i];
 			if (is_function(p)) p = p();
-			if (typeof p === 'object' && p !== null && key in p) return p[key];
+			if (typeof p === 'object' && p !== null && has_prop(p, key)) return p[key];
 		}
+		// @ts-expect-error
+		return object_prototype[key];
 	},
 	set(target, key, value) {
 		let i = target.props.length;
@@ -182,8 +215,14 @@ const spread_props_handler = {
 		while (i--) {
 			let p = target.props[i];
 			if (is_function(p)) p = p();
-			if (typeof p === 'object' && p !== null && key in p) {
+			if (typeof p === 'object' && p !== null && (key in object_prototype || key in p)) {
 				const descriptor = get_descriptor(p, key);
+				if (descriptor === undefined && key in object_prototype) {
+					// Might be inherited from a class, e.g. a custom `toString` method. Skip `p` itself,
+					// looking it up again gets expensive if props are forwarded through many components
+					if (!has_prop(get_prototype_of(p), key)) continue;
+					return { enumerable: true, configurable: true, get: () => p[key] };
+				}
 				if (descriptor && !descriptor.configurable) {
 					// Prevent a "Non-configurability Report Error": The target is an array, it does
 					// not actually contain this property. If it is now described as non-configurable,
