@@ -60,40 +60,45 @@ const INPUT_TAG = IS_XHTML ? 'input' : 'INPUT';
 const OPTION_TAG = IS_XHTML ? 'option' : 'OPTION';
 const SELECT_TAG = IS_XHTML ? 'select' : 'SELECT';
 
+/** @param {HTMLInputElement} input */
+function remove_input_value(input) {
+	var value = input.value;
+	var preserve_selection = /^(email|number|password|search|tel|text|url)$/.test(input.type);
+
+	// Mark text fields dirty first so removing the attribute doesn't clear the selection.
+	// Other inputs need the value restored afterwards, e.g. checkboxes reflect the
+	// attribute directly and range inputs may need to snap to a new step base.
+	// An incomplete number (e.g. '-') reads as '', which would erase it.
+	if (preserve_selection && (value || !input.validity.badInput)) input.value = value;
+	// Don't invalidate the cached `value` expression.
+	remove_attribute(input, 'value');
+	if (!preserve_selection) input.value = value;
+}
+
 /**
  * The value/checked attribute in the template actually corresponds to the defaultValue property, so we need
  * to remove it upon hydration to avoid a bug when someone resets the form value.
  * @param {HTMLInputElement} input
+ * @param {boolean} [value_only] Only clear a nullish `defaultValue`, leaving `checked` alone
  * @returns {void}
  */
-export function remove_input_defaults(input) {
+export function remove_input_defaults(input, value_only = false) {
 	if (!hydrating) return;
-
-	// we should be safe here from custom renderers as this only run during hydration
 
 	var already_removed = false;
 
-	// We try and remove the default attributes later, rather than sync during hydration.
-	// Doing it sync during hydration has a negative impact on performance, but deferring the
-	// work in an idle task alleviates this greatly. If a form reset event comes in before
-	// the idle callback, then we ensure the input defaults are cleared just before.
+	// During hydration, wait until bindings have compared the current value with
+	// the server-rendered default, but always clean up before a form reset.
 	var remove_defaults = () => {
 		if (already_removed) return;
 		already_removed = true;
 
-		if (has_attribute(input, 'value')) {
-			var value = input.value;
-			var preserve_selection = /^(email|number|password|search|tel|text|url)$/.test(input.type);
-
-			// Mark text fields dirty first so removing the attribute doesn't clear the selection.
-			// Other inputs need the value restored afterwards, e.g. checkboxes reflect the
-			// attribute directly and range inputs may need to snap to a new step base.
-			if (preserve_selection) input.value = value;
-			set_attribute(input, 'value', null);
-			if (!preserve_selection) input.value = value;
+		// A default may have been set since hydration.
+		if (has_attribute(input, 'value') && get_attributes(input).defaultValue == null) {
+			remove_input_value(input);
 		}
 
-		if (has_attribute(input, 'checked')) {
+		if (!value_only && has_attribute(input, 'checked')) {
 			var checked = input.checked;
 			set_attribute(input, 'checked', null);
 			input.checked = checked;
@@ -114,7 +119,7 @@ export function set_property(element, property, value) {
 	var attributes = get_attributes(element);
 
 	// Even `undefined` must be assigned on the first call, since DOM setters
-	// can coerce it to a different value (e.g. defaultValue becomes "undefined").
+	// can coerce it to a different value.
 	if (property in attributes && attributes[property] === value) return;
 	attributes[property] = value;
 
@@ -204,12 +209,40 @@ export function set_default_checked(element, checked) {
 }
 
 /**
- * Applies the default value property without influencing the current value property.
  * @param {HTMLInputElement | HTMLTextAreaElement} element
- * @param {string} value
+ * @param {any} value
+ * @param {boolean} [preserve] Whether to preserve a static value from the template
  */
-export function set_default_value(element, value) {
-	set_element_default_value(element, value);
+export function set_default_value(element, value, preserve = true) {
+	var attributes = get_attributes(element);
+	var previous = attributes.defaultValue;
+	value ??= null;
+	if (previous === value) return;
+	attributes.defaultValue = value;
+
+	if (value === null && previous === undefined) {
+		// An omitted default needs no write, except to clear the value from the
+		// template or server markup without changing the current value.
+		if (node_name(element) === INPUT_TAG && element.hasAttribute('value')) {
+			var input = /** @type {HTMLInputElement} */ (element);
+			if (hydrating) remove_input_defaults(input, true);
+			else remove_input_value(input);
+		}
+		return;
+	}
+
+	// Restore the implicit 'on' value of checkboxes and radios.
+	if (value === null && !preserve && node_name(element) === INPUT_TAG) {
+		element.removeAttribute('value');
+		return;
+	}
+
+	if (preserve || (previous === null && element.hasAttribute('value'))) {
+		// A new default can arrive before hydration cleanup runs.
+		set_element_default_value(element, value ?? '');
+	} else {
+		element.defaultValue = value ?? '';
+	}
 }
 
 /**
@@ -443,6 +476,17 @@ function set_attributes(
 				set_style(element, value, prev?.[STYLE], next[STYLE]);
 				current[key] = value;
 				current[STYLE] = next[STYLE];
+				continue;
+			}
+
+			if (
+				key === 'defaultValue' &&
+				!is_custom_element &&
+				!is_select_element &&
+				current_renderer == null
+			) {
+				current[key] = value;
+				set_default_value(/** @type {HTMLInputElement} */ (element), value, false);
 				continue;
 			}
 

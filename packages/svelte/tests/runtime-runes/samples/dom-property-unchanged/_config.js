@@ -11,8 +11,7 @@ export default test({
 
 		assert.equal(audio.muted, false);
 		assert.equal(audio.volume, 0.5);
-		// The initial undefined must still go through the DOM setter.
-		assert.equal(input.defaultValue, 'undefined');
+		assert.equal(input.defaultValue, '');
 
 		audio.muted = true;
 		audio.volume = 0.75;
@@ -37,6 +36,6 @@ export default test({
 		clear.click();
 		await tick();
 
-		assert.equal(input.defaultValue, 'undefined');
+		assert.equal(input.defaultValue, '');
 	}
 });
