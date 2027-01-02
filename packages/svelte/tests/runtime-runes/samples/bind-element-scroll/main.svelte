@@ -1,22 +1,11 @@
 <script lang="ts">
-	import { flushSync } from 'svelte';
-
+	let x = $state(0);
 	let y = $state<number | null>(null);
 	let visible = $state(true);
-
-	function get() {
-		console.log('get');
-		return y;
-	}
-
-	function set(value: number) {
-		flushSync(() => (y = value));
-		console.log(document.querySelector('output')?.textContent);
-	}
 </script>
 
 {#if visible}
-	<svelte:element this={'section'} {...{ id: 'list' }} bind:scrollTop={get, set} />
+	<section bind:scrollLeft={x} bind:scrollTop={y} onscroll={() => console.log(x, y)}></section>
 {/if}
 
 <output>{y}</output>
