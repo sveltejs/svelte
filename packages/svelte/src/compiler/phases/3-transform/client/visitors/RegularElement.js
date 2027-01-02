@@ -818,14 +818,17 @@ function build_element_special_value_attribute(
 
 		return b.stmt(
 			is_select_with_value
-				? b.sequence([
-						set_value_assignment,
-						// This ensures a one-way street to the DOM in case it's <select {value}>
-						// and not <select bind:value>. We need it in addition to $.init_select
-						// because the select value is not reflected as an attribute, so the
-						// mutation observer wouldn't notice.
-						b.call('$.select_option', node_id, value)
-					])
+				? // This ensures a one-way street to the DOM in case it's <select {value}>
+					// and not <select bind:value>. We need it in addition to $.init_select
+					// because the select value is not reflected as an attribute, so the
+					// mutation observer wouldn't notice. During hydration a selection the
+					// user already made wins over the server value.
+					b.call(
+						'$.set_select_value_preserving_user_selection',
+						node_id,
+						value,
+						has_state && b.true
+					)
 				: set_value_assignment
 		);
 	};
@@ -836,7 +839,8 @@ function build_element_special_value_attribute(
 		// `<option>` is a special case: The value property reflects to the DOM. If the value is set to undefined,
 		// that means the value should be set to the empty string. To be able to do that when the value is
 		// initially undefined, we need to set a value that is guaranteed to be different.
-		const init = element === 'option' ? b.object([]) : undefined;
+		// A `<select>` has to run once regardless, to notice what the user selected before hydration.
+		const init = element === 'option' || is_select_with_value ? b.object([]) : undefined;
 
 		state.init.push(b.var(id, init));
 
