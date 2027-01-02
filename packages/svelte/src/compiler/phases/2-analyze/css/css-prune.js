@@ -749,19 +749,16 @@ function attribute_matches(node, name, expected_value, operator, case_insensitiv
 		if (attribute.type !== 'Attribute') continue;
 		if (attribute.name.toLowerCase() !== name_lower) continue;
 
-		if (attribute.value === true) return operator === null;
 		if (expected_value === null) return true;
+		if (attribute.value === true) continue;
 
 		if (is_text_attribute(attribute)) {
-			const matches = test_attribute(
-				operator,
-				expected_value,
-				case_insensitive,
-				attribute.value[0].data
-			);
-			// continue if we still may match against a class/style directive
-			if (!matches && (name_lower === 'class' || name_lower === 'style')) continue;
-			return matches;
+			if (test_attribute(operator, expected_value, case_insensitive, attribute.value[0].data)) {
+				return true;
+			}
+
+			// A later spread or directive may override this value.
+			continue;
 		}
 
 		const chunks = get_attribute_chunks(attribute.value);
