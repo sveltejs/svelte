@@ -57,6 +57,7 @@ import {
 	Batch,
 	batch_values,
 	current_batch,
+	eager_block_writes,
 	first_batch,
 	flushSync,
 	is_eager,
@@ -537,16 +538,19 @@ function abort_signal(controller) {
  * record, too (see `keep_global_run`), in which case it aborts once the last one lets go of it
  * @param {Reaction} reaction
  * @param {BatchRecord | undefined} record
- * @param {boolean} [rerun] whether `reaction` is about to run again (see `abort_replaced`). The active batch
- * and the batches that the new run supersedes still hold the record then, but don't count
+ * @param {boolean} [rerun] whether `reaction` is about to run again (see `abort_replaced`). The batch whose
+ * record the new run replaces (see `get_record_batch`) and those that it supersedes still hold the record then,
+ * but don't count
  */
 export function abort_record(reaction, record, rerun = false) {
 	if (!abort_signals_used || !record?.ac) return;
 
+	var replaced_in = rerun ? get_record_batch(reaction.f) : null;
+
 	for (var b = first_batch; b !== null; b = b.next) {
 		if (
 			b.records?.get(reaction) === record &&
-			!(rerun && (b === view_batch || supersedes(current_batch, b)))
+			!(rerun && (b === replaced_in || supersedes(current_batch, b)))
 		) {
 			return;
 		}
@@ -557,12 +561,12 @@ export function abort_record(reaction, record, rerun = false) {
 }
 
 /**
- * Before `reaction` runs again, abort the signals of the runs it replaces: its run in the active batch (which the
- * new run replaces either way, see `update_record`), its global run if the new run is going to replace that one,
- * and the runs of earlier batches that a run in a real batch supersedes (see `supersedes`). (Forks stay
- * independent until they're committed or discarded.) Whether a derived's run in a view replaces the global run
- * is only known once it's done (see `set_global_signal`) — unless the global run is outdated in the real world
- * anyway
+ * Before `reaction` runs again, abort the signals of the runs it replaces: its run in the batch that the new one
+ * belongs to (see `get_record_batch`; the new run replaces it either way, see `update_record`), its global run if
+ * the new run is going to replace that one, and the runs of earlier batches that a run in a real batch supersedes
+ * (see `supersedes`). (Forks stay independent until they're committed or discarded.) Whether a derived's run in a
+ * view replaces the global run is only known once it's done (see `set_global_signal`) — unless the global run is
+ * outdated in the real world anyway
  * @param {Reaction} reaction
  * @param {number} flags
  */
@@ -575,7 +579,7 @@ function abort_replaced(reaction, flags) {
 
 	var real = batch === null || !batch.is_fork;
 
-	abort_record(reaction, view_batch?.records?.get(reaction), true);
+	abort_record(reaction, get_record_batch(flags)?.records?.get(reaction), true);
 
 	if (is_derived ? batch_values === null || (real && is_outdated(reaction)) : real) {
 		// (the controller stays referenced until the new run is stored, see `keep_global_run`)
@@ -652,7 +656,12 @@ export function abort_all(reaction) {
 /**
  * Whether or not we should unconditionally record a reaction run within a batch, as opposed
  * to updating the signal directly. True for async effects, and previously-initialized
- * block effects (as long as they run during traversal, rather than on commit)
+ * block effects (as long as they run during traversal, rather than on commit).
+ *
+ * Block effects that re-run eagerly (see `eager_block_writes`) belong to the batch with the writes that caused it,
+ * which commits the branches they select, even though they run in the view of the batch that is being committed.
+ * If their runs became global, a batch that takes over those writes (see `Batch#merge`) would find the blocks up to
+ * date and never select their branches. (Batches are only merged in async mode)
  * @param {number} flags
  */
 function is_recorded_effect(flags) {
@@ -663,7 +672,20 @@ function is_recorded_effect(flags) {
 		return false;
 	}
 
-	return view_batch !== null && view_batch === current_batch;
+	return (
+		view_batch !== null &&
+		current_batch !== null &&
+		(view_batch === current_batch || (async_mode_flag && eager_block_writes !== null))
+	);
+}
+
+/**
+ * The batch that holds the record (if any) that a run of a reaction replaces, and the new one if the run is recorded:
+ * the one whose view is active, except for eager block runs (see `is_recorded_effect`)
+ * @param {number} flags
+ */
+function get_record_batch(flags) {
+	return is_recorded_effect(flags) ? current_batch : view_batch;
 }
 
 /** @param {Reaction} reaction */
@@ -1035,7 +1057,7 @@ function update_record(reaction, flags, length, value, error) {
 	}
 
 	if (should_record) {
-		var batch = /** @type {Batch} */ (view_batch);
+		var batch = /** @type {Batch} */ (get_record_batch(flags));
 
 		(batch.records ??= new Map()).set(
 			reaction,

@@ -113,6 +113,21 @@ export function await_block(node, get_input, pending_fn, then_fn, catch_fn) {
 		return forks.has(batch) && target.linked ? target : null;
 	};
 
+	/**
+	 * Pending batches that select whatever state the latest run with a promise is in, because the state of
+	 * such a run replaced the branch they selected (if any): committing them must not bring back an older one
+	 * @type {Set<Batch>}
+	 */
+	var followers = new Set();
+
+	/** @param {AwaitState} state */
+	var follow = (state) => {
+		for (const batch of followers) {
+			if (batch.linked) branches.select(batch, state);
+			else followers.delete(batch);
+		}
+	};
+
 	block(() => {
 		var effect = /** @type {Effect} */ (active_effect);
 		var batch = /** @type {Batch} */ (current_batch);
@@ -153,6 +168,42 @@ export function await_block(node, get_input, pending_fn, then_fn, catch_fn) {
 			var restore = capture();
 			var resolved = false;
 			var sync = true;
+
+			/**
+			 * The latest state of this run that was committed (or taken over by another batch)
+			 * @type {AwaitState | null}
+			 */
+			var latest = null;
+
+			/**
+			 * @param {AwaitState} state
+			 * @param {null | ((target: TemplateNode) => void)} fn
+			 */
+			const select = (state, fn) => {
+				branches.ensure(state, fn);
+
+				if (sync) {
+					// like a synchronous input, a thenable that settles right away selects the branch for the batch itself
+					followers.delete(batch);
+				} else if (async_mode_flag && current_batch !== merge_target(batch)) {
+					// The state shows as soon as its own batch commits (or the one that takes it over, if it's merged),
+					// but it also has to last when the batch that this run belongs to commits
+					/** @param {Batch | null} target */
+					const settle = (target) => {
+						latest = state;
+						if (!is_latest(run, batch)) return;
+
+						var pending = merge_target(batch);
+						if (!pending.committed) followers.add(pending);
+						if (target !== null) followers.add(target);
+						follow(state);
+					};
+
+					var own = /** @type {Batch} */ (current_batch);
+					own.oncommit(() => settle(null));
+					own.onmerge(settle);
+				}
+			};
 
 			/**
 			 * @param {(set: (source: Source, value: any) => void) => void} fn
@@ -234,13 +285,13 @@ export function await_block(node, get_input, pending_fn, then_fn, catch_fn) {
 				(v) => {
 					resolve((set) => {
 						set(value, v);
-						branches.ensure(THEN, then_fn && ((target) => then_fn(target, value)));
+						select(THEN, then_fn && ((target) => then_fn(target, value)));
 					});
 				},
 				(e) => {
 					resolve((set) => {
 						set(error, e);
-						branches.ensure(CATCH, catch_fn && ((target) => catch_fn(target, error)));
+						select(CATCH, catch_fn && ((target) => catch_fn(target, error)));
 
 						if (!catch_fn) {
 							// Rethrow the error if no catch block exists
@@ -260,12 +311,28 @@ export function await_block(node, get_input, pending_fn, then_fn, catch_fn) {
 				queue_micro_task(() => {
 					if (!resolved) {
 						resolve(() => {
-							branches.ensure(PENDING, pending_fn);
+							select(PENDING, pending_fn);
 						});
 					}
 				});
+
+				// Unless it settled synchronously, this run didn't select a branch: its states do so in batches of
+				// their own, so it doesn't have to run again if this batch is merged into another one. (Not in a fork,
+				// whose states are part of it, see `owner`)
+				if (async_mode_flag && !resolved && !forks.has(batch) && should_defer_append()) {
+					batch.detach_run(effect, (target) => {
+						if (!is_latest(run, batch)) return false;
+						if (latest !== null) {
+							followers.add(target);
+							follow(latest);
+						}
+						return true;
+					});
+				}
 			}
 		} else {
+			followers.delete(batch);
+
 			if (owner(batch) === batch) batch.capture(value, input, value.equals(input));
 			else internal_set(value, input);
 
