@@ -7,10 +7,12 @@
 
 <form>
 	<input {defaultValue} />
-	<textarea {...{ defaultValue }}></textarea>
+	<textarea {...{ defaultvalue: defaultValue }}></textarea>
 	<input type="checkbox" checked {defaultValue} />
 	<input value="current" {defaultValue} />
 	<input value="current" {...{ defaultValue: undefined }} />
+	<textarea defaultValue={undefined}>current</textarea>
+	<svelte:element this={'input'} defaultvalue={null} />
 </form>
 
 <button onclick={() => (defaultValue = 'initial')}>set</button>

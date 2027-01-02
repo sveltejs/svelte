@@ -227,6 +227,12 @@ export function set_default_value(element, value, preserve = true) {
 			var input = /** @type {HTMLInputElement} */ (element);
 			if (hydrating) remove_input_defaults(input, true);
 			else remove_input_value(input);
+		} else if ((!hydrating || preserve) && element.defaultValue) {
+			// Don't remove children that <svelte:element> still needs to hydrate.
+			// Mark the textarea dirty before clearing its text to preserve the selection.
+			var current = element.value;
+			element.value = current;
+			element.defaultValue = '';
 		}
 		return;
 	}
@@ -376,12 +382,6 @@ function set_attributes(
 	should_remove_defaults = false,
 	skip_warning = false
 ) {
-	if (hydrating && should_remove_defaults && node_name(element) === INPUT_TAG) {
-		if (!('defaultValue' in next || 'defaultChecked' in next)) {
-			remove_input_defaults(/** @type {HTMLInputElement} */ (element));
-		}
-	}
-
 	var attributes = get_attributes(element);
 
 	var is_custom_element = attributes[IS_CUSTOM_ELEMENT];
@@ -480,7 +480,8 @@ function set_attributes(
 			}
 
 			if (
-				key === 'defaultValue' &&
+				key.length === 'defaultValue'.length &&
+				(preserve_attribute_case ? key : normalize_attribute(key)) === 'defaultValue' &&
 				!is_custom_element &&
 				!is_select_element &&
 				current_renderer == null
@@ -651,6 +652,14 @@ function set_attributes(
 				} else if (current_renderer != null || typeof value !== 'function') {
 					set_attribute(element, name, value, skip_warning);
 				}
+			}
+		}
+
+		// Check the normalized default after processing the spread, so e.g. `defaultvalue`
+		// doesn't schedule a second cleanup during hydration.
+		if (hydrating && should_remove_defaults && node_name(element) === INPUT_TAG) {
+			if (!('defaultValue' in attributes || 'defaultChecked' in next)) {
+				remove_input_defaults(/** @type {HTMLInputElement} */ (element));
 			}
 		}
 
