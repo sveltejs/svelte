@@ -19,24 +19,25 @@ import { FOCUSED_EVENTS, SCROLL_EVENTS } from '../../../../../binding-events.js'
  * @returns {void}
  */
 export function bind_content_editable(property, element, get, set = get) {
+	var mounting = true;
+
 	element.addEventListener('input', () => {
-		// @ts-ignore
 		set(element[property]);
 	});
 
 	render_effect(() => {
 		var value = get();
 
-		if (element[property] !== value) {
-			if (value == null) {
-				// @ts-ignore
-				var non_null_value = element[property];
-				set(non_null_value);
-			} else {
-				// @ts-ignore
-				element[property] = value + '';
+		if (mounting && value == null) {
+			set(element[property]);
+		} else {
+			var text = (value ?? '') + '';
+			if (element[property] !== text) {
+				element[property] = text;
 			}
 		}
+
+		mounting = false;
 	});
 }
 
