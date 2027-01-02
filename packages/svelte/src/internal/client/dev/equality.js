@@ -23,14 +23,14 @@ function start_index(from_index, length) {
 /**
  * The index `Array.prototype.lastIndexOf` starts from, per the spec
  * (`from_index` is clamped to `-1..length - 1`, negative counting from the
- * end). A negative result means the search visits no elements at all.
+ * end). A negative result means the search visits no elements at all. An
+ * omitted bound is passed as `Infinity` by the caller; an explicit `undefined`
+ * converts to zero here, the way `Number(undefined)` does.
  * @param {number | undefined} from_index
  * @param {number} length
  * @returns {number}
  */
 function last_start_index(from_index, length) {
-	if (from_index === undefined) return length - 1;
-
 	let index = Number(from_index);
 
 	if (Number.isNaN(index)) index = 0;
@@ -77,9 +77,13 @@ export function init_array_prototype_warnings() {
 	};
 
 	array_prototype.lastIndexOf = function (item, from_index) {
-		// we need to specify this.length - 1 because it's probably using something like
-		// `arguments` inside so passing undefined is different from not passing anything
-		const index = lastIndexOf.call(this, item, from_index ?? this.length - 1);
+		// `lastIndexOf` only searches from the end when the bound is omitted. An
+		// explicit `undefined` converts to 0, so it has to be passed through and
+		// used by the rescan below rather than replaced with the last index.
+		const hasBound = arguments.length > 1;
+		const index = hasBound
+			? lastIndexOf.call(this, item, from_index)
+			: lastIndexOf.call(this, item);
 
 		if (
 			index === -1 &&
@@ -90,7 +94,9 @@ export function init_array_prototype_warnings() {
 		) {
 			// `lastIndexOf` searches backwards from `from_index`, and skips
 			// holes. A `from_index` below `-length` visits no elements at all.
-			for (let i = last_start_index(from_index, this.length); i >= 0; i -= 1) {
+			const bound = hasBound ? from_index : Infinity;
+
+			for (let i = last_start_index(bound, this.length); i >= 0; i -= 1) {
 				if (!(i in this)) continue;
 
 				if (get_proxied_value(this[i]) === item) {
