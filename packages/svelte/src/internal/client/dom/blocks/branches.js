@@ -211,6 +211,46 @@ export class BranchManager {
 	};
 
 	/**
+	 * Keep the selection of `key` until `batch` commits or is discarded
+	 * @param {Batch} batch
+	 * @param {Key} key
+	 */
+	#defer(batch, key) {
+		for (const [k, effect] of this.#onscreen) {
+			if (k === key) {
+				batch.unskip_effect(effect);
+			} else {
+				batch.skip_effect(effect);
+			}
+		}
+
+		for (const [k, branch] of this.#offscreen) {
+			if (k === key) {
+				batch.unskip_effect(branch.effect);
+			} else {
+				batch.skip_effect(branch.effect);
+			}
+		}
+
+		this.#oncommit ??= this.#commit.bind(this, active_effect);
+		batch.oncommit(this.#oncommit);
+		batch.ondiscard(this.#discard);
+	}
+
+	/**
+	 * Select the branch for `key` in `batch`, which isn't (necessarily) the current one, once another batch
+	 * selected it (see `ensure`)
+	 * @param {Batch} batch
+	 * @param {Key} key
+	 */
+	select(batch, key) {
+		if (!batch.linked) return;
+
+		this.#batches.set(batch, key);
+		this.#defer(batch, key);
+	}
+
+	/**
 	 *
 	 * @param {any} key
 	 * @param {null | ((target: TemplateNode) => void)} fn
@@ -250,25 +290,7 @@ export class BranchManager {
 		// A block created during traversal can be inside an offscreen branch. Even on
 		// its first run, keep its selection until the batch commits or is discarded.
 		if (defer || (async_mode_flag && batch?.started)) {
-			for (const [k, effect] of this.#onscreen) {
-				if (k === key) {
-					batch.unskip_effect(effect);
-				} else {
-					batch.skip_effect(effect);
-				}
-			}
-
-			for (const [k, branch] of this.#offscreen) {
-				if (k === key) {
-					batch.unskip_effect(branch.effect);
-				} else {
-					batch.skip_effect(branch.effect);
-				}
-			}
-
-			this.#oncommit ??= this.#commit.bind(this, active_effect);
-			batch.oncommit(this.#oncommit);
-			batch.ondiscard(this.#discard);
+			this.#defer(batch, key);
 		} else {
 			this.#commit(null, batch);
 

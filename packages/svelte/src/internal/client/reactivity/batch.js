@@ -30,6 +30,8 @@ import {
 	increment_write_version,
 	invalidate_derived_checks,
 	is_destroying_effect,
+	get_live_effect,
+	is_current,
 	is_dirty,
 	is_outdated,
 	promote_record,
@@ -311,6 +313,20 @@ export class Batch {
 	records = null;
 
 	/**
+	 * Block effects whose run in this batch didn't select a branch for it, because its result arrives in batches of
+	 * its own (see `await_block`). Unlike other block runs, these remain valid if this batch is merged into another one
+	 * (see `#merge`): the callback is called with that one, and returns whether the run is still the block's latest
+	 * @type {Map<Reaction, (target: Batch) => boolean> | null}
+	 */
+	#detached_runs = null;
+
+	/**
+	 * Called with the batch that takes over this one's changes, if it is merged (see `#merge`)
+	 * @type {Set<(target: Batch) => void> | null}
+	 */
+	#merge_callbacks = null;
+
+	/**
 	 * Earlier batches whose changes are part of this batch's view of the world, because
 	 * they intersect with it (this batch will be merged into them, see `#merge`)
 	 * @type {Batch[]}
@@ -403,7 +419,8 @@ export class Batch {
 	 */
 	merge_requests = null;
 
-	#committed = false;
+	/** Whether this batch's writes are part of the real world (see `commit_writes`) */
+	committed = false;
 
 	#decrement_queued = false;
 
@@ -508,7 +525,7 @@ export class Batch {
 		for (var b = first_batch; b !== null; b = b.next) {
 			// Uncommitted batches (forks, or batches blocked on work outside pending boundaries)
 			// don't hold up revealing a boundary whose committed work is ready
-			if ((b !== this && !b.#committed) || b.#pending === null) continue;
+			if ((b !== this && !b.committed) || b.#pending === null) continue;
 
 			for (const effect of b.#pending.keys()) {
 				if (this.is_blocked_by(effect, root)) {
@@ -1052,7 +1069,8 @@ export class Batch {
 	 * Take over the writes of a later batch that depends on this one, because it finished first
 	 * or aborted one of this batch's runs.
 	 * Values it produced (async results, deriveds) remain valid; block effects select their
-	 * branches again for this batch, if needed (their selections are keyed by batch)
+	 * branches again for this batch, if needed (their selections are keyed by batch) — unless
+	 * their run didn't select any (see `#detached_runs`)
 	 * @param {Batch} batch
 	 */
 	#merge(batch) {
@@ -1087,7 +1105,11 @@ export class Batch {
 		}
 
 		for (const [reaction, record] of batch.records ?? []) {
-			if ((reaction.f & BLOCK_EFFECT) === 0) {
+			var take_over = batch.#detached_runs?.get(reaction);
+
+			if ((reaction.f & BLOCK_EFFECT) === 0 || take_over?.(this)) {
+				if (take_over !== undefined) this.detach_run(reaction, take_over);
+
 				var replaced = this.records?.get(reaction);
 				(this.records ??= new Map()).set(reaction, record);
 
@@ -1138,6 +1160,15 @@ export class Batch {
 		this.ondiscard(discard);
 		batch.merged = this;
 		batch.#unlink();
+
+		if (batch.#merge_callbacks !== null) {
+			for (const fn of batch.#merge_callbacks) {
+				fn(this);
+				this.onmerge(fn);
+			}
+
+			batch.#merge_callbacks = null;
+		}
 	}
 
 	/**
@@ -1396,9 +1427,20 @@ export class Batch {
 	commit_writes() {
 		if (!async_mode_flag) return;
 
-		this.#committed = true;
+		this.committed = true;
 		this.#commit();
 		if (this.linked && this.prev !== null) this.#move_to_front();
+	}
+
+	/**
+	 * Note that the current run of a block effect doesn't select a branch for this batch (see `#detached_runs`)
+	 * @param {Reaction} effect
+	 * @param {(target: Batch) => boolean} take_over
+	 */
+	detach_run(effect, take_over) {
+		if (!async_mode_flag) return;
+
+		(this.#detached_runs ??= new Map()).set(effect, take_over);
 	}
 
 	/**
@@ -1445,6 +1487,13 @@ export class Batch {
 			fn,
 			eager_block_writes?.size ? eager_block_writes : null
 		);
+	}
+
+	/** @param {(target: Batch) => void} fn */
+	onmerge(fn) {
+		if (!async_mode_flag) return;
+
+		(this.#merge_callbacks ??= new Set()).add(fn);
 	}
 
 	/**
@@ -2067,6 +2116,16 @@ function flush_queued_effects(effects, earlier_writes = null) {
 							const e = ordered_effects[j];
 							// a block run may have skipped/destroyed the branch that a later one is in
 							if ((e.f & (DESTROYED | INERT)) !== 0 || current_batch?.is_skipped(e)) continue;
+
+							// The edges also cover what earlier runs read (see `update_record`). If this batch already
+							// has a run of the block that didn't read what was written, that one still applies — running
+							// again would make the teardowns it causes see later writes (see `#commit_callbacks`)
+							const record = async_mode_flag ? current_batch?.records?.get(e) : undefined;
+							if (record !== undefined && is_current(record.deps, record.dv, get_live_effect(e))) {
+								set_signal_status(e, 0);
+								continue;
+							}
+
 							update_effect(e);
 						}
 					}
