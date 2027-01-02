@@ -119,6 +119,8 @@ export function spring(value, opts = {}) {
 			cancel_task = true; // cancel any running animation
 			last_time = raf.now();
 			last_value = new_value;
+			inv_mass = 1;
+			inv_mass_recovery_rate = 0;
 			store.set((value = target_value));
 			return Promise.resolve();
 		} else if (opts.soft) {
@@ -267,7 +269,6 @@ export class Spring {
 	#update(value) {
 		set(this.#target, value);
 
-		this.#current.v ??= value;
 		this.#last_value ??= this.#current.v;
 
 		if (!this.#task) {
@@ -323,9 +324,11 @@ export class Spring {
 	set(value, options) {
 		this.#deferred?.reject(new Error('Aborted'));
 
-		if (options?.instant || this.#current.v === undefined) {
+		if (options?.instant || this.#current.v == null) {
 			this.#task?.abort();
 			this.#task = null;
+			this.#inverse_mass = 1;
+			this.#momentum = 0;
 			set(this.#current, set(this.#target, value));
 			this.#last_value = value;
 			return Promise.resolve();

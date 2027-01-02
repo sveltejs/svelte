@@ -2,13 +2,18 @@
 /** @import { Blocker } from '../../reactivity/async.js' */
 import { DEV } from 'esm-env';
 import { hydrating, set_hydrating } from '../hydration.js';
-import { get_descriptors, get_prototype_of } from '../../../shared/utils.js';
+import { get_descriptor, get_descriptors, get_prototype_of } from '../../../shared/utils.js';
 import { create_event, delegate, delegated } from './events.js';
 import { add_form_reset_listener, autofocus } from './misc.js';
 import * as w from '../../warnings.js';
 import { ATTRIBUTES_CACHE, FORM_RESET_HANDLER, IS_XHTML } from '#client/constants';
 import { queue_micro_task } from '../task.js';
-import { is_capture_event, can_delegate_event, normalize_attribute } from '../../../../utils.js';
+import {
+	is_capture_event,
+	can_delegate_event,
+	is_non_reflected_boolean_attribute,
+	normalize_attribute
+} from '../../../../utils.js';
 import {
 	active_effect,
 	active_reaction,
@@ -28,6 +33,7 @@ import {
 	set_default_select_value,
 	set_selected
 } from './bindings/select.js';
+import { without_reactive_context } from './bindings/shared.js';
 import { flatten } from '../../reactivity/async.js';
 import {
 	has_attribute,
@@ -97,6 +103,23 @@ export function remove_input_defaults(input) {
 	/** @type {any} */ (input)[FORM_RESET_HANDLER] = remove_defaults;
 	queue_micro_task(remove_defaults);
 	add_form_reset_listener();
+}
+
+/**
+ * @param {Element} element
+ * @param {string} property
+ * @param {any} value
+ */
+export function set_property(element, property, value) {
+	var attributes = get_attributes(element);
+
+	// Even `undefined` must be assigned on the first call, since DOM setters
+	// can coerce it to a different value (e.g. defaultValue becomes "undefined").
+	if (property in attributes && attributes[property] === value) return;
+	attributes[property] = value;
+
+	// @ts-expect-error
+	element[property] = value;
 }
 
 /**
@@ -198,6 +221,10 @@ export function set_default_value(element, value) {
 export function set_attribute(element, attribute, value, skip_warning) {
 	var attributes = get_attributes(element);
 
+	if (is_non_reflected_boolean_attribute(attribute) && attributes[IS_HTML]) {
+		value = value || value === '' ? '' : null;
+	}
+
 	if (hydrating) {
 		attributes[attribute] = get_attribute(element, attribute);
 
@@ -279,10 +306,15 @@ export function set_custom_element_data(node, prop, value) {
 			// @ts-expect-error
 			node[prop] = value;
 		} else {
-			// We did getters etc checks already, stringify before passing to set_attribute
-			// to ensure it doesn't invoke the same logic again, and potentially populating
-			// the setters cache too early.
-			set_attribute(node, prop, value == null ? value : String(value));
+			var lower = prop.toLowerCase();
+			if (is_non_reflected_boolean_attribute(lower)) {
+				// Preserve the distinction between false (absent) and "false" (present).
+				prop = lower;
+			} else if (value != null) {
+				// Stringify to avoid populating the setters cache before the element has upgraded.
+				value = String(value);
+			}
+			set_attribute(node, prop, value);
 		}
 	} finally {
 		set_active_reaction(previous_reaction);
@@ -471,7 +503,7 @@ function set_attributes(
 				set_attribute(element, key, value);
 			} else if (key === 'autofocus') {
 				if (current_renderer == null) {
-					autofocus(/** @type {HTMLElement} */ (element), Boolean(value));
+					autofocus(/** @type {HTMLElement} */ (element), value);
 				} else {
 					// In custom renderer mode, just set autofocus as a regular attribute
 					if (value) {
@@ -506,6 +538,22 @@ function set_attributes(
 				var name = key;
 				if (!preserve_attribute_case) {
 					name = normalize_attribute(name);
+
+					// Preserve the case of custom setters, but not inherited properties like tabIndex
+					if (
+						is_custom_element &&
+						name !== key &&
+						setters.has(key) &&
+						key !== key.toLowerCase() &&
+						has_custom_setter(element, key)
+					) {
+						without_reactive_context(() => {
+							// @ts-ignore
+							element[key] = value;
+						});
+						if (key in attributes) attributes[key] = UNINITIALIZED;
+						continue;
+					}
 				}
 
 				var is_default = name === 'defaultValue' || name === 'defaultChecked';
@@ -514,7 +562,7 @@ function set_attributes(
 				if (is_select_element && name === 'defaultValue') continue;
 
 				if (value == null && !is_custom_element && !is_default) {
-					attributes[key] = null;
+					attributes[name] = null;
 					if ((name === 'value' || name === 'checked') && current_renderer == null) {
 						// removing value/checked also removes defaultValue/defaultChecked — preserve
 						let input = /** @type {HTMLInputElement} */ (element);
@@ -677,6 +725,20 @@ function get_attributes(element) {
 			[IS_HTML]: current_renderer == null && element.namespaceURI === NAMESPACE_HTML
 		}
 	);
+}
+
+/**
+ * @param {Element} element
+ * @param {string} key
+ */
+function has_custom_setter(element, key) {
+	var proto = element;
+	while (proto && proto !== HTMLElement.prototype) {
+		var descriptor = get_descriptor(proto, key);
+		if (descriptor) return !!descriptor.set;
+		proto = get_prototype_of(proto);
+	}
+	return false;
 }
 
 /** @type {Map<string, Set<string>>} */

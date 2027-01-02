@@ -15,7 +15,7 @@ function gather_possible_values(node, is_class, set, is_nested = false) {
 	}
 
 	if (node.type === 'Literal') {
-		set.add(String(node.value));
+		set.add(node.value);
 	} else if (node.type === 'ConditionalExpression') {
 		gather_possible_values(node.consequent, is_class, set, is_nested);
 		gather_possible_values(node.alternate, is_class, set, is_nested);
@@ -41,7 +41,7 @@ function gather_possible_values(node, is_class, set, is_nested = false) {
 				}
 			} else {
 				for (const value of left) {
-					if (!value && value != undefined && (!is_class || !is_nested)) {
+					if (!value && (!is_class || !is_nested)) {
 						set.add(value);
 					}
 				}
@@ -80,9 +80,10 @@ function gather_possible_values(node, is_class, set, is_nested = false) {
 /**
  * @param {AST.Text | AST.ExpressionTag} chunk
  * @param {boolean} is_class
+ * @param {boolean} is_interpolated
  * @returns {string[] | null}
  */
-export function get_possible_values(chunk, is_class) {
+export function get_possible_values(chunk, is_class, is_interpolated) {
 	const values = new Set();
 
 	if (chunk.type === 'Text') {
@@ -92,7 +93,9 @@ export function get_possible_values(chunk, is_class) {
 	}
 
 	if (values.has(UNKNOWN)) return null;
-	return [...values].map((value) => String(value));
+	// A standalone null removes the attribute, but contributes an empty string in a template.
+	if (!is_interpolated) values.delete(null);
+	return [...values].map((value) => String(value ?? ''));
 }
 
 /**

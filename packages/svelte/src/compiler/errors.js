@@ -222,6 +222,16 @@ export function export_undefined(node, values) {
 }
 
 /**
+ * Cannot assign to reactive variables in `for...of` or `for...in` loop heads. Move the assignment into the loop body
+ * @param {null | number | NodeLike} node
+ * @param {void} values
+ * @returns {never}
+ */
+export function for_loop_invalid_assignment(node, values) {
+	e(node, 'for_loop_invalid_assignment', `${`Cannot assign to reactive variables in \`for...of\` or \`for...in\` loop heads. Move the assignment into the loop body`}\nhttps://svelte.dev/e/${'for_loop_invalid_assignment'}`);
+}
+
+/**
  * `%name%` is an illegal variable name. To reference a global variable called `%name%`, use `globalThis.%name%`
  * @param {null | number | NodeLike} node
  * @param {{ "name": string }} values
@@ -1119,6 +1129,16 @@ export function declaration_tag_invalid_type(node, values) {
  */
 export function declaration_tag_no_legacy_mode(node, values) {
 	e(node, 'declaration_tag_no_legacy_mode', `${`Declaration tags cannot be used in legacy mode`}\nhttps://svelte.dev/e/${'declaration_tag_no_legacy_mode'}`);
+}
+
+/**
+ * Directive shorthand requires a JavaScript identifier. Use an explicit value instead
+ * @param {null | number | NodeLike} node
+ * @param {void} values
+ * @returns {never}
+ */
+export function directive_invalid_shorthand(node, values) {
+	e(node, 'directive_invalid_shorthand', `${`Directive shorthand requires a JavaScript identifier. Use an explicit value instead`}\nhttps://svelte.dev/e/${'directive_invalid_shorthand'}`);
 }
 
 /**
