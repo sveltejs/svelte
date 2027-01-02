@@ -22,6 +22,22 @@ const NO_SELECT_VALUE = Symbol();
 // matches empty comments and the hashes that `{@html ...}` puts around its content
 const regex_hydration_comment = /<!--[a-z0-9]*-->/g;
 
+// ASCII whitespace, which browsers strip and collapse in the text of an `<option>` to get its value
+const regex_ascii_whitespaces = /[\t\n\f\r ]+/g;
+const regex_ascii_whitespaces_trim = /^[\t\n\f\r ]+|[\t\n\f\r ]+$/g;
+
+/**
+ * Without a `value` attribute, the value of an `<option>` is its text with ASCII whitespace
+ * stripped and collapsed, as browsers do for `option.value`
+ * @param {string} body
+ */
+function get_implicit_option_value(body) {
+	return body
+		.replace(regex_hydration_comment, '')
+		.replace(regex_ascii_whitespaces_trim, '')
+		.replace(regex_ascii_whitespaces, ' ');
+}
+
 /** @typedef {'head' | 'body'} RendererType */
 /** @typedef {{ [key in RendererType]: string }} AccumulatedContent */
 
@@ -495,11 +511,11 @@ export class Renderer {
 
 				if (this.global.mode === 'async') {
 					return r.#collect_content_async().then((content) => {
-						close(renderer, content.body.replace(regex_hydration_comment, ''), content);
+						close(renderer, get_implicit_option_value(content.body), content);
 					});
 				} else {
 					const content = r.#collect_content();
-					close(renderer, content.body.replace(regex_hydration_comment, ''), content);
+					close(renderer, get_implicit_option_value(content.body), content);
 				}
 			});
 		} else {
