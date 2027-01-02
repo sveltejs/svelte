@@ -13,6 +13,7 @@ const button_scope_boundaries = [
 	'html',
 	'marquee',
 	'object',
+	'select',
 	'table',
 	'td',
 	'template',

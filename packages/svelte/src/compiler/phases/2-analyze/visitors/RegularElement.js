@@ -178,6 +178,7 @@ export function RegularElement(node, context) {
 				ancestor.type === 'EachBlock' ||
 				ancestor.type === 'AwaitBlock' ||
 				ancestor.type === 'KeyBlock' ||
+				ancestor.type === 'SlotElement' ||
 				ancestor.type === 'SvelteBoundary'
 			) {
 				// We're creating a separate template string inside blocks, which means client-side this would work
