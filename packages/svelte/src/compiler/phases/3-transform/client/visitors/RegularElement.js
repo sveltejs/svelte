@@ -391,17 +391,20 @@ export function RegularElement(node, context) {
 	// (e.g. `<span>{location}</span>`), set `textContent` programmatically
 	// (custom renderers have no `textContent` — the regular path below creates a text node
 	// and updates it via the renderer instead)
-	const use_text_content =
+	const text_only =
 		!custom_renderer &&
 		trimmed.every((node) => node.type === 'Text' || node.type === 'ExpressionTag') &&
+		trimmed.some((node) => node.type === 'ExpressionTag');
+
+	const use_text_content =
+		text_only &&
 		trimmed.every(
 			(node) =>
 				node.type === 'Text' ||
 				(!node.metadata.expression.has_state &&
 					!node.metadata.expression.has_await &&
 					!node.metadata.expression.has_blockers())
-		) &&
-		trimmed.some((node) => node.type === 'ExpressionTag');
+		);
 
 	const synthetic_value_node =
 		needs_special_value_handling && !has_spread ? node.metadata.synthetic_value_node : null;
@@ -443,6 +446,12 @@ export function RegularElement(node, context) {
 				b.stmt(b.assignment('=', b.member(context.state.node, 'textContent'), value))
 			);
 		}
+	} else if (is_html && name === 'output' && text_only && !metadata.bound_contenteditable) {
+		// A form reset can replace the text node, so keep a reference to the element instead.
+		const { value } = build_template_chunk(trimmed, context, child_state);
+		const set_text = b.id(context.state.scope.generate('set_output'));
+		child_state.init.push(b.var(set_text, b.call('$.output_text', context.state.node)));
+		child_state.update.push(b.stmt(b.call(set_text, value)));
 	} else if (is_customizable_select_element(node) && !custom_renderer) {
 		// For <option>, <optgroup>, or <select> elements with rich content, we need to branch based on browser support.
 		// Modern browsers preserve rich HTML in options, older browsers strip it to text only.
