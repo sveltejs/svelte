@@ -78,6 +78,9 @@ export interface ComponentClientTransformState extends ClientTransformState {
 	/** The anchor node for the current context */
 	readonly node: Identifier;
 
+	/** Hydration state shared by deferred bindings on this element */
+	hydrating?: Identifier;
+
 	/** Imports that should be re-evaluated in legacy mode following a mutation */
 	readonly legacy_reactive_imports: Statement[];
 

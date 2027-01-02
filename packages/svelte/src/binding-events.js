@@ -5,6 +5,7 @@
 export const CURRENT_TIME_EVENTS = ['timeupdate'];
 export const DURATION_EVENTS = ['durationchange', 'emptied'];
 export const FOCUSED_EVENTS = ['focus', 'blur'];
+export const SCROLL_EVENTS = ['scroll'];
 export const PAUSED_EVENTS = ['play', 'pause', 'canplay', 'emptied'];
 export const BUFFERED_EVENTS = ['loadedmetadata', 'progress', 'timeupdate', 'seeking', 'emptied'];
 export const SEEKABLE_EVENTS = ['loadedmetadata', 'durationchange', 'emptied'];

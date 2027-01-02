@@ -9,6 +9,7 @@ import {
 	PLAYBACK_RATE_EVENTS,
 	PLAYED_EVENTS,
 	READY_STATE_EVENTS,
+	SCROLL_EVENTS,
 	SEEKABLE_EVENTS,
 	SEEKING_EVENTS,
 	VIDEO_SIZE_EVENTS,
@@ -177,6 +178,19 @@ export const binding_properties = {
 		valid_elements: ['svelte:window'],
 		event: 'resize',
 		omit_in_ssr: true
+	},
+	// scrolling
+	scrollTop: {
+		invalid_elements: ['svelte:window', 'svelte:document', 'svelte:body'],
+		listens_to: SCROLL_EVENTS,
+		omit_in_ssr: true,
+		bidirectional: true
+	},
+	scrollLeft: {
+		invalid_elements: ['svelte:window', 'svelte:document', 'svelte:body'],
+		listens_to: SCROLL_EVENTS,
+		omit_in_ssr: true,
+		bidirectional: true
 	},
 	// dimensions
 	clientWidth: {
