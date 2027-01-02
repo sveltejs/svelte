@@ -54,9 +54,6 @@ export function bind_element_scroll(
 	set_value = get_value,
 	is_hydrating = element.isConnected
 ) {
-	// A form control called `scrollTop` or `scrollLeft` shadows the property of its form
-	var target = element instanceof HTMLFormElement ? Element.prototype : element;
-
 	var scrolls = source(0);
 	var missed = source(0);
 
@@ -66,7 +63,7 @@ export function bind_element_scroll(
 	var value;
 
 	function update() {
-		var next = Reflect.get(target, property, element);
+		var next = element[property];
 
 		// Don't feed our own scroll events back into a spring or tween
 		if (next === position) return;
@@ -91,8 +88,8 @@ export function bind_element_scroll(
 		if (get(scrolls) !== scrolls.v) return;
 
 		if (position === undefined) {
-			if (next == null || (is_hydrating && Reflect.get(target, property, element) !== 0)) return;
-			value = position = Reflect.get(target, property, element);
+			if (next == null || (is_hydrating && element[property] !== 0)) return;
+			value = position = element[property];
 		}
 
 		if (next == null || isNaN(next)) next = undefined;
@@ -101,8 +98,8 @@ export function bind_element_scroll(
 		if (next !== value) {
 			value = next;
 
-			if (next !== undefined) Reflect.set(target, property, next, element);
-			position = Reflect.get(target, property, element);
+			if (next !== undefined) element[property] = next;
+			position = element[property];
 		}
 	});
 
