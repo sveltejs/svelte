@@ -894,6 +894,20 @@ export class Batch {
 			(!async_mode_flag || !this.#pending?.size) &&
 			(this.#scheduled.length === 0 || next_batch !== null)
 		) {
+			// A derived first read by a queued effect may only have a value in this
+			// batch. Keep it for equality checks, but leave the derived dirty so its
+			// next read still evaluates it against the latest dependencies.
+			if (async_mode_flag && this.records !== null) {
+				for (const [reaction, record] of this.records) {
+					if ((reaction.f & (DERIVED | DESTROYED)) !== DERIVED || record.e) continue;
+					const derived = /** @type {Derived} */ (reaction);
+					if (derived.v === UNINITIALIZED) {
+						derived.v = record.v;
+						derived.wv = /** @type {number} */ (record.wv);
+					}
+				}
+			}
+
 			this.#unlink();
 		}
 
