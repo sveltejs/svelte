@@ -48,16 +48,34 @@ export function writable(value, start = noop) {
 			if (stop) {
 				// store is ready
 				const run_queue = !subscriber_queue.length;
-				for (const subscriber of subscribers) {
-					subscriber[1]();
-					subscriber_queue.push(subscriber, value);
-				}
-				if (run_queue) {
-					for (let i = 0; i < subscriber_queue.length; i += 2) {
-						subscriber_queue[i][0](subscriber_queue[i + 1]);
+				let errored = false;
+				let first_error;
+
+				try {
+					for (const subscriber of subscribers) {
+						try {
+							subscriber[1]();
+						} catch (error) {
+							if (!errored) first_error = error;
+							errored = true;
+						}
+						subscriber_queue.push(subscriber, value);
 					}
-					subscriber_queue.length = 0;
+					if (run_queue) {
+						for (let i = 0; i < subscriber_queue.length; i += 2) {
+							try {
+								subscriber_queue[i][0](subscriber_queue[i + 1]);
+							} catch (error) {
+								if (!errored) first_error = error;
+								errored = true;
+							}
+						}
+					}
+				} finally {
+					if (run_queue) subscriber_queue.length = 0;
 				}
+
+				if (errored) throw first_error;
 			}
 		}
 	}

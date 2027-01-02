@@ -62,6 +62,10 @@ export type AnimationEventHandler<T extends EventTarget> = EventHandler<Animatio
 export type TransitionEventHandler<T extends EventTarget> = EventHandler<TransitionEvent, T>;
 export type MessageEventHandler<T extends EventTarget> = EventHandler<MessageEvent, T>;
 export type ToggleEventHandler<T extends EventTarget> = EventHandler<ToggleEvent, T>;
+export type SecurityPolicyViolationEventHandler<T extends EventTarget> = EventHandler<
+	SecurityPolicyViolationEvent,
+	T
+>;
 export type ContentVisibilityAutoStateChangeEventHandler<T extends EventTarget> = EventHandler<
 	ContentVisibilityAutoStateChangeEvent,
 	T
@@ -184,6 +188,21 @@ export interface DOMAttributes<T extends EventTarget> {
 	'on:toggle'?: ToggleEventHandler<T> | undefined | null;
 	ontoggle?: ToggleEventHandler<T> | undefined | null;
 	ontogglecapture?: ToggleEventHandler<T> | undefined | null;
+
+	// Invoker Command Events
+	oncommand?:
+		| EventHandler<Event & { readonly command: string; readonly source: Element | null }, T>
+		| undefined
+		| null;
+	oncommandcapture?: DOMAttributes<T>['oncommand'];
+
+	// Slot Events
+	onslotchange?: EventHandler<Event, T> | undefined | null;
+	onslotchangecapture?: EventHandler<Event, T> | undefined | null;
+
+	// Security Policy Events
+	onsecuritypolicyviolation?: SecurityPolicyViolationEventHandler<T> | undefined | null;
+	onsecuritypolicyviolationcapture?: SecurityPolicyViolationEventHandler<T> | undefined | null;
 
 	// Content visibility Events
 	/** @deprecated Use `oncontentvisibilityautostatechange` instead. */
@@ -499,6 +518,8 @@ export interface DOMAttributes<T extends EventTarget> {
 	'on:animationiteration'?: AnimationEventHandler<T> | undefined | null;
 	onanimationiteration?: AnimationEventHandler<T> | undefined | null;
 	onanimationiterationcapture?: AnimationEventHandler<T> | undefined | null;
+	onanimationcancel?: AnimationEventHandler<T> | undefined | null;
+	onanimationcancelcapture?: AnimationEventHandler<T> | undefined | null;
 
 	// Transition Events
 	/** @deprecated Use `ontransitionstart` instead. */
@@ -573,6 +594,10 @@ export interface DOMAttributes<T extends EventTarget> {
 	'on:fullscreenerror'?: EventHandler<Event, T> | undefined | null;
 	onfullscreenerror?: EventHandler<Event, T> | undefined | null;
 	onfullscreenerrorcapture?: EventHandler<Event, T> | undefined | null;
+
+	// Scrolling
+	'bind:scrollTop'?: T extends Element ? number | undefined | null : never;
+	'bind:scrollLeft'?: T extends Element ? number | undefined | null : never;
 
 	// Dimensions
 	readonly 'bind:contentRect'?: DOMRectReadOnly | undefined | null;
@@ -884,6 +909,7 @@ export interface HTMLAttributes<T extends EventTarget> extends AriaAttributes, D
 	id?: string | undefined | null;
 	lang?: string | undefined | null;
 	part?: string | undefined | null;
+	exportparts?: string | undefined | null;
 	placeholder?: string | undefined | null;
 	slot?: string | undefined | null;
 	spellcheck?: Booleanish | undefined | null;
@@ -1217,6 +1243,8 @@ export interface HTMLInputAttributes extends HTMLAttributes<HTMLInputElement> {
 	name?: string | undefined | null;
 	pattern?: string | undefined | null;
 	placeholder?: string | undefined | null;
+	popovertarget?: string | undefined | null;
+	popovertargetaction?: 'toggle' | 'show' | 'hide' | undefined | null;
 	readonly?: boolean | undefined | null;
 	required?: boolean | undefined | null;
 	size?: number | undefined | null;
@@ -1971,6 +1999,9 @@ export interface SVGAttributes<T extends EventTarget> extends AriaAttributes, DO
 
 export interface HTMLTemplateAttributes extends HTMLAttributes<HTMLElement> {
 	shadowrootmode?: 'open' | 'closed' | undefined | null;
+	shadowrootclonable?: boolean | undefined | null;
+	shadowrootdelegatesfocus?: boolean | undefined | null;
+	shadowrootserializable?: boolean | undefined | null;
 }
 
 export interface HTMLWebViewAttributes extends HTMLAttributes<HTMLElement> {
@@ -2178,7 +2209,7 @@ export interface SvelteHTMLElements {
 	// Svelte specific
 	'svelte:window': SvelteWindowAttributes;
 	'svelte:document': SvelteDocumentAttributes;
-	'svelte:body': HTMLAttributes<HTMLElement>;
+	'svelte:body': Omit<HTMLAttributes<HTMLElement>, 'bind:scrollTop' | 'bind:scrollLeft'>;
 	'svelte:fragment': { slot?: string };
 	'svelte:options': {
 		customElement?:

@@ -54,6 +54,10 @@ export function RenderTag(node, context) {
 		)
 	};
 
+	if (context.state.validate_snippet) {
+		snippet_function = b.call(context.state.validate_snippet, snippet_function);
+	}
+
 	if (node.metadata.dynamic) {
 		// In custom renderer components, validate that the snippet is compatible
 		// with the current renderer before rendering it
