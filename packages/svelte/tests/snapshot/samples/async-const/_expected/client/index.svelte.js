@@ -14,10 +14,13 @@ export default function Async_const($$anchor) {
 			let a;
 			let b;
 
-			var promises = $.run([
-				async () => a = await $.async_derived(() => 1),
-				() => b = $.derived(() => $.get(a) + 1)
-			]);
+			var promises = $.run(
+				[
+					async () => a = await $.async_derived(() => 1),
+					() => b = $.derived(() => $.get(a) + 1)
+				],
+				true
+			);
 
 			var p = root();
 			var text = $.only_child(p, true);

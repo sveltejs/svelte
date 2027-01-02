@@ -243,15 +243,24 @@ export function async_expression(fn, label, location, onready) {
 			if (waiting !== null && error !== OBSOLETE) {
 				resolver ??= batch;
 
-				if (merge_target(batch) !== merge_target(resolver)) {
-					// Recheck staleness after waiting: the batch may have rerun or been discarded.
-					// Merged batches remain valid while their merge target is linked.
+				var target = merge_target(batch);
+				var owner = merge_target(resolver);
+
+				if (target !== owner) {
+					// If this update will merge into the resolver, the merge itself can supply
+					// the first value. Don't let the buffered result hold up that merge.
+					if (runner?.template && !target.is_fork && target.folded.includes(owner)) {
+						decrement_pending();
+						decrement_pending = noop;
+					}
+
+					// The batch may have merged, rerun or been discarded while waiting.
 					waiting.push(() => {
+						var target = merge_target(batch);
 						var obsolete =
 							(effect.f & DESTROYED) !== 0 ||
-							(batch.linked
-								? batch.async_deriveds?.get(effect) !== d
-								: !merge_target(batch).linked);
+							!target.linked ||
+							target.async_deriveds?.get(effect) !== d;
 
 						handler(value, obsolete ? OBSOLETE : error);
 					});
