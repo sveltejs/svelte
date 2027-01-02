@@ -1,6 +1,7 @@
-import { is_promise } from '../../../../shared/utils.js';
+/** @import { Batch } from '../../../reactivity/batch.js' */
+import { current_batch, view_batch } from '../../../reactivity/batch.js';
+import { merge_target } from '../../../reactivity/async.js';
 import { effect, render_effect, teardown } from '../../../reactivity/effects.js';
-import { queue_micro_task } from '../../task.js';
 import { listen, without_reactive_context } from './shared.js';
 
 /**
@@ -8,13 +9,23 @@ import { listen, without_reactive_context } from './shared.js';
  * @type {{ scrollX?: number, scrollY?: number }}
  */
 var last_known = {};
-var bindings = 0;
-
-// Several bindings can share the same state, and their listeners run one at a time.
-var reports = { x: 0, y: 0 };
 
 /** When something other than a binding last scrolled the window */
 var scrolled_at = -Infinity;
+
+/** The number of bindings on the page */
+var count = 0;
+
+/** @typedef {{ property: string, read: () => number | undefined, record: () => void }} ScrollBinding */
+
+/**
+ * Bindings that couldn't scroll the window to their value, until their setter is called with the actual position
+ * @type {Set<ScrollBinding>}
+ */
+var outdated = new Set();
+
+/** The property that a setter is being called with @type {string | null} */
+var reporting = null;
 
 /** Whether CSS decides how, or where, the window ends up scrolling */
 function has_scroll_styles() {
@@ -34,73 +45,84 @@ export function bind_window_scroll(type, get, set = get) {
 	var property = is_scrolling_x ? 'scrollX' : 'scrollY';
 
 	/**
-	 * The scroll position that the bound value already reflects
-	 * @type {number | undefined}
+	 * Batches in which a setter was called with the position of the window, and the resulting value
+	 * @type {Map<Batch, number | undefined>}
 	 */
+	var reports = new Map();
+
+	/** The last one of these that was caused by a scroll event, until we've seen its value @type {Batch | null} */
+	var batch = null;
+
+	/** The scroll position that the bound value already reflects, if any @type {number | undefined} */
 	var position;
-	var reporting = false;
 
-	function clear_feedback() {
-		reporting = false;
-		reports[type]--;
-	}
-
-	/** @param {number} value */
-	function report(value) {
-		// A setter can turn the actual position into a page number. Don't scroll back to
-		// the start of that page when the binding reads the result of its own setter.
-		reporting = true;
-		reports[type]++;
-		try {
-			var result = set((position = value));
-		} finally {
-			// An async setter can await tick(). Don't wait for an arbitrary promise to settle.
-			if (is_promise(result)) {
-				setTimeout(clear_feedback);
-			} else {
-				queueMicrotask(() => queue_micro_task(clear_feedback));
+	/** @type {ScrollBinding} */
+	var binding = {
+		property,
+		read: () => {
+			try {
+				return get();
+			} catch {
+				// A setter removed something that the getter needs
 			}
-		}
-	}
+		},
+		record: () => {
+			for (var key of reports.keys()) {
+				if (!merge_target(key).linked) reports.delete(key);
+			}
 
-	// Ignore changes to the value for a moment
-	var pause = () => {
-		scrolling = true;
-		clearTimeout(timeout);
-		timeout = setTimeout(clear, 100); // TODO use scrollend event if supported (or when supported everywhere?)
+			if (current_batch !== null) reports.set(current_batch, binding.read());
+		}
 	};
 
-	var target_handler = () =>
-		without_reactive_context(() => {
-			var next_position = window[property];
+	/** @param {boolean} has_styles */
+	var report = (has_styles) => {
+		outdated.delete(binding);
 
-			if (window.scrollX !== last_known.scrollX || window.scrollY !== last_known.scrollY) {
-				// This scroll wasn't caused by a binding
-				last_known = { scrollX: window.scrollX, scrollY: window.scrollY };
-				scrolled_at = performance.now();
-			}
+		// Other bindings can share the same state. They must not scroll to the resulting value
+		var others = [...outdated]
+			.filter((other) => other.property === property)
+			.map((other) => ({ other, value: other.read() }));
 
-			if (has_scroll_styles()) {
-				pause();
-			} else if (next_position === position) {
-				return;
-			}
+		var previous = reporting;
+		reporting = property;
 
-			if (scrolling || performance.now() - scrolled_at < 100) {
-				set((position = next_position));
-			} else {
-				report(next_position);
-			}
-		});
+		try {
+			set((position = window[property]));
+		} finally {
+			reporting = previous;
+		}
 
-	// A binding mounted inside an earlier scroll listener must not hide a pending scroll.
-	if (bindings++ === 0) {
+		if (has_styles) return;
+
+		for (var { other, value } of others) {
+			if (other.read() !== value) other.record();
+		}
+
+		binding.record();
+	};
+
+	var target_handler = () => {
+		if (window.scrollX !== last_known.scrollX || window.scrollY !== last_known.scrollY) {
+			// This scroll wasn't caused by a binding
+			last_known = { scrollX: window.scrollX, scrollY: window.scrollY };
+			scrolled_at = performance.now();
+		}
+
+		var has_styles = has_scroll_styles();
+
+		if (window[property] === position && !has_styles) return;
+
+		pause();
+		without_reactive_context(() => report(has_styles));
+		batch = current_batch;
+	};
+
+	if (count++ === 0) {
 		last_known = { scrollX: window.scrollX, scrollY: window.scrollY };
 	}
 
-	addEventListener('scroll', target_handler, {
-		passive: true
-	});
+	addEventListener('scroll', target_handler, { passive: true });
 
 	var scrolling = false;
 
@@ -109,22 +131,52 @@ export function bind_window_scroll(type, get, set = get) {
 	var clear = () => {
 		scrolling = false;
 	};
+
+	// Ignore changes to the value for a moment
+	var pause = () => {
+		scrolling = true;
+		clearTimeout(timeout);
+		timeout = setTimeout(clear, 100); // TODO use scrollend event if supported (or when supported everywhere?)
+	};
+
 	var first = true;
 
 	render_effect(() => {
 		var latest_value = get();
-		if (reporting) {
-			reporting = false;
-			return;
-		}
 
 		// Don't scroll to the initial value for accessibility reasons
 		if (first) {
 			first = false;
-		} else if (latest_value == null) {
 			return;
-		} else if (has_scroll_styles()) {
-			if (scrolling) return;
+		}
+
+		// A setter can turn the position into e.g. a page number. Don't scroll to the start of that page.
+		// Other changes can be in the same batch, if it was waiting for async work
+		for (var [key, value] of reports) {
+			if (value === latest_value && merge_target(key) === view_batch) {
+				if (batch !== null && merge_target(batch) === view_batch) {
+					batch = null;
+					clear();
+				}
+
+				return;
+			}
+		}
+
+		var has_styles = has_scroll_styles();
+
+		if (latest_value === position && !has_styles) return;
+
+		// The setter of another binding caused this change, and hasn't returned yet (e.g. because it uses `flushSync`)
+		if (reporting === property && outdated.has(binding) && !has_styles) return;
+
+		// Unless the window ends up at the new value, the next scroll event has to correct it
+		position = undefined;
+		outdated.delete(binding);
+
+		if (scrolling || latest_value == null) return;
+
+		if (has_styles) {
 			pause();
 
 			if (is_scrolling_x) {
@@ -132,40 +184,45 @@ export function bind_window_scroll(type, get, set = get) {
 			} else {
 				scrollTo(window.scrollX, latest_value);
 			}
-		} else if (latest_value !== position) {
-			// Another binding can report the same clamped scroll before our listener runs.
-			if (position === undefined && reports[type] > 0) {
-				return;
-			}
 
-			// Don't interrupt a scroll that is reflected by the value (e.g. via another binding)
-			if (scrolling || performance.now() - scrolled_at < 100) return;
+			return;
+		}
 
-			if (latest_value !== window[property]) {
-				// Unlike `scrollTo`, this lets the user scroll during an animation in Firefox
-				scrollBy({ [is_scrolling_x ? 'left' : 'top']: latest_value - window[property] });
-				last_known[property] = window[property];
-			}
+		// Don't interrupt a scroll that is reflected by the value (e.g. via another binding)
+		if (performance.now() - scrolled_at < 100) return;
 
-			// Ignore the resulting `scroll` event if the browser only rounded the value to a device pixel.
-			// If the page is further off, the value is out of bounds and has to be updated
-			if (Math.abs(window[property] - latest_value) < Math.max(1, 1 / devicePixelRatio)) {
-				position = window[property];
-			} else if (position !== window[property]) {
-				// Only expect a scroll event if the window actually moved.
-				position = undefined;
-			}
+		var previous = window[property];
+
+		if (latest_value !== previous) {
+			// `scrollTo` treats NaN and Infinity as 0
+			var target = isFinite(latest_value) ? latest_value : 0;
+
+			// Unlike `scrollTo`, this lets the user scroll during an animation in Firefox
+			scrollBy({ [is_scrolling_x ? 'left' : 'top']: target - previous });
+			last_known[property] = window[property];
+		}
+
+		// The browser may have rounded the value to a device pixel. If an earlier position is still
+		// on its way to the bound value (because of async work), the setter has to be called again
+		if (
+			Math.abs(window[property] - latest_value) < Math.max(1, 1 / devicePixelRatio) &&
+			(batch === null || !merge_target(batch).linked)
+		) {
+			position = window[property];
+		} else {
+			outdated.add(binding);
 		}
 	});
 
 	// Browsers don't fire the scroll event for the initial scroll position when scroll style isn't set to smooth
 	effect(() => {
 		pause();
-		without_reactive_context(() => report(window[property]));
+		without_reactive_context(() => report(has_scroll_styles()));
 	});
 
 	teardown(() => {
-		bindings--;
+		count -= 1;
+		outdated.delete(binding);
 		removeEventListener('scroll', target_handler);
 	});
 }
