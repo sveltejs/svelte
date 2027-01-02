@@ -14,7 +14,7 @@ import {
 import { escape_html } from '../../escaping.js';
 import { DEV } from 'esm-env';
 import { EMPTY_COMMENT, BLOCK_OPEN, BLOCK_OPEN_ELSE } from './hydration.js';
-import { validate_store } from '../shared/validate.js';
+import { validate_each_iterable, validate_store } from '../shared/validate.js';
 import {
 	is_boolean_attribute,
 	is_raw_text_element,
@@ -456,6 +456,10 @@ export { await_block as await };
 /** @param {any} array_like_or_iterator */
 export function ensure_array_like(array_like_or_iterator) {
 	if (array_like_or_iterator) {
+		if (DEV) {
+			validate_each_iterable(array_like_or_iterator);
+		}
+
 		return array_like_or_iterator.length !== undefined
 			? array_like_or_iterator
 			: Array.from(array_like_or_iterator);

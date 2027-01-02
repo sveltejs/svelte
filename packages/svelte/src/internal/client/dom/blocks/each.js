@@ -41,9 +41,10 @@ import {
 } from '../../reactivity/effects.js';
 import { source, mutable_source, internal_set } from '../../reactivity/sources.js';
 import { array_from, is_array } from '../../../shared/utils.js';
+import { validate_each_iterable } from '../../../shared/validate.js';
 import { BRANCH_EFFECT, COMMENT_NODE, DESTROYED, EFFECT_OFFSCREEN, INERT } from '#client/constants';
 import { queue_micro_task } from '../task.js';
-import { get } from '../../runtime.js';
+import { get, untrack } from '../../runtime.js';
 import { DEV } from 'esm-env';
 import { derived_safe_equal } from '../../reactivity/deriveds.js';
 import { current_batch } from '../../reactivity/batch.js';
@@ -276,9 +277,15 @@ export function each(node, flags, get_collection, get_key, render_fn, fallback_f
 	var each_array = derived_safe_equal(() => {
 		var collection = get_collection();
 
-		return /** @type {V[]} */ (
-			is_array(collection) ? collection : collection == null ? [] : array_from(collection)
-		);
+		if (is_array(collection)) return collection;
+		if (collection == null) return [];
+
+		if (DEV) {
+			// Checking for length or an iterator must not add dependencies to this derived.
+			untrack(() => validate_each_iterable(collection));
+		}
+
+		return /** @type {V[]} */ (array_from(collection));
 	});
 
 	if (DEV) {
