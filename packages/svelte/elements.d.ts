@@ -913,7 +913,7 @@ export interface HTMLAttributes<T extends EventTarget> extends AriaAttributes, D
 	placeholder?: string | undefined | null;
 	slot?: string | undefined | null;
 	spellcheck?: Booleanish | undefined | null;
-	style?: string | undefined | null;
+	style?: StyleValue | undefined | null;
 	tabindex?: number | undefined | null;
 	title?: string | undefined | null;
 	translate?: 'yes' | 'no' | '' | undefined | null;
@@ -1716,7 +1716,7 @@ export interface SVGAttributes<T extends EventTarget> extends AriaAttributes, DO
 	method?: 'align' | 'stretch' | undefined | null;
 	min?: number | string | undefined | null;
 	name?: string | undefined | null;
-	style?: string | undefined | null;
+	style?: StyleValue | undefined | null;
 	target?: string | undefined | null;
 	type?: string | undefined | null;
 	width?: number | string | undefined | null;
@@ -2246,6 +2246,16 @@ export interface SvelteHTMLElements {
 
 	[name: string]: { [name: string]: any };
 }
+
+/**
+ * A value for the `style` attribute. Objects and arrays are serialized into a
+ * CSS declaration string; object entries that are `false`, `null`, `undefined` or
+ * `''` are omitted.
+ */
+export type StyleValue =
+	| string
+	| Record<string, any>
+	| (StyleValue | number | bigint | boolean | null | undefined)[];
 
 /**
  * A value for the `class` attribute. In objects, truthy values add classes,

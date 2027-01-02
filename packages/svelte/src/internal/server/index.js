@@ -136,7 +136,7 @@ export function css_props(renderer, is_html, props, component, dynamic = false) 
  * @returns {string}
  */
 export function attributes(attrs, css_hash, classes, styles, flags = 0) {
-	if (styles) {
+	if (styles || attrs.style != null) {
 		attrs.style = to_style(attrs.style, styles);
 	}
 
