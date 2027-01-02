@@ -162,6 +162,12 @@ export class Renderer {
 	#parent;
 
 	/**
+	 * Set by {@link copy}: the renderer that {@link subsume} appends this copy to.
+	 * @type {Renderer | null}
+	 */
+	#copy_of = null;
+
+	/**
 	 * Asynchronous work associated with this renderer
 	 * @type {Promise<void> | undefined}
 	 */
@@ -537,9 +543,12 @@ export class Renderer {
 	 */
 	copy() {
 		const copy = new Renderer(this.global, this.#parent);
+		copy.#copy_of = this;
 		copy.type = this.type;
+		copy.local = { select_value: this.local.select_value, multiple: this.local.multiple };
 		copy.#is_title = this.#is_title;
-		copy.#out = this.#out.map((item) => (item instanceof Renderer ? item.copy() : item));
+		// The retry loop is synchronous and is the only writer, so the content before it stays
+		// in place and the copy starts empty. A full copy costs O(page) on each retry.
 		copy.promise = this.promise;
 		return copy;
 	}
@@ -559,16 +568,22 @@ export class Renderer {
 		if (this.global !== other.global) this.global.may_have_cleanup = true;
 
 		this.local = other.local;
-		this.#out = other.#out.map((item, i) => {
-			const current = this.#out[i];
 
-			if (current instanceof Renderer && item instanceof Renderer) {
-				current.subsume(item);
-				return current;
-			}
+		if (other.#copy_of === this) {
+			for (const item of other.#out) this.#out.push(item);
+		} else {
+			this.#out = other.#out.map((item, i) => {
+				const current = this.#out[i];
 
-			return item;
-		});
+				if (current instanceof Renderer && item instanceof Renderer) {
+					current.subsume(item);
+					return current;
+				}
+
+				return item;
+			});
+		}
+
 		this.promise = other.promise;
 		this.type = other.type;
 		this.#is_title = other.#is_title;

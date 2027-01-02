@@ -1,4 +1,4 @@
-/** @import { VariableDeclarator, Node, Identifier, AssignmentExpression, LabeledStatement, ExpressionStatement } from 'estree' */
+/** @import { VariableDeclarator, Node, Identifier, AssignmentExpression, Expression, LabeledStatement, ExpressionStatement } from 'estree' */
 /** @import { Visitors } from 'zimmerframe' */
 /** @import { ComponentAnalysis } from '../phases/types.js' */
 /** @import { Scope } from '../phases/scope.js' */
@@ -790,7 +790,8 @@ const instance_script = {
 				const labeled_has_single_assignment =
 					labeled_statement?.body.type === 'BlockStatement' &&
 					labeled_statement.body.body.length === 1 &&
-					labeled_statement.body.body[0].type === 'ExpressionStatement';
+					labeled_statement.body.body[0].type === 'ExpressionStatement' &&
+					labeled_statement.body.body[0].expression === assignment_in_labeled;
 
 				const is_expression_assignment =
 					labeled_statement?.body.type === 'ExpressionStatement' &&
@@ -846,12 +847,7 @@ const instance_script = {
 					visit(assignment_in_labeled.right);
 					state.str.appendRight(
 						/** @type {number} */ (declarator.id.typeAnnotation?.end ?? declarator.id.end),
-						state.str
-							.snip(
-								/** @type {number} */ (assignment_in_labeled.right.start),
-								/** @type {number} */ (assignment_in_labeled.right.end)
-							)
-							.toString()
+						snip_expression(state, assignment_in_labeled.right)
 					);
 					state.str.remove(
 						/** @type {number} */ (labeled_statement.start),
@@ -888,16 +884,10 @@ const instance_script = {
 						// someone wrote a `$: foo = ...` statement which we can turn into `let foo = $state(...)`
 						state.str.appendRight(
 							/** @type {number} */ (declarator.id.typeAnnotation?.end ?? declarator.id.end),
-							state.str
-								.snip(
-									/** @type {number} */ (
-										/** @type {AssignmentExpression} */ (assignment_in_labeled).right.start
-									),
-									/** @type {number} */ (
-										/** @type {AssignmentExpression} */ (assignment_in_labeled).right.end
-									)
-								)
-								.toString()
+							snip_expression(
+								state,
+								/** @type {AssignmentExpression} */ (assignment_in_labeled).right
+							)
 						);
 						state.str.remove(
 							/** @type {number} */ (/** @type {LabeledStatement} */ (labeled_statement).start),
@@ -921,10 +911,31 @@ const instance_script = {
 				start = /** @type {number} */ (parent.start);
 				end = /** @type {number} */ (parent.end);
 			}
-			// remove the declaration's whole line, or what there is of it inside the script
+
+			// Remove the declaration's whole line when it contains nothing else. If another
+			// statement shares the line, remove only the declaration and one separator.
 			const script = /** @type {{ start: number; end: number }} */ (state.analysis.instance.ast);
-			while (start > script.start && state.str.original[start] !== '\n') start--;
-			while (end < script.end && state.str.original[end] !== '\n') end++;
+			let line_start = start;
+			let line_end = end;
+			while (line_start > script.start && state.str.original[line_start] !== '\n') line_start--;
+			while (line_end < script.end && state.str.original[line_end] !== '\n') line_end++;
+
+			const before = state.str.snip(line_start, start).toString();
+			const after = state.str.snip(end, line_end).toString();
+			if (/^\s*$/.test(before) && /^\s*$/.test(after)) {
+				start = line_start;
+				end = line_end;
+			} else if (/^\s*$/.test(before)) {
+				while (end < line_end && /[ \t]/.test(state.str.original[end])) end++;
+				// insert before the rest of the line. If the insertion point is already after the
+				// removed part, don't separate the declaration from comments still left on the line
+				if (state.props_insertion_point < end || !/^\s*\/[/*]/.test(after)) {
+					state.props_insertion_point = line_start;
+				}
+			} else {
+				while (start > line_start && /[ \t]/.test(state.str.original[start - 1])) start--;
+				state.props_insertion_point = start;
+			}
 			state.str.update(start, end, '');
 		}
 	},
@@ -1907,6 +1918,20 @@ function get_node_range(source, node) {
 	start = idx;
 
 	return { start, end };
+}
+
+/**
+ * Snippets an expression, wrapping sequence expressions in parentheses — otherwise
+ * the commas would become additional arguments to `$state(...)` or `$derived(...)`.
+ * @param {State} state
+ * @param {Expression} node
+ */
+function snip_expression(state, node) {
+	const code = state.str
+		.snip(/** @type {number} */ (node.start), /** @type {number} */ (node.end))
+		.toString();
+
+	return node.type === 'SequenceExpression' ? `(${code})` : code;
 }
 
 /**

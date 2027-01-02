@@ -3,7 +3,7 @@
 /** @import { ComponentContext } from '../types.js' */
 import { dev, locator } from '../../../../state.js';
 import * as b from '#compiler/builders';
-import { determine_namespace_for_children } from '../../utils.js';
+import { determine_namespace_for_children, has_only_optional_render_tags } from '../../utils.js';
 import { build_element_attributes } from './shared/element.js';
 import { build_template, create_child_block, PromiseOptimiser } from './shared/utils.js';
 
@@ -24,7 +24,9 @@ export function SvelteElement(node, context) {
 		}
 
 		context.state.init.push(b.stmt(b.call('$.validate_dynamic_element_tag', b.thunk(tag))));
-		if (node.fragment.nodes.length > 0) {
+		// Void elements skip their children during SSR. Leave optional snippets to the
+		// client rather than evaluating them just for a warning.
+		if (node.fragment.nodes.length > 0 && !has_only_optional_render_tags(node)) {
 			context.state.init.push(b.stmt(b.call('$.validate_void_dynamic_element', b.thunk(tag))));
 		}
 	}

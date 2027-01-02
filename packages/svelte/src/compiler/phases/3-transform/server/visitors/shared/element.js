@@ -16,7 +16,8 @@ import { build_attribute_value, build_getter } from './utils.js';
 import {
 	is_boolean_attribute,
 	is_content_editable_binding,
-	is_load_error_element
+	is_load_error_element,
+	is_non_reflected_boolean_attribute
 } from '../../../../../../utils.js';
 import { escape_html } from '../../../../../../escaping.js';
 
@@ -117,9 +118,9 @@ export function build_element_attributes(node, context, transform) {
 				attributes.some(
 					(attr) =>
 						attr.type === 'Attribute' &&
-						attr.name === 'type' &&
+						attr.name.toLowerCase() === 'type' &&
 						is_text_attribute(attr) &&
-						attr.value[0].data === 'file'
+						attr.value[0].data.toLowerCase() === 'file'
 				)
 			) {
 				continue;
@@ -154,9 +155,9 @@ export function build_element_attributes(node, context, transform) {
 				const is_checkbox = node.attributes.some(
 					(attr) =>
 						attr.type === 'Attribute' &&
-						attr.name === 'type' &&
+						attr.name.toLowerCase() === 'type' &&
 						is_text_attribute(attr) &&
-						attr.value[0].data === 'checkbox'
+						attr.value[0].data.toLowerCase() === 'checkbox'
 				);
 
 				attributes.push({
@@ -258,12 +259,16 @@ export function build_element_attributes(node, context, transform) {
 				continue;
 			}
 
-			const value = build_attribute_value(
+			let value = build_attribute_value(
 				attribute.value,
 				context,
 				transform,
 				WHITESPACE_INSENSITIVE_ATTRIBUTES.includes(name)
 			);
+
+			if (is_boolean_property(node, attribute, name)) {
+				value = b.unary('!', b.unary('!', value));
+			}
 
 			// pre-escape and inline literal attributes :
 			if (can_use_literal && value.type === 'Literal' && typeof value.value === 'string') {
@@ -352,6 +357,30 @@ function get_attribute_name(element, attribute) {
 }
 
 /**
+ * Returns true if the client sets this attribute as a boolean DOM property, for which `''` is
+ * falsy. Everywhere else, `''` means that the attribute is present, which is how `$.attr` treats it.
+ * @param {AST.RegularElement | AST.SvelteElement} element
+ * @param {AST.Attribute} attribute
+ * @param {string} name
+ */
+function is_boolean_property(element, attribute, name) {
+	if (
+		element.type !== 'RegularElement' ||
+		element.metadata.has_spread ||
+		is_custom_element_node(element) ||
+		attribute.value === true ||
+		is_text_attribute(attribute)
+	) {
+		return false;
+	}
+
+	if (name === 'multiple' && element.name === 'select') return false;
+	if (name === 'defaultchecked') return element.name === 'input';
+
+	return is_boolean_attribute(name) && !is_non_reflected_boolean_attribute(name);
+}
+
+/**
  * @param {AST.RegularElement | AST.SvelteElement} element
  * @param {Array<AST.Attribute | AST.SpreadAttribute | AST.BindDirective | TransformedAttribute>} attributes
  * @param {ComponentContext} context
@@ -366,12 +395,16 @@ export function build_spread_object(element, attributes, context, transform) {
 			} else if (attribute.type === 'Attribute') {
 				let name = get_attribute_name(element, attribute);
 				if (is_select && name === 'defaultvalue') name = 'defaultValue';
-				const value = build_attribute_value(
+				let value = build_attribute_value(
 					attribute.value,
 					context,
 					transform,
 					WHITESPACE_INSENSITIVE_ATTRIBUTES.includes(name)
 				);
+
+				if (name !== 'checked' && is_boolean_property(element, attribute, name)) {
+					value = b.unary('!', b.unary('!', value));
+				}
 
 				return b.prop('init', b.key(name), value);
 			} else if (attribute.type === 'BindDirective') {

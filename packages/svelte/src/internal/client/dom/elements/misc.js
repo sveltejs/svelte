@@ -6,16 +6,19 @@ import { FORM_RESET_HANDLER } from '../../constants.js';
 
 /**
  * @param {HTMLElement} dom
- * @param {boolean} value
+ * @param {unknown} value
  * @returns {void}
  */
 export function autofocus(dom, value) {
-	if (value) {
+	// An empty string represents a present boolean attribute, as in SSR.
+	const enabled = value === '' || Boolean(value);
+	dom.autofocus = enabled;
+
+	if (enabled) {
 		const body = document.body;
-		dom.autofocus = true;
 
 		queue_micro_task(() => {
-			if (document.activeElement === body) {
+			if (document.activeElement === body && dom.autofocus) {
 				dom.focus();
 			}
 		});
