@@ -10,8 +10,9 @@ import {
 	current_sources,
 	is_dirty,
 	untracking,
+	is_destroying_effect,
 	push_reaction_value,
-	is_destroying_effect
+	set_active_effect
 } from '../runtime.js';
 import { equals, safe_equals } from './equality.js';
 import {
@@ -23,6 +24,7 @@ import {
 	BLOCK_EFFECT,
 	ROOT_EFFECT,
 	ASYNC,
+	STATE_SYMBOL,
 	ASSIGNED,
 	ERROR_VALUE
 } from '#client/constants';
@@ -40,6 +42,7 @@ import {
 	teardown_write,
 	source_stacks
 } from './batch.js';
+import { proxy, remove_onchange } from '../proxy.js';
 import { execute_derived } from './deriveds.js';
 import { set_signal_status } from './status.js';
 
@@ -207,6 +210,14 @@ export function internal_set(source, value, updated_during_traversal = null) {
 
 	// A value that equals the real one may still overwrite a different value in the active view.
 	if (!same || (entry !== undefined && (entry.e || !source.equals.call(entry, value)))) {
+		var callback = source.o;
+
+		if (callback !== undefined) {
+			// the old tree stops reporting to this source's callback, the new one starts
+			remove_onchange(source.v, callback);
+			attach_onchange(value, callback, /** @type {Effect | null} */ (source.oe));
+		}
+
 		var batch = Batch.ensure();
 
 		// If we are assigning to a dirty derived we eagerly execute it to track the dependencies. (Not if
@@ -258,12 +269,63 @@ export function internal_set(source, value, updated_during_traversal = null) {
 		) {
 			record_write(source);
 		}
+
+		if (callback !== undefined) callback();
 	} else if (is_destroying_effect) {
 		// not a change, but the teardown no longer sees a reverted value
 		teardown_write(source);
 	}
 
 	return value;
+}
+
+/**
+ * Registers `onchange` on a state source: it fires when the source is reassigned, and
+ * every proxy tree the source holds reports its mutations to it
+ * @template {Source} S
+ * @param {S} source
+ * @param {(() => void) | undefined} callback
+ * @returns {S}
+ */
+export function onchange(source, callback) {
+	if (callback === undefined) return source;
+
+	var running = false;
+
+	// one guard per declaration, shared by the reassignment path and every proxy tree
+	// the source holds, so a callback that writes its own state runs once
+	source.o = () => {
+		if (running) return;
+		running = true;
+
+		try {
+			callback();
+		} finally {
+			running = false;
+		}
+	};
+
+	source.oe = active_effect;
+	attach_onchange(source.v, source.o, active_effect);
+	return source;
+}
+
+/**
+ * @param {unknown} value
+ * @param {() => void} callback
+ * @param {Effect | null} owner the effect that registered `callback`, which owns its effect in every tree
+ */
+function attach_onchange(value, callback, owner) {
+	if (typeof value === 'object' && value !== null && STATE_SYMBOL in value) {
+		var previous_effect = active_effect;
+		set_active_effect(owner);
+
+		try {
+			proxy(value, callback);
+		} finally {
+			set_active_effect(previous_effect);
+		}
+	}
 }
 
 export function flush_eager_effects() {
@@ -273,6 +335,9 @@ export function flush_eager_effects() {
 
 function run_eager_effects() {
 	for (const effect of eager_effects) {
+		// an effect that throws must not stay queued, or the next unrelated write would rethrow it
+		eager_effects.delete(effect);
+
 		// Mark clean inspect-effects as maybe dirty and then check their dirtiness
 		// instead of just updating the effects - this way we avoid overfiring.
 		if ((effect.f & (DIRTY | MAYBE_DIRTY)) === 0) {
@@ -294,8 +359,6 @@ function run_eager_effects() {
 			update_effect(effect);
 		}
 	}
-
-	eager_effects.clear();
 }
 
 /**

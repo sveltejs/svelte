@@ -8,6 +8,7 @@ import { is_derived_by_rune, is_derived_deep_rune, is_state_rune } from '../../.
 import { class_keys } from '../../utils.js';
 import { get_name, get_state_field } from '../../../nodes.js';
 import { build_deep_derived } from './shared/declarations.js';
+import { get_onchange, with_onchange } from './shared/state.js';
 
 /**
  * @param {ClassBody} node
@@ -129,9 +130,15 @@ export function build_class_field(label, field, context, state) {
 		}
 	}
 
-	const call = is_state
+	/** @type {Expression} */
+	let call = is_state
 		? b.call(b.id('$.state', field.value.callee.loc), value)
 		: b.call('$.derived', is_by ? value : b.arrow([], /** @type {Expression} */ (value)));
+
+	if (is_state) {
+		const options = /** @type {Expression | undefined} */ (field.value.arguments[1]);
+		call = with_onchange(call, get_onchange(options, context));
+	}
 
 	if (dev) {
 		const declaration = context.path.findLast(

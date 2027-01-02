@@ -132,8 +132,10 @@ export function CallExpression(node, context) {
 
 			if (is_derived_rune(rune) && node.arguments.length !== 1) {
 				e.rune_invalid_arguments_length(node, { rune, args: 'exactly one argument' });
-			} else if (node.arguments.length > 1) {
+			} else if (rune === '$state.deep' && node.arguments.length > 1) {
 				e.rune_invalid_arguments_length(node, { rune, args: 'zero or one arguments' });
+			} else if (node.arguments.length > 2) {
+				e.rune_invalid_arguments_length(node, { rune, args: 'at most two arguments' });
 			}
 
 			break;

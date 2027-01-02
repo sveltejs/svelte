@@ -15,6 +15,7 @@ import { get_rune, should_proxy } from '../../../scope.js';
 import { get_prop_source, is_prop_source, is_state_source } from '../utils.js';
 import { build_deep_derived, get_value } from './shared/declarations.js';
 import { async_arrow } from '../../shared/transform-async.js';
+import { get_onchange, with_onchange } from './shared/state.js';
 
 /**
  * @param {VariableDeclaration} node
@@ -117,6 +118,10 @@ export function VariableDeclaration(node, context) {
 			if (is_state_rune(rune)) {
 				const init = /** @type {CallExpression} */ (declarator.init);
 				const value = /** @type {Expression} */ (init.arguments[0]) ?? b.void0;
+				const onchange = get_onchange(
+					/** @type {Expression | undefined} */ (init.arguments[1]),
+					context
+				);
 
 				/**
 				 * @param {Identifier} id
@@ -130,7 +135,8 @@ export function VariableDeclaration(node, context) {
 					const is_proxy = should_proxy(value, context.state.scope);
 
 					if (rune !== '$state.raw' && is_proxy) {
-						value = b.call('$.proxy', value);
+						// a proxy that is never reassigned has no source, so the callback attaches to the proxy itself
+						value = is_state ? b.call('$.proxy', value) : b.call('$.proxy', value, onchange);
 
 						if (dev && !is_state) {
 							value = b.call('$.tag_proxy', value, b.literal(id.name));
@@ -144,6 +150,8 @@ export function VariableDeclaration(node, context) {
 						if (dev) {
 							value = b.call('$.tag', value, b.literal(id.name));
 						}
+
+						value = with_onchange(value, onchange);
 					}
 
 					return value;
