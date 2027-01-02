@@ -186,21 +186,7 @@ export function bind_select_value(select, get, set = get) {
 	var mounting = true;
 
 	listen_to_event_and_reset_event(select, 'change', (is_reset) => {
-		var query = is_reset ? '[selected]' : ':checked';
-		/** @type {unknown} */
-		var value;
-
-		if (select.multiple) {
-			value = [].map.call(select.querySelectorAll(query), get_option_value);
-		} else {
-			/** @type {HTMLOptionElement | null} */
-			var selected_option =
-				select.querySelector(query) ??
-				// will fall back to first non-disabled option if no option is selected
-				select.querySelector('option:not([disabled])');
-			value = selected_option && get_option_value(selected_option);
-		}
-
+		var value = get_select_value(select, is_reset);
 		set(value);
 
 		// @ts-ignore
@@ -232,20 +218,36 @@ export function bind_select_value(select, get, set = get) {
 
 		select_option(select, value, mounting);
 
-		// Mounting and value undefined -> take selection from dom
-		if (mounting && value === undefined) {
-			/** @type {HTMLOptionElement | null} */
-			var selected_option = select.querySelector(':checked');
-			if (selected_option !== null) {
-				value = get_option_value(selected_option);
-				set(value);
-			}
+		// Initialize an undefined binding only if the DOM has a selection
+		if (mounting && value === undefined && select.selectedIndex !== -1) {
+			value = get_select_value(select);
+			set(value);
 		}
 
 		// @ts-ignore
 		select.__value = value;
 		mounting = false;
 	});
+}
+
+/**
+ * @param {HTMLSelectElement} select
+ * @param {boolean} [is_reset]
+ */
+function get_select_value(select, is_reset) {
+	var query = is_reset ? '[selected]' : ':checked';
+
+	if (select.multiple) {
+		return [].map.call(select.querySelectorAll(query), get_option_value);
+	}
+
+	/** @type {HTMLOptionElement | null} */
+	var selected_option =
+		select.querySelector(query) ??
+		// fall back to the first non-disabled option if no option is selected
+		select.querySelector('option:not([disabled])');
+
+	return selected_option && get_option_value(selected_option);
 }
 
 /** @param {HTMLOptionElement} option */
