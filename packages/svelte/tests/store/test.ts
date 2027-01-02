@@ -70,6 +70,48 @@ describe('writable', () => {
 		assert.equal(called, 0);
 	});
 
+	it('unsubscribes if the initial subscriber call throws', () => {
+		const values: number[] = [];
+		const error = new Error('boom');
+		let stopped = false;
+		const store = writable(0, () => () => {
+			stopped = true;
+			throw new Error('cleanup failed');
+		});
+
+		assert.throws(() => {
+			store.subscribe((value) => {
+				values.push(value);
+				if (value === 0) throw error;
+			});
+		}, error);
+
+		store.set(1);
+		assert.deepEqual(values, [0]);
+		assert.ok(stopped);
+	});
+
+	it('skips queued updates only for the failed subscription', () => {
+		const trigger = writable(false);
+		const store = writable(0);
+		const values: number[] = [];
+		const failed: number[] = [];
+
+		store.subscribe((value) => values.push(value));
+		trigger.subscribe((active) => {
+			if (!active) return;
+			store.subscribe((value) => {
+				failed.push(value);
+				store.set(1);
+				throw new Error('boom');
+			});
+		});
+
+		assert.throws(() => trigger.set(true), 'boom');
+		assert.deepEqual(values, [0, 1]);
+		assert.deepEqual(failed, [0]);
+	});
+
 	it('keeps a subscription started during cleanup', () => {
 		const values: number[] = [];
 		let cleanups = 0;

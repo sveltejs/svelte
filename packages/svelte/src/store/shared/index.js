@@ -100,8 +100,23 @@ export function writable(value, start = noop) {
 		if (subscribers.size === 1) {
 			stop = start(set, update) || noop;
 		}
-		run(/** @type {T} */ (value));
-		return () => {
+
+		try {
+			run(/** @type {T} */ (value));
+		} catch (error) {
+			// A nested set may have already queued this subscriber.
+			subscriber[0] = noop;
+			try {
+				unsubscribe();
+			} catch {
+				// Preserve the original error if cleanup also throws.
+			}
+			throw error;
+		}
+
+		return unsubscribe;
+
+		function unsubscribe() {
 			subscribers.delete(subscriber);
 			if (subscribers.size === 0 && stop) {
 				// Cleanup can start a new subscription with its own stop function.
@@ -109,7 +124,7 @@ export function writable(value, start = noop) {
 				stop = null;
 				cleanup();
 			}
-		};
+		}
 	}
 	return { set, update, subscribe };
 }
