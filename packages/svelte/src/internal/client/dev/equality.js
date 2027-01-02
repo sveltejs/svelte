@@ -80,8 +80,8 @@ export function init_array_prototype_warnings() {
 		// `lastIndexOf` only searches from the end when the bound is omitted. An
 		// explicit `undefined` converts to 0, so it has to be passed through and
 		// used by the rescan below rather than replaced with the last index.
-		const hasBound = arguments.length > 1;
-		const index = hasBound
+		const has_bound = arguments.length > 1;
+		const index = has_bound
 			? lastIndexOf.call(this, item, from_index)
 			: lastIndexOf.call(this, item);
 
@@ -94,7 +94,7 @@ export function init_array_prototype_warnings() {
 		) {
 			// `lastIndexOf` searches backwards from `from_index`, and skips
 			// holes. A `from_index` below `-length` visits no elements at all.
-			const bound = hasBound ? from_index : Infinity;
+			const bound = has_bound ? from_index : Infinity;
 
 			for (let i = last_start_index(bound, this.length); i >= 0; i -= 1) {
 				if (!(i in this)) continue;
