@@ -478,6 +478,7 @@ export namespace AST {
 			expression: ExpressionMetadata;
 			keyed: boolean;
 			contains_group_binding: boolean;
+			binding_groups: Map<[key: string, bindings: Array<Binding | null>], Identifier>;
 			index: Identifier;
 			declarations: Map<string, Binding>;
 			/**

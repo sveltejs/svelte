@@ -1,15 +1,13 @@
-/** @import { Source } from '#client' */
 /** @import { Batch } from '../../../reactivity/batch.js' */
 import { DEV } from 'esm-env';
 import { render_effect, teardown } from '../../../reactivity/effects.js';
-import { is_selected, listen_to_event_and_reset_event } from './shared.js';
+import { listen_to_event_and_reset_event } from './shared.js';
 import * as e from '../../../errors.js';
 import { get_proxied_value, is } from '../../../proxy.js';
 import { is_array } from '../../../../shared/utils.js';
 import { queue_micro_task } from '../../task.js';
 import { hydrating } from '../../hydration.js';
-import { source, set as set_source } from '../../../reactivity/sources.js';
-import { get as get_source, tick, untrack } from '../../../runtime.js';
+import { tick, untrack } from '../../../runtime.js';
 import { current_batch, view_batch } from '../../../reactivity/batch.js';
 
 /**
@@ -123,7 +121,7 @@ export function bind_value(input, get, set = get) {
 const pending = new Set();
 
 // A setter may copy the array, and two groups can share the same initial array.
-/** @type {WeakMap<HTMLInputElement[], { seen: Set<unknown>, owner: Source<HTMLInputElement | null> }>} */
+/** @type {WeakMap<HTMLInputElement[], Set<unknown>>} */
 const group_history = new WeakMap();
 
 /**
@@ -132,9 +130,10 @@ const group_history = new WeakMap();
  * @param {HTMLInputElement} input
  * @param {() => unknown} get
  * @param {(value: unknown) => void} set
+ * @param {(() => unknown) | undefined} [get_value]
  * @returns {void}
  */
-export function bind_group(inputs, group_index, input, get, set = get) {
+export function bind_group(inputs, group_index, input, get, set = get, get_value) {
 	var is_checkbox = input.type === 'checkbox';
 	var binding_group = inputs;
 
@@ -150,14 +149,8 @@ export function bind_group(inputs, group_index, input, get, set = get) {
 
 	binding_group.push(input);
 
-	if (is_checkbox) {
-		var history = group_history.get(binding_group);
-		if (!history) {
-			history = { seen: new Set(), owner: source(/** @type {HTMLInputElement | null} */ (input)) };
-			group_history.set(binding_group, history);
-		} else if (history.owner.v === null) {
-			set_source(history.owner, input);
-		}
+	if (is_checkbox && !group_history.has(binding_group)) {
+		group_history.set(binding_group, new Set());
 	}
 
 	listen_to_event_and_reset_event(
@@ -178,6 +171,7 @@ export function bind_group(inputs, group_index, input, get, set = get) {
 	);
 
 	render_effect(() => {
+		get_value?.();
 		var value = get();
 
 		// If we are hydrating and the value has since changed, then use the update value
@@ -187,23 +181,33 @@ export function bind_group(inputs, group_index, input, get, set = get) {
 			return;
 		}
 
-		if (history) {
+		if (is_checkbox) {
 			var values = /** @type {any[]} */ (value || []);
 			// @ts-ignore
 			var option = input.__value;
-			input.checked = is_selected(values, option);
+			var seen = group_history.get(binding_group);
 
-			var { seen, owner } = history;
-
-			if (get_source(owner) === input && is_array(values)) {
-				// Track the whole selection once per group, independently of DOM order.
-				// A deselected value can be preselected again while its input is hidden.
-				var selected = new Set(values.map(get_proxied_value));
-				for (var item of seen) {
-					if (!selected.has(item)) seen.delete(item);
+			if (is_array(values)) {
+				// Read every item so each checkbox tracks in-place edits even after another
+				// checkbox in the group unmounts, without invalidating sibling effects on teardown.
+				var selected = new Set();
+				for (var i = 0; i < values.length; i += 1) {
+					selected.add(get_proxied_value(values[i]));
 				}
+
+				var option_key = get_proxied_value(option);
+				input.checked = selected.has(option_key);
+
+				if (seen) {
+					for (var item of seen) {
+						if (!selected.has(item)) seen.delete(item);
+					}
+					if (input.checked) seen.add(option_key);
+				}
+			} else {
+				input.checked = false;
+				seen?.clear();
 			}
-			if (input.checked) seen.add(get_proxied_value(option));
 		} else {
 			// @ts-ignore
 			input.checked = is(input.__value, value);
@@ -215,9 +219,6 @@ export function bind_group(inputs, group_index, input, get, set = get) {
 
 		if (index !== -1) {
 			binding_group.splice(index, 1);
-			if (history?.owner.v === input) {
-				set_source(history.owner, binding_group[0] ?? null);
-			}
 		}
 	});
 
@@ -290,7 +291,7 @@ function get_binding_group_value(group, __value, checked, previous) {
 
 	// Keep preselected options that haven't loaded yet.
 	if (is_array(previous)) {
-		var seen = group_history.get(group)?.seen;
+		var seen = group_history.get(group);
 		var current;
 		for (var item of previous) {
 			var key = get_proxied_value(item);
@@ -319,8 +320,7 @@ function get_binding_group_value(group, __value, checked, previous) {
 		rendered.delete(get_proxied_value(__value));
 	}
 
-	var history = group_history.get(group);
-	if (history) history.seen = rendered;
+	group_history.set(group, rendered);
 	return Array.from(value);
 }
 

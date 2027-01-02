@@ -1336,6 +1336,7 @@ export function create_scopes(ast, root, allow_reactive_declarations, parent) {
 				expression: new ExpressionMetadata(),
 				keyed: false,
 				contains_group_binding: false,
+				binding_groups: new Map(),
 				index: scope.root.unique('$$index'),
 				declarations: scope.declarations,
 				is_controlled: false,

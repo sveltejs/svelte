@@ -162,6 +162,10 @@ export function EachBlock(node, context) {
 	/** @type {Statement[]} */
 	const declarations = [];
 
+	for (const group of each_node_meta.binding_groups.values()) {
+		declarations.push(b.const(group.name, b.array([])));
+	}
+
 	const invalidate_store = store_to_invalidate
 		? b.call('$.invalidate_store', b.id('$$stores'), b.literal(store_to_invalidate))
 		: undefined;
