@@ -1,6 +1,7 @@
 /** @import { Expression, MemberExpression, PrivateIdentifier, PropertyDefinition, SourceLocation } from 'estree' */
 /** @import { StateFields } from './types.js' */
 /** @import { AST, Binding } from '#compiler' */
+/** @import { Scope } from './scope.js' */
 import * as b from '#compiler/builders';
 import * as e from '../errors.js';
 
@@ -45,6 +46,36 @@ export function is_custom_element_node(node) {
 		(node.name.includes('-') ||
 			node.attributes.some((attr) => attr.type === 'Attribute' && attr.name === 'is'))
 	);
+}
+
+/**
+ * A nullable `pending` attribute lets the server fall back to the boundary's children.
+ * @param {AST.SvelteBoundary} node
+ * @param {Scope} scope
+ */
+export function get_boundary_pending(node, scope) {
+	const pending_attribute = /** @type {AST.Attribute | undefined} */ (
+		node.attributes.find((node) => node.type === 'Attribute' && node.name === 'pending')
+	);
+	const pending_snippet = /** @type {AST.SnippetBlock | undefined} */ (
+		node.fragment.nodes.find(
+			(node) => node.type === 'SnippetBlock' && node.expression.name === 'pending'
+		)
+	);
+
+	// The server only generates a fallback for an unquoted pending expression.
+	const value = pending_attribute?.value;
+	const expression = typeof value === 'object' && !Array.isArray(value) ? value.expression : null;
+	const dynamic = !pending_snippet && expression !== null && !scope.evaluate(expression).is_defined;
+
+	// Evaluation treats local snippets as unknown, but a reference to a snippet
+	// declaration won't take the server's fallback path.
+	const client_only = dynamic
+		? expression.type === 'Identifier' &&
+			scope.get(expression.name)?.initial?.type === 'SnippetBlock'
+		: !!(pending_attribute || pending_snippet);
+
+	return { pending_attribute, pending_snippet, dynamic, client_only };
 }
 
 /**

@@ -1,0 +1,38 @@
+[
+	{
+		"code": "node_invalid_placement_ssr",
+		"message": "`<dialog>` cannot be a child of `<p>`. When rendering this component on the server, the resulting HTML will be modified by the browser (by moving, removing, or inserting elements), likely resulting in a `hydration_mismatch` warning",
+		"start": {
+			"line": 6,
+			"column": 18
+		},
+		"end": {
+			"line": 6,
+			"column": 39
+		}
+	},
+	{
+		"code": "node_invalid_placement_ssr",
+		"message": "`<dialog>` cannot be a descendant of `<p>`. When rendering this component on the server, the resulting HTML will be modified by the browser (by moving, removing, or inserting elements), likely resulting in a `hydration_mismatch` warning",
+		"start": {
+			"line": 7,
+			"column": 40
+		},
+		"end": {
+			"line": 7,
+			"column": 61
+		}
+	},
+	{
+		"code": "node_invalid_placement_ssr",
+		"message": "`<dialog>` cannot be a child of `<p>`. When rendering this component on the server, the resulting HTML will be modified by the browser (by moving, removing, or inserting elements), likely resulting in a `hydration_mismatch` warning",
+		"start": {
+			"line": 14,
+			"column": 33
+		},
+		"end": {
+			"line": 14,
+			"column": 54
+		}
+	}
+]

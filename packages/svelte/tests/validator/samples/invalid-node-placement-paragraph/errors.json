@@ -1,0 +1,14 @@
+[
+	{
+		"code": "node_invalid_placement",
+		"message": "`<dialog>` cannot be a descendant of `<p>`. The browser will 'repair' the HTML (by moving, removing, or inserting elements) which breaks Svelte's assumptions about the structure of your components.",
+		"start": {
+			"line": 1,
+			"column": 9
+		},
+		"end": {
+			"line": 1,
+			"column": 30
+		}
+	}
+]

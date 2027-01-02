@@ -1,0 +1,14 @@
+[
+	{
+		"code": "element_invalid_closing_tag_autoclosed",
+		"message": "`</p>` attempted to close element that was already automatically closed by `<li>` (cannot nest `<li>` inside `<p>`)",
+		"start": {
+			"line": 1,
+			"column": 20
+		},
+		"end": {
+			"line": 1,
+			"column": 20
+		}
+	}
+]
