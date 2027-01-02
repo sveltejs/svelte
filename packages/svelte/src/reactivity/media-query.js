@@ -53,9 +53,12 @@ export class MediaQuery extends ReactiveValue {
 	constructor(query, fallback) {
 		const uncommented = query.replace(/\/\*.*?(?:\*\/|$)/gs, '');
 		let final_query =
-			parenthesis_regex.test(uncommented) || has_top_level_comma(uncommented) ||
+			parenthesis_regex.test(uncommented) ||
+			has_top_level_comma(uncommented) ||
 			// we need to use `some` here because technically this `window.matchMedia('random,screen')` still returns true
-			uncommented.split(/[\s,]+/).some((keyword) => non_parenthesized_keywords.has(keyword.toLowerCase()))
+			uncommented
+				.split(/[\s,]+/)
+				.some((keyword) => non_parenthesized_keywords.has(keyword.toLowerCase()))
 				? query
 				: `(${query})`;
 		// Custom renderers can run where there's no `window` (e.g. Node with the `svelte-custom-renderer`

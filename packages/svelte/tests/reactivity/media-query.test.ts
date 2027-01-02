@@ -32,7 +32,10 @@ test.each([
 	['min-width: 800px', '(min-width: 800px)'],
 	['min-width: calc(100px + 100px)', '(min-width: calc(100px + 100px))'],
 	[' (min-width: 800px)', ' (min-width: 800px)'],
-	['/* phones */ (width < 600px), (height < 450px)', '/* phones */ (width < 600px), (height < 450px)'],
+	[
+		'/* phones */ (width < 600px), (height < 450px)',
+		'/* phones */ (width < 600px), (height < 450px)'
+	],
 	['handheld, (max-width: 600px)', 'handheld, (max-width: 600px)'],
 	['width: min(100px, 50vw)', '(width: min(100px, 50vw))'],
 	['/* phones, tablets */ max-width: 1024px', '(/* phones, tablets */ max-width: 1024px)'],
