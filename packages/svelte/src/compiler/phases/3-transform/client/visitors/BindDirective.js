@@ -1,7 +1,7 @@
 /** @import { CallExpression, Expression, Pattern } from 'estree' */
 /** @import { AST } from '#compiler' */
 /** @import { ComponentContext } from '../types' */
-import { dev, is_ignored } from '../../../../state.js';
+import { dev, ignore_map, is_ignored } from '../../../../state.js';
 import { is_text_attribute } from '../../../../utils/ast.js';
 import * as b from '#compiler/builders';
 import { binding_properties } from '../../../bindings.js';
@@ -17,6 +17,12 @@ export function BindDirective(node, context) {
 	const property = binding_properties[node.name];
 
 	const parent = /** @type {AST.SvelteNode} */ (context.path.at(-1));
+
+	const has_use =
+		node.name !== 'this' &&
+		parent.type === 'RegularElement' &&
+		parent.attributes.some((a) => a.type === 'UseDirective');
+	const is_async = node.metadata.expression.is_async();
 
 	let get, set;
 
@@ -40,9 +46,15 @@ export function BindDirective(node, context) {
 			validate_binding(context.state, node, expression);
 		}
 
-		const assignment = /** @type {Expression} */ (
-			context.visit(b.assignment('=', /** @type {Pattern} */ (node.expression), b.id('$$value')))
+		const raw_assignment = b.assignment(
+			'=',
+			/** @type {Pattern} */ (node.expression),
+			b.id('$$value')
 		);
+		// The assignment is generated, so inherit any ignores attached to the binding
+		ignore_map.set(raw_assignment, ignore_map.get(node) ?? []);
+
+		const assignment = /** @type {Expression} */ (context.visit(raw_assignment));
 
 		if (dev) {
 			// in dev, create named functions, so that `$inspect(...)` delivers
@@ -58,16 +70,7 @@ export function BindDirective(node, context) {
 			get = b.thunk(expression);
 
 			/** @type {Expression | undefined} */
-			set = b.unthunk(
-				b.arrow(
-					[b.id('$$value')],
-					/** @type {Expression} */ (
-						context.visit(
-							b.assignment('=', /** @type {Pattern} */ (node.expression), b.id('$$value'))
-						)
-					)
-				)
-			);
+			set = b.unthunk(b.arrow([b.id('$$value')], assignment));
 
 			if (get === set) {
 				set = undefined;
@@ -133,6 +136,13 @@ export function BindDirective(node, context) {
 			case 'currentTime':
 				call = b.call(`$.bind_current_time`, context.state.node, get, set);
 				break;
+			case 'duration':
+				call = b.call(`$.bind_duration`, context.state.node, set ?? get);
+				break;
+			case 'videoWidth':
+			case 'videoHeight':
+				call = b.call(`$.bind_video_size`, context.state.node, b.literal(node.name), set ?? get);
+				break;
 			case 'buffered':
 				call = b.call(`$.bind_buffered`, context.state.node, set ?? get);
 				break;
@@ -151,6 +161,28 @@ export function BindDirective(node, context) {
 			case 'readyState':
 				call = b.call(`$.bind_ready_state`, context.state.node, set ?? get);
 				break;
+
+			case 'scrollTop':
+			case 'scrollLeft': {
+				// An action or an await can defer the binding until after hydration
+				const deferred = has_use || is_async;
+				if (deferred && !context.state.hydrating) {
+					context.state.hydrating = b.id(context.state.scope.generate('hydrating'));
+					context.state.init.push(
+						b.var(context.state.hydrating, b.member(context.state.node, 'isConnected'))
+					);
+				}
+
+				call = b.call(
+					'$.bind_element_scroll',
+					context.state.node,
+					b.literal(node.name),
+					get,
+					set,
+					deferred && context.state.hydrating
+				);
+				break;
+			}
 
 			// dimensions
 			case 'contentRect':
@@ -208,7 +240,15 @@ export function BindDirective(node, context) {
 				break;
 
 			case 'focused':
-				call = b.call(`$.bind_focused`, context.state.node, set ?? get);
+				if (parent.type === 'SvelteWindow') {
+					call = b.call('$.bind_window_focused', set ?? get);
+				} else if (parent.type === 'SvelteDocument') {
+					call = b.call('$.bind_document_focused', set ?? get);
+				} else if (parent.type === 'SvelteBody') {
+					call = b.call('$.bind_body_focused', set ?? get);
+				} else {
+					call = b.call('$.bind_focused', context.state.node, set ?? get);
+				}
 				break;
 
 			case 'group': {
@@ -259,14 +299,9 @@ export function BindDirective(node, context) {
 		}
 	}
 
-	const defer =
-		node.name !== 'this' &&
-		parent.type === 'RegularElement' &&
-		parent.attributes.find((a) => a.type === 'UseDirective');
+	let statement = has_use ? b.stmt(b.call('$.effect', b.thunk(call))) : b.stmt(call);
 
-	let statement = defer ? b.stmt(b.call('$.effect', b.thunk(call))) : b.stmt(call);
-
-	if (node.metadata.expression.is_async()) {
+	if (is_async) {
 		statement = b.stmt(
 			b.call(
 				'$.run_after_blockers',
@@ -281,7 +316,7 @@ export function BindDirective(node, context) {
 	if (node.name === 'this') {
 		context.state.init.push(statement);
 	} else {
-		if (defer) {
+		if (has_use) {
 			context.state.init.push(statement);
 		} else {
 			context.state.after_update.push(statement);

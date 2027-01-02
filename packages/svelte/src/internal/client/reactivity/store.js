@@ -21,7 +21,7 @@ export let legacy_is_updating_store = false;
  */
 let is_store_binding = false;
 
-let IS_UNMOUNTED = Symbol();
+let IS_UNMOUNTED = Symbol('unmounted');
 
 /**
  * Gets the current value of a store. If the store isn't subscribed to yet, it will create a proxy
@@ -175,26 +175,34 @@ export function store_mutate(store, expression, new_value) {
 }
 
 /**
- * @param {Store<number>} store
- * @param {number} store_value
+ * @template {number | bigint} T
+ * @param {Store<T>} store
+ * @param {T} store_value
  * @param {1 | -1} [d]
- * @returns {number}
+ * @returns {T}
  */
 export function update_store(store, store_value, d = 1) {
-	update_with_flag(store, store_value + d);
-	return store_value;
+	var result = d === 1 ? store_value++ : store_value--;
+
+	update_with_flag(store, store_value);
+
+	// @ts-expect-error
+	return result;
 }
 
 /**
- * @param {Store<number>} store
- * @param {number} store_value
+ * @template {number | bigint} T
+ * @param {Store<T>} store
+ * @param {T} store_value
  * @param {1 | -1} [d]
- * @returns {number}
+ * @returns {T}
  */
 export function update_pre_store(store, store_value, d = 1) {
-	const value = store_value + d;
-	update_with_flag(store, value);
-	return value;
+	if (d === 1) store_value++;
+	else store_value--;
+
+	update_with_flag(store, store_value);
+	return store_value;
 }
 
 /**

@@ -142,9 +142,9 @@ export function can_delegate_event(event_name) {
 }
 
 /**
- * Attributes that are boolean, i.e. they are present or not present.
+ * Boolean attributes that can be set via a DOM property.
  */
-const DOM_BOOLEAN_ATTRIBUTES = [
+const DOM_BOOLEAN_PROPERTIES = [
 	'allowfullscreen',
 	'async',
 	'autofocus',
@@ -169,6 +169,9 @@ const DOM_BOOLEAN_ATTRIBUTES = [
 	'reversed',
 	'seamless',
 	'selected',
+	'shadowrootclonable',
+	'shadowrootdelegatesfocus',
+	'shadowrootserializable',
 	'webkitdirectory',
 	'defer',
 	'disablepictureinpicture',
@@ -178,9 +181,19 @@ const DOM_BOOLEAN_ATTRIBUTES = [
 /**
  * Returns `true` if `name` is a boolean attribute
  * @param {string} name
+ * @param {string} [lower] Lowercase attribute name when preserving custom element property casing
  */
-export function is_boolean_attribute(name) {
-	return DOM_BOOLEAN_ATTRIBUTES.includes(name);
+export function is_boolean_attribute(name, lower = name) {
+	return is_non_reflected_boolean_attribute(lower) || DOM_BOOLEAN_PROPERTIES.includes(name);
+}
+
+/**
+ * Boolean attributes without a corresponding DOM property. Keep this separate so
+ * the client attribute setter doesn't need the full list of boolean properties.
+ * @param {string} name
+ */
+export function is_non_reflected_boolean_attribute(name) {
+	return name === 'itemscope';
 }
 
 /**
@@ -202,7 +215,10 @@ const ATTRIBUTE_ALIASES = {
 	novalidate: 'noValidate',
 	allowfullscreen: 'allowFullscreen',
 	disablepictureinpicture: 'disablePictureInPicture',
-	disableremoteplayback: 'disableRemotePlayback'
+	disableremoteplayback: 'disableRemotePlayback',
+	shadowrootclonable: 'shadowRootClonable',
+	shadowrootdelegatesfocus: 'shadowRootDelegatesFocus',
+	shadowrootserializable: 'shadowRootSerializable'
 };
 
 /**
@@ -214,7 +230,7 @@ export function normalize_attribute(name) {
 }
 
 const DOM_PROPERTIES = [
-	...DOM_BOOLEAN_ATTRIBUTES,
+	...DOM_BOOLEAN_PROPERTIES,
 	'formNoValidate',
 	'isMap',
 	'noModule',
@@ -228,7 +244,10 @@ const DOM_PROPERTIES = [
 	'noValidate',
 	'allowFullscreen',
 	'disablePictureInPicture',
-	'disableRemotePlayback'
+	'disableRemotePlayback',
+	'shadowRootClonable',
+	'shadowRootDelegatesFocus',
+	'shadowRootSerializable'
 ];
 
 /**
@@ -430,11 +449,14 @@ export function is_mathml(name) {
 const STATE_CREATION_RUNES = /** @type {const} */ ([
 	'$state',
 	'$state.raw',
+	'$state.deep',
 	'$derived',
+	'$derived.deep',
+	'$derived.deep.by',
 	'$derived.by'
 ]);
 
-const RUNES = /** @type {const} */ ([
+export const RUNES = /** @type {const} */ ([
 	...STATE_CREATION_RUNES,
 	'$state.eager',
 	'$state.snapshot',
@@ -472,6 +494,31 @@ export function is_state_creation_rune(name) {
 	return STATE_CREATION_RUNES.includes(/** @type {StateCreationRuneName} */ (name));
 }
 
+/** @param {RuneName | null | undefined} rune */
+export function is_state_rune(rune) {
+	return rune === '$state' || rune === '$state.raw' || rune === '$state.deep';
+}
+
+/** @param {RuneName | null | undefined} rune */
+export function is_derived_rune(rune) {
+	return (
+		rune === '$derived' ||
+		rune === '$derived.by' ||
+		rune === '$derived.deep' ||
+		rune === '$derived.deep.by'
+	);
+}
+
+/** @param {RuneName | null | undefined} rune */
+export function is_derived_by_rune(rune) {
+	return rune === '$derived.by' || rune === '$derived.deep.by';
+}
+
+/** @param {RuneName | null | undefined} rune */
+export function is_derived_deep_rune(rune) {
+	return rune === '$derived.deep' || rune === '$derived.deep.by';
+}
+
 /** List of elements that require raw contents and should not have SSR comments put in them */
 const RAW_TEXT_ELEMENTS = /** @type {const} */ (['textarea', 'script', 'style', 'title']);
 
@@ -491,7 +538,7 @@ export function is_raw_text_element(name) {
 // Rejects strings containing whitespace, quotes, angle brackets, slashes, equals,
 // or other characters that could break out of a tag-name token and enable markup injection.
 export const REGEX_VALID_TAG_NAME =
-	/^[a-zA-Z][a-zA-Z0-9]*(-[a-zA-Z0-9.\-_\u00B7\u00C0-\u00D6\u00D8-\u00F6\u00F8-\u037D\u037F-\u1FFF\u200C-\u200D\u203F-\u2040\u2070-\u218F\u2C00-\u2FEF\u3001-\uD7FF\uF900-\uFDCF\uFDF0-\uFFFD\u{10000}-\u{EFFFF}]+)*$/u;
+	/^[a-zA-Z][a-zA-Z0-9]*(-[a-zA-Z0-9.\-_\u00B7\u00C0-\u00D6\u00D8-\u00F6\u00F8-\u037D\u037F-\u1FFF\u200C-\u200D\u203F-\u2040\u2070-\u218F\u2C00-\u2FEF\u3001-\uD7FF\uF900-\uFDCF\uFDF0-\uFFFD\u{10000}-\u{EFFFF}]*)?$/u;
 
 /**
  * Prevent devtools trying to make `location` a clickable link by inserting a zero-width space

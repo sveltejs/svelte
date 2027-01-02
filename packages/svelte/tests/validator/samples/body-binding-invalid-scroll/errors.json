@@ -1,0 +1,14 @@
+[
+	{
+		"code": "bind_invalid_name",
+		"message": "`bind:scrollTop` is not a valid binding. Possible bindings for <svelte:body> are borderBoxSize, clientHeight, clientWidth, contentBoxSize, contentRect, devicePixelContentBoxSize, focused, innerHTML, innerText, offsetHeight, offsetWidth, textContent, this",
+		"start": {
+			"line": 5,
+			"column": 13
+		},
+		"end": {
+			"line": 5,
+			"column": 33
+		}
+	}
+]

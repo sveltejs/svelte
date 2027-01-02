@@ -2,9 +2,8 @@
 /** @import { Context } from '../types' */
 import { dev, is_ignored } from '../../../../state.js';
 import * as b from '#compiler/builders';
-import { get_rune } from '../../../scope.js';
-import { should_proxy } from '../utils.js';
-import { get_inspect_args } from '../../utils.js';
+import { get_rune, should_proxy } from '../../../scope.js';
+import { get_inspect_args, unwrap_call } from '../../utils.js';
 
 /**
  * @param {CallExpression} node
@@ -12,6 +11,7 @@ import { get_inspect_args } from '../../utils.js';
  */
 export function CallExpression(node, context) {
 	const rune = get_rune(node, context.state.scope);
+	const arg = node.arguments[0];
 
 	switch (rune) {
 		case '$host':
@@ -20,53 +20,28 @@ export function CallExpression(node, context) {
 		case '$effect.tracking':
 			return b.call('$.effect_tracking');
 
-		// transform state field assignments in constructors
-		case '$state':
-		case '$state.raw': {
-			let arg = node.arguments[0];
-
-			/** @type {Expression | undefined} */
-			let value = undefined;
-
-			if (arg) {
-				value = /** @type {Expression} */ (context.visit(node.arguments[0]));
-
-				if (
-					rune === '$state' &&
-					should_proxy(/** @type {Expression} */ (arg), context.state.scope)
-				) {
-					value = b.call('$.proxy', value);
-				}
-			}
-
-			const callee = b.id('$.state', node.callee.loc);
-			return b.call(callee, value);
-		}
-
-		case '$derived':
-		case '$derived.by': {
-			let fn = /** @type {Expression} */ (context.visit(node.arguments[0]));
-
-			return b.call('$.derived', rune === '$derived' ? b.thunk(fn) : fn);
+		case '$state.deep': {
+			if (!arg) return b.void0;
+			const value = /** @type {Expression} */ (context.visit(arg));
+			return should_proxy(value, context.state.scope)
+				? b.call('$.proxy', value)
+				: unwrap_call(node, value, context.path.at(-1));
 		}
 
 		case '$state.eager':
-			return b.call(
-				'$.eager',
-				b.thunk(/** @type {Expression} */ (context.visit(node.arguments[0])))
-			);
+			return b.call('$.eager', b.thunk(/** @type {Expression} */ (context.visit(arg))));
 
 		case '$state.snapshot':
 			return b.call(
 				'$.snapshot',
-				/** @type {Expression} */ (context.visit(node.arguments[0])),
+				/** @type {Expression} */ (context.visit(arg)),
 				is_ignored(node, 'state_snapshot_uncloneable') && b.true
 			);
 
 		case '$effect':
 		case '$effect.pre': {
 			const callee = rune === '$effect' ? '$.user_effect' : '$.user_pre_effect';
-			const func = /** @type {Expression} */ (context.visit(node.arguments[0]));
+			const func = /** @type {Expression} */ (context.visit(arg));
 
 			const expr = b.call(callee, /** @type {Expression} */ (func));
 			expr.callee.loc = node.callee.loc; // ensure correct mapping

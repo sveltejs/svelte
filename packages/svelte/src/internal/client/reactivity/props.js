@@ -1,4 +1,4 @@
-/** @import { Effect, Source } from './types.js' */
+/** @import { Derived, Effect, Source } from './types.js' */
 import { DEV } from 'esm-env';
 import {
 	PROPS_IS_BINDABLE,
@@ -10,62 +10,33 @@ import {
 import { get_descriptor_in_chain, is_function } from '../../shared/utils.js';
 import { set, source, update } from './sources.js';
 import { derived, derived_safe_equal } from './deriveds.js';
-import {
-	active_effect,
-	get,
-	is_destroying_effect,
-	set_active_effect,
-	untrack
-} from '../runtime.js';
+import { active_effect, get, set_active_effect, untrack } from '../runtime.js';
 import * as e from '../errors.js';
 import { DESTROYED, LEGACY_PROPS, STATE_SYMBOL } from '#client/constants';
 import { proxy } from '../proxy.js';
 import { capture_store_binding } from './store.js';
 import { legacy_mode_flag } from '../../flags/index.js';
-import { effect, render_effect } from './effects.js';
-
-/**
- * @param {((value?: number) => number)} fn
- * @param {1 | -1} [d]
- * @returns {number}
- */
-export function update_prop(fn, d = 1) {
-	const value = fn();
-	fn(value + d);
-	return value;
-}
-
-/**
- * @param {((value?: number) => number)} fn
- * @param {1 | -1} [d]
- * @returns {number}
- */
-export function update_pre_prop(fn, d = 1) {
-	const value = fn() + d;
-	fn(value);
-	return value;
-}
 
 /**
  * The proxy handler for rest props (i.e. `const { x, ...rest } = $props()`).
  * Is passed the full `$$props` object and excludes the named props.
- * @type {ProxyHandler<{ props: Record<string | symbol, unknown>, exclude: Array<string | symbol>, name?: string }>}}
+ * @type {ProxyHandler<{ props: Record<string | symbol, unknown>, exclude: Set<string | symbol>, name?: string }>}}
  */
 const rest_props_handler = {
 	get(target, key) {
-		if (target.exclude.includes(key)) return;
+		if (target.exclude.has(key)) return;
 		return target.props[key];
 	},
 	set(target, key) {
 		if (DEV) {
 			// TODO should this happen in prod too?
-			e.props_rest_readonly(`${target.name}.${String(key)}`);
+			e.props_rest_readonly({ property: `${target.name}.${String(key)}` });
 		}
 
 		return false;
 	},
 	getOwnPropertyDescriptor(target, key) {
-		if (target.exclude.includes(key)) return;
+		if (target.exclude.has(key)) return;
 		if (key in target.props) {
 			return {
 				enumerable: true,
@@ -75,26 +46,23 @@ const rest_props_handler = {
 		}
 	},
 	has(target, key) {
-		if (target.exclude.includes(key)) return false;
+		if (target.exclude.has(key)) return false;
 		return key in target.props;
 	},
 	ownKeys(target) {
-		return Reflect.ownKeys(target.props).filter((key) => !target.exclude.includes(key));
+		return Reflect.ownKeys(target.props).filter((key) => !target.exclude.has(key));
 	}
 };
 
 /**
  * @param {Record<string, unknown>} props
- * @param {string[]} exclude
+ * @param {Set<string>} exclude
  * @param {string} [name]
  * @returns {Record<string, unknown>}
  */
 /*#__NO_SIDE_EFFECTS__*/
 export function rest_props(props, exclude, name) {
-	return new Proxy(
-		DEV ? { props, exclude, name, other: {}, to_proxy: [] } : { props, exclude },
-		rest_props_handler
-	);
+	return new Proxy(DEV ? { props, exclude, name } : { props, exclude }, rest_props_handler);
 }
 
 /**
@@ -283,8 +251,14 @@ export function prop(props, key, flags, fallback) {
 
 	var fallback_value = /** @type {V} */ (fallback);
 	var fallback_dirty = true;
+	var fallback_signal = /** @type {Derived<V> | undefined} */ (undefined);
 
 	var get_fallback = () => {
+		if (lazy && runes) {
+			fallback_signal ??= derived(/** @type {() => V} */ (fallback));
+			return get(fallback_signal);
+		}
+
 		if (fallback_dirty) {
 			fallback_dirty = false;
 
@@ -325,7 +299,7 @@ export function prop(props, key, flags, fallback) {
 		initial_value = get_fallback();
 
 		if (setter) {
-			if (runes) e.props_invalid_value(key);
+			if (runes) e.props_invalid_value({ key });
 			setter(initial_value);
 		}
 	}
@@ -388,12 +362,7 @@ export function prop(props, key, flags, fallback) {
 	// create a derived that we can write to locally.
 	// Or we are in legacy mode where we always create a derived to replicate that
 	// Svelte 4 did not trigger updates when a primitive value was updated to the same value.
-	var overridden = false;
-
-	var d = ((flags & PROPS_IS_IMMUTABLE) !== 0 ? derived : derived_safe_equal)(() => {
-		overridden = false;
-		return getter();
-	});
+	var d = ((flags & PROPS_IS_IMMUTABLE) !== 0 ? derived : derived_safe_equal)(getter);
 
 	if (DEV) {
 		d.label = key;
@@ -410,7 +379,6 @@ export function prop(props, key, flags, fallback) {
 				const new_value = mutation ? get(d) : runes && bindable ? proxy(value) : value;
 
 				set(d, new_value);
-				overridden = true;
 
 				if (fallback_value !== undefined) {
 					fallback_value = new_value;
@@ -419,10 +387,9 @@ export function prop(props, key, flags, fallback) {
 				return value;
 			}
 
-			// special case — avoid recalculating the derived if we're in a
-			// teardown function and the prop was overridden locally, or the
-			// component was already destroyed (people could access props in a timeout)
-			if ((is_destroying_effect && overridden) || (parent_effect.f & DESTROYED) !== 0) {
+			// Avoid recalculating the derived if the component was already destroyed
+			// (people could access props in a timeout).
+			if ((parent_effect.f & DESTROYED) !== 0) {
 				return d.v;
 			}
 

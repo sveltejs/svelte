@@ -104,6 +104,10 @@ Note that this will evaluate to `color`, ignoring `size`.
 
 > %name% cannot appear more than once within a block
 
+## block_invalid_await
+
+> Cannot use `await` in a block binding pattern
+
 ## block_invalid_continuation_placement
 
 > {:...} block is invalid at this position (did you forget to close the preceding element or block?)
@@ -191,6 +195,20 @@ The same applies to components:
 
 > {@debug ...} arguments must be identifiers, not arbitrary expressions
 
+## declaration_tag_invalid_type
+
+> Declaration tags must be `let` or `const` declarations
+
+## declaration_tag_no_legacy_mode
+
+> Declaration tags cannot be used in legacy mode
+
+## directive_invalid_shorthand
+
+> Directive shorthand requires a JavaScript identifier. Use an explicit value instead
+
+The `class:name` and `style:name` shorthands reference a variable with the same name. For names that are not JavaScript identifiers, specify the value explicitly (for example, `class:some-class={enabled}` or `style:--color={color}`).
+
 ## directive_invalid_value
 
 > Directive value must be a JavaScript expression enclosed in curly braces
@@ -263,6 +281,10 @@ The same applies to components:
 
 > `<%name%>` does not support non-event attributes or spread attributes
 
+## incompatible_with_custom_renderer
+
+> %message% is not compatible with `customRenderer`
+
 ## js_parse_error
 
 > %message%
@@ -270,6 +292,10 @@ The same applies to components:
 ## let_directive_invalid_placement
 
 > `let:` directive at invalid position
+
+## let_directive_snippet_conflict
+
+> Cannot use `let:` directives on a component that has a `children` snippet. Use snippet parameters instead (e.g. `{#snippet children({ %name% })}`)
 
 ## mixed_event_handler_syntaxes
 
@@ -284,10 +310,6 @@ HTML restricts where certain elements can appear. In case of a violation the bro
 - `<p>hello <div>world</div></p>` will result in `<p>hello </p><div>world</div><p></p>` (the `<div>` autoclosed the `<p>` because `<p>` cannot contain block-level elements)
 - `<option><div>option a</div></option>` will result in `<option>option a</option>` (the `<div>` is removed)
 - `<table><tr><td>cell</td></tr></table>` will result in `<table><tbody><tr><td>cell</td></tr></tbody></table>` (a `<tbody>` is auto-inserted)
-
-## render_tag_invalid_call_expression
-
-> Calling a snippet function using apply, bind or call is not allowed
 
 ## render_tag_invalid_expression
 
@@ -417,6 +439,10 @@ HTML restricts where certain elements can appear. In case of a violation the bro
 
 > Valid `<svelte:...>` tag names are %list%
 
+## svelte_options_customrenderer_disabled
+
+> `customRenderer` cannot be set in `<svelte:options>` unless the `experimental.customRenderer` compiler option is enabled
+
 ## svelte_options_deprecated_tag
 
 > "tag" option is deprecated — use "customElement" instead
@@ -490,6 +516,10 @@ See https://html.spec.whatwg.org/multipage/custom-elements.html#valid-custom-ele
 ## transition_duplicate
 
 > Cannot use multiple `%type%:` directives on a single element
+
+## transition_invalid_modifier
+
+> Invalid transition modifier `%modifier%`. Valid modifiers are `local` and `global`
 
 ## unexpected_eof
 

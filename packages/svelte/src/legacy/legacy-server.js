@@ -1,5 +1,5 @@
 /** @import { SvelteComponent } from '../index.js' */
-/** @import { Csp } from '#server' */
+/** @import { Csp } from '../server/public.js' */
 import { asClassComponent as as_class_component, createClassComponent } from './legacy-client.js';
 import { render } from '../internal/server/index.js';
 import { async_mode_flag } from '../internal/flags/index.js';
@@ -97,10 +97,12 @@ export function run(fn) {
 
 const noop = () => {};
 
+// unlike the others, the returned function can be called while rendering (e.g. `<Child onclick={bubble('click')} />`)
+export const createBubbler = () => () => noop;
+
 // event stuff, no need to worry about it for SSR but needs to be there or it will crash
 export {
 	noop as handlers,
-	noop as createBubbler,
 	noop as once,
 	noop as preventDefault,
 	noop as self,

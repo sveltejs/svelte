@@ -148,10 +148,27 @@ A `$derived` value created inside an effect will stop updating when the effect i
 %handler% should be a function. Did you mean to %suggestion%?
 ```
 
+### flush_sync_ignored
+
+```
+In Svelte 6, `flushSync` will be a no-op while updates are being processed. Its callback will still run, but pending updates will not be flushed by this call. Using the `experimental.async` flag opts into this behaviour today
+```
+
+When async mode is enabled, `flushSync` cannot force updates while:
+- evaluating deriveds, forks, or teardowns
+- constructing components or branches
+- running render effects (this includes template updates, `$effect.pre`, and the legacy `update` method of an action)
+
+Flushing in these contexts can interrupt unfinished runtime work, and is therefore ignored (though if you pass a callback to `flushSync` it's still called).
+
+Ordinary `$effect` callbacks and standalone `$effect.root` scopes are exempt from this restriction.
+
+To fix this, move the `flushSync` call to an event handler or other imperative code.
+
 ### hydratable_missing_but_expected
 
 ```
-Expected to find a hydratable with key `%key%` during hydration, but did not.
+Expected to find a hydratable with key `%key%` during hydration, but did not
 ```
 
 This can happen if you render a hydratable on the client that was not rendered on the server, and means that it was forced to fall back to running its function blockingly during hydration. This is bad for performance, as it blocks hydration until the asynchronous work completes.
@@ -278,7 +295,7 @@ To fix it, `bind:` to the value instead of just passing a property (i.e. in this
 ### ownership_invalid_mutation
 
 ```
-Mutating unbound props (`%name%`, at %location%) is strongly discouraged. Consider using `bind:%prop%={...}` in %parent% (or using a callback) instead
+Mutating unbound props (`%prop%`, at %location%) is strongly discouraged. Consider using `bind:%prop%={...}` in %parent% (or using a callback) instead
 ```
 
 Consider the following code:
@@ -339,27 +356,6 @@ Reactive `$state(...)` proxies and the values they proxy have different identiti
 
 To resolve this, ensure you're comparing values where both values were created with `$state(...)`, or neither were. Note that `$state.raw(...)` will _not_ create a state proxy.
 
-### state_proxy_unmount
-
-```
-Tried to unmount a state proxy, rather than a component
-```
-
-`unmount` was called with a state proxy:
-
-```js
-import { mount, unmount } from 'svelte';
-import Component from './Component.svelte';
-let target = document.body;
-// ---cut---
-let component = $state(mount(Component, { target }));
-
-// later...
-unmount(component);
-```
-
-Avoid using `$state` here. If `component` _does_ need to be reactive for some reason, use `$state.raw` instead.
-
 ### svelte_boundary_reset_noop
 
 ```
@@ -385,6 +381,14 @@ This `reset` function should only be called once. After that, it has no effect â
 	{/snippet}
 </svelte:boundary>
 ```
+
+### svelte_element_invalid_namespace
+
+```
+`<svelte:element this={'%tag%'}>` will be created without the SVG namespace. Add an `xmlns="http://www.w3.org/2000/svg"` attribute to this element or an ancestor `<svelte:element>`
+```
+
+See [`<svelte:element>`](/docs/svelte/svelte-element) for more information about namespaces.
 
 ### transition_slide_display
 

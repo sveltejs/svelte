@@ -1,9 +1,10 @@
 import { teardown } from '../../reactivity/effects.js';
-import { define_property } from '../../../shared/utils.js';
+import { array_from, define_property } from '../../../shared/utils.js';
+import { is_passive_event } from '../../../../utils.js';
 import { hydrating } from '../hydration.js';
-import { queue_micro_task } from '../task.js';
 import { FILENAME } from '../../../../constants.js';
 import * as w from '../../warnings.js';
+import { BOUND_EVENTS } from '../../constants.js';
 import {
 	active_effect,
 	active_reaction,
@@ -11,6 +12,16 @@ import {
 	set_active_reaction
 } from '../../runtime.js';
 import { without_reactive_context } from './bindings/shared.js';
+import {
+	remove_attribute,
+	dispatch_event,
+	add_event_listener,
+	remove_event_listener
+} from '../operations.js';
+import { current_renderer } from '../../custom-renderer/state.js';
+import { all_registered_events, form_reset_handler, root_event_handles } from './event-roots.js';
+
+export { delegate } from './event-roots.js';
 
 /**
  * Used on elements, as a map of event type -> event handler,
@@ -18,11 +29,8 @@ import { without_reactive_context } from './bindings/shared.js';
  */
 export const event_symbol = Symbol('events');
 
-/** @type {Set<string>} */
-export const all_registered_events = new Set();
-
-/** @type {Set<(events: Array<string>) => void>} */
-export const root_event_handles = new Set();
+// The native listener boundary at which a delegated descendant stopped propagation.
+const propagation_stopped_at = Symbol('propagation stopped at');
 
 /**
  * SSR adds onload and onerror attributes to catch those events before the hydration.
@@ -30,10 +38,11 @@ export const root_event_handles = new Set();
  * @param {HTMLElement} dom
  */
 export function replay_events(dom) {
+	// custom renderers safe since it immediately returns if not hydrating
 	if (!hydrating) return;
 
-	dom.removeAttribute('onload');
-	dom.removeAttribute('onerror');
+	remove_attribute(dom, 'onload');
+	remove_attribute(dom, 'onerror');
 	// @ts-expect-error
 	const event = dom.__e;
 	if (event !== undefined) {
@@ -41,7 +50,7 @@ export function replay_events(dom) {
 		dom.__e = undefined;
 		queueMicrotask(() => {
 			if (dom.isConnected) {
-				dom.dispatchEvent(event);
+				dispatch_event(dom, event);
 			}
 		});
 	}
@@ -54,36 +63,38 @@ export function replay_events(dom) {
  * @param {AddEventListenerOptions} [options]
  */
 export function create_event(event_name, dom, handler, options = {}) {
+	// Capture whether a custom renderer is active at creation time (during mount),
+	// since `renderer` will be null when the event actually fires
+	var is_custom_renderer = current_renderer != null;
+
 	/**
 	 * @this {EventTarget}
+	 * @param  {...any} args
 	 */
-	function target_handler(/** @type {Event} */ event) {
+	function target_handler(...args) {
+		if (is_custom_renderer) {
+			// Custom renderers don't use DOM event propagation/delegation,
+			// so just call the handler directly
+			return without_reactive_context(() => {
+				return handler?.apply(this, /** @type {any} */ (args));
+			});
+		}
+		var event = /** @type {Event} */ (args[0]);
 		if (!options.capture) {
 			// Only call in the bubble phase, else delegated events would be called before the capturing events
 			handle_event_propagation.call(dom, event);
 		}
-		if (!event.cancelBubble) {
+		// Native stopPropagation() does not stop other listeners on the same element.
+		// Only skip this callback if a delegated descendant stopped before reaching it.
+		// @ts-expect-error
+		if (options.capture || event[propagation_stopped_at] !== dom) {
 			return without_reactive_context(() => {
 				return handler?.call(this, event);
 			});
 		}
 	}
 
-	// Chrome has a bug where pointer events don't work when attached to a DOM element that has been cloned
-	// with cloneNode() and the DOM element is disconnected from the document. To ensure the event works, we
-	// defer the attachment till after it's been appended to the document. TODO: remove this once Chrome fixes
-	// this bug. The same applies to wheel events and touch events.
-	if (
-		event_name.startsWith('pointer') ||
-		event_name.startsWith('touch') ||
-		event_name === 'wheel'
-	) {
-		queue_micro_task(() => {
-			dom.addEventListener(event_name, target_handler, options);
-		});
-	} else {
-		dom.addEventListener(event_name, target_handler, options);
-	}
+	add_event_listener(dom, event_name, target_handler, options);
 
 	return target_handler;
 }
@@ -102,7 +113,7 @@ export function on(element, type, handler, options = {}) {
 	var target_handler = create_event(type, element, handler, options);
 
 	return () => {
-		element.removeEventListener(type, target_handler, options);
+		remove_event_listener(element, type, target_handler, options);
 	};
 }
 
@@ -119,18 +130,58 @@ export function event(event_name, dom, handler, capture, passive) {
 	var target_handler = create_event(event_name, dom, handler, options);
 
 	if (
-		dom === document.body ||
-		// @ts-ignore
-		dom === window ||
-		// @ts-ignore
-		dom === document ||
-		// Firefox has quirky behavior, it can happen that we still get "canplay" events when the element is already removed
-		dom instanceof HTMLMediaElement
+		// if there's a renderer we will never add to body, window or document.
+		current_renderer == null &&
+		(dom === document.body ||
+			// @ts-ignore
+			dom === window ||
+			// @ts-ignore
+			dom === document ||
+			// Firefox has quirky behavior, it can happen that we still get "canplay" events when the element is already removed
+			(typeof HTMLMediaElement !== 'undefined' && dom instanceof HTMLMediaElement))
 	) {
 		teardown(() => {
-			dom.removeEventListener(event_name, target_handler, options);
+			remove_event_listener(dom, event_name, target_handler, options);
 		});
 	}
+}
+
+/**
+ * Like `event`, but for events that bindings on the same element listen to as well. The bindings
+ * don't add listeners of their own (see `add_binding_listener`), they are updated right before the
+ * handler is called. Using a single listener matters, because the browser flushes microtasks between
+ * two listeners, in which case an updated binding could destroy the element before the handler runs
+ * @param {string} event_name
+ * @param {Element} dom
+ * @param {EventListener} [handler]
+ * @returns {void}
+ */
+export function bound_event(event_name, dom, handler) {
+	/** @type {Set<(event: Event) => void>} */
+	var bindings = new Set();
+
+	// @ts-expect-error
+	(dom[BOUND_EVENTS] ??= {})[event_name] = bindings;
+
+	event(
+		event_name,
+		dom,
+		/** @this {EventTarget} */
+		function (event) {
+			for (var update of bindings) {
+				try {
+					update(event);
+				} catch (error) {
+					// as with separate listeners, an error must not prevent the others from running
+					queueMicrotask(() => {
+						throw error;
+					});
+				}
+			}
+
+			return handler?.call(this, event);
+		}
+	);
 }
 
 /**
@@ -145,25 +196,112 @@ export function delegated(event_name, element, handler) {
 }
 
 /**
- * @param {Array<string>} events
- * @returns {void}
+ * How many delegation roots are listening to each event type on each node
+ * @type {Map<EventTarget, Map<string, number>>}
  */
-export function delegate(events) {
-	for (var i = 0; i < events.length; i++) {
-		all_registered_events.add(events[i]);
-	}
+const delegated_listeners = new Map();
 
-	for (var fn of root_event_handles) {
-		fn(events);
-	}
+/**
+ * Makes `target` a root for delegated events: listens on `target` and on `document`
+ * for every delegated event type, including types registered later, and dispatches
+ * them to the handlers set with `delegated(...)`. Used for `mount`/`hydrate` targets,
+ * and for DOM containers that DOM content is rendered into from a custom renderer.
+ *
+ * This always uses DOM prototype methods directly (rather than renderer-aware operations),
+ * since named form controls can shadow instance methods, and it may be torn down
+ * while a custom renderer is active. The methods come from `Node` because the global
+ * `EventTarget` can be the one from Node.js, which rejects jsdom nodes.
+ * @param {EventTarget} target
+ * @returns {() => void} stops listening
+ */
+export function listen_to_delegated_events(target) {
+	/** @type {Set<string>} */
+	var registered_events = new Set();
+
+	/** @param {Array<string>} events */
+	var event_handle = (events) => {
+		for (var i = 0; i < events.length; i++) {
+			var event_name = events[i];
+
+			if (form_reset_handler !== null && event_name === 'reset') {
+				// `reset` can't leave a shadow root, and the form can be outside the target, so we also need
+				// the root node. These listeners are never removed, because elements that were moved into the
+				// same root may rely on them. Adding the same listener twice has no effect
+				for (const node of [target, Node.prototype.getRootNode.call(target)]) {
+					// In the capture phase to guarantee we get noticed of it (no possibility of stopPropagation)
+					Node.prototype.addEventListener.call(node, event_name, form_reset_handler, true);
+				}
+				continue;
+			}
+
+			if (registered_events.has(event_name)) continue;
+			registered_events.add(event_name);
+
+			var passive = is_passive_event(event_name);
+
+			// Add the event listener to both the target and the document.
+			// The target listener ensures we catch events from within in case
+			// the outer content stops propagation of the event.
+			//
+			// The document listener ensures we catch events that originate from elements that were
+			// manually moved outside of the target (e.g. via manual portals).
+			for (const node of [target, document]) {
+				var counts = delegated_listeners.get(node);
+
+				if (counts === undefined) {
+					counts = new Map();
+					delegated_listeners.set(node, counts);
+				}
+
+				var count = counts.get(event_name);
+
+				if (count === undefined) {
+					Node.prototype.addEventListener.call(node, event_name, handle_event_propagation, {
+						passive
+					});
+					counts.set(event_name, 1);
+				} else {
+					counts.set(event_name, count + 1);
+				}
+			}
+		}
+	};
+
+	event_handle(array_from(all_registered_events));
+	root_event_handles.add(event_handle);
+
+	return () => {
+		for (var event_name of registered_events) {
+			for (const node of [target, document]) {
+				var counts = /** @type {Map<string, number>} */ (delegated_listeners.get(node));
+				var count = /** @type {number} */ (counts.get(event_name));
+
+				if (--count == 0) {
+					Node.prototype.removeEventListener.call(node, event_name, handle_event_propagation);
+					counts.delete(event_name);
+
+					if (counts.size === 0) {
+						delegated_listeners.delete(node);
+					}
+				} else {
+					counts.set(event_name, count);
+				}
+			}
+		}
+
+		root_event_handles.delete(event_handle);
+	};
 }
 
 // used to store the reference to the currently propagated event
-// to prevent garbage collection between microtasks in Firefox
+// to prevent garbage collection between microtasks in Firefox (<= 141)
 // If the event object is GCed too early, the expando __root property
 // set on the event object is lost, causing the event delegation
 // to process the event twice
 let last_propagated_event = null;
+
+// whether a task is already queued to clear `last_propagated_event`
+let last_propagated_event_clear_scheduled = false;
 
 /**
  * @this {EventTarget}
@@ -171,13 +309,42 @@ let last_propagated_event = null;
  * @returns {void}
  */
 export function handle_event_propagation(event) {
+	// this function is custom renderers safe since it's invoked in `mount`
 	var handler_element = this;
+	var was_stopped = event.cancelBubble;
+
+	// Another listener at this boundary may already have dispatched the delegated
+	// handler that stopped propagation. Do not dispatch it again.
+	// @ts-expect-error
+	if (was_stopped && event[propagation_stopped_at] === handler_element) return;
+
+	if (!was_stopped) {
+		// The same event object may be dispatched again.
+		// @ts-expect-error
+		delete event[propagation_stopped_at];
+	}
+
 	var owner_document = /** @type {Node} */ (handler_element).ownerDocument;
 	var event_name = event.type;
 	var path = event.composedPath?.() || [];
 	var current_target = /** @type {null | Element} */ (path[0] || event.target);
 
 	last_propagated_event = event;
+
+	// The reference is only needed while the event can still reach another
+	// delegated root, i.e. during the current (synchronous) dispatch and its
+	// microtask checkpoints. Clearing it in a later task preserves the
+	// Firefox workaround while making sure the slot doesn't retain the last
+	// event forever — through `event.target` it would otherwise keep the
+	// entire detached subtree of whatever the user last clicked in alive
+	// until the next delegated event happens to arrive.
+	if (!last_propagated_event_clear_scheduled) {
+		last_propagated_event_clear_scheduled = true;
+		setTimeout(() => {
+			last_propagated_event_clear_scheduled = false;
+			last_propagated_event = null;
+		});
+	}
 
 	// composedPath contains list of nodes the event has propagated through.
 	// We check `event_symbol` to skip all nodes below it in case this is a
@@ -237,9 +404,9 @@ export function handle_event_propagation(event) {
 	});
 
 	// This started because of Chromium issue https://chromestatus.com/feature/5128696823545856,
-	// where removal or moving of of the DOM can cause sync `blur` events to fire, which can cause logic
+	// where removal or moving of the DOM can cause sync `blur` events to fire, which can cause logic
 	// to run inside the current `active_reaction`, which isn't what we want at all. However, on reflection,
-	// it's probably best that all event handled by Svelte have this behaviour, as we don't really want
+	// it's probably best that all events handled by Svelte have this behaviour, as we don't really want
 	// an event handler to run in the context of another reaction or effect.
 	var previous_reaction = active_reaction;
 	var previous_effect = active_effect;
@@ -257,12 +424,7 @@ export function handle_event_propagation(event) {
 		var other_errors = [];
 
 		while (current_target !== null) {
-			/** @type {null | Element} */
-			var parent_element =
-				current_target.assignedSlot ||
-				current_target.parentNode ||
-				/** @type {any} */ (current_target).host ||
-				null;
+			if (current_target === handler_element) break;
 
 			try {
 				// @ts-expect-error
@@ -284,10 +446,16 @@ export function handle_event_propagation(event) {
 					throw_error = error;
 				}
 			}
-			if (event.cancelBubble || parent_element === handler_element || parent_element === null) {
+			if (event.cancelBubble) {
+				if (!was_stopped) {
+					// @ts-expect-error
+					event[propagation_stopped_at] = handler_element;
+				}
 				break;
 			}
-			current_target = parent_element;
+
+			path_idx++;
+			current_target = path_idx < path.length ? /** @type {Element} */ (path[path_idx]) : null;
 		}
 
 		if (throw_error) {
@@ -300,6 +468,9 @@ export function handle_event_propagation(event) {
 			throw throw_error;
 		}
 	} finally {
+		// v8 can keep this getter alive in the event's descriptor cache after `currentTarget`
+		// is deleted, so drop the reference instead of retaining the last node of the path
+		current_target = null;
 		// @ts-expect-error is used above
 		event[event_symbol] = handler_element;
 		// @ts-ignore remove proxy on currentTarget
@@ -345,7 +516,7 @@ export function apply(
 		const description = `\`${event_name}\` handler${location}`;
 		const suggestion = remove_parens ? 'remove the trailing `()`' : 'add a leading `() =>`';
 
-		w.event_handler_invalid(description, suggestion);
+		w.event_handler_invalid({ handler: description, suggestion });
 
 		if (error) {
 			throw error;

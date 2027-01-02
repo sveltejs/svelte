@@ -124,6 +124,18 @@ class Todo {
 
 Svelte provides reactive implementations of built-in classes like `Set`, `Map`, `Date` and `URL` that can be imported from [`svelte/reactivity`](svelte-reactivity).
 
+## `$state.deep`
+
+> [!NOTE] `$state.deep` is available since Svelte 5.63.
+
+In a declaration, `$state.deep` behaves exactly like `$state`. You can also use it anywhere an expression is allowed, for example to return a deeply reactive proxy from a function:
+
+```js
+function createTodo() {
+	return $state.deep({ done: false, text: '' });
+}
+```
+
 ## `$state.raw`
 
 In cases where you don't want objects and arrays to be deeply reactive you can use `$state.raw`.
@@ -166,6 +178,8 @@ To take a static snapshot of a deeply reactive `$state` proxy, use `$state.snaps
 ```
 
 This is handy when you want to pass some state to an external library or API that doesn't expect a proxy, such as `structuredClone`.
+
+If a value has a `toJSON` method, the snapshot will clone the value returned from `toJSON` instead of the original object.
 
 ## `$state.eager`
 

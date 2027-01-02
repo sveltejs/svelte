@@ -1,0 +1,182 @@
+[
+	{
+		"code": "a11y_consider_explicit_label",
+		"message": "Buttons and links should either contain text or have an `aria-label`, `aria-labelledby` or `title` attribute",
+		"start": {
+			"line": 21,
+			"column": 0
+		},
+		"end": {
+			"line": 21,
+			"column": 31
+		}
+	},
+	{
+		"code": "a11y_consider_explicit_label",
+		"message": "Buttons and links should either contain text or have an `aria-label`, `aria-labelledby` or `title` attribute",
+		"start": {
+			"line": 22,
+			"column": 0
+		},
+		"end": {
+			"line": 22,
+			"column": 37
+		}
+	},
+	{
+		"code": "a11y_consider_explicit_label",
+		"message": "Buttons and links should either contain text or have an `aria-label`, `aria-labelledby` or `title` attribute",
+		"start": {
+			"line": 23,
+			"column": 0
+		},
+		"end": {
+			"line": 23,
+			"column": 27
+		}
+	},
+	{
+		"code": "a11y_consider_explicit_label",
+		"message": "Buttons and links should either contain text or have an `aria-label`, `aria-labelledby` or `title` attribute",
+		"start": {
+			"line": 24,
+			"column": 0
+		},
+		"end": {
+			"line": 24,
+			"column": 28
+		}
+	},
+	{
+		"code": "a11y_consider_explicit_label",
+		"message": "Buttons and links should either contain text or have an `aria-label`, `aria-labelledby` or `title` attribute",
+		"start": {
+			"line": 25,
+			"column": 0
+		},
+		"end": {
+			"line": 25,
+			"column": 30
+		}
+	},
+	{
+		"code": "a11y_consider_explicit_label",
+		"message": "Buttons and links should either contain text or have an `aria-label`, `aria-labelledby` or `title` attribute",
+		"start": {
+			"line": 26,
+			"column": 0
+		},
+		"end": {
+			"line": 26,
+			"column": 35
+		}
+	},
+	{
+		"code": "a11y_consider_explicit_label",
+		"message": "Buttons and links should either contain text or have an `aria-label`, `aria-labelledby` or `title` attribute",
+		"start": {
+			"line": 27,
+			"column": 0
+		},
+		"end": {
+			"line": 27,
+			"column": 39
+		}
+	},
+	{
+		"code": "a11y_consider_explicit_label",
+		"message": "Buttons and links should either contain text or have an `aria-label`, `aria-labelledby` or `title` attribute",
+		"start": {
+			"line": 28,
+			"column": 0
+		},
+		"end": {
+			"line": 28,
+			"column": 33
+		}
+	},
+	{
+		"code": "a11y_consider_explicit_label",
+		"message": "Buttons and links should either contain text or have an `aria-label`, `aria-labelledby` or `title` attribute",
+		"start": {
+			"line": 29,
+			"column": 0
+		},
+		"end": {
+			"line": 29,
+			"column": 33
+		}
+	},
+	{
+		"code": "a11y_consider_explicit_label",
+		"message": "Buttons and links should either contain text or have an `aria-label`, `aria-labelledby` or `title` attribute",
+		"start": {
+			"line": 30,
+			"column": 0
+		},
+		"end": {
+			"line": 30,
+			"column": 39
+		}
+	},
+	{
+		"code": "a11y_consider_explicit_label",
+		"message": "Buttons and links should either contain text or have an `aria-label`, `aria-labelledby` or `title` attribute",
+		"start": {
+			"line": 31,
+			"column": 0
+		},
+		"end": {
+			"line": 31,
+			"column": 32
+		}
+	},
+	{
+		"code": "a11y_incorrect_aria_attribute_type_boolean",
+		"message": "The value of 'aria-hidden' must be either 'true' or 'false'. It cannot be empty",
+		"start": {
+			"line": 32,
+			"column": 8
+		},
+		"end": {
+			"line": 32,
+			"column": 19
+		}
+	},
+	{
+		"code": "a11y_consider_explicit_label",
+		"message": "Buttons and links should either contain text or have an `aria-label`, `aria-labelledby` or `title` attribute",
+		"start": {
+			"line": 32,
+			"column": 0
+		},
+		"end": {
+			"line": 32,
+			"column": 29
+		}
+	},
+	{
+		"code": "a11y_consider_explicit_label",
+		"message": "Buttons and links should either contain text or have an `aria-label`, `aria-labelledby` or `title` attribute",
+		"start": {
+			"line": 33,
+			"column": 0
+		},
+		"end": {
+			"line": 33,
+			"column": 31
+		}
+	},
+	{
+		"code": "a11y_consider_explicit_label",
+		"message": "Buttons and links should either contain text or have an `aria-label`, `aria-labelledby` or `title` attribute",
+		"start": {
+			"line": 34,
+			"column": 0
+		},
+		"end": {
+			"line": 34,
+			"column": 37
+		}
+	}
+]

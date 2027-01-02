@@ -1,21 +1,33 @@
 import type { AST, Binding, StateField } from '#compiler';
 import type {
-	AwaitExpression,
+	AssignmentExpression,
 	CallExpression,
 	ClassBody,
 	ClassDeclaration,
+	ForInStatement,
+	ForOfStatement,
 	FunctionDeclaration,
 	Identifier,
 	LabeledStatement,
 	ModuleDeclaration,
 	Pattern,
 	Program,
+	PropertyDefinition,
 	Statement,
+	UpdateExpression,
 	VariableDeclaration,
 	VariableDeclarator
 } from 'estree';
 import type { Scope, ScopeRoot } from './scope.js';
 import type { ExpressionMetadata } from './nodes.js';
+
+export interface StateFields {
+	public: Map<string | PropertyDefinition, StateField>;
+	/** A non-reactive private member shadows an enclosing field of the same name. */
+	private: Map<string, StateField | null>;
+	parent: StateFields | null;
+	has_computed_declaration: boolean;
+}
 
 export interface Js {
 	ast: Program;
@@ -57,15 +69,15 @@ export interface Analysis {
 	tracing: boolean;
 	comments: AST.JSComment[];
 
-	classes: Map<ClassBody, Map<string, StateField>>;
+	classes: Map<ClassBody, StateFields>;
+	/** Loop targets are checked after analysis, when all binding kinds are known. */
+	loop_assignments: [Identifier, Binding][];
 
 	// TODO figure out if we can move this to ComponentAnalysis
 	accessors: boolean;
 
 	/** A set of deriveds that contain `await` expressions */
 	async_deriveds: Set<CallExpression>;
-	/** Awaits needing context preservation */
-	pickled_awaits: Set<AwaitExpression>;
 }
 
 export interface ComponentAnalysis extends Analysis {
@@ -102,6 +114,12 @@ export interface ComponentAnalysis extends Analysis {
 	custom_element: boolean | AST.SvelteOptions['customElement'];
 	/** If `true`, should append styles through JavaScript */
 	inject_styles: boolean;
+	legacy_each_assignment?:
+		| AssignmentExpression
+		| UpdateExpression
+		| ForInStatement
+		| ForOfStatement
+		| AST.BindDirective;
 	reactive_statements: Map<LabeledStatement, ReactiveStatement>;
 	/** Identifiers that make up the `bind:group` expression -> internal group binding name */
 	binding_groups: Map<[key: string, bindings: Array<Binding | null>], Identifier>;

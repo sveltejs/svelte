@@ -2,6 +2,7 @@
 /** @import { AST } from '#compiler' */
 /** @import { ComponentContext } from '../../types' */
 import { cannot_be_set_statically } from '../../../../../../utils.js';
+import { custom_renderer } from '../../../../../state.js';
 import { is_event_attribute, is_text_attribute } from '../../../../../utils/ast.js';
 import * as b from '#compiler/builders';
 import { is_custom_element_node } from '../../../../nodes.js';
@@ -71,7 +72,14 @@ export function process_children(nodes, initial, is_element, context) {
 
 		context.state.template.push_text([{ type: 'Text', data: ' ', raw: ' ', start: -1, end: -1 }]);
 
-		const { has_state, value } = build_template_chunk(sequence, context);
+		// the text of a bound contenteditable is only set once, outside of any effect,
+		// so its expressions are not memoized: there is no effect to declare them
+		const { has_state, value } = build_template_chunk(
+			sequence,
+			context,
+			context.state,
+			within_bound_contenteditable ? (value) => value : undefined
+		);
 
 		// if this is a standalone `{expression}`, make sure we handle the case where
 		// no text node was created because the expression was empty during SSR
@@ -83,7 +91,12 @@ export function process_children(nodes, initial, is_element, context) {
 		if (has_state && !within_bound_contenteditable) {
 			context.state.update.push(update);
 		} else {
-			context.state.init.push(b.stmt(b.assignment('=', b.member(id, 'nodeValue'), value)));
+			if (custom_renderer) {
+				// custom renderers need to use the method to invoke the renderer
+				context.state.init.push(update);
+			} else {
+				context.state.init.push(b.stmt(b.assignment('=', b.member(id, 'nodeValue'), value)));
+			}
 		}
 	}
 
@@ -161,18 +174,13 @@ export function is_static_element(node) {
 		}
 
 		if (
-			['input', 'textarea'].includes(node.name) &&
+			['input', 'textarea', 'select'].includes(node.name) &&
 			['value', 'checked'].includes(attribute.name)
 		) {
 			return false;
 		}
 
 		if (node.name === 'option' && attribute.name === 'value') {
-			return false;
-		}
-
-		// We need to apply src and loading after appending the img to the DOM for lazy loading to work
-		if (node.name === 'img' && attribute.name === 'loading') {
 			return false;
 		}
 

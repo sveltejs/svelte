@@ -1,5 +1,5 @@
 import { IGNORABLE_RUNTIME_WARNINGS } from '../../constants.js';
-import fuzzymatch from '../phases/1-parse/utils/fuzzymatch.js';
+import fuzzymatch from './fuzzymatch.js';
 import * as w from '../warnings.js';
 
 const regex_svelte_ignore = /^\s*svelte-ignore\s/;
@@ -7,7 +7,7 @@ const regex_svelte_ignore = /^\s*svelte-ignore\s/;
 /** @type {Record<string, string>} Map of legacy code -> new code */
 const replacements = {
 	'non-top-level-reactive-declaration': 'reactive_declaration_invalid_placement',
-	'module-script-reactive-declaration': 'reactive_declaration_module_script',
+	'module-script-reactive-declaration': 'reactive_declaration_module_script_dependency',
 	'empty-block': 'block_empty',
 	'avoid-is': 'attribute_avoid_is',
 	'invalid-html-attribute': 'attribute_invalid_property_name',
@@ -50,10 +50,10 @@ export function extract_svelte_ignore(offset, text, runes) {
 				const end = start + code.length;
 
 				if (codes.includes(replacement)) {
-					w.legacy_code({ start, end }, code, replacement);
+					w.legacy_code({ start, end }, { code, suggestion: replacement });
 				} else {
 					const suggestion = fuzzymatch(code, codes);
-					w.unknown_code({ start, end }, code, suggestion);
+					w.unknown_code({ start, end }, suggestion === null ? { code } : { code, suggestion });
 				}
 			}
 

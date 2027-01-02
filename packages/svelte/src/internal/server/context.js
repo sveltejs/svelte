@@ -1,9 +1,13 @@
 /** @import { SSRContext } from '#server' */
 import { DEV } from 'esm-env';
+import { create_context, get_or_init_context_map } from '../shared/context.js';
 import * as e from './errors.js';
 
 /** @type {SSRContext | null} */
 export var ssr_context = null;
+
+/** `true` between a `save` thunk restoring `ssr_context` and the end of that synchronous segment */
+var restored = false;
 
 /** @param {SSRContext | null} v */
 export function set_ssr_context(v) {
@@ -11,23 +15,36 @@ export function set_ssr_context(v) {
 }
 
 /**
+ * Run `fn` with `context` active (and `restored = false` so inner `$.save` calls
+ * cannot consume an outer segment's `restored` flag), then restore the previous state.
  * @template T
- * @returns {[() => T, (context: T) => T]}
+ * @param {SSRContext | null} context
+ * @param {() => T} fn
+ * @returns {T}
+ */
+export function with_ssr_context(context, fn) {
+	var previous_context = ssr_context;
+	var previous_restored = restored;
+	ssr_context = context;
+	restored = false;
+
+	try {
+		return fn();
+	} finally {
+		ssr_context = previous_context;
+		restored = previous_restored;
+	}
+}
+
+/**
+ * @template T
+ * @returns {[() => T, (context: T) => T, () => boolean]}
  * @since 5.40.0
  */
 export function createContext() {
-	const key = {};
-
-	return [
-		() => {
-			if (!hasContext(key)) {
-				e.missing_context();
-			}
-
-			return getContext(key);
-		},
-		(context) => setContext(key, context)
-	];
+	return /** @type {[() => T, (context: T) => T, () => boolean]} */ (
+		create_context(getContext, setContext, hasContext)
+	);
 }
 
 /**
@@ -36,7 +53,7 @@ export function createContext() {
  * @returns {T}
  */
 export function getContext(key) {
-	const context_map = get_or_init_context_map('getContext');
+	const context_map = get_or_init_context_map(ssr_context, 'getContext');
 	const result = /** @type {T} */ (context_map.get(key));
 
 	return result;
@@ -49,7 +66,13 @@ export function getContext(key) {
  * @returns {T}
  */
 export function setContext(key, context) {
-	get_or_init_context_map('setContext').set(key, context);
+	const context_map = get_or_init_context_map(ssr_context, 'setContext');
+
+	if (/** @type {SSRContext} */ (ssr_context).i) {
+		e.set_context_after_init();
+	}
+
+	context_map.set(key, context);
 	return context;
 }
 
@@ -58,31 +81,19 @@ export function setContext(key, context) {
  * @returns {boolean}
  */
 export function hasContext(key) {
-	return get_or_init_context_map('hasContext').has(key);
+	return get_or_init_context_map(ssr_context, 'hasContext').has(key);
 }
 
 /** @returns {Map<any, any>} */
 export function getAllContexts() {
-	return get_or_init_context_map('getAllContexts');
-}
-
-/**
- * @param {string} name
- * @returns {Map<unknown, unknown>}
- */
-function get_or_init_context_map(name) {
-	if (ssr_context === null) {
-		e.lifecycle_outside_component(name);
-	}
-
-	return (ssr_context.c ??= new Map(get_parent_context(ssr_context) || undefined));
+	return get_or_init_context_map(ssr_context, 'getAllContexts');
 }
 
 /**
  * @param {Function} [fn]
  */
 export function push(fn) {
-	ssr_context = { p: ssr_context, c: null, r: null };
+	ssr_context = { p: ssr_context, c: null, r: null, i: false };
 
 	if (DEV) {
 		ssr_context.function = fn;
@@ -95,38 +106,61 @@ export function pop() {
 }
 
 /**
- * @param {SSRContext} ssr_context
- * @returns {Map<unknown, unknown> | null}
- */
-function get_parent_context(ssr_context) {
-	let parent = ssr_context.p;
-
-	while (parent !== null) {
-		const context_map = parent.c;
-		if (context_map !== null) {
-			return context_map;
-		}
-		parent = parent.p;
-	}
-
-	return null;
-}
-
-/**
  * Wraps an `await` expression in such a way that the component context that was
  * active before the expression evaluated can be reapplied afterwards —
  * `await a + b()` becomes `(await $.save(a))() + b()`, meaning `b()` will have access
  * to the context of its component.
  * @template T
- * @param {Promise<T>} promise
+ * @param {T | Promise<T>} value
  * @returns {Promise<() => T>}
  */
-export async function save(promise) {
+export async function save(value) {
 	var previous_context = ssr_context;
-	var value = await promise;
+	// `await` reads a thenable's `then` synchronously, which may read context,
+	// so read it while `ssr_context` is still active
+	var promise = Promise.resolve(value);
+	// the context restored by an earlier `save` in this expression must not
+	// outlive the synchronous segment that is about to end at this `await`
+	unsave();
+
+	try {
+		var resolved = await promise;
+	} catch (error) {
+		// Restore context in the caller's continuation, before its catch/finally runs.
+		return () => {
+			ssr_context = previous_context;
+			restored = true;
+			throw error;
+		};
+	}
 
 	return () => {
 		ssr_context = previous_context;
-		return value;
+		restored = true;
+		return resolved;
 	};
+}
+
+/** Capture context for the implicit awaits in a `for await` loop. */
+export function save_context() {
+	var context = ssr_context;
+
+	return () => {
+		// Getting the iterator can throw synchronously, before we suspend.
+		if (ssr_context === null) {
+			ssr_context = context;
+			restored = true;
+		}
+	};
+}
+
+/**
+ * Unset `ssr_context` if a `save` thunk restored it in the current synchronous segment,
+ * so that a concurrent render or foreign microtask can never observe another render's context.
+ */
+export function unsave() {
+	if (restored) {
+		restored = false;
+		ssr_context = null;
+	}
 }

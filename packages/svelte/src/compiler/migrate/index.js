@@ -1,4 +1,4 @@
-/** @import { VariableDeclarator, Node, Identifier, AssignmentExpression, LabeledStatement, ExpressionStatement } from 'estree' */
+/** @import { VariableDeclarator, Node, Identifier, AssignmentExpression, Expression, LabeledStatement, ExpressionStatement } from 'estree' */
 /** @import { Visitors } from 'zimmerframe' */
 /** @import { ComponentAnalysis } from '../phases/types.js' */
 /** @import { Scope } from '../phases/scope.js' */
@@ -18,7 +18,7 @@ import {
 import { migrate_svelte_ignore } from '../utils/extract_svelte_ignore.js';
 import { validate_component_options } from '../validate-options.js';
 import { is_reserved, is_svg, is_void } from '../../utils.js';
-import { regex_is_valid_identifier } from '../phases/patterns.js';
+import { regex_is_valid_identifier, regex_not_whitespace } from '../phases/patterns.js';
 
 const regex_style_tags = /(<style[^>]+>)([\S\s]*?)(<\/style>)/g;
 const style_placeholder = '/*$$__STYLE_CONTENT__$$*/';
@@ -149,7 +149,8 @@ export function migrate(source, { filename, use_ts } = {}) {
 			css: 'css' in parsed_options ? () => parsed_options.css ?? 'external' : () => 'external',
 			runes: 'runes' in parsed_options ? () => parsed_options.runes : () => undefined,
 			experimental: {
-				async: true
+				async: true,
+				customRenderer: () => undefined
 			}
 		};
 
@@ -157,7 +158,16 @@ export function migrate(source, { filename, use_ts } = {}) {
 		const analysis = analyze_component(parsed, source, combined_options);
 		const indent = guess_indent(source);
 
-		str.replaceAll(/(<svelte:options\s.*?\s?)accessors\s?/g, (_, $1) => $1);
+		const accessors = parsed.options?.attributes.find(
+			(attribute) => attribute.type === 'Attribute' && attribute.name === 'accessors'
+		);
+
+		if (accessors) {
+			// remove the whole attribute, including a value like `accessors={true}`
+			let start = accessors.start;
+			while (start > 0 && /\s/.test(source[start - 1])) start--;
+			str.remove(start, accessors.end);
+		}
 
 		for (const content of style_contents) {
 			str.overwrite(content[0], content[0] + style_placeholder.length, content[1]);
@@ -488,7 +498,8 @@ const instance_script = {
 	_(node, { state, next }) {
 		// @ts-expect-error
 		const comments = node.leadingComments;
-		if (comments) {
+		// Leading comments on the program are HTML comments handled by the template visitor.
+		if (comments && node.type !== 'Program') {
 			for (const comment of comments) {
 				if (comment.type === 'Line') {
 					const migrated = migrate_svelte_ignore(comment.value);
@@ -779,7 +790,8 @@ const instance_script = {
 				const labeled_has_single_assignment =
 					labeled_statement?.body.type === 'BlockStatement' &&
 					labeled_statement.body.body.length === 1 &&
-					labeled_statement.body.body[0].type === 'ExpressionStatement';
+					labeled_statement.body.body[0].type === 'ExpressionStatement' &&
+					labeled_statement.body.body[0].expression === assignment_in_labeled;
 
 				const is_expression_assignment =
 					labeled_statement?.body.type === 'ExpressionStatement' &&
@@ -835,12 +847,7 @@ const instance_script = {
 					visit(assignment_in_labeled.right);
 					state.str.appendRight(
 						/** @type {number} */ (declarator.id.typeAnnotation?.end ?? declarator.id.end),
-						state.str
-							.snip(
-								/** @type {number} */ (assignment_in_labeled.right.start),
-								/** @type {number} */ (assignment_in_labeled.right.end)
-							)
-							.toString()
+						snip_expression(state, assignment_in_labeled.right)
 					);
 					state.str.remove(
 						/** @type {number} */ (labeled_statement.start),
@@ -877,16 +884,10 @@ const instance_script = {
 						// someone wrote a `$: foo = ...` statement which we can turn into `let foo = $state(...)`
 						state.str.appendRight(
 							/** @type {number} */ (declarator.id.typeAnnotation?.end ?? declarator.id.end),
-							state.str
-								.snip(
-									/** @type {number} */ (
-										/** @type {AssignmentExpression} */ (assignment_in_labeled).right.start
-									),
-									/** @type {number} */ (
-										/** @type {AssignmentExpression} */ (assignment_in_labeled).right.end
-									)
-								)
-								.toString()
+							snip_expression(
+								state,
+								/** @type {AssignmentExpression} */ (assignment_in_labeled).right
+							)
 						);
 						state.str.remove(
 							/** @type {number} */ (/** @type {LabeledStatement} */ (labeled_statement).start),
@@ -910,8 +911,31 @@ const instance_script = {
 				start = /** @type {number} */ (parent.start);
 				end = /** @type {number} */ (parent.end);
 			}
-			while (state.str.original[start] !== '\n') start--;
-			while (state.str.original[end] !== '\n') end++;
+
+			// Remove the declaration's whole line when it contains nothing else. If another
+			// statement shares the line, remove only the declaration and one separator.
+			const script = /** @type {{ start: number; end: number }} */ (state.analysis.instance.ast);
+			let line_start = start;
+			let line_end = end;
+			while (line_start > script.start && state.str.original[line_start] !== '\n') line_start--;
+			while (line_end < script.end && state.str.original[line_end] !== '\n') line_end++;
+
+			const before = state.str.snip(line_start, start).toString();
+			const after = state.str.snip(end, line_end).toString();
+			if (/^\s*$/.test(before) && /^\s*$/.test(after)) {
+				start = line_start;
+				end = line_end;
+			} else if (/^\s*$/.test(before)) {
+				while (end < line_end && /[ \t]/.test(state.str.original[end])) end++;
+				// insert before the rest of the line. If the insertion point is already after the
+				// removed part, don't separate the declaration from comments still left on the line
+				if (state.props_insertion_point < end || !/^\s*\/[/*]/.test(after)) {
+					state.props_insertion_point = line_start;
+				}
+			} else {
+				while (start > line_start && /[ \t]/.test(state.str.original[start - 1])) start--;
+				state.props_insertion_point = start;
+			}
 			state.str.update(start, end, '');
 		}
 	},
@@ -987,8 +1011,11 @@ const instance_script = {
 					return;
 				}
 
+				let declared = 0;
 				for (const binding of bindings) {
-					if (binding.reassigned && (ids.includes(binding.node) || expression_ids.length === 0)) {
+					// a binding this statement declares needs its `let` whether or not it is reassigned
+					if (ids.includes(binding.node) || (binding.reassigned && expression_ids.length === 0)) {
+						declared++;
 						check_rune_binding('state');
 						const init =
 							binding.kind === 'state'
@@ -1004,7 +1031,13 @@ const instance_script = {
 					}
 				}
 
-				if (expression_ids.length === 0 && bindings.every((b) => b.kind !== 'store_sub')) {
+				// the statement goes only once every target has a declaration standing in for it
+				if (
+					expression_ids.length === 0 &&
+					bindings.length > 0 &&
+					declared === bindings.length &&
+					bindings.every((b) => b.kind !== 'store_sub')
+				) {
 					state.str.remove(/** @type {number} */ (node.start), /** @type {number} */ (node.end));
 					return;
 				}
@@ -1184,9 +1217,12 @@ const template = {
 						state.str.original.lastIndexOf('\n', position) + 1,
 						position
 					);
+					// if something else precedes `position` on the same line, a line break could add
+					// whitespace to the markup, so we keep the tag on that line
+					const separator = regex_not_whitespace.test(indent) ? '' : `\n${indent}`;
 					state.str.appendRight(
 						position,
-						`{@const ${expression} = ${current_expression}}\n${indent}`
+						`{@const ${expression} = ${current_expression}}${separator}`
 					);
 					needs_derived = false;
 					break;
@@ -1207,9 +1243,10 @@ const template = {
 			state.str.overwrite(node.end - node.name.length - 1, node.end - 1, expression);
 		}
 		let this_pos = state.str.original.lastIndexOf('this', node.expression.start);
-		while (!state.str.original.charAt(this_pos - 1).trim()) this_pos--;
-		const end_pos = state.str.original.indexOf('}', node.expression.end) + 1;
-		state.str.remove(this_pos, end_pos);
+		let end_pos = state.str.original.indexOf('}', node.expression.end) + 1;
+		// remove the closing quote of a quoted value, like `this="{Component}"`
+		if (/['"]/.test(state.str.original[end_pos])) end_pos++;
+		remove_attribute(state, node, this_pos, end_pos);
 	},
 	SvelteFragment(node, { state, path, next }) {
 		migrate_slot_usage(node, path, state);
@@ -1228,10 +1265,10 @@ const template = {
 		next();
 	},
 	SlotElement(node, { state, path, next, visit }) {
-		migrate_slot_usage(node, path, state);
+		const snippet_end = migrate_slot_usage(node, path, state);
 
 		if (state.analysis.custom_element) return;
-		let name = 'children';
+		let name;
 		let slot_name = 'default';
 		let slot_props = '{ ';
 		let aliased_slot_name;
@@ -1309,12 +1346,13 @@ const template = {
 		const existing_prop = state.props.find((prop) => prop.slot_name === slot_name);
 		if (existing_prop) {
 			name = existing_prop.local;
-		} else if (slot_name !== 'default') {
-			name = state.scope.generate(slot_name);
-			if (name !== slot_name) {
-				throw new MigrationError(
-					`This migration would change the name of a slot (${slot_name} to ${name}) making the component unusable`
-				);
+		} else {
+			// the default slot becomes the `children` prop
+			const prop_name = slot_name === 'default' ? 'children' : slot_name;
+			name = state.scope.generate(prop_name);
+			if (name !== prop_name) {
+				const subject = slot_name === 'default' ? '<slot>' : `<slot name="${slot_name}">`;
+				throw_slot_error(subject, prop_name, state);
 			}
 		}
 
@@ -1365,6 +1403,8 @@ const template = {
 				`{@render ${state.analysis.uses_props ? `${state.names.props}.` : ''}${name}?.(${slot_props})}`
 			);
 		}
+
+		if (snippet_end) state.str.appendLeft(node.end, snippet_end);
 	},
 	Comment(node, { state }) {
 		const migrated = migrate_svelte_ignore(node.data);
@@ -1415,6 +1455,32 @@ const template = {
 };
 
 /**
+ * @param {State} state
+ * @param {AST.ElementLike} node
+ * @param {number} start
+ * @param {number} end
+ */
+function remove_attribute(state, node, start, end) {
+	const original_start = start;
+	const source = state.str.original;
+	const suffix = state.str.slice(end, node.fragment.nodes[0]?.start ?? node.end);
+
+	// Check the current suffix, since another transform may already have removed attributes.
+	// Keep a separator if the next token doesn't provide one of its own.
+	if (/[\s>]/.test(suffix[0]) || suffix.startsWith('/>')) {
+		while (start > 0 && /\s/.test(source[start - 1])) start--;
+
+		// A newline after a line comment is significant, even inside a tag.
+		const comment = state.analysis.comments.find(
+			(comment) => comment.type === 'Line' && comment.end >= start && comment.end < original_start
+		);
+		if (comment) start = comment.end + 1;
+	}
+
+	state.str.remove(start, end);
+}
+
+/**
  * @param {AST.RegularElement | AST.SvelteElement | AST.SvelteComponent | AST.Component | AST.SlotElement | AST.SvelteFragment} node
  * @param {AST.SvelteNode[]} path
  * @param {State} state
@@ -1436,7 +1502,8 @@ function migrate_slot_usage(node, path, state) {
 
 	// if we stop the transform because the name is not correct we don't want to
 	// remove the let directive and they could come before the name
-	let removal_queue = [];
+	/** @type {Array<AST.Attribute | AST.LetDirective>} */
+	let attributes_to_remove = [];
 
 	for (let attribute of node.attributes) {
 		if (
@@ -1470,11 +1537,7 @@ function migrate_slot_usage(node, path, state) {
 					}
 				}
 			}
-			// flush the queue after we found the name
-			for (let remove_let of removal_queue) {
-				remove_let();
-			}
-			state.str.remove(attribute.start, attribute.end);
+			attributes_to_remove.push(attribute);
 		}
 		if (attribute.type === 'LetDirective') {
 			snippet_props.push(
@@ -1483,15 +1546,20 @@ function migrate_slot_usage(node, path, state) {
 						? `: ${state.str.original.substring(/** @type {number} */ (attribute.expression.start), /** @type {number} */ (attribute.expression.end))}`
 						: '')
 			);
-			// we just add to the queue to remove them after we found if we need to migrate or we bail
-			removal_queue.push(() => state.str.remove(attribute.start, attribute.end));
+			attributes_to_remove.push(attribute);
 		}
 	}
 
-	if (removal_queue.length > 0) {
-		for (let remove_let of removal_queue) {
-			remove_let();
+	for (let i = 0; i < attributes_to_remove.length; i++) {
+		let start = attributes_to_remove[i].start;
+		let end = attributes_to_remove[i].end;
+
+		while (i + 1 < attributes_to_remove.length && attributes_to_remove[i + 1].start === end) {
+			i++;
+			end = attributes_to_remove[i].end;
 		}
+
+		remove_attribute(state, node, start, end);
 	}
 
 	if (node.type === 'SvelteFragment' && node.fragment.nodes.length > 0) {
@@ -1537,6 +1605,9 @@ function migrate_slot_usage(node, path, state) {
 			}
 		}
 
+		// `let:` only applies to the default slot, so without default slot content there's nothing to wrap
+		if (!inner_start) return;
+
 		if (!inner_end) {
 			inner_end = node.fragment.nodes[node.fragment.nodes.length - 1].end;
 		}
@@ -1563,7 +1634,7 @@ function migrate_slot_usage(node, path, state) {
 		}
 	} else {
 		// Named slot or `svelte:fragment`: wrap element itself in a snippet
-		state.str.prependLeft(
+		state.str.appendLeft(
 			node.start,
 			`{#snippet ${snippet_name}(${props})}\n${state.indent.repeat(path.length - 2)}`
 		);
@@ -1573,13 +1644,13 @@ function migrate_slot_usage(node, path, state) {
 				[node.end, state.str.original.length]
 			]
 		});
-		const str = `\n${state.indent.repeat(path.length - 2)}{/snippet}`;
+		const snippet_end = `\n${state.indent.repeat(path.length - 2)}{/snippet}`;
 
-		if (node.type === 'SlotElement') {
-			state.str.appendRight(node.end, str);
-		} else {
-			state.str.appendLeft(node.end, str);
-		}
+		// Replacing a forwarded <slot> with a render tag can erase the closing snippet.
+		// Defer it until after the replacement, but keep it on the left of the next sibling.
+		if (node.type === 'SlotElement' && !state.analysis.custom_element) return snippet_end;
+
+		state.str.appendLeft(node.end, snippet_end);
 	}
 }
 
@@ -1590,7 +1661,12 @@ function migrate_slot_usage(node, path, state) {
  */
 function extract_type_and_comment(declarator, state, path) {
 	const str = state.str;
-	const parent = path.at(-1);
+	let parent = path.at(-1);
+
+	if (parent?.type === 'Program') {
+		// We don't want comments from the program node
+		parent = undefined;
+	}
 
 	// Try to find jsdoc above the declaration
 	let comment_node = /** @type {Node} */ (parent)?.leadingComments?.at(-1);
@@ -1845,6 +1921,20 @@ function get_node_range(source, node) {
 }
 
 /**
+ * Snippets an expression, wrapping sequence expressions in parentheses — otherwise
+ * the commas would become additional arguments to `$state(...)` or `$derived(...)`.
+ * @param {State} state
+ * @param {Expression} node
+ */
+function snip_expression(state, node) {
+	const code = state.str
+		.snip(/** @type {number} */ (node.start), /** @type {number} */ (node.end))
+		.toString();
+
+	return node.type === 'SequenceExpression' ? `(${code})` : code;
+}
+
+/**
  * @param {Identifier} node
  * @param {State} state
  * @param {any[]} path
@@ -1882,12 +1972,12 @@ function handle_identifier(node, state, path) {
 			const existing_prop = state.props.find((prop) => prop.slot_name === name);
 			if (existing_prop) {
 				name = existing_prop.local;
-			} else if (name !== 'default') {
-				let new_name = state.scope.generate(name);
-				if (new_name !== name) {
-					throw new MigrationError(
-						`This migration would change the name of a slot (${name} to ${new_name}) making the component unusable`
-					);
+			} else {
+				const prop_name = name === 'default' ? 'children' : name;
+				let new_name = state.scope.generate(prop_name);
+				if (new_name !== prop_name) {
+					const subject = state.str.original.slice(parent.start, parent.end);
+					throw_slot_error(subject, prop_name, state);
 				}
 			}
 
@@ -1968,6 +2058,29 @@ function handle_identifier(node, state, path) {
 			}
 		}
 	}
+}
+
+/**
+ * @param {string} subject
+ * @param {string} prop_name
+ * @param {State} state
+ * @returns {never}
+ */
+function throw_slot_error(subject, prop_name, state) {
+	if (!regex_is_valid_identifier.test(prop_name) || is_reserved(prop_name)) {
+		throw new MigrationError(`\`${subject}\` cannot be converted to a prop`);
+	}
+
+	const binding = state.scope.get(prop_name);
+	if (binding) {
+		const kind =
+			binding.kind === 'prop' || binding.kind === 'bindable_prop' || binding.kind === 'rest_prop'
+				? 'prop'
+				: 'declaration';
+		throw new MigrationError(`\`${subject}\` conflicts with the \`${prop_name}\` ${kind}`);
+	}
+
+	throw new MigrationError(`\`${subject}\` cannot be converted to a prop`);
 }
 
 /** @param {string} content */

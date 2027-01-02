@@ -82,14 +82,12 @@ const visitors = {
 	Atrule(node, { state, next, path }) {
 		if (is_keyframes_node(node)) {
 			let start = node.start + node.name.length + 1;
-			while (state.code.original[start] === ' ') start += 1;
-			let end = start;
-			while (state.code.original[end] !== '{' && state.code.original[end] !== ' ') end += 1;
+			while (/\s/.test(state.code.original[start])) start += 1;
 
 			if (node.prelude.startsWith('-global-')) {
 				state.code.remove(start, start + 8);
 			} else if (!is_in_global_block(path)) {
-				state.code.prependRight(start, `${state.hash}-`);
+				scope_keyframe_name(start, state);
 			}
 
 			return; // don't transform anything within
@@ -100,22 +98,56 @@ const visitors = {
 	Declaration(node, { state }) {
 		const property = node.property && remove_css_prefix(node.property.toLowerCase());
 		if (property === 'animation' || property === 'animation-name') {
-			let index = node.start + node.property.length + 1;
+			const source = state.code.original;
+			let index = node.start + node.property.length;
+			while (/\s/.test(source[index])) index += 1;
+			if (source[index] === ':') index += 1;
 			let name = '';
 
-			while (index < state.code.original.length) {
-				const character = state.code.original[index];
+			while (index < source.length) {
+				const character = source[index];
 
-				if (regex_css_name_boundary.test(character)) {
-					if (state.keyframes.includes(name)) {
-						state.code.prependRight(index - name.length, `${state.hash}-`);
+				if (character === '\\') {
+					// an escaped character, e.g. the `!` in `a\!b`, is part of the name
+					name += source.slice(index, index + 2);
+					index += 2;
+					continue;
+				}
+
+				if (character === '"' || character === "'") {
+					// a string can contain characters that would otherwise be boundaries
+					let end = index + 1;
+					while (end < source.length && source[end] !== character) {
+						end += source[end] === '\\' ? 2 : 1;
 					}
 
-					if (character === ';' || character === '}') {
+					name += source.slice(index, end + 1);
+					index = end + 1;
+					continue;
+				}
+
+				const comment = character === '/' && source[index + 1] === '*';
+
+				if (comment || character === '!' || regex_css_name_boundary.test(character)) {
+					if (state.keyframes.includes(name)) {
+						scope_keyframe_name(index - name.length, state);
+					}
+
+					// a `!` at this point can only be the start of `!important`,
+					// which ends the value, so there are no more names to find
+					if (character === ';' || character === '}' || character === '!') {
 						break;
 					}
 
 					name = '';
+
+					if (comment) {
+						const end = source.indexOf('*/', index + 2);
+						if (end === -1) break;
+
+						index = end + 2;
+						continue;
+					}
 				} else {
 					name += character;
 				}
@@ -182,6 +214,7 @@ const visitors = {
 				} else {
 					state.code.prependRight(node.start, '/* ');
 					state.code.appendLeft(node.block.start + 1, '*/');
+					escape_comment_close({ start: node.start, end: node.block.start + 1 }, state.code);
 
 					state.code.prependRight(node.block.end - 1, '/*');
 					state.code.appendLeft(node.block.end, '*/');
@@ -215,19 +248,20 @@ const visitors = {
 
 				if (selector.metadata.used === pruning) {
 					if (pruning) {
-						let i = selector.start;
-						while (state.code.original[i] !== ',') i--;
+						const i = find_comma(state.code.original, last);
 
 						if (state.minify) {
 							state.code.remove(prune_start, has_previous_used ? i : i + 1);
 						} else {
-							state.code.appendRight(has_previous_used ? i : i + 1, '*/');
+							const end = has_previous_used ? i : i + 1;
+							state.code.appendRight(end, '*/');
+							escape_comment_close({ start: prune_start, end }, state.code);
 						}
 					} else {
+						prune_start = selector.start;
+
 						if (i === 0) {
-							if (state.minify) {
-								prune_start = selector.start;
-							} else {
+							if (!state.minify) {
 								state.code.prependRight(selector.start, '/* (unused) ');
 							}
 						} else {
@@ -254,6 +288,7 @@ const visitors = {
 					state.code.remove(prune_start, last);
 				} else {
 					state.code.appendLeft(last, '*/');
+					escape_comment_close({ start: prune_start, end: last }, state.code);
 				}
 			}
 		}
@@ -355,7 +390,11 @@ const visitors = {
 						continue;
 					}
 
-					if (selector.type === 'TypeSelector' && selector.name === '*') {
+					if (
+						selector.type === 'TypeSelector' &&
+						selector.name === '*' &&
+						selector.namespace === undefined
+					) {
 						context.state.code.update(selector.start, selector.end, modifier);
 					} else {
 						context.state.code.appendLeft(selector.end, modifier);
@@ -374,8 +413,22 @@ const visitors = {
 		if (node.name === 'is' || node.name === 'where' || node.name === 'has' || node.name === 'not') {
 			context.next();
 		}
+	},
+	PseudoElementSelector() {
+		// Functional pseudo-element arguments are not scoped as selectors.
 	}
 };
+
+/**
+ * @param {number} start
+ * @param {State} state
+ */
+function scope_keyframe_name(start, state) {
+	const first = state.code.original[start];
+	if (first === '"' || first === "'") start++;
+
+	state.code.prependRight(start, `${state.hash}-`);
+}
 
 /**
  * @param {Array<AST.CSS.Node>} path
@@ -400,9 +453,10 @@ function remove_global_pseudo_class(selector, combinator, state) {
 		// update(...), not remove(...) because there could be a closing unused comment at the end
 		state.code.update(start, selector.start + ':global'.length, '');
 	} else {
+		// update(...), not remove(...) to preserve any unused comment opening/closing at either end
 		state.code
-			.remove(selector.start, selector.start + ':global('.length)
-			.remove(selector.end - 1, selector.end);
+			.update(selector.start, selector.start + ':global('.length, '')
+			.update(selector.end - 1, selector.end, '');
 	}
 }
 
@@ -451,29 +505,35 @@ function is_used(rule) {
 }
 
 /**
- *
- * @param {AST.CSS.Rule} node
+ * Finds the comma between two selectors in a list. It skips comments like
+ * the parser does, because they can contain commas too
+ * @param {string} css
+ * @param {number} start the end of the previous selector
+ */
+function find_comma(css, start) {
+	let i = start;
+
+	while (css[i] !== ',') {
+		if (css.startsWith('/*', i)) {
+			i = css.indexOf('*/', i + 2) + 2;
+		} else {
+			i++;
+		}
+	}
+
+	return i;
+}
+
+/**
+ * Escape all comment terminators in text that will be wrapped in a generated comment.
+ * CSS strings and escapes have no meaning inside that comment.
+ * @param {{ start: number; end: number }} node
  * @param {MagicString} code
  */
 function escape_comment_close(node, code) {
-	let escaped = false;
-	let in_comment = false;
-
-	for (let i = node.start; i < node.end; i++) {
-		if (escaped) {
-			escaped = false;
-		} else {
-			const char = code.original[i];
-			if (in_comment) {
-				if (char === '*' && code.original[i + 1] === '/') {
-					code.prependRight(++i, '\\');
-					in_comment = false;
-				}
-			} else if (char === '\\') {
-				escaped = true;
-			} else if (char === '/' && code.original[++i] === '*') {
-				in_comment = true;
-			}
+	for (let i = node.start; i < node.end - 1; i++) {
+		if (code.original[i] === '*' && code.original[i + 1] === '/') {
+			code.prependRight(++i, '\\');
 		}
 	}
 }

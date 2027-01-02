@@ -51,7 +51,7 @@ export function selectedcontent(element, update_element) {
 
 			if (selected) {
 				// replace the `<selectedcontent>` with a clone
-				element.replaceWith((element = /** @type {HTMLElement} */ (element.cloneNode(true))));
+				element.replaceWith((element = element.ownerDocument.importNode(element, true)));
 				update_element(element);
 			}
 		});

@@ -22,16 +22,16 @@ const ALLOWED_ATTRIBUTES = ['context', 'generics', 'lang', 'module'];
  */
 export function read_script(parser, start, attributes) {
 	const script_start = parser.index;
-	const data = parser.read_until(regex_closing_script_tag);
+	const data = parser.read_until_regex(regex_closing_script_tag);
 	if (parser.index >= parser.template.length) {
-		e.element_unclosed(parser.template.length, 'script');
+		e.element_unclosed(parser.template.length, { name: 'script' });
 	}
 
 	const source =
 		parser.template.slice(0, script_start).replace(regex_not_newline_characters, ' ') + data;
 	parser.read(regex_starts_with_closing_script_tag);
 
-	const ast = acorn.parse(source, parser.root.comments, parser.ts, true);
+	const ast = acorn.parse(source, parser.root.comments, parser.ts, true, script_start);
 
 	ast.start = script_start;
 
@@ -47,7 +47,7 @@ export function read_script(parser, start, attributes) {
 
 	for (const attribute of /** @type {AST.Attribute[]} */ (attributes)) {
 		if (RESERVED_ATTRIBUTES.includes(attribute.name)) {
-			e.script_reserved_attribute(attribute, attribute.name);
+			e.script_reserved_attribute(attribute, { name: attribute.name });
 		}
 
 		if (!ALLOWED_ATTRIBUTES.includes(attribute.name)) {
@@ -57,7 +57,7 @@ export function read_script(parser, start, attributes) {
 		if (attribute.name === 'module') {
 			if (attribute.value !== true) {
 				// Deliberately a generic code to future-proof for potential other attributes
-				e.script_invalid_attribute_value(attribute, attribute.name);
+				e.script_invalid_attribute_value(attribute, { name: attribute.name });
 			}
 
 			context = 'module';

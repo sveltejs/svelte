@@ -1,9 +1,10 @@
-/** @import { ArrayExpression, Expression, Literal, ObjectExpression } from 'estree' */
+/** @import { ArrayExpression, Expression, Literal, ObjectExpression, TemplateLiteral } from 'estree' */
 /** @import { AST } from '#compiler' */
 /** @import { ComponentContext, ComponentServerTransformState } from '../../types.js' */
+/** @import { ExpressionMetadata } from '../../../../nodes.js' */
 import { is_event_attribute, is_text_attribute } from '../../../../../utils/ast.js';
 import { binding_properties } from '../../../../bindings.js';
-import { create_attribute, ExpressionMetadata, is_custom_element_node } from '../../../../nodes.js';
+import { is_custom_element_node } from '../../../../nodes.js';
 import { regex_starts_with_newline } from '../../../../patterns.js';
 import * as b from '#compiler/builders';
 import {
@@ -11,15 +12,21 @@ import {
 	ELEMENT_IS_NAMESPACED,
 	ELEMENT_PRESERVE_ATTRIBUTE_CASE
 } from '../../../../../../constants.js';
-import { build_attribute_value } from './utils.js';
+import { build_attribute_value, build_getter } from './utils.js';
 import {
 	is_boolean_attribute,
 	is_content_editable_binding,
-	is_load_error_element
+	is_load_error_element,
+	is_non_reflected_boolean_attribute
 } from '../../../../../../utils.js';
 import { escape_html } from '../../../../../../escaping.js';
 
 const WHITESPACE_INSENSITIVE_ATTRIBUTES = ['class', 'style'];
+
+/**
+ * @typedef {{ type: 'transformed', name: string, expression: Expression }} TransformedAttribute
+ * An attribute whose expression has already been transformed and must not be visited again.
+ */
 
 /**
  * Writes the output to the template output. Some elements may have attributes on them that require the
@@ -29,7 +36,7 @@ const WHITESPACE_INSENSITIVE_ATTRIBUTES = ['class', 'style'];
  * @param {(expression: Expression, metadata: ExpressionMetadata) => Expression} transform
  */
 export function build_element_attributes(node, context, transform) {
-	/** @type {Array<AST.Attribute | AST.SpreadAttribute>} */
+	/** @type {Array<AST.Attribute | AST.SpreadAttribute | TransformedAttribute>} */
 	const attributes = [];
 
 	/** @type {AST.ClassDirective[]} */
@@ -75,6 +82,14 @@ export function build_element_attributes(node, context, transform) {
 				) {
 					events_to_capture.add(attribute.name);
 				}
+			} else if (
+				node.type === 'RegularElement' &&
+				node.name === 'input' &&
+				(attribute.name === 'defaultValue' || attribute.name === 'defaultChecked')
+			) {
+				attributes.push(attribute);
+				// deopt to spread at runtime, where we can handle interaction of value/defaultValue etc
+				has_spread = true;
 				// the defaultValue/defaultChecked properties don't exist as attributes
 			} else if (attribute.name !== 'defaultValue' && attribute.name !== 'defaultChecked') {
 				if (attribute.name === 'class') {
@@ -103,9 +118,9 @@ export function build_element_attributes(node, context, transform) {
 				attributes.some(
 					(attr) =>
 						attr.type === 'Attribute' &&
-						attr.name === 'type' &&
+						attr.name.toLowerCase() === 'type' &&
 						is_text_attribute(attr) &&
-						attr.value[0].data === 'file'
+						attr.value[0].data.toLowerCase() === 'file'
 				)
 			) {
 				continue;
@@ -140,47 +155,31 @@ export function build_element_attributes(node, context, transform) {
 				const is_checkbox = node.attributes.some(
 					(attr) =>
 						attr.type === 'Attribute' &&
-						attr.name === 'type' &&
+						attr.name.toLowerCase() === 'type' &&
 						is_text_attribute(attr) &&
-						attr.value[0].data === 'checkbox'
+						attr.value[0].data.toLowerCase() === 'checkbox'
 				);
 
-				attributes.push(
-					create_attribute('checked', null, -1, -1, [
-						{
-							type: 'ExpressionTag',
-							start: -1,
-							end: -1,
-							expression: is_checkbox
-								? b.call(
-										b.member(attribute.expression, 'includes'),
-										build_attribute_value(value_attribute.value, context, transform)
-									)
-								: b.binary(
-										'===',
-										attribute.expression,
-										build_attribute_value(value_attribute.value, context, transform)
-									),
-							metadata: {
-								expression: new ExpressionMetadata()
-							}
-						}
-					])
-				);
+				attributes.push({
+					type: 'transformed',
+					name: 'checked',
+					expression: is_checkbox
+						? b.call(
+								b.member(b.logical('??', expression, b.array()), 'includes'),
+								build_attribute_value(value_attribute.value, context, transform)
+							)
+						: b.binary(
+								'===',
+								expression,
+								build_attribute_value(value_attribute.value, context, transform)
+							)
+				});
 			} else {
-				attributes.push(
-					create_attribute(attribute.name, null, -1, -1, [
-						{
-							type: 'ExpressionTag',
-							start: -1,
-							end: -1,
-							expression,
-							metadata: {
-								expression: new ExpressionMetadata()
-							}
-						}
-					])
-				);
+				attributes.push({
+					type: 'transformed',
+					name: get_attribute_name(node, attribute),
+					expression
+				});
 			}
 		} else if (attribute.type === 'SpreadAttribute') {
 			attributes.push(attribute);
@@ -217,7 +216,21 @@ export function build_element_attributes(node, context, transform) {
 	} else {
 		const css_hash = node.metadata.scoped ? context.state.analysis.css.hash : null;
 
-		for (const attribute of /** @type {AST.Attribute[]} */ (attributes)) {
+		for (const attribute of /** @type {Array<AST.Attribute | TransformedAttribute>} */ (
+			attributes
+		)) {
+			if (attribute.type === 'transformed') {
+				context.state.template.push(
+					b.call(
+						'$.attr',
+						b.literal(attribute.name),
+						attribute.expression,
+						is_boolean_attribute(attribute.name) && b.true
+					)
+				);
+				continue;
+			}
+
 			const name = get_attribute_name(node, attribute);
 			const can_use_literal =
 				(name !== 'class' || class_directives.length === 0) &&
@@ -246,12 +259,16 @@ export function build_element_attributes(node, context, transform) {
 				continue;
 			}
 
-			const value = build_attribute_value(
+			let value = build_attribute_value(
 				attribute.value,
 				context,
 				transform,
 				WHITESPACE_INSENSITIVE_ATTRIBUTES.includes(name)
 			);
+
+			if (is_boolean_property(node, attribute, name)) {
+				value = b.unary('!', b.unary('!', value));
+			}
 
 			// pre-escape and inline literal attributes :
 			if (can_use_literal && value.type === 'Literal' && typeof value.value === 'string') {
@@ -259,6 +276,17 @@ export function build_element_attributes(node, context, transform) {
 					value.value = (value.value + ' ' + css_hash).trim();
 				}
 				context.state.template.push(b.literal(` ${name}="${escape_html(value.value, true)}"`));
+			} else if (
+				can_use_literal &&
+				value.type === 'TemplateLiteral' &&
+				Array.isArray(attribute.value) &&
+				// a lone `{expression}` is the user's own value: `${null}` gives "null" there, not ''
+				attribute.value.length > 1 &&
+				can_inline_template_attribute(name, value)
+			) {
+				context.state.template.push(
+					build_template_attribute(name, value, name === 'class' ? css_hash : null)
+				);
 			} else if (name === 'class') {
 				context.state.template.push(
 					build_attr_class(class_directives, value, context, css_hash, transform)
@@ -283,6 +311,38 @@ export function build_element_attributes(node, context, transform) {
 }
 
 /**
+ * Returns true if `$.attr`, `$.attr_class` or `$.attr_style` would only escape this value.
+ * @param {string} name
+ * @param {TemplateLiteral} value
+ */
+function can_inline_template_attribute(name, value) {
+	if (name === 'class' || name === 'style') {
+		return value.quasis.some((quasi) => quasi.value.cooked !== '');
+	}
+
+	return name !== 'hidden' && name !== 'translate' && !is_boolean_attribute(name);
+}
+
+/**
+ * @param {string} name
+ * @param {TemplateLiteral} value
+ * @param {string | null} css_hash
+ */
+function build_template_attribute(name, value, css_hash) {
+	const strings = value.quasis.map((quasi) =>
+		escape_html(/** @type {string} */ (quasi.value.cooked), true)
+	);
+
+	strings[0] = ` ${name}="` + strings[0];
+	strings[strings.length - 1] += css_hash ? ` ${css_hash}"` : '"';
+
+	return b.template(
+		strings.map((cooked, i) => b.quasi(cooked, i === strings.length - 1)),
+		value.expressions.map((expression) => b.call('$.escape', expression, b.true))
+	);
+}
+
+/**
  * @param {AST.RegularElement | AST.SvelteElement} element
  * @param {AST.Attribute | AST.BindDirective} attribute
  */
@@ -297,30 +357,61 @@ function get_attribute_name(element, attribute) {
 }
 
 /**
+ * Returns true if the client sets this attribute as a boolean DOM property, for which `''` is
+ * falsy. Everywhere else, `''` means that the attribute is present, which is how `$.attr` treats it.
  * @param {AST.RegularElement | AST.SvelteElement} element
- * @param {Array<AST.Attribute | AST.SpreadAttribute | AST.BindDirective>} attributes
+ * @param {AST.Attribute} attribute
+ * @param {string} name
+ */
+function is_boolean_property(element, attribute, name) {
+	if (
+		element.type !== 'RegularElement' ||
+		element.metadata.has_spread ||
+		is_custom_element_node(element) ||
+		attribute.value === true ||
+		is_text_attribute(attribute)
+	) {
+		return false;
+	}
+
+	if (name === 'multiple' && element.name === 'select') return false;
+	if (name === 'defaultchecked') return element.name === 'input';
+
+	return is_boolean_attribute(name) && !is_non_reflected_boolean_attribute(name);
+}
+
+/**
+ * @param {AST.RegularElement | AST.SvelteElement} element
+ * @param {Array<AST.Attribute | AST.SpreadAttribute | AST.BindDirective | TransformedAttribute>} attributes
  * @param {ComponentContext} context
  * @param {(expression: Expression, metadata: ExpressionMetadata) => Expression} transform
  */
 export function build_spread_object(element, attributes, context, transform) {
+	const is_select = element.type === 'RegularElement' && element.name === 'select';
 	const object = b.object(
 		attributes.map((attribute) => {
-			if (attribute.type === 'Attribute') {
-				const name = get_attribute_name(element, attribute);
-				const value = build_attribute_value(
+			if (attribute.type === 'transformed') {
+				return b.prop('init', b.key(attribute.name), attribute.expression);
+			} else if (attribute.type === 'Attribute') {
+				let name = get_attribute_name(element, attribute);
+				if (is_select && name === 'defaultvalue') name = 'defaultValue';
+				let value = build_attribute_value(
 					attribute.value,
 					context,
 					transform,
 					WHITESPACE_INSENSITIVE_ATTRIBUTES.includes(name)
 				);
 
+				if (name !== 'checked' && is_boolean_property(element, attribute, name)) {
+					value = b.unary('!', b.unary('!', value));
+				}
+
 				return b.prop('init', b.key(name), value);
 			} else if (attribute.type === 'BindDirective') {
 				const name = get_attribute_name(element, attribute);
+				const expression = /** @type {Expression} */ (context.visit(attribute.expression));
 				const value =
-					attribute.expression.type === 'SequenceExpression'
-						? b.call(attribute.expression.expressions[0])
-						: /** @type {Expression} */ (context.visit(attribute.expression));
+					expression.type === 'SequenceExpression' ? b.call(expression.expressions[0]) : expression;
 
 				return b.prop('init', b.key(name), value);
 			}
@@ -340,7 +431,7 @@ export function build_spread_object(element, attributes, context, transform) {
 /**
  *
  * @param {AST.RegularElement | AST.SvelteElement} element
- * @param {Array<AST.Attribute | AST.SpreadAttribute>} attributes
+ * @param {Array<AST.Attribute | AST.SpreadAttribute | TransformedAttribute>} attributes
  * @param {AST.StyleDirective[]} style_directives
  * @param {AST.ClassDirective[]} class_directives
  * @param {ComponentContext} context
@@ -356,7 +447,7 @@ function build_element_spread_attributes(
 ) {
 	const args = prepare_element_spread(
 		element,
-		/** @type {Array<AST.Attribute | AST.SpreadAttribute | AST.BindDirective>} */ (attributes),
+		attributes,
 		style_directives,
 		class_directives,
 		context,
@@ -410,7 +501,7 @@ export function prepare_element_spread_object(element, context, transform) {
 /**
  * Prepare args for $.attributes(...): compute object, css_hash, classes, styles and flags.
  * @param {AST.RegularElement | AST.SvelteElement} element
- * @param {Array<AST.Attribute | AST.SpreadAttribute | AST.BindDirective>} attributes
+ * @param {Array<AST.Attribute | AST.SpreadAttribute | AST.BindDirective | TransformedAttribute>} attributes
  * @param {AST.StyleDirective[]} style_directives
  * @param {AST.ClassDirective[]} class_directives
  * @param {ComponentContext} context
@@ -435,12 +526,10 @@ export function prepare_element_spread(
 		const properties = class_directives.map((directive) =>
 			b.init(
 				directive.name,
-				directive.expression.type === 'Identifier' && directive.expression.name === directive.name
-					? b.id(directive.name)
-					: transform(
-							/** @type {Expression} */ (context.visit(directive.expression)),
-							directive.metadata.expression
-						)
+				transform(
+					/** @type {Expression} */ (context.visit(directive.expression)),
+					directive.metadata.expression
+				)
 			)
 		);
 
@@ -449,12 +538,7 @@ export function prepare_element_spread(
 
 	if (style_directives.length > 0) {
 		const properties = style_directives.map((directive) =>
-			b.init(
-				directive.name,
-				directive.value === true
-					? b.id(directive.name)
-					: build_attribute_value(directive.value, context, transform, true)
-			)
+			b.init(directive.name, build_style_directive_value(directive, context, transform))
 		);
 		styles = b.object(properties);
 	}
@@ -507,7 +591,8 @@ function build_attr_class(class_directives, expression, context, hash, transform
 
 	if (hash) {
 		if (expression.type === 'Literal' && typeof expression.value === 'string') {
-			expression.value = (expression.value + ' ' + hash).trim();
+			// create a new literal, because the printer would use the original node's `raw` text
+			expression = b.literal((expression.value + ' ' + hash).trim());
 		} else {
 			css_hash = b.literal(hash);
 		}
@@ -517,10 +602,20 @@ function build_attr_class(class_directives, expression, context, hash, transform
 }
 
 /**
- *
+ * @param {AST.StyleDirective} directive
+ * @param {ComponentContext} context
+ * @param {(expression: Expression, metadata: ExpressionMetadata) => Expression} transform
+ */
+function build_style_directive_value(directive, context, transform) {
+	return directive.value === true
+		? transform(build_getter(b.id(directive.name), context.state), directive.metadata.expression)
+		: build_attribute_value(directive.value, context, transform, true);
+}
+
+/**
  * @param {AST.StyleDirective[]} style_directives
  * @param {Expression} expression
- * @param {ComponentContext} context,
+ * @param {ComponentContext} context
  * @param {(expression: Expression, metadata: ExpressionMetadata) => Expression} transform
  */
 function build_attr_style(style_directives, expression, context, transform) {
@@ -532,10 +627,7 @@ function build_attr_style(style_directives, expression, context, transform) {
 		let important_properties = [];
 
 		for (const directive of style_directives) {
-			const expression =
-				directive.value === true
-					? b.id(directive.name)
-					: build_attribute_value(directive.value, context, transform, true);
+			const expression = build_style_directive_value(directive, context, transform);
 
 			let name = directive.name;
 			if (name[0] !== '-' || name[1] !== '-') {
