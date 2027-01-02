@@ -11,4 +11,5 @@
 	[data-both=a'b"c] { color: red; }
 	[data-hex=\32 xl i] { color: red; }
 	[data-escaped-space=\34 04\ ] { color: red; }
+	[data-escaped-space-quoted="\34 04\ "] { color: red; }
 </style>

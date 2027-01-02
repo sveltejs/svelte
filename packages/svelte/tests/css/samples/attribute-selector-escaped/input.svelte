@@ -24,6 +24,7 @@ fé"] { color: green; }
 	[data-size=\32 xl] { color: green; }
 	[data-size=\32 XL i] { color: green; }
 	[data-status^=\34 04\ ] { color: green; }
+	[data-status^="404\ "] { color: green; }
 	[data-invalid="\0"] { color: green; }
 	[data-invalid="\d800"] { color: green; }
 	[data-invalid="\ffffff"] { color: green; }

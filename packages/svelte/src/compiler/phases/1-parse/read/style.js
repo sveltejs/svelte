@@ -579,6 +579,7 @@ function read_value(parser, capture_comments = true) {
 function read_attribute_value(parser) {
 	let value = '';
 	let escaped = false;
+	let escape_end = 0;
 	const quote_mark = parser.eat('"') ? '"' : parser.eat("'") ? "'" : null;
 
 	while (parser.index < parser.template.length) {
@@ -586,11 +587,13 @@ function read_attribute_value(parser) {
 		if (escaped) {
 			value += '\\' + char;
 			escaped = false;
+			escape_end = value.length;
 		} else if (char === '\\') {
 			// whitespace after a hex escape belongs to the escape, it doesn't end the value
 			const sequence = parser.match_regex(REGEX_UNICODE_SEQUENCE);
 			if (sequence) {
 				value += sequence;
+				escape_end = value.length;
 				parser.index += sequence.length;
 				continue;
 			}
@@ -599,11 +602,10 @@ function read_attribute_value(parser) {
 		} else if (quote_mark ? char === quote_mark : REGEX_CLOSING_BRACKET.test(char)) {
 			if (quote_mark) {
 				parser.eat(quote_mark, true);
-				return value.trim();
 			}
 
-			// an unquoted value can only end with whitespace that belongs to an escape
-			return value;
+			// whitespace that belongs to an escape is part of the value
+			return (value.slice(0, escape_end) + value.slice(escape_end).trimEnd()).trimStart();
 		} else {
 			value += char;
 		}

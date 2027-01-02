@@ -40,4 +40,8 @@
 	[data-escaped-space="\34 04\ "] {
 		color: red;
 	}
+
+	[data-escaped-space-quoted="\34 04\ "] {
+		color: red;
+	}
 </style>
