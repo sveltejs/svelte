@@ -125,9 +125,10 @@ const pending = new Set();
  * @param {HTMLInputElement} input
  * @param {() => unknown} get
  * @param {(value: unknown) => void} set
+ * @param {() => [object: unknown, key?: unknown]} [get_target] what `set` writes to, if the inputs of the group can be bound to different places
  * @returns {void}
  */
-export function bind_group(inputs, group_index, input, get, set = get) {
+export function bind_group(inputs, group_index, input, get, set = get, get_target) {
 	var is_checkbox = input.type === 'checkbox';
 	var binding_group = inputs;
 
@@ -143,6 +144,8 @@ export function bind_group(inputs, group_index, input, get, set = get) {
 
 	binding_group.push(input);
 
+	var get_group = () => binding_group.filter((other) => has_same_target(input, other));
+
 	listen_to_event_and_reset_event(
 		input,
 		'change',
@@ -151,7 +154,7 @@ export function bind_group(inputs, group_index, input, get, set = get) {
 			var value = input.__value;
 
 			if (is_checkbox) {
-				value = get_binding_group_value(binding_group, value, input.checked);
+				value = get_binding_group_value(get_group(), value, input.checked);
 			}
 
 			set(value);
@@ -161,6 +164,9 @@ export function bind_group(inputs, group_index, input, get, set = get) {
 	);
 
 	render_effect(() => {
+		// Preserve the last rendered target while an item is transitioning out.
+		// @ts-ignore
+		input.__target = get_target?.();
 		var value = get();
 
 		// If we are hydrating and the value has since changed, then use the update value
@@ -203,9 +209,9 @@ export function bind_group(inputs, group_index, input, get, set = get) {
 			var value;
 
 			if (is_checkbox) {
-				value = get_binding_group_value(binding_group, value, input.checked);
+				value = get_binding_group_value(get_group(), value, input.checked);
 			} else {
-				var hydration_input = binding_group.find((input) => input.checked);
+				var hydration_input = get_group().find((input) => input.checked);
 				// @ts-ignore
 				value = hydration_input?.__value;
 			}
@@ -241,6 +247,19 @@ export function bind_checked(input, get, set = get) {
 		var value = get();
 		input.checked = Boolean(value);
 	});
+}
+
+/**
+ * @param {any} a
+ * @param {any} b
+ */
+function has_same_target(a, b) {
+	if (a === b || !a.__target || !b.__target) return true;
+
+	var [object, key] = a.__target;
+	var [other_object, other_key] = b.__target;
+
+	return object === other_object && String(key) === String(other_key);
 }
 
 /**
