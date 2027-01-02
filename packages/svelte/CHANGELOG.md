@@ -1,5 +1,93 @@
 # svelte
 
+## 5.65.0
+
+### Minor Changes
+
+- feat: support two-way binding to an element's `scrollTop` and `scrollLeft` ([#20082](https://github.com/sveltejs/svelte/pull/20082))
+
+- feat: warn when `<svg role="img">` has no accessible name ([#20001](https://github.com/sveltejs/svelte/pull/20001))
+
+### Patch Changes
+
+- fix: evaluate static expression values for `inert` and `aria-hidden` in `a11y_consider_explicit_label` ([#20219](https://github.com/sveltejs/svelte/pull/20219))
+
+- fix: warn when a local reference captures the initial value of a bindable prop and avoid false warnings for derived patterns and assignment targets ([#20198](https://github.com/sveltejs/svelte/pull/20198))
+
+- fix: treat `itemscope` as a boolean attribute ([#20225](https://github.com/sveltejs/svelte/pull/20225))
+
+- fix: run non-delegated event attributes after bindings on the same element ([#18870](https://github.com/sveltejs/svelte/pull/18870))
+
+- fix: keep attribute and id selectors when a spread attribute may override a static attribute ([#19196](https://github.com/sveltejs/svelte/pull/19196))
+
+- fix: keep the case of camelCase custom element properties set via spread ([#20233](https://github.com/sveltejs/svelte/pull/20233))
+
+- fix: recover store notifications after a subscriber throws ([#19700](https://github.com/sveltejs/svelte/pull/19700))
+
+- fix: respect the `i` flag when pruning `[class~="..."]` selectors against `class:` directives, using ASCII-only case folding ([#20099](https://github.com/sveltejs/svelte/pull/20099))
+
+- fix: notify effects that read the keys of a `$state` object when a property is added with `Object.defineProperty` ([#19065](https://github.com/sveltejs/svelte/pull/19065))
+
+- fix: respect `delay` when `duration` is zero in `Tween` and `tweened`, and cancel all superseded `tweened` updates ([#20250](https://github.com/sveltejs/svelte/pull/20250))
+
+- fix: add missing `oncommand`, `onanimationcancel`, `onslotchange`, `onsecuritypolicyviolation`, `exportparts`, `shadowroot*` and `<input>` popover types to `svelte/elements`, and render `shadowroot*` as boolean attributes on the server and attach `onslotchange` handlers to custom element slots ([#19916](https://github.com/sveltejs/svelte/pull/19916))
+
+- fix: omit a boolean attribute on the server when its expression is an empty string ([#19071](https://github.com/sveltejs/svelte/pull/19071))
+
+- fix: reset `bind:duration`, `bind:videoWidth` and `bind:videoHeight` when the media source is cleared ([#20188](https://github.com/sveltejs/svelte/pull/20188))
+
+- fix: detect global CSS in `:global` blocks and at-rules when computing `css.hasGlobal` ([#20232](https://github.com/sveltejs/svelte/pull/20232))
+
+- fix: handle ASCII case-insensitive `<input>` `type` attributes in bindings and SSR ([#20217](https://github.com/sveltejs/svelte/pull/20217))
+
+- fix: disallow assignments to reactive variables in `for...of` and `for...in` loop heads ([#20224](https://github.com/sveltejs/svelte/pull/20224))
+
+- fix: preserve sequence expression parentheses when migrating reactive declarations ([#20069](https://github.com/sveltejs/svelte/pull/20069))
+
+- perf: tree-shake merge request handling out of apps that don't use `getAbortSignal` ([#19457](https://github.com/sveltejs/svelte/pull/19457))
+
+- fix: only report `state_proxy_equality_mismatch` for elements the search could reach ([#19960](https://github.com/sveltejs/svelte/pull/19960))
+
+- fix: ignore the newline after `<pre>` when its text contains an expression ([#19984](https://github.com/sveltejs/svelte/pull/19984))
+
+- fix: evaluate the expression inside a valueless `<option>` once ([#20052](https://github.com/sveltejs/svelte/pull/20052))
+
+- fix: keep statements that share a line with an `export let` when migrating ([#19986](https://github.com/sveltejs/svelte/pull/19986))
+
+- fix: don't warn about content in a void `<svelte:element>` when it only has an optional render tag that renders nothing ([#20234](https://github.com/sveltejs/svelte/pull/20234))
+
+- fix: reset `muted`, `srcObject` and `indeterminate` when removed from a spread ([#20241](https://github.com/sveltejs/svelte/pull/20241))
+
+- fix: apply attributes and spreads on `<slot>` in source order, and don't re-evaluate spread function calls on every read ([#19916](https://github.com/sveltejs/svelte/pull/19916))
+
+- fix: treat a nullish `defaultValue` as absent on inputs and textareas ([#20238](https://github.com/sveltejs/svelte/pull/20238))
+
+- fix: warn about stale reads in declaration tags when not explicitly in runes mode ([#20221](https://github.com/sveltejs/svelte/pull/20221))
+
+- fix: remove spread `autofocus` attribute when its value becomes falsy ([#20213](https://github.com/sveltejs/svelte/pull/20213))
+
+- fix: reset spring momentum after an instant or hard set ([#19995](https://github.com/sveltejs/svelte/pull/19995))
+
+- fix: a component `bind:` no longer copies the whole rendered page on every retry, which made large forms quadratic ([#18846](https://github.com/sveltejs/svelte/pull/18846))
+
+- fix: avoid retaining motion tasks during server rendering ([#19193](https://github.com/sveltejs/svelte/pull/19193))
+
+- fix: preserve unused selector comment openings when removing functional global selectors ([#20200](https://github.com/sveltejs/svelte/pull/20200))
+
+- fix: match `:global(...)` child combinator selectors through components ([#20202](https://github.com/sveltejs/svelte/pull/20202))
+
+- fix: wrap MediaQuery values containing parentheses such as calc() ([#20192](https://github.com/sveltejs/svelte/pull/20192))
+
+- fix: keep `SvelteURL` query serialization in sync after setting an existing value or deleting a missing parameter ([#19745](https://github.com/sveltejs/svelte/pull/19745))
+
+- fix: handle escaped characters when merging style directives ([#20228](https://github.com/sveltejs/svelte/pull/20228))
+
+- fix: reduce retained memory for reactive dependency versions ([#20248](https://github.com/sveltejs/svelte/pull/20248))
+
+- fix: avoid notifying readers in `SvelteURLSearchParams.sort()` when already sorted ([#20216](https://github.com/sveltejs/svelte/pull/20216))
+
+- fix: account for conditional implicit roles in `a11y_no_redundant_roles` ([#18877](https://github.com/sveltejs/svelte/pull/18877))
+
 ## 5.64.0
 
 ### Minor Changes
