@@ -1,7 +1,7 @@
 /** @import { Expression, Identifier, Literal, VariableDeclarator } from 'estree' */
 /** @import { Binding } from '#compiler' */
 /** @import { Context } from '../types' */
-import { is_derived_rune, is_state_rune } from '../../../../utils.js';
+import { is_derived_deep_rune, is_derived_rune, is_state_rune } from '../../../../utils.js';
 import { get_rune, validate_identifier_name } from '../../scope.js';
 import { ensure_no_module_import_conflict } from './shared/utils.js';
 import * as e from '../../../errors.js';
@@ -17,10 +17,10 @@ import * as b from '#compiler/builders';
 export function VariableDeclarator(node, context) {
 	ensure_no_module_import_conflict(node, context.state);
 
-	if (context.state.analysis.runes) {
-		const init = node.init;
-		const rune = get_rune(init, context.state.scope);
+	const init = node.init;
+	const rune = get_rune(init, context.state.scope);
 
+	if (context.state.analysis.runes) {
 		// Each destructured path is evaluated in a synchronous derived getter.
 		if (is_derived_rune(rune) && node.id.type !== 'Identifier' && has_await_expression(node.id)) {
 			e.derived_invalid_await(node.id);
@@ -47,7 +47,7 @@ export function VariableDeclarator(node, context) {
 								: path.is_rest
 									? 'rest_prop'
 									: 'prop';
-				if (rune === '$derived.deep') {
+				if (is_derived_deep_rune(rune)) {
 					(binding.metadata ??= {}).deep = true;
 				}
 				if (rune === '$props' && binding.kind === 'rest_prop' && node.id.type === 'ObjectPattern') {
@@ -150,8 +150,8 @@ export function VariableDeclarator(node, context) {
 		}
 	}
 
-	if (node.init && get_rune(node.init, context.state.scope) === '$props') {
-		// prevent erroneous `state_referenced_locally` warnings on prop fallbacks
+	if (node.init && (rune === '$props' || is_derived_rune(rune))) {
+		// Prop fallbacks and destructured derived paths run inside getters.
 		context.visit(node.id, {
 			...context.state,
 			function_depth: context.state.function_depth + 1

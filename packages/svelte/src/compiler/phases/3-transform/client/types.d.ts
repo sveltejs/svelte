@@ -78,6 +78,9 @@ export interface ComponentClientTransformState extends ClientTransformState {
 	/** The anchor node for the current context */
 	readonly node: Identifier;
 
+	/** Hydration state shared by deferred bindings on this element */
+	hydrating?: Identifier;
+
 	/** Imports that should be re-evaluated in legacy mode following a mutation */
 	readonly legacy_reactive_imports: Statement[];
 
@@ -91,6 +94,9 @@ export interface ComponentClientTransformState extends ClientTransformState {
 
 	/** True if the current node is a) a component or render tag and b) the sole child of a block  */
 	readonly is_standalone: boolean;
+
+	/** Checks optional snippets inside a dynamic element in dev mode */
+	readonly validate_snippet?: Identifier;
 }
 
 export type Context = import('zimmerframe').Context<AST.SvelteNode, ClientTransformState>;

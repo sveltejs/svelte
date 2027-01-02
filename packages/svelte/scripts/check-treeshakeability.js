@@ -210,7 +210,8 @@ check_bundle(
 	'rebases.add(',
 	'#decrement_queued = true',
 	'this.local_pending_count += d',
-	'let view_cache'
+	'let view_cache',
+	'merge_requests ??= new Set()'
 );
 
 if (failed) {

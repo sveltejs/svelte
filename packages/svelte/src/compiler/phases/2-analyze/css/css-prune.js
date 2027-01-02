@@ -332,10 +332,12 @@ function apply_combinator(relative_selector, relative_selectors, from, to, rule,
 				}
 			}
 
+			// `<div><Button><span>hi</span></Button></div>` with `:global(.x) > span` is a match,
+			// because the element the component renders around its children could carry `.x`
 			return (
 				parent_matched ||
 				(direction === BACKWARD &&
-					(!is_adjacent || parents.length === 0) &&
+					(!is_adjacent || parents.length === 0 || has_unknown_ancestor(node)) &&
 					every_is_global(relative_selectors, from, to, rule))
 			);
 		}
@@ -623,10 +625,11 @@ function relative_selector_might_apply_to_node(relative_selector, rule, element,
 				const whitelisted = whitelist_attribute_selector.get(element.name.toLowerCase());
 				if (whitelisted?.includes(name_lower)) break;
 
-				const flags = selector.flags?.toLowerCase();
-				const value = selector.value && unquote(selector.value);
+				const flags = selector.flags?.toLowerCase() ?? '';
+				const value = selector.value;
 				const case_insensitive =
-					flags === 'i' || (!flags && case_insensitive_attributes.has(name_lower));
+					flags.includes('i') ||
+					(!flags.includes('s') && case_insensitive_attributes.has(name_lower));
 
 				if (
 					attribute_matches(
@@ -634,7 +637,7 @@ function relative_selector_might_apply_to_node(relative_selector, rule, element,
 						selector.name,
 						value,
 						selector.matcher,
-						case_insensitive ? ascii_lowercase : undefined
+						case_insensitive ? ascii_lower : undefined
 					)
 				) {
 					break;
@@ -717,9 +720,13 @@ function lowercase(value) {
 	return value.toLowerCase();
 }
 
-/** @param {string} value */
-function ascii_lowercase(value) {
-	return value.replace(/[A-Z]+/g, lowercase);
+/**
+ * CSS and HTML only ignore ASCII case differences, unlike `String.prototype.toLowerCase`
+ * which also folds characters such as `É` to `é`.
+ * @param {string} value
+ */
+function ascii_lower(value) {
+	return value.replace(/[A-Z]/g, (char) => char.toLowerCase());
 }
 
 /**
@@ -793,7 +800,11 @@ function attribute_matches(node, name, expected_value, operator, fold) {
 		/** @type {string[]} */
 		let prev_values = [];
 		for (const chunk of chunks) {
-			const current_possible_values = get_possible_values(chunk, name_lower === 'class');
+			const current_possible_values = get_possible_values(
+				chunk,
+				name_lower === 'class',
+				chunks.length > 1
+			);
 
 			// impossible to find out all combinations
 			if (!current_possible_values) return true;
@@ -864,14 +875,6 @@ function attribute_matches(node, name, expected_value, operator, fold) {
 	return false;
 }
 
-/** @param {string} str */
-function unquote(str) {
-	if ((str[0] === str[str.length - 1] && str[0] === "'") || str[0] === '"') {
-		return str.slice(1, str.length - 1);
-	}
-	return str;
-}
-
 /**
  * @param {Compiler.AST.RegularElement | Compiler.AST.SvelteElement | Compiler.AST.RenderTag | Compiler.AST.Component | Compiler.AST.SvelteComponent | Compiler.AST.SvelteSelf} node
  * @param {boolean} adjacent_only
@@ -894,6 +897,9 @@ function get_ancestor_elements(node, adjacent_only, seen = new Set()) {
 				for (const site of parent.metadata.sites) {
 					ancestors.push(...get_ancestor_elements(site, adjacent_only, seen));
 				}
+
+				// Places that render the same snippet share ancestors: list each one once
+				if (parent.metadata.sites.size > 1) return [...new Set(ancestors)];
 			}
 
 			break;
@@ -940,6 +946,56 @@ function get_ancestor_elements(node, adjacent_only, seen = new Set()) {
 	}
 
 	return ancestors;
+}
+
+/**
+ * Whether the nearest ancestor element is behind a component,
+ * in which case the direct parent in the rendered output is unknown. Snippets are
+ * resolved through the places they are rendered or passed to, like in `get_ancestor_elements`
+ * @param {Compiler.AST.RegularElement | Compiler.AST.SvelteElement | Compiler.AST.RenderTag | Compiler.AST.Component | Compiler.AST.SvelteComponent | Compiler.AST.SvelteSelf} node
+ * @param {Set<Compiler.AST.SnippetBlock>} seen
+ * @returns {boolean}
+ */
+function has_unknown_ancestor(node, seen = new Set()) {
+	const path = node.metadata.path;
+	let i = path.length;
+
+	while (i--) {
+		const parent = path[i];
+
+		if (parent.type === 'RegularElement' || parent.type === 'SvelteElement') {
+			return false;
+		}
+
+		if (
+			parent.type === 'Component' ||
+			parent.type === 'SvelteComponent' ||
+			parent.type === 'SvelteSelf'
+		) {
+			return true;
+		}
+
+		if (parent.type === 'SnippetBlock') {
+			if (!seen.has(parent)) {
+				seen.add(parent);
+
+				for (const site of parent.metadata.sites) {
+					if (
+						site.type === 'Component' ||
+						site.type === 'SvelteComponent' ||
+						site.type === 'SvelteSelf' ||
+						has_unknown_ancestor(site, seen)
+					) {
+						return true;
+					}
+				}
+			}
+
+			return false;
+		}
+	}
+
+	return false;
 }
 
 /**

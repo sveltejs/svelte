@@ -1,4 +1,4 @@
-import { assert, test } from 'vitest';
+import { assert, test, vi } from 'vitest';
 import { sha256 } from './crypto.js';
 
 const inputs = [
@@ -12,4 +12,14 @@ const inputs = [
 test.each(inputs)('sha256("%s")', async (input, expected) => {
 	const actual = await sha256(input);
 	assert.equal(actual, expected);
+});
+
+test.each(inputs)('sha256("%s") without Buffer', async (input, expected) => {
+	vi.stubGlobal('Buffer', undefined);
+	try {
+		const actual = await sha256(input);
+		assert.equal(actual, expected);
+	} finally {
+		vi.unstubAllGlobals();
+	}
 });

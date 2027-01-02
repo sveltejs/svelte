@@ -24,7 +24,9 @@ function cubic_in_out(t) {
  * @returns {[number, string]}
  */
 function split_css_unit(value) {
-	const split = typeof value === 'string' && value.match(/^\s*(-?[\d.]+)([^\s]*)\s*$/);
+	const split =
+		typeof value === 'string' &&
+		value.match(/^\s*([+-]?(?:\d+(?:\.\d+)?|\.\d+)(?:[eE][+-]?\d+)?)([a-zA-Z]*|%)\s*$/);
 	return split ? [parseFloat(split[1]), split[2] || 'px'] : [/** @type {number} */ (value), 'px'];
 }
 
@@ -198,7 +200,7 @@ export function draw(node, { delay = 0, speed, duration, easing = cubic_in_out }
 	let len = node.getTotalLength();
 	const style = getComputedStyle(node);
 	if (style.strokeLinecap !== 'butt') {
-		len += parseInt(style.strokeWidth);
+		len += parseFloat(style.strokeWidth);
 	}
 	if (duration === undefined) {
 		if (speed === undefined) {
