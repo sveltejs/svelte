@@ -1,3 +1,5 @@
+/** @import { Effect } from '#client' */
+import { DESTROYED, EFFECT_PRESERVED, INERT } from '#client/constants';
 import { teardown } from '../../../reactivity/effects.js';
 import {
 	active_effect,
@@ -9,6 +11,25 @@ import { FORM_RESET_HANDLER } from '../../../constants.js';
 import { add_form_reset_listener } from '../misc.js';
 
 /**
+ * Prevent bindings from writing to state while their owner is outroing or destroyed.
+ * Guard the whole update, not just the setter, so local caches also stay in sync.
+ * @template {any[]} T
+ * @param {(...args: T) => void} fn
+ */
+export function guard_binding(fn) {
+	var effect = /** @type {Effect} */ (active_effect);
+
+	// The callback needs a live owner even if it has no dependencies or DOM.
+	effect.f |= EFFECT_PRESERVED;
+
+	return (/** @type {T} */ ...args) => {
+		if ((effect.f & (INERT | DESTROYED)) === 0) {
+			fn(...args);
+		}
+	};
+}
+
+/**
  * Fires the handler once immediately (unless corresponding arg is set to `false`),
  * then listens to the given events until the render effect context is destroyed
  * @param {EventTarget} target
@@ -17,6 +38,8 @@ import { add_form_reset_listener } from '../misc.js';
  * @param {any} call_handler_immediately
  */
 export function listen(target, events, handler, call_handler_immediately = true) {
+	handler = guard_binding(handler);
+
 	if (call_handler_immediately) {
 		handler();
 	}

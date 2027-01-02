@@ -1,5 +1,6 @@
 import { effect, teardown } from '../../../reactivity/effects.js';
 import { untrack } from '../../../runtime.js';
+import { guard_binding } from './shared.js';
 
 /**
  * We create one listener for all elements
@@ -28,6 +29,8 @@ class ResizeObserverSingleton {
 	 * @param {(entry: ResizeObserverEntry) => any} listener
 	 */
 	observe(element, listener) {
+		listener = guard_binding(listener);
+
 		var listeners = this.#listeners.get(element) || new Set();
 		listeners.add(listener);
 

@@ -1,8 +1,5 @@
-/** @import { Effect } from '#client' */
-import { INERT } from '#client/constants';
 import { render_effect, effect, teardown } from '../../../reactivity/effects.js';
-import { active_effect } from '../../../runtime.js';
-import { listen } from './shared.js';
+import { guard_binding, listen } from './shared.js';
 
 /** @param {TimeRanges} ranges */
 function time_ranges_to_array(ranges) {
@@ -22,12 +19,17 @@ function time_ranges_to_array(ranges) {
  * @returns {void}
  */
 export function bind_current_time(media, get, set = get) {
-	var effect = /** @type {Effect} */ (active_effect);
-
 	/** @type {number} */
 	var raf_id;
 	/** @type {number} */
 	var value;
+
+	var update = guard_binding(() => {
+		var next_value = media.currentTime;
+		if (value !== next_value) {
+			set((value = next_value));
+		}
+	});
 
 	// Ideally, listening to timeupdate would be enough, but it fires too infrequently for the currentTime
 	// binding, which is why we use a raf loop, too. We additionally still listen to timeupdate because
@@ -39,12 +41,7 @@ export function bind_current_time(media, get, set = get) {
 			raf_id = requestAnimationFrame(callback);
 		}
 
-		if ((effect.f & INERT) !== 0) return;
-
-		var next_value = media.currentTime;
-		if (value !== next_value) {
-			set((value = next_value));
-		}
+		update();
 	};
 
 	raf_id = requestAnimationFrame(callback);
@@ -164,6 +161,7 @@ export function bind_playback_rate(media, get, set = get) {
  */
 export function bind_paused(media, get, set = get) {
 	var paused = get();
+	var on_play_error = guard_binding(() => set((paused = true)));
 
 	var update = () => {
 		if (paused !== media.paused) {
@@ -183,7 +181,7 @@ export function bind_paused(media, get, set = get) {
 				media.pause();
 			} else {
 				media.play().catch((error) => {
-					set((paused = true));
+					on_play_error();
 					throw error;
 				});
 			}

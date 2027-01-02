@@ -1,5 +1,5 @@
 import { render_effect, teardown } from '../../../reactivity/effects.js';
-import { listen } from './shared.js';
+import { guard_binding, listen } from './shared.js';
 
 /**
  * @param {'innerHTML' | 'textContent' | 'innerText'} property
@@ -39,10 +39,10 @@ export function bind_content_editable(property, element, get, set = get) {
  * @returns {void}
  */
 export function bind_property(property, event_name, element, set, get) {
-	var handler = () => {
+	var handler = guard_binding(() => {
 		// @ts-ignore
 		set(element[property]);
-	};
+	});
 
 	element.addEventListener(event_name, handler);
 

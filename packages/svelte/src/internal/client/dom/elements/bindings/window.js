@@ -1,5 +1,5 @@
 import { effect, render_effect, teardown } from '../../../reactivity/effects.js';
-import { listen, without_reactive_context } from './shared.js';
+import { guard_binding, listen, without_reactive_context } from './shared.js';
 
 /**
  * @param {'x' | 'y'} type
@@ -10,14 +10,15 @@ import { listen, without_reactive_context } from './shared.js';
 export function bind_window_scroll(type, get, set = get) {
 	var is_scrolling_x = type === 'x';
 
-	var target_handler = () =>
+	var target_handler = guard_binding(() =>
 		without_reactive_context(() => {
 			scrolling = true;
 			clearTimeout(timeout);
 			timeout = setTimeout(clear, 100); // TODO use scrollend event if supported (or when supported everywhere?)
 
 			set(window[is_scrolling_x ? 'scrollX' : 'scrollY']);
-		});
+		})
+	);
 
 	addEventListener('scroll', target_handler, {
 		passive: true

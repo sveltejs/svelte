@@ -7,6 +7,7 @@ import {
 	DESTROYED,
 	DIRTY,
 	EFFECT,
+	EFFECT_PRESERVED,
 	ASYNC,
 	INERT,
 	RENDER_EFFECT,
@@ -1108,7 +1109,8 @@ function flush_queued_effects(effects) {
 				effect.first === null &&
 				effect.nodes === null &&
 				effect.teardown === null &&
-				effect.ac === null
+				effect.ac === null &&
+				(effect.f & EFFECT_PRESERVED) === 0
 			) {
 				// remove this effect from the graph
 				unlink_effect(effect);
