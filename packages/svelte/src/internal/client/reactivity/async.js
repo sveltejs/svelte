@@ -31,6 +31,9 @@ import {
 } from './deriveds.js';
 import { async_effect, block, branch } from './effects.js';
 
+/** The last dependency to settle while opening an async branch. @type {Runner | null} */
+var current_blocker = null;
+
 /**
  * @param {Blocker[]} blockers
  * @param {Array<() => any>} sync
@@ -63,25 +66,32 @@ export function flatten(blockers, sync, async, fn) {
 
 	if (pending.length > 0) {
 		var restore = capture(hydrating || hydrating_data);
-		var decrement_pending = increment_pending();
-		var p = pending.length === 1 ? pending[0].promise : Promise.all(pending.map((b) => b.promise));
+		// Waiting for blockers delays the batch but adds no promises of its own.
+		var decrement_pending = increment_pending(false);
+		var remaining = pending.length;
+		for (const blocker of pending) {
+			blocker.promise.then(() => {
+				if (--remaining !== 0) return;
+				if ((parent.f & DESTROYED) !== 0) {
+					decrement_pending();
+					return;
+				}
 
-		p.then(() => {
-			if ((parent.f & DESTROYED) !== 0) {
-				return;
-			}
-
-			// Keep the caller's context, but use the script's batch to read its first values.
-			restore(pending[0].run.get_batch());
-
-			try {
-				run();
-			} catch (error) {
-				invoke_error_boundary(error, parent);
-			} finally {
-				unset_context();
-			}
-		}).finally(decrement_pending);
+				// Keep the caller's context, but use the script's batch to read its first values.
+				restore(pending[0].run.get_batch());
+				current_blocker = blocker.run;
+				try {
+					run();
+				} catch (error) {
+					invoke_error_boundary(error, parent);
+				} finally {
+					current_blocker = null;
+					unset_context();
+					// Let the script release its count before the batch commits.
+					queueMicrotask(decrement_pending);
+				}
+			});
+		}
 	} else {
 		run();
 	}
@@ -369,6 +379,9 @@ class Runner {
 	/** @type {Array<() => void>} */
 	continued = [];
 
+	/** @type {Array<() => void> | null} */
+	reruns = null;
+
 	/**
 	 * Async deriveds created during this run
 	 * @type {Source[]}
@@ -378,11 +391,59 @@ class Runner {
 	/** Whether the full initialization promise chain is still pending. */
 	running = true;
 
+	/** References to the same initialization work, including runs in adopting batches. */
+	#pending = 0;
+
+	/**
+	 * Forward one count to the dependency we're waiting on, or to our own
+	 * boundary once we've started async work.
+	 * @type {Runner | Effect['b']}
+	 */
+	#counter = null;
+
 	constructor() {
 		// TODO this should be unnecessary! these should just be class initializers. but
 		// something somewhere (vitest?) must be doing some transpilation that breaks classes
 		this.#batch = /** @type {Batch} */ (current_batch);
 		this.#restore = capture(hydrating || hydrating_data);
+	}
+
+	/** @param {1 | -1} delta */
+	update_effect_pending(delta) {
+		this.#pending += delta;
+		// Nested synchronous declarations can outlive the script that supplied their value.
+		if (this.#pending === 0) this.#count_reruns();
+		if (this.#pending === (delta === 1 ? 1 : 0)) {
+			this.#counter?.update_effect_pending(delta);
+		}
+	}
+
+	/** @param {Runner | Effect['b']} counter */
+	#set_counter(counter) {
+		if (counter === this.#counter) return;
+		if (this.#pending !== 0) {
+			this.#counter?.update_effect_pending(-1);
+			counter?.update_effect_pending(1);
+		}
+		this.#counter = counter;
+	}
+
+	/**
+	 * Extend the last pending dependency's count until the synchronous declarations
+	 * can commit. If it settles before another dependency, let its count drop.
+	 * @param {Blocker[]} blockers
+	 */
+	wait(blockers, start = 0) {
+		for (let i = start; i < blockers.length; i++) {
+			const blocker = blockers[i];
+			if (blocker.settled) continue;
+
+			this.#set_counter(blocker.run);
+			if (i + 1 < blockers.length) {
+				blocker.promise.then(() => this.wait(blockers, i + 1));
+			}
+			break;
+		}
 	}
 
 	/** The batch to continue in, even if the original fork was discarded. */
@@ -402,16 +463,25 @@ class Runner {
 	}
 
 	/**
-	 *
 	 * @param {Array<() => void | Promise<void>>} thunks
+	 * @param {number[]} [awaits]
 	 */
-	run(thunks) {
+	run(thunks, awaits) {
 		var active = /** @type {Effect} */ (active_effect);
+		var next = 0;
+		if (!awaits || awaits[0] === 0) {
+			this.#counter = active.b;
+			next++;
+		} else {
+			// All dependencies may already be settled when a branch opens.
+			// Extend the count that opened it through synchronous declarations.
+			this.#counter = current_blocker;
+		}
 
 		var promise = Promise.resolve(this.#invoke(thunks[0]));
 		var blockers = [new Blocker(this, promise)];
 
-		for (const fn of thunks.slice(1)) {
+		for (let i = 1; i < thunks.length; i++) {
 			promise = promise.then(() => {
 				if ((active.f & DESTROYED) !== 0) {
 					throw STALE_REACTION;
@@ -419,13 +489,31 @@ class Runner {
 
 				try {
 					this.restore();
-					return this.#invoke(fn);
+					if (i === awaits?.[next]) {
+						// Resume independent work after any blocker-only steps.
+						this.#set_counter(active.b);
+						next++;
+					}
+					var result = this.#invoke(thunks[i]);
 				} finally {
 					// We gotta unset context directly in case the function returns a promise, in which case
 					// unset_context in .finally() would be too late
 					unset_context();
 					// Release buffered results now that the script has used the previous step's first values.
 					this.#continue();
+				}
+
+				if (this.reruns === null || result == null) return result;
+
+				// A standalone await can return a thenable. Reuse the method so that
+				// promise resolution doesn't read a stateful getter a second time.
+				var then = result.then;
+				if (typeof then === 'function') {
+					this.#count_reruns();
+					// Invoke the captured method with its receiver, even if it shadows `bind`.
+					return /** @type {PromiseLike<void>} */ ({
+						then: (resolve, reject) => Reflect.apply(then, result, [resolve, reject])
+					});
 				}
 			});
 
@@ -451,7 +539,7 @@ class Runner {
 			// Inside an effect so later adopting branches can rerun this
 			var batch = /** @type {Batch} */ (current_batch);
 			this.#adopters.add(batch);
-			var decrement_pending = increment_pending();
+			var decrement_pending = increment_pending(this);
 
 			promise.finally(() => {
 				// An adopting batch must also run effects created after it adopted the script's branch.
@@ -481,6 +569,12 @@ class Runner {
 
 	#continue() {
 		for (const fn of this.continued.splice(0)) fn();
+	}
+
+	#count_reruns() {
+		if (this.reruns === null) return;
+		for (const count of this.reruns) count();
+		this.reruns = null;
 	}
 
 	/**
@@ -521,34 +615,40 @@ export class Blocker {
 
 /**
  * @param {Array<() => void | Promise<void>>} thunks
+ * @param {number[]} [awaits] Steps that start their own async work. Scripts start immediately.
  */
-export function run(thunks) {
-	return new Runner().run(thunks);
+export function run(thunks, awaits) {
+	return new Runner().run(thunks, awaits);
 }
 
 /**
  * @param {Blocker[]} blockers
  */
 export function wait(blockers) {
-	return Promise.all(blockers.map((b) => b.promise));
+	// Returning a promise for a settled dependency would count a pending
+	// derived rerun separately even though the next declaration is synchronous.
+	if (blockers.every((b) => b.settled)) return;
+	current_runner?.wait(blockers);
+	return blockers.length === 1 ? blockers[0].promise : Promise.all(blockers.map((b) => b.promise));
 }
 
 /**
  * Adds pending work to the current batch, and updates `$effect.pending()` on the active boundary.
  * If the batch is merged into another one before the work is done, it's that batch's from then on (see `Batch#merge`)
+ * @param {Runner | false | null} [runner] Share a script's count during initialization, or pass false for a batch-only blocker.
  * @returns {() => void}
  */
-export function increment_pending() {
+export function increment_pending(runner = null) {
 	var effect = /** @type {Effect} */ (active_effect);
-	var boundary = effect.b; // undefined if called outside the render tree, e.g. a standalone $effect.root
+	var counter = runner === false ? null : (runner ?? effect.b);
 	var batch = merge_target(/** @type {Batch} */ (current_batch));
 
 	batch.increment(effect);
-	boundary?.update_effect_pending(1);
+	counter?.update_effect_pending(1);
 
 	return () => {
 		// Update the pending source before the batch can flush and commit the resolved content.
-		boundary?.update_effect_pending(-1);
+		counter?.update_effect_pending(-1);
 		merge_target(batch).decrement(effect);
 	};
 }

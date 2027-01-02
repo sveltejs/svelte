@@ -11,13 +11,14 @@ export default test({
 
 		show.click();
 		await tick();
+		assert.htmlEqual(output.innerHTML, 'pending: 1');
 		update.click();
 		await tick();
 
 		// The later batch's result must wait for the initialization script's first value.
 		second.click();
 		await tick();
-		assert.notEqual(output.textContent, 'pending: 0');
+		assert.htmlEqual(output.innerHTML, 'pending: 1');
 
 		hide.click();
 		await tick();

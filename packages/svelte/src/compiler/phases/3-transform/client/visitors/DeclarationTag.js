@@ -64,7 +64,9 @@ export function build_async_declaration_parts(declaration) {
 export function add_async_declaration(context, metadata, ids, assignments, kind = 'let') {
 	const run = (context.state.async_consts ??= {
 		id: /** @type {Identifier} */ (metadata.promises_id),
-		thunks: []
+		thunks: [],
+		awaits: [],
+		waiting: true
 	});
 
 	for (const id of ids) {
@@ -75,9 +77,9 @@ export function add_async_declaration(context, metadata, ids, assignments, kind 
 		.map((dep) => dep.blocker)
 		.filter((b) => b !== null && b.object !== context.state.async_consts?.id);
 
-	if (blockers.length === 1) {
-		run.thunks.push(b.thunk(b.member(/** @type {Expression} */ (blockers[0]), 'promise')));
-	} else if (blockers.length > 0) {
+	// Even after an await, waiting for another declaration is not a new request.
+	if (blockers.length > 0) {
+		run.waiting = true;
 		run.thunks.push(b.thunk(b.call('$.wait', b.array(blockers))));
 	}
 
@@ -85,6 +87,23 @@ export function add_async_declaration(context, metadata, ids, assignments, kind 
 	const has_await =
 		metadata.expression.has_await ||
 		assignments.some((assignment) => has_await_expression(assignment));
-	const body = assignments.length === 1 ? assignments[0].expression : b.block(assignments);
+	if (has_await && run.waiting) {
+		run.awaits.push(run.thunks.length);
+		run.waiting = false;
+	}
+
+	// A synchronous assignment can store a promise without awaiting it.
+	const body =
+		has_await && assignments.length === 1 ? assignments[0].expression : b.block(assignments);
 	run.thunks.push(has_await ? async_arrow(body) : b.thunk(body));
+}
+
+/**
+ * @param {NonNullable<ComponentContext['state']['async_consts']>} run
+ */
+export function build_async_declarations(run) {
+	const awaits =
+		(run.awaits.length !== 1 || run.awaits[0] !== 0) &&
+		b.array(run.awaits.map((i) => b.literal(i)));
+	return b.var(run.id, b.call('$.run', b.array(run.thunks), awaits));
 }

@@ -62,6 +62,8 @@ export interface ComponentClientTransformState extends ClientTransformState {
 	async_consts?: {
 		id: Identifier;
 		thunks: Expression[];
+		awaits: number[];
+		waiting: boolean;
 	};
 	/** Transformed `let:` directives */
 	readonly let_directives: Statement[];

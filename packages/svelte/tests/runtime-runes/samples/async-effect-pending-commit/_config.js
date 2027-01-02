@@ -22,14 +22,14 @@ export default test({
 		try {
 			increment.click();
 			await tick();
-			assert.htmlEqual(log[0], '<h2>title 0</h2><p>pending: 3</p>');
+			assert.equal(log.length, 1, log.join('\n'));
+			assert.htmlEqual(log[0], '<h2>title 0</h2><p>pending: 1</p>');
 			log.length = 0;
 
 			resolve.click();
 			await tick();
-			assert.equal(log.length, 2, log.join('\n'));
-			assert.htmlEqual(log[0], '<h2>title 0</h2><p>pending: 2</p>');
-			assert.htmlEqual(log[1], '<h2>title 1</h2><p>pending: 0</p>');
+			assert.equal(log.length, 1, log.join('\n'));
+			assert.htmlEqual(log[0], '<h2>title 1</h2><p>pending: 0</p>');
 		} finally {
 			observer.disconnect();
 		}

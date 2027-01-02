@@ -16,7 +16,9 @@ export default function Async_const($$anchor) {
 
 			var promises = $.run([
 				async () => a = await $.async_derived(() => 1),
-				() => b = $.derived(() => $.get(a) + 1)
+				() => {
+					b = $.derived(() => $.get(a) + 1);
+				}
 			]);
 
 			var p = root();

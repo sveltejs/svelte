@@ -9,6 +9,7 @@ import {
 	transform_template
 } from '../transform-template/index.js';
 import { Template } from '../transform-template/template.js';
+import { build_async_declarations } from './DeclarationTag.js';
 import { add_state_transformers } from './shared/declarations.js';
 import { process_children } from './shared/fragment.js';
 import { build_render_statement, Memoizer } from './shared/utils.js';
@@ -159,7 +160,7 @@ export function Fragment(node, context) {
 	body.push(...state.snippets, ...state.let_directives, ...state.consts);
 
 	if (state.async_consts && state.async_consts.thunks.length > 0) {
-		body.push(b.var(state.async_consts.id, b.call('$.run', b.array(state.async_consts.thunks))));
+		body.push(build_async_declarations(state.async_consts));
 	}
 
 	if (is_text_first) {

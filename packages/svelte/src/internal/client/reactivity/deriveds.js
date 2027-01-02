@@ -125,14 +125,16 @@ export function async_expression(fn, label, location, onready) {
 
 	if (DEV) signal.label = label ?? stringify_derived(fn);
 
-	/** @type {Set<ReturnType<typeof deferred<V>>>} */
-	var deferreds = new Set();
+	/** @type {Map<ReturnType<typeof deferred<V>>, (() => void) | null>} */
+	var deferreds = new Map();
 
-	// `run` continues in the creating batch's view; other batches' results wait until then.
-	// A superseded or obsolete run lets another batch supply the first value.
-	var runner = current_runner;
+	// Only async deriveds supply a first value to the script. A template expression
+	// can start inside an unrelated runner, for example during a nested mount.
+	var runner = onready ? current_runner : null;
 
 	/**
+	 * `run` continues in the creating batch's view; other batches' results wait until then.
+	 * A superseded or obsolete run lets another batch supply the first value.
 	 * The batch whose run delivers the first value (`null`: whichever comes first)
 	 * @type {Batch | null}
 	 */
@@ -223,10 +225,26 @@ export function async_expression(fn, label, location, onready) {
 		}
 
 		var batch = /** @type {Batch} */ (current_batch);
-		var decrement_pending = increment_pending();
+		// Before the first value, the script already counts this expression.
+		var decrement_pending = increment_pending(runner ? false : null);
+		var independent = false;
 
 		batch.async_deriveds?.get(effect)?.reject(OBSOLETE);
-		deferreds.add(d);
+		deferreds.set(
+			d,
+			runner &&
+				(() => {
+					var target = merge_target(batch);
+					if (
+						target.linked &&
+						target.async_deriveds?.get(effect) === d &&
+						(effect.f & DESTROYED) === 0
+					) {
+						independent = true;
+						effect.b?.update_effect_pending(1);
+					}
+				})
+		);
 		(batch.async_deriveds ??= new Map()).set(effect, d);
 
 		/**
@@ -260,6 +278,7 @@ export function async_expression(fn, label, location, onready) {
 				}
 			}
 
+			if (independent) effect.b?.update_effect_pending(-1);
 			decrement_pending();
 			deferreds.delete(d);
 
@@ -290,6 +309,12 @@ export function async_expression(fn, label, location, onready) {
 				runner.switch(batch);
 
 				runner.continued.push(() => flush_waiting(true));
+				if (deferreds.size) {
+					// Transfer only live reruns after buffered results are released.
+					(runner.reruns ??= []).push(() => {
+						for (const count of deferreds.values()) count?.();
+					});
+				}
 
 				runner = null;
 			}
@@ -320,7 +345,7 @@ export function async_expression(fn, label, location, onready) {
 		onready?.(OBSOLETE);
 		onready = undefined;
 
-		for (const d of deferreds) {
+		for (const d of deferreds.keys()) {
 			d.reject(OBSOLETE);
 		}
 
