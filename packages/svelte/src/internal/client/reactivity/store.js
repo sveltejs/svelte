@@ -3,7 +3,8 @@
 import { subscribe_to_store } from '../../../store/utils.js';
 import { get as get_store } from '../../../store/shared/index.js';
 import { define_property, noop } from '../../shared/utils.js';
-import { get } from '../runtime.js';
+import { teardown_context } from './batch.js';
+import { get, is_destroying_effect } from '../runtime.js';
 import { teardown } from './effects.js';
 import { mutable_source, set } from './sources.js';
 import { DEV } from 'esm-env';
@@ -35,6 +36,9 @@ let IS_UNMOUNTED = Symbol('unmounted');
  */
 export function store_get(store, store_name, stores) {
 	const entry = (stores[store_name] ??= {
+		previous: null,
+		wv: 0,
+		stale: false,
 		store: null,
 		source: mutable_source(undefined),
 		unsubscribe: noop
@@ -45,13 +49,37 @@ export function store_get(store, store_name, stores) {
 	}
 
 	// if the component that setup this is already unmounted we don't want to register a subscription
-	if (entry.store !== store && !(IS_UNMOUNTED in stores)) {
-		entry.unsubscribe();
-		entry.store = store ?? null;
+	const is_unmounted = IS_UNMOUNTED in stores;
+
+	// a teardown can see an earlier store than the one in use, and must not replace the subscription
+	if (is_destroying_effect && !is_unmounted) {
+		const reverted = teardown_context?.reverted_values.get(entry.source);
+		// a value from before the last swap belongs to the store that was updated before it
+		const owner = reverted && reverted.wv < entry.wv ? entry.previous : entry.store;
+
+		if (owner !== (store ?? null) || (entry.stale && !reverted)) {
+			return store == null ? /** @type {V} */ (undefined) : get_store(store);
+		}
+	}
+
+	// (`store_unsub` can't see a derived going back to a store, in which case `unsubscribe` is still `null`)
+	if (
+		!is_destroying_effect &&
+		!is_unmounted &&
+		(entry.store !== store || entry.unsubscribe === null)
+	) {
+		entry.unsubscribe?.();
+		entry.unsubscribe = noop;
+		entry.stale = false;
+		if (entry.store !== store) {
+			// without an update since the last swap, there's no earlier value that belongs to `entry.store`
+			if (entry.source.wv > entry.wv) entry.previous = entry.store;
+			entry.store = store ?? null;
+			entry.wv = entry.source.wv;
+		}
 
 		if (store == null) {
 			entry.source.v = undefined; // see synchronous callback comment below
-			entry.unsubscribe = noop;
 		} else {
 			var is_synchronous_callback = true;
 
@@ -72,7 +100,7 @@ export function store_get(store, store_name, stores) {
 	// if the component that setup this stores is already unmounted the source will be out of sync
 	// so we just use the `get` for the stores, less performant but it avoids to create a memory leak
 	// and it will keep the value consistent
-	if (store && IS_UNMOUNTED in stores) {
+	if (store && is_unmounted) {
 		return get_store(store);
 	}
 
@@ -92,9 +120,23 @@ export function store_unsub(store, store_name, stores) {
 	let entry = stores[store_name];
 
 	if (entry && entry.store !== store) {
-		// Don't reset store yet, so that store_get above can resubscribe to new store if necessary
-		entry.unsubscribe();
-		entry.unsubscribe = noop;
+		// Don't reset store yet, so that store_get above can resubscribe to new store if necessary.
+		// The cleanup can read $store and subscribe to the new store, so mark it as inactive first
+		const unsubscribe = entry.unsubscribe;
+		entry.unsubscribe = null;
+		unsubscribe?.();
+	} else if (entry && entry.unsubscribe === null && !(IS_UNMOUNTED in stores)) {
+		if (is_destroying_effect) {
+			// the component may be going away, so leave it to store_get to subscribe again
+			entry.stale = true;
+		} else {
+			// We're back at the store we unsubscribed from, without having read another one in between.
+			// Subscribe here, where it's safe to `set` the source
+			const { source } = entry;
+			entry.unsubscribe = noop;
+			entry.stale = false;
+			entry.unsubscribe = subscribe_to_store(store, (v) => set(source, v));
+		}
 	}
 
 	return store;
@@ -135,7 +177,7 @@ export function setup_stores() {
 		teardown(() => {
 			for (var store_name in stores) {
 				const ref = stores[store_name];
-				ref.unsubscribe();
+				ref.unsubscribe?.();
 			}
 			define_property(stores, IS_UNMOUNTED, {
 				enumerable: false,
