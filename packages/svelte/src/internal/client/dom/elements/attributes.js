@@ -626,6 +626,17 @@ function set_attributes(
 						}
 					} else {
 						remove_attribute(element, key);
+						// Removing the attribute doesn't reset these properties. Strings only set the attribute.
+						if (
+							prev_value != null &&
+							typeof prev_value !== 'string' &&
+							(name === 'muted' || name === 'indeterminate' || name === 'srcObject') &&
+							setters.has(name)
+						) {
+							// @ts-ignore
+							element[name] = null;
+						}
+
 						if (name === 'value') {
 							// @ts-ignore
 							element.__value = null;
