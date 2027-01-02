@@ -1,10 +1,12 @@
 <script lang="ts">
+	const get = null;
 	let visible = $state(true);
 	let values = $state<string[]>([]);
 </script>
 
 {#snippet field(set: (input: HTMLInputElement) => void)}
-	<input value="test" bind:this={null, set} />
+	<input value="literal" bind:this={null, set} />
+	<input value="variable" bind:this={get, set} />
 {/snippet}
 
 {#if visible}

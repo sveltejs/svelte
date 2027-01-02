@@ -6,12 +6,12 @@ export default test({
 		const [button] = target.querySelectorAll('button');
 		const [output] = target.querySelectorAll('output');
 
-		assert.equal(output.textContent, 'test');
+		assert.equal(output.textContent, 'literal,variable');
 
 		flushSync(() => button.click());
-		assert.equal(output.textContent, 'test');
+		assert.equal(output.textContent, 'literal,variable');
 
 		flushSync(() => button.click());
-		assert.equal(output.textContent, 'test,test');
+		assert.equal(output.textContent, 'literal,variable,literal,variable');
 	}
 });
