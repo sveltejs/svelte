@@ -8,6 +8,9 @@ import { validate_block_not_empty, validate_opening_tag } from './shared/utils.j
  * @param {Context} context
  */
 export function KeyBlock(node, context) {
+	// The runtime uses the component's mode to choose key comparison semantics.
+	context.state.analysis.needs_context = true;
+
 	validate_block_not_empty(node.fragment, context);
 
 	if (context.state.analysis.runes) {
@@ -16,6 +19,8 @@ export function KeyBlock(node, context) {
 
 	mark_subtree_dynamic(context.path);
 
-	context.visit(node.expression, { ...context.state, expression: node.metadata.expression });
+	for (const expression of node.expressions) {
+		context.visit(expression, { ...context.state, expression: node.metadata.expression });
+	}
 	context.visit(node.fragment);
 }
