@@ -203,7 +203,7 @@ const spread_props_handler = {
 			if (is_function(p)) p = p();
 			const desc = get_descriptor_in_chain(p, key);
 			if (desc && desc.set) {
-				desc.set.call(p, value);
+				p[key] = value;
 				return true;
 			}
 		}

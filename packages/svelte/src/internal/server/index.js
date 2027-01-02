@@ -184,52 +184,28 @@ export function spread_props(props) {
 
 	for (let i = 0; i < props.length; i++) {
 		const obj = props[i];
-		if (obj == null) continue;
-		// `for..in` collects own + inherited enumerable string keys; class accessors
-		// aren't enumerable so we follow up with a prototype walk (excluding Object.prototype).
+		if (typeof obj !== 'object' || obj === null) continue;
+
 		/** @type {Set<string>} */
 		const seen = new Set();
-		for (const key in obj) {
-			seen.add(key);
-			copy_prop(merged_props, obj, key);
-		}
-		let proto = Object.getPrototypeOf(obj);
-		while (proto != null && proto !== Object.prototype) {
-			for (const key of Object.getOwnPropertyNames(proto)) {
-				if (key === 'constructor' || seen.has(key)) continue;
+		let current = obj;
+		while (current !== null && current !== Object.prototype) {
+			for (const key of Object.getOwnPropertyNames(current)) {
+				if (seen.has(key) || (current !== obj && key === 'constructor')) continue;
+				const descriptor = Object.getOwnPropertyDescriptor(current, key);
+				if (!descriptor) continue;
+
 				seen.add(key);
-				copy_prop(merged_props, obj, key);
+				// Later props can override this property, and accessors keep their original receiver.
+				descriptor.configurable = true;
+				if (descriptor.get) descriptor.get = descriptor.get.bind(obj);
+				if (descriptor.set) descriptor.set = descriptor.set.bind(obj);
+				Object.defineProperty(merged_props, key, descriptor);
 			}
-			proto = Object.getPrototypeOf(proto);
+			current = Object.getPrototypeOf(current);
 		}
 	}
 	return merged_props;
-}
-
-/**
- * Copies a property from `source` to `target`. Accessors are bound to `source`
- * so `this` resolves correctly when reading/writing through `target` (relevant
- * for class instances spread into props).
- * @param {Record<string, unknown>} target
- * @param {Record<string, unknown>} source
- * @param {string} key
- */
-function copy_prop(target, source, key) {
-	const desc = get_descriptor_in_chain(source, key);
-	if (!desc) {
-		target[key] = source[key];
-		return;
-	}
-	if (desc.get || desc.set) {
-		Object.defineProperty(target, key, {
-			enumerable: true,
-			configurable: true,
-			get: desc.get && desc.get.bind(source),
-			set: desc.set && desc.set.bind(source)
-		});
-	} else {
-		Object.defineProperty(target, key, desc);
-	}
 }
 
 /**

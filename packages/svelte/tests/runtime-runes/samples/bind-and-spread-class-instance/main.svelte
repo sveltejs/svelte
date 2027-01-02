@@ -9,6 +9,9 @@
 		set value(v) {
 			this.#value = v;
 		}
+		get doubled() {
+			throw new Error('rest props must not read non-enumerable getters');
+		}
 	}
 
 	class FieldProps {

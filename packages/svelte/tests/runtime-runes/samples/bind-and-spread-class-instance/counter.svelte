@@ -1,5 +1,5 @@
 <script>
-	let { value = $bindable() } = $props();
+	let { value = $bindable(), ...rest } = $props();
 </script>
 
-<button onclick={() => value++}>{value}</button>
+<button {...rest} onclick={() => value++}>{value}</button>
