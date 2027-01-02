@@ -393,11 +393,35 @@ See [`<svelte:element>`](/docs/svelte/svelte-element) for more information about
 ### transition_slide_display
 
 ```
-The `slide` transition does not work correctly for elements with `display: %value%`
+The `slide` transition may not work as expected for elements with `display: %value%`
 ```
 
-The [slide](/docs/svelte/svelte-transition#slide) transition works by animating the `height` of the element, which requires a `display` style like `block`, `flex` or `grid`. It does not work for:
+The [slide](/docs/svelte/svelte-transition#slide) transition animates an element's `height` (or `width` if `axis` is `'x'`). The browser may ignore that dimension or limit how far the element can shrink. Svelte warns when the element uses one of these display values:
 
-- `display: inline` (which is the default for elements like `<span>`), and its variants like `inline-block`, `inline-flex` and `inline-grid`
-- `display: table` and `table-[name]`, which are the defaults for elements like `<table>` and `<tr>`
-- `display: contents`
+- `inline` (the default for elements like `<span>`), `inline-block`, `inline-flex` or `inline-grid`
+- `table` or `table-*`, such as `table-row` or `table-cell`
+- `contents`
+
+For example, a table row cannot shrink below the height of its contents. To collapse the row, wrap the contents of each cell in a `<div>` and apply `slide` to the wrapper. Move any cell padding to the wrapper so it shrinks too.
+
+```svelte
+<script>
+	import { slide } from 'svelte/transition';
+
+	let expanded = $state(false);
+</script>
+
+<button onclick={() => (expanded = !expanded)}>Toggle details</button>
+
+<table>
+	<tbody>
+		{#if expanded}
+			<tr>
+				<td style="padding: 0">
+					<div transition:slide style="padding: 0.5rem">Details</div>
+				</td>
+			</tr>
+		{/if}
+	</tbody>
+</table>
+```

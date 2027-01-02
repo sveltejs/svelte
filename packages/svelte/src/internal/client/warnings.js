@@ -342,13 +342,13 @@ export function svelte_element_invalid_namespace(values) {
 }
 
 /**
- * The `slide` transition does not work correctly for elements with `display: %value%`
+ * The `slide` transition may not work as expected for elements with `display: %value%`
  * @param {{ "value": string }} values
  */
 export function transition_slide_display(values) {
 	if (DEV) {
 		console.warn(
-			`%c[svelte] ${'transition_slide_display'}\n%c${`The \`slide\` transition does not work correctly for elements with \`display: ${values.value}\``}\nhttps://svelte.dev/e/${'transition_slide_display'}`,
+			`%c[svelte] ${'transition_slide_display'}\n%c${`The \`slide\` transition may not work as expected for elements with \`display: ${values.value}\``}\nhttps://svelte.dev/e/${'transition_slide_display'}`,
 			bold,
 			normal
 		);
