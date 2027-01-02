@@ -1341,11 +1341,16 @@ const template = {
 							value =
 								'`' +
 								attr_value
-									.map((chunk) =>
-										chunk.type === 'Text'
-											? sanitize_template_string(chunk.data).replace(/\r/g, '\\r')
-											: `\${${format_template_expression(state, chunk.expression)}}`
-									)
+									.map((chunk) => {
+										if (chunk.type === 'Text') {
+											return sanitize_template_string(chunk.data)
+												.replace(/\r/g, '\\r')
+												.replace(/\n/g, '\\n');
+										}
+
+										const expr = format_template_expression(state, chunk.expression);
+										return expr === null ? '' : `\${${expr}}`;
+									})
 									.join('') +
 								'`';
 						}
@@ -1952,31 +1957,68 @@ function snip_expression(state, node) {
 }
 
 /**
+ * Returns `true` when an expression is statically known never to evaluate to `null` or `undefined`.
+ * @param {Expression} node
+ * @returns {boolean}
+ */
+function is_non_nullish(node) {
+	switch (node.type) {
+		case 'Literal':
+			return node.value != null;
+		case 'TemplateLiteral':
+		case 'ArrayExpression':
+		case 'ObjectExpression':
+		case 'FunctionExpression':
+		case 'ArrowFunctionExpression':
+		case 'ClassExpression':
+		case 'NewExpression':
+		case 'UpdateExpression':
+		case 'BinaryExpression':
+			return true;
+		case 'UnaryExpression':
+			return node.operator !== 'void';
+		case 'ConditionalExpression':
+			return is_non_nullish(node.consequent) && is_non_nullish(node.alternate);
+		case 'LogicalExpression':
+			if (node.operator === '&&') {
+				return is_non_nullish(node.left) && is_non_nullish(node.right);
+			}
+			return is_non_nullish(node.right);
+		case 'AssignmentExpression':
+			if (node.operator === '&&=') {
+				return false;
+			}
+			if (node.operator === '=' || node.operator === '||=' || node.operator === '??=') {
+				return is_non_nullish(node.right);
+			}
+			return true;
+		case 'SequenceExpression':
+			return is_non_nullish(/** @type {Expression} */ (node.expressions.at(-1)));
+		default:
+			return false;
+	}
+}
+
+/**
  * Formats an expression for interpolation inside a template literal so that
  * `null` and `undefined` evaluate to `''`, matching Svelte's attribute semantics.
+ * Returns `null` when the expression is statically `null` or unshadowed `undefined`.
  * @param {State} state
  * @param {Expression} node
+ * @returns {string | null}
  */
 function format_template_expression(state, node) {
+	if (node.type === 'Literal' && node.value === null) {
+		return null;
+	}
+
+	if (node.type === 'Identifier' && node.name === 'undefined' && !state.scope.get('undefined')) {
+		return null;
+	}
+
 	const code = snip_expression(state, node);
 
-	if (
-		(node.type === 'Literal' && node.value != null) ||
-		node.type === 'TemplateLiteral' ||
-		node.type === 'ArrayExpression' ||
-		node.type === 'ObjectExpression' ||
-		node.type === 'FunctionExpression' ||
-		node.type === 'ArrowFunctionExpression' ||
-		node.type === 'ClassExpression' ||
-		node.type === 'NewExpression' ||
-		node.type === 'UpdateExpression' ||
-		node.type === 'BinaryExpression' ||
-		(node.type === 'UnaryExpression' && node.operator !== 'void') ||
-		(node.type === 'LogicalExpression' &&
-			node.operator === '??' &&
-			node.right.type === 'Literal' &&
-			node.right.value != null)
-	) {
+	if (is_non_nullish(node)) {
 		return code;
 	}
 
@@ -1987,7 +2029,6 @@ function format_template_expression(state, node) {
 		node.type === 'CallExpression' ||
 		node.type === 'ThisExpression' ||
 		node.type === 'SequenceExpression' ||
-		node.type === 'Literal' ||
 		node.type === 'UnaryExpression' ||
 		node.type === 'AwaitExpression' ||
 		/** @type {string} */ (node.type) === 'TSNonNullExpression';

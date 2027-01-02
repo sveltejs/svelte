@@ -11,6 +11,7 @@
 	bs_tpl="{a} \&dollar;&#123;b&#125;"
 	entity="a &amp; {b}"
 	cr="a&#13;b{a}"
+	lf="Status:&#10;{a}"
 />
 <slot
 	unquoted=hello
@@ -28,10 +29,13 @@
 />
 <slot
 	nullable="{null} items"
+	undef="{undefined} items"
 	num="{1} items"
 	sum="{a + 1} items"
 	fallback="{a || b} items"
+	fallback_lit="{a || 'none'} items"
 	cond="{a ? b : null} items"
+	cond_lit="{a === 1 ? 'item' : 'items'} today"
 	seq_tpl="{(a, b)} items"
 	coalesced="{a ?? 'none'} items"
 	comment="{a // trailing comment
@@ -43,3 +47,6 @@ line2"
 	multiline_expr="line1
 {a} line2"
 />
+<Wrapper let:value>
+	<slot name="detail" title="Status:&#10;{value}" />
+</Wrapper>
