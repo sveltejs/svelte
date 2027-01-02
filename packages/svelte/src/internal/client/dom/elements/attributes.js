@@ -367,7 +367,7 @@ function set_attributes(
 
 	try {
 		for (var key in prev) {
-			// don't null internal listeners and cached property values
+			// don't null our internal $$onX listeners
 			if (!(key in next) && key[0] + key[1] !== '$$') {
 				next[key] = null;
 			}
@@ -453,10 +453,10 @@ function set_attributes(
 				continue;
 			}
 
+			current[key] = value;
+
 			var prefix = key[0] + key[1]; // this is faster than key.slice(0, 2)
 			if (prefix === '$$') continue;
-
-			current[key] = value;
 
 			// omit event handler attributes regardless of casing, matching SSR
 			if (prefix !== 'on' && key.length > 2 && prefix.toLowerCase() === 'on') continue;
@@ -561,36 +561,6 @@ function set_attributes(
 				// A select's default value is represented by selected options, not a property.
 				if (is_select_element && name === 'defaultValue') continue;
 
-				if (
-					!is_custom_element &&
-					(name === 'muted' || name === 'indeterminate' || name === 'srcObject') &&
-					setters.has(name)
-				) {
-					// These properties don't reflect their attributes. Different spellings of
-					// the same name can supply both, so resolve the last value of each kind.
-					let attribute = null;
-					let property;
-					for (const k in next) {
-						const v = next[k];
-						if (v == null || normalize_attribute(k) !== name) continue;
-						if (typeof v === 'string') attribute = v;
-						else property = v;
-					}
-
-					if (attribute !== null || value == null || typeof prev_value === 'string') {
-						set_attribute(element, name, attribute, skip_warning);
-					}
-
-					// Compare with the last expression, not the live (possibly user-edited) value.
-					const id = '$$' + name;
-					if (current[id] !== property) {
-						current[id] = property;
-						// @ts-ignore
-						element[name] = property ?? null;
-					}
-					continue;
-				}
-
 				if (value == null && !is_custom_element && !is_default) {
 					attributes[name] = null;
 					if ((name === 'value' || name === 'checked') && current_renderer == null) {
@@ -611,6 +581,17 @@ function set_attributes(
 						}
 					} else {
 						remove_attribute(element, key);
+						// Removing the attribute doesn't reset these properties. Strings only set the attribute.
+						if (
+							prev_value != null &&
+							typeof prev_value !== 'string' &&
+							(name === 'muted' || name === 'indeterminate' || name === 'srcObject') &&
+							setters.has(name)
+						) {
+							// @ts-ignore
+							element[name] = null;
+						}
+
 						if (name === 'value') {
 							// @ts-ignore
 							element.__value = null;
