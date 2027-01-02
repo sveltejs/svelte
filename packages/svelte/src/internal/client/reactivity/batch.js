@@ -36,6 +36,7 @@ import {
 	prune_edges,
 	untrack,
 	update_effect,
+	updating_reaction,
 	write_version,
 	abort_record
 } from '../runtime.js';
@@ -271,6 +272,18 @@ export class Batch {
 
 	/** True as soon as `#process` was called */
 	started = false;
+
+	/**
+	 * With `experimental.async` disabled, only consecutive writes to the same source
+	 * before processing starts can reuse a walk. Its marks must still be pending
+	 * and it must have reached all current subscribers.
+	 *
+	 * Clear `last_marked` when cleaning a reaction, adding a subscriber or reactivating
+	 * the batch. If a callback can write state, clear it after the callback returns
+	 * and before cleaning the reaction.
+	 * @type {Value | null}
+	 */
+	last_marked = null;
 
 	linked = true;
 
@@ -1256,8 +1269,23 @@ export class Batch {
 		// A value that equals the real one, with the same version, changes nothing that reactions
 		// could read outside this batch's view — which is revalidated when the batch is processed
 		if (!same) {
-			mark_version++;
-			this.mark(source, DIRTY, updated_during_traversal);
+			// Only reuse a walk outside reactions and flushes, where its marks are still pending.
+			// Async views can change independently of the real-world reaction flags.
+			var reuse =
+				!async_mode_flag &&
+				!this.started &&
+				teardown_context === null &&
+				updating_reaction === null &&
+				active_effect === null &&
+				!is_destroying_effect &&
+				!entry.assigned;
+
+			if (!reuse || this.last_marked !== source) {
+				this.last_marked = null;
+				mark_version++;
+				this.mark(source, DIRTY, updated_during_traversal);
+				if (reuse) this.last_marked = source;
+			}
 
 			// Only $inspect flushes synchronously, to preserve the stack trace.
 			// $state.eager waits until the next microtask (see `eager_flush`).
@@ -1510,6 +1538,8 @@ export class Batch {
 	 * Make this the current batch, and its view of the world the active one
 	 */
 	activate() {
+		// Reactions may have been checked or connected while this batch was inactive.
+		this.last_marked = null;
 		current_batch = this;
 		view_batch = this;
 

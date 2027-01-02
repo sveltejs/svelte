@@ -107,7 +107,7 @@ export let active_reaction = null;
  * stays set when tracking is temporarily disabled (for example, during a teardown).
  * @type {null | Reaction}
  */
-let updating_reaction = null;
+export let updating_reaction = null;
 
 export let untracking = false;
 
@@ -426,6 +426,8 @@ export function is_dirty(reaction) {
 		return false;
 	}
 
+	if (current_batch !== null) current_batch.last_marked = null;
+
 	if ((flags & (DIRTY | ASSIGNED)) === DIRTY) return true;
 
 	var owner = get_live_effect(reaction);
@@ -669,6 +671,8 @@ function is_recorded_effect(flags) {
 /** @param {Reaction} reaction */
 export function update_reaction(reaction) {
 	const batch = current_batch;
+	if (batch !== null) batch.last_marked = null;
+
 	var previous_deps = new_deps;
 	var previous_read_start = read_start;
 	var previous_view_read_versions = view_read_versions;
@@ -1221,7 +1225,12 @@ export function prune_edges(effect) {
  */
 function add_reaction(signal, reaction) {
 	var reactions = (signal.reactions ??= []);
-	if (!includes.call(reactions, reaction)) reactions.push(reaction);
+	if (!includes.call(reactions, reaction)) {
+		// New subscribers must invalidate the previous mark. A restored reaction
+		// can subscribe here without going through `update_reaction`.
+		if (current_batch !== null) current_batch.last_marked = null;
+		reactions.push(reaction);
+	}
 }
 
 /**

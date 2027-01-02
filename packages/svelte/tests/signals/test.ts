@@ -9,7 +9,9 @@ import {
 	branch,
 	effect,
 	effect_root,
+	pause_effect,
 	render_effect,
+	resume_effect,
 	user_effect,
 	user_pre_effect
 } from '../../src/internal/client/reactivity/effects';
@@ -1185,7 +1187,7 @@ describe('signals', () => {
 		};
 	});
 
-	test('a write marks shared deriveds once', () => {
+	test('consecutive writes mark shared deriveds once', () => {
 		const input = state(0);
 		const { value } = create_diamond_chain(input, 6);
 		const log: number[] = [];
@@ -1207,15 +1209,149 @@ describe('signals', () => {
 		});
 
 		return () => {
-			for (let i = 1; i <= 3; i++) {
+			for (let i = 0; i < 3; i++) {
 				visits = 0;
-				set(input, i);
-				// there are 2 ** 6 paths from `input` to `value`
+				for (let j = 1; j <= 10; j++) set(input, i * 10 + j);
+				// There are 2 ** 6 paths from `input` to `value`, and 10 writes before each flush.
 				assert.equal(visits, 1);
 				flushSync();
 			}
 
-			assert.deepEqual(log, [0, 1, 2, 3]);
+			assert.deepEqual(log, [0, 10, 20, 30]);
+		};
+	});
+
+	test('a read between writes can clean a derived without changing its value', () => {
+		const input = state(0);
+		const parity = derived(() => $.get(input) % 2);
+		const value = derived(() => $.get(parity) + 10);
+		const log: number[] = [];
+
+		render_effect(() => {
+			log.push($.get(value));
+		});
+
+		return () => {
+			set(input, 2);
+			assert.equal($.get(value), 10);
+			set(input, 3);
+			flushSync();
+			assert.deepEqual(log, [10, 11]);
+		};
+	});
+
+	test('a reactivated batch marks a derived read while the batch was inactive', () => {
+		const input = state(0);
+		const value = derived(() => $.get(input));
+		const log: number[] = [];
+
+		render_effect(() => {
+			log.push($.get(value));
+		});
+
+		return () => {
+			flushSync();
+			set(input, 1);
+			const batch = Batch.ensure();
+			batch.deactivate();
+			try {
+				assert.equal($.get(value), 1);
+			} finally {
+				batch.activate();
+			}
+
+			set(input, 2);
+			flushSync();
+			assert.deepEqual(log, [0, 2]);
+		};
+	});
+
+	for (const reentrant of [false, true]) {
+		test(`a second write reaches a paused derived (write during warning: ${reentrant})`, () => {
+			const input = state(0);
+			const log: number[] = [];
+			let value!: Derived<number>;
+
+			const owner = branch(() => {
+				value = derived(() => $.get(input));
+				render_effect(() => {
+					log.push($.get(value));
+				});
+			});
+
+			return () => {
+				flushSync();
+				pause_effect(owner, undefined, false);
+				set(input, 1);
+
+				// The paused branch's derived becomes clean without running its function.
+				const warn = console.warn;
+				console.warn = () => {
+					if (reentrant) set(input, 2);
+				};
+				try {
+					$.get(value);
+				} finally {
+					console.warn = warn;
+				}
+
+				assert.equal($.get(input), reentrant ? 2 : 1);
+				const next = reentrant ? 3 : 2;
+				set(input, next);
+				resume_effect(owner);
+				flushSync();
+				assert.deepEqual(log, [0, next]);
+			};
+		});
+	}
+
+	test('a second write reaches an effect that subscribed in a restored context', () => {
+		const input = state(0);
+		const trigger = state(0);
+		let restore!: ReturnType<typeof capture>;
+		let runs = 0;
+
+		render_effect(() => {
+			$.get(trigger);
+			restore = capture();
+			runs++;
+		});
+
+		return () => {
+			flushSync();
+			set(input, 1);
+			restore(null);
+			try {
+				assert.equal($.get(input), 1);
+			} finally {
+				unset_context(false);
+			}
+
+			set(input, 2);
+			flushSync();
+			assert.equal(runs, 2);
+		};
+	});
+
+	test('a second write reaches effects created after the first write', () => {
+		const input = state(0);
+		const log: number[] = [];
+
+		return () => {
+			set(input, 1);
+			const destroy = effect_root(() => {
+				render_effect(() => {
+					log.push($.get(input));
+				});
+			});
+
+			try {
+				set(input, 2);
+				flushSync();
+				assert.deepEqual(log, [1, 2]);
+			} finally {
+				destroy();
+			}
 		};
 	});
 

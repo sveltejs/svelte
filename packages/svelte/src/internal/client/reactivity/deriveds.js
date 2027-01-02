@@ -459,6 +459,9 @@ export function execute_derived(derived) {
 	) {
 		w.derived_inert();
 
+		// A warning handler may have written state since the dirtiness check.
+		if (current_batch !== null) current_batch.last_marked = null;
+
 		// (as if it ran — it can't change anymore)
 		update_derived_status(derived);
 

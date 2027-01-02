@@ -4,6 +4,8 @@ import { CONNECTED, DIRTY, MAYBE_DIRTY } from '#client/constants';
 const STATUS_MASK = ~(DIRTY | MAYBE_DIRTY);
 
 /**
+ * Callers that mark a reaction clean must ensure the batch cannot reuse
+ * the earlier mark (see `Batch.last_marked`).
  * @param {Signal} signal
  * @param {number} status `DIRTY`, `MAYBE_DIRTY`, or `0` (clean)
  */
