@@ -13,8 +13,7 @@ test('ignores errors from a destroyed entry effect', () => {
 	} as unknown as Effect;
 	const effect = { f: DESTROYED, parent: boundary } as Effect;
 
-	invoke_error_boundary(error, effect);
-
+	assert.isFalse(invoke_error_boundary(error, effect));
 	assert.equal(handled, null);
 });
 
@@ -33,7 +32,6 @@ test('skips destroyed boundary ancestors without masking the error', () => {
 	} as unknown as Effect;
 	const effect = { f: 0, parent: destroyed_boundary } as Effect;
 
-	invoke_error_boundary(error, effect);
-
+	assert.isTrue(invoke_error_boundary(error, effect));
 	assert.equal(handled, error);
 });
