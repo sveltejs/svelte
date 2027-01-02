@@ -17,10 +17,14 @@ export default test({
 		await tick();
 		assert.deepEqual(logs, ['key-a']);
 
+		// The unrelated boundary is still pending when the query update commits.
 		mod.second.resolve();
-		await settled();
+		await tick();
+		await tick();
 		assert.deepEqual(logs, ['key-a']);
 
+		mod.boundary.resolve('done');
+		await settled();
 		id.click();
 		await settled();
 		assert.deepEqual(logs, ['key-a', 'key-b']);

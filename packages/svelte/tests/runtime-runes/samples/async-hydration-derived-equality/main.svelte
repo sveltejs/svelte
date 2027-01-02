@@ -1,5 +1,6 @@
 <script module lang="ts">
 	export const first = Promise.withResolvers<void>();
+	export const boundary = Promise.withResolvers<string>();
 	export const second = Promise.withResolvers<void>();
 </script>
 
@@ -21,3 +22,10 @@
 <button onclick={() => (state = { id: 'a', query: 'x' })}>change query</button>
 <button onclick={() => (state = { id: 'b', query: 'x' })}>change id</button>
 <Child {params} {load} />
+
+{#if browser}
+	<svelte:boundary>
+		<p>{await boundary.promise}</p>
+		{#snippet pending()}<p>waiting</p>{/snippet}
+	</svelte:boundary>
+{/if}
