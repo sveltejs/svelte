@@ -1,13 +1,16 @@
-/** @import { Batch } from '../../../reactivity/batch.js' */
 import { DEV } from 'esm-env';
 import { render_effect, teardown } from '../../../reactivity/effects.js';
-import { is_selected, listen_to_event_and_reset_event } from './shared.js';
+import {
+	is_pending_binding,
+	is_selected,
+	listen_to_event_and_reset_event,
+	mark_binding
+} from './shared.js';
 import * as e from '../../../errors.js';
 import { is } from '../../../proxy.js';
 import { queue_micro_task } from '../../task.js';
 import { hydrating } from '../../hydration.js';
 import { tick, untrack } from '../../../runtime.js';
-import { current_batch, view_batch } from '../../../reactivity/batch.js';
 
 /**
  * @param {HTMLInputElement} input
@@ -16,8 +19,6 @@ import { current_batch, view_batch } from '../../../reactivity/batch.js';
  * @returns {void}
  */
 export function bind_value(input, get, set = get) {
-	var batches = new WeakSet();
-
 	listen_to_event_and_reset_event(input, 'input', async (is_reset) => {
 		if (DEV && input.type === 'checkbox') {
 			// TODO should this happen in prod too?
@@ -28,10 +29,7 @@ export function bind_value(input, get, set = get) {
 		var value = is_reset ? input.defaultValue : input.value;
 		value = is_numberlike_input(input) ? to_number(value) : value;
 		set(value);
-
-		if (current_batch !== null) {
-			batches.add(current_batch);
-		}
+		mark_binding(binding);
 
 		// Because `{#each ...}` blocks work by updating sources inside the flush,
 		// we need to wait a tick before checking to see if we should forcibly
@@ -62,6 +60,8 @@ export function bind_value(input, get, set = get) {
 		}
 	});
 
+	var initial = false;
+
 	if (
 		// If we are hydrating and the value has since changed,
 		// then use the updated value from the input instead.
@@ -71,13 +71,15 @@ export function bind_value(input, get, set = get) {
 		(untrack(get) == null && input.value)
 	) {
 		set(is_numberlike_input(input) ? to_number(input.value) : input.value);
-
-		if (current_batch !== null) {
-			batches.add(current_batch);
-		}
+		initial = true;
 	}
 
-	render_effect(() => {
+	var binding = render_effect(() => {
+		if (initial) {
+			mark_binding();
+			initial = false;
+		}
+
 		if (DEV && input.type === 'checkbox') {
 			// TODO should this happen in prod too?
 			e.bind_invalid_checkbox_value();
@@ -85,15 +87,8 @@ export function bind_value(input, get, set = get) {
 
 		var value = get();
 
-		if (input === document.activeElement) {
-			// Never rewrite the contents of a focused input. We can get here if, for example,
-			// an update is deferred because of async work depending on the input:
-			//
-			// <input bind:value={query}>
-			// <p>{await find(query)}</p>
-			if (batches.has(/** @type {Batch} */ (view_batch))) {
-				return;
-			}
+		if (is_pending_binding(input)) {
+			return;
 		}
 
 		if (is_numberlike_input(input) && value === to_number(input.value)) {
