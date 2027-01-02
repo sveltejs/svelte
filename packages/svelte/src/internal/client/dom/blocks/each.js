@@ -1,5 +1,4 @@
 /** @import { EachItem, EachOutroGroup, EachState, Effect, EffectNodes, MaybeSource, TemplateNode } from '#client' */
-/** @import { Batch } from '../../reactivity/batch.js'; */
 import {
 	EACH_INDEX_REACTIVE,
 	EACH_IS_ANIMATED,
@@ -41,12 +40,19 @@ import {
 } from '../../reactivity/effects.js';
 import { source, mutable_source, internal_set } from '../../reactivity/sources.js';
 import { array_from, is_array } from '../../../shared/utils.js';
-import { BRANCH_EFFECT, COMMENT_NODE, DESTROYED, EFFECT_OFFSCREEN, INERT } from '#client/constants';
+import {
+	BRANCH_EFFECT,
+	COMMENT_NODE,
+	DESTROYED,
+	EFFECT_OFFSCREEN,
+	INERT,
+	MAYBE_DIRTY
+} from '#client/constants';
 import { queue_micro_task } from '../task.js';
 import { get } from '../../runtime.js';
 import { DEV } from 'esm-env';
 import { derived_safe_equal } from '../../reactivity/deriveds.js';
-import { current_batch } from '../../reactivity/batch.js';
+import { Batch, current_batch, processing_batch } from '../../reactivity/batch.js';
 import * as e from '../../errors.js';
 import { tag } from '../../dev/tracing.js';
 
@@ -294,7 +300,11 @@ export function each(node, flags, get_collection, get_key, render_fn, fallback_f
 	 * @param {Batch} batch
 	 */
 	function commit(batch) {
-		if ((state.effect.f & DESTROYED) !== 0) {
+		// Use the keys selected by this batch's last run. An earlier commit callback's
+		// teardown can change the collection before we've created items for the new keys.
+		var keys = state.pending.get(batch);
+
+		if (keys === undefined || (state.effect.f & DESTROYED) !== 0) {
 			return;
 		}
 
@@ -303,19 +313,28 @@ export function each(node, flags, get_collection, get_key, render_fn, fallback_f
 		try {
 			state.pending.delete(batch);
 
+			// A nested flush (e.g. in an outrostart handler) supersedes a selection
+			// that's already committing, but not those of other pending batches.
+			if (state.pending.size > 0) {
+				for (const other of state.pending.keys()) {
+					if (other.committing) state.pending.delete(other);
+				}
+			}
+
+			// Sync mode only: a flushSync inside a teardown can drain the next batch
+			// without updating deriveds outside the teardown's view. Check again now.
+			if (!async_mode_flag && processing_batch !== batch) {
+				Batch.ensure().schedule(state.effect, MAYBE_DIRTY);
+			}
+
 			// Until the block re-runs, its initial items are already in place.
 			if (runs === 1) return;
 
-			// The effect doesn't necessarily re-run in a batch right before that batch commits
-			// (its view of the collection may not have changed), so we read the collection
-			// as the committing batch sees it rather than using the most recent block run's result
-			var array = get(each_array);
-
 			state.fallback = fallback;
-			reconcile(state, array, anchor, flags, get_key);
+			reconcile(state, keys, anchor, flags);
 
 			if (fallback !== null) {
-				if (array.length === 0) {
+				if (keys.size === 0) {
 					if ((fallback.f & EFFECT_OFFSCREEN) === 0) {
 						resume_effect(fallback);
 					} else {
@@ -567,18 +586,15 @@ function skip_to_branch(effect) {
 
 /**
  * Add, remove, or reorder items output by an each block as its input changes
- * @template V
  * @param {EachState} state
- * @param {Array<V>} array
+ * @param {Set<any>} keys
  * @param {Element | Comment | Text} anchor
  * @param {number} flags
- * @param {(value: V, index: number) => any} get_key
  * @returns {void}
  */
-function reconcile(state, array, anchor, flags, get_key) {
+function reconcile(state, keys, anchor, flags) {
 	var is_animated = (flags & EACH_IS_ANIMATED) !== 0;
 
-	var length = array.length;
 	var items = state.items;
 	var current = skip_to_branch(state.effect.first);
 
@@ -597,12 +613,6 @@ function reconcile(state, array, anchor, flags, get_key) {
 	/** @type {Effect[]} */
 	var stashed = [];
 
-	/** @type {V} */
-	var value;
-
-	/** @type {any} */
-	var key;
-
 	/** @type {Effect | undefined} */
 	var effect;
 
@@ -610,9 +620,7 @@ function reconcile(state, array, anchor, flags, get_key) {
 	var i;
 
 	if (is_animated) {
-		for (i = 0; i < length; i += 1) {
-			value = array[i];
-			key = get_key(value, i);
+		for (const key of keys) {
 			effect = /** @type {EachItem} */ (items.get(key)).e;
 
 			// offscreen == coming in now, no animation in that case,
@@ -624,10 +632,7 @@ function reconcile(state, array, anchor, flags, get_key) {
 		}
 	}
 
-	for (i = 0; i < length; i += 1) {
-		value = array[i];
-		key = get_key(value, i);
-
+	for (const key of keys) {
 		effect = /** @type {EachItem} */ (items.get(key)).e;
 
 		if (state.outrogroups !== null) {
@@ -702,13 +707,14 @@ function reconcile(state, array, anchor, flags, get_key) {
 
 					current = start;
 					prev = b;
-					i -= 1;
 
 					matched = [];
 					stashed = [];
-				} else {
-					// more efficient to move earlier items to the back
-					seen.delete(effect);
+				}
+
+				// If we rewound past this effect, the scan below will find it again.
+				// Otherwise move it to the back of the matched items.
+				if (seen.delete(effect)) {
 					move(effect, current, anchor);
 
 					link(state, effect.prev, effect.next);
@@ -716,9 +722,8 @@ function reconcile(state, array, anchor, flags, get_key) {
 					link(state, prev, effect);
 
 					prev = effect;
+					continue;
 				}
-
-				continue;
 			}
 
 			matched = [];
@@ -780,7 +785,7 @@ function reconcile(state, array, anchor, flags, get_key) {
 		var destroy_length = to_destroy.length;
 
 		if (destroy_length > 0) {
-			var controlled_anchor = (flags & EACH_IS_CONTROLLED) !== 0 && length === 0 ? anchor : null;
+			var controlled_anchor = (flags & EACH_IS_CONTROLLED) !== 0 && keys.size === 0 ? anchor : null;
 
 			if (is_animated) {
 				// Doing all the reads _then_ all the writes minimises layout flushes.
