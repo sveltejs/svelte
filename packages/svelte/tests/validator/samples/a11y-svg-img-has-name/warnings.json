@@ -106,5 +106,29 @@
 			"line": 18,
 			"column": 57
 		}
+	},
+	{
+		"code": "a11y_svg_img_missing_name",
+		"message": "`<svg role=\"img\">` element should have a `<title>` child or an `aria-label` or `aria-labelledby` attribute",
+		"start": {
+			"line": 19,
+			"column": 0
+		},
+		"end": {
+			"line": 19,
+			"column": 64
+		}
+	},
+	{
+		"code": "a11y_svg_img_missing_name",
+		"message": "`<svg role=\"img\">` element should have a `<title>` child or an `aria-label` or `aria-labelledby` attribute",
+		"start": {
+			"line": 20,
+			"column": 0
+		},
+		"end": {
+			"line": 20,
+			"column": 64
+		}
 	}
 ]

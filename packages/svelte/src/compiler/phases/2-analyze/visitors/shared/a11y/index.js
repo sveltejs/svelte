@@ -554,7 +554,7 @@ export function check_element(node, context) {
 				has_spread ||
 				attribute_map.has('aria-label') ||
 				attribute_map.has('aria-labelledby') ||
-				is_hidden_from_screen_reader(node.name, attribute_map)
+				is_aria_hidden(attribute_map, context)
 			) {
 				break;
 			}
@@ -611,6 +611,25 @@ export function check_element(node, context) {
 	) {
 		w.a11y_missing_content(node, { name: node.name });
 	}
+}
+
+/**
+ * Treat dynamic values as potentially hidden unless we know otherwise.
+ * @param {Map<string, AST.Attribute>} attribute_map
+ * @param {Context} context
+ */
+function is_aria_hidden(attribute_map, context) {
+	const attribute = attribute_map.get('aria-hidden');
+	if (!attribute) return false;
+
+	if (is_expression_attribute(attribute)) {
+		const { is_known, value } = context.state.scope.evaluate(get_attribute_expression(attribute));
+		if (!is_known) return true;
+		return value === true || value === 'true';
+	}
+
+	const value = get_static_value(attribute);
+	return value === null || value === true || value === 'true';
 }
 
 /**
