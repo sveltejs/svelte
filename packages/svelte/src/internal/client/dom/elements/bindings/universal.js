@@ -1,5 +1,15 @@
-import { render_effect, teardown } from '../../../reactivity/effects.js';
-import { listen } from './shared.js';
+import { INERT } from '#client/constants';
+import { effect, render_effect, teardown } from '../../../reactivity/effects.js';
+import { increment, source } from '../../../reactivity/sources.js';
+import { get } from '../../../runtime.js';
+import {
+	add_binding_listener,
+	is_focused,
+	listen,
+	remove_binding_listener,
+	without_reactive_context
+} from './shared.js';
+import { FOCUSED_EVENTS, SCROLL_EVENTS } from '../../../../../binding-events.js';
 
 /**
  * @param {'innerHTML' | 'textContent' | 'innerText'} property
@@ -31,6 +41,68 @@ export function bind_content_editable(property, element, get, set = get) {
 }
 
 /**
+ * @param {Element} element
+ * @param {'scrollTop' | 'scrollLeft'} property
+ * @param {() => number | null | undefined} get_value
+ * @param {(value: number) => void} set_value
+ * @param {boolean} [is_hydrating] a claimed element is already in the document
+ */
+export function bind_element_scroll(
+	element,
+	property,
+	get_value,
+	set_value = get_value,
+	is_hydrating = element.isConnected
+) {
+	var scrolls = source(0);
+
+	/** @type {number | undefined} */
+	var position;
+	/** @type {number | undefined} */
+	var value;
+
+	function update() {
+		var next = element[property];
+
+		// Don't feed our own scroll events back into a spring or tween
+		if (next !== position && (sync.f & INERT) === 0) {
+			set_value((value = position = next));
+			increment(scrolls);
+		}
+	}
+
+	// Wait until the element and its contents are in the DOM
+	var sync = effect(() => {
+		var next = get_value();
+
+		// Recheck even if the setter kept the same value, but ignore older async commits
+		if (get(scrolls) !== scrolls.v) return;
+
+		if (position === undefined) {
+			if (next == null || (is_hydrating && element[property] !== 0)) return;
+			value = position = element[property];
+		}
+
+		if (next == null || isNaN(next)) next = undefined;
+
+		// Even writing an unchanged value can cancel a smooth scroll on the other axis
+		if (next !== value) {
+			value = next;
+
+			if (next !== undefined) element[property] = next;
+			position = element[property];
+		}
+	});
+
+	// Read the initial position once `sync` is subscribed, so that it applies what the setter stored.
+	effect(() => {
+		if (position === undefined) without_reactive_context(update);
+	});
+
+	listen(element, SCROLL_EVENTS, () => without_reactive_context(update), false);
+}
+
+/**
  * @param {string} property
  * @param {string} event_name
  * @param {Element} element
@@ -44,7 +116,7 @@ export function bind_property(property, event_name, element, set, get) {
 		set(element[property]);
 	};
 
-	element.addEventListener(event_name, handler);
+	add_binding_listener(element, event_name, handler);
 
 	if (get) {
 		render_effect(() => {
@@ -58,7 +130,7 @@ export function bind_property(property, event_name, element, set, get) {
 	// @ts-ignore
 	if (element === document.body || element === window || element === document) {
 		teardown(() => {
-			element.removeEventListener(event_name, handler);
+			remove_binding_listener(element, event_name, handler);
 		});
 	}
 }
@@ -69,7 +141,7 @@ export function bind_property(property, event_name, element, set, get) {
  * @returns {void}
  */
 export function bind_focused(element, set) {
-	listen(element, ['focus', 'blur'], () => {
-		set(element === document.activeElement);
+	listen(element, FOCUSED_EVENTS, () => {
+		set(is_focused(element));
 	});
 }

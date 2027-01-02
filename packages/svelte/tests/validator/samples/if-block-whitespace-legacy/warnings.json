@@ -1,0 +1,8 @@
+[
+	{
+		"code": "legacy_mode_deprecated",
+		"message": "Legacy mode is deprecated. Remove `runes={false}` from `<svelte:options>`",
+		"start": { "line": 1, "column": 16 },
+		"end": { "line": 1, "column": 29 }
+	}
+]

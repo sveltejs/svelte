@@ -1,0 +1,8 @@
+[
+	{
+		"code": "class_directive_deprecated",
+		"message": "`class:` directives are deprecated. Use a `class` attribute with an object or array instead",
+		"start": { "line": 1, "column": 35 },
+		"end": { "line": 1, "column": 53 }
+	}
+]

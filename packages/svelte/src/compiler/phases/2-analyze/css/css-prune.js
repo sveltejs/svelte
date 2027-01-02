@@ -117,12 +117,6 @@ const any_selector = {
 };
 
 /**
- * Snippets encountered already (avoids infinite loops)
- * @type {Set<Compiler.AST.SnippetBlock>}
- */
-const seen = new Set();
-
-/**
  * @param {Compiler.AST.RegularElement | Compiler.AST.SvelteElement | Compiler.AST.RenderTag | Compiler.AST.Component | Compiler.AST.SvelteComponent | Compiler.AST.SvelteSelf} node
  */
 function is_inside_svelte_head(node) {
@@ -153,8 +147,6 @@ export function prune(stylesheet, elements) {
 			}
 
 			for (const element of elements) {
-				seen.clear();
-
 				if (
 					// Elements rendered through <svelte:head> are not style-scopable.
 					// Prevent css hash injection (class="s-...") on tags like <meta>, <link>, <script>.
@@ -324,10 +316,12 @@ function apply_combinator(relative_selector, relative_selectors, from, to, rule,
 				}
 			}
 
+			// `<div><Button><span>hi</span></Button></div>` with `:global(.x) > span` is a match,
+			// because the element the component renders around its children could carry `.x`
 			return (
 				parent_matched ||
 				(direction === BACKWARD &&
-					(!is_adjacent || parents.length === 0) &&
+					(!is_adjacent || parents.length === 0 || has_unknown_ancestor(node)) &&
 					every_is_global(relative_selectors, from, to, rule))
 			);
 		}
@@ -612,16 +606,16 @@ function relative_selector_might_apply_to_node(relative_selector, rule, element,
 
 			case 'AttributeSelector': {
 				const whitelisted = whitelist_attribute_selector.get(element.name.toLowerCase());
+				const flags = selector.flags?.toLowerCase() ?? '';
 				if (
 					!whitelisted?.includes(selector.name.toLowerCase()) &&
 					!attribute_matches(
 						element,
 						selector.name,
-						selector.value && unquote(selector.value),
+						selector.value,
 						selector.matcher,
-						(selector.flags?.includes('i') ?? false) ||
-							(!selector.flags?.includes('s') &&
-								case_insensitive_attributes.has(selector.name.toLowerCase()))
+						flags.includes('i') ||
+							(!flags.includes('s') && case_insensitive_attributes.has(selector.name.toLowerCase()))
 					)
 				) {
 					return false;
@@ -686,6 +680,15 @@ function relative_selector_might_apply_to_node(relative_selector, rule, element,
 }
 
 /**
+ * CSS and HTML only ignore ASCII case differences, unlike `String.prototype.toLowerCase`
+ * which also folds characters such as `É` to `é`.
+ * @param {string} value
+ */
+function ascii_lower(value) {
+	return value.replace(/[A-Z]/g, (char) => char.toLowerCase());
+}
+
+/**
  * @param {any} operator
  * @param {any} expected_value
  * @param {any} case_insensitive
@@ -693,8 +696,8 @@ function relative_selector_might_apply_to_node(relative_selector, rule, element,
  */
 function test_attribute(operator, expected_value, case_insensitive, value) {
 	if (case_insensitive) {
-		expected_value = expected_value.toLowerCase();
-		value = value.toLowerCase();
+		expected_value = ascii_lower(expected_value);
+		value = ascii_lower(value);
 	}
 	switch (operator) {
 		case '=':
@@ -724,16 +727,20 @@ function test_attribute(operator, expected_value, case_insensitive, value) {
 function attribute_matches(node, name, expected_value, operator, case_insensitive) {
 	const name_lower = name.toLowerCase();
 
-	// a spread attribute can set any attribute, including one that is also given statically
-	if (node.attributes.some((attribute) => attribute.type === 'SpreadAttribute')) return true;
-
 	for (const attribute of node.attributes) {
+		if (attribute.type === 'SpreadAttribute') return true;
 		if (attribute.type === 'BindDirective' && attribute.name === name) return true;
 		// match attributes against the corresponding directive but bail out on exact matching
 		if (attribute.type === 'StyleDirective' && name_lower === 'style') return true;
 		if (attribute.type === 'ClassDirective' && name_lower === 'class') {
 			if (operator === '~=') {
-				if (attribute.name === expected_value) return true;
+				if (
+					case_insensitive
+						? ascii_lower(attribute.name) === ascii_lower(expected_value ?? '')
+						: attribute.name === expected_value
+				) {
+					return true;
+				}
 			} else {
 				return true;
 			}
@@ -742,19 +749,16 @@ function attribute_matches(node, name, expected_value, operator, case_insensitiv
 		if (attribute.type !== 'Attribute') continue;
 		if (attribute.name.toLowerCase() !== name_lower) continue;
 
-		if (attribute.value === true) return operator === null;
 		if (expected_value === null) return true;
+		if (attribute.value === true) continue;
 
 		if (is_text_attribute(attribute)) {
-			const matches = test_attribute(
-				operator,
-				expected_value,
-				case_insensitive,
-				attribute.value[0].data
-			);
-			// continue if we still may match against a class/style directive
-			if (!matches && (name_lower === 'class' || name_lower === 'style')) continue;
-			return matches;
+			if (test_attribute(operator, expected_value, case_insensitive, attribute.value[0].data)) {
+				return true;
+			}
+
+			// A later spread or directive may override this value.
+			continue;
 		}
 
 		const chunks = get_attribute_chunks(attribute.value);
@@ -763,7 +767,11 @@ function attribute_matches(node, name, expected_value, operator, case_insensitiv
 		/** @type {string[]} */
 		let prev_values = [];
 		for (const chunk of chunks) {
-			const current_possible_values = get_possible_values(chunk, name_lower === 'class');
+			const current_possible_values = get_possible_values(
+				chunk,
+				name_lower === 'class',
+				chunks.length > 1
+			);
 
 			// impossible to find out all combinations
 			if (!current_possible_values) return true;
@@ -834,14 +842,6 @@ function attribute_matches(node, name, expected_value, operator, case_insensitiv
 	return false;
 }
 
-/** @param {string} str */
-function unquote(str) {
-	if ((str[0] === str[str.length - 1] && str[0] === "'") || str[0] === '"') {
-		return str.slice(1, str.length - 1);
-	}
-	return str;
-}
-
 /**
  * @param {Compiler.AST.RegularElement | Compiler.AST.SvelteElement | Compiler.AST.RenderTag | Compiler.AST.Component | Compiler.AST.SvelteComponent | Compiler.AST.SvelteSelf} node
  * @param {boolean} adjacent_only
@@ -864,6 +864,9 @@ function get_ancestor_elements(node, adjacent_only, seen = new Set()) {
 				for (const site of parent.metadata.sites) {
 					ancestors.push(...get_ancestor_elements(site, adjacent_only, seen));
 				}
+
+				// Places that render the same snippet share ancestors: list each one once
+				if (parent.metadata.sites.size > 1) return [...new Set(ancestors)];
 			}
 
 			break;
@@ -910,6 +913,56 @@ function get_ancestor_elements(node, adjacent_only, seen = new Set()) {
 	}
 
 	return ancestors;
+}
+
+/**
+ * Whether the nearest ancestor element is behind a component,
+ * in which case the direct parent in the rendered output is unknown. Snippets are
+ * resolved through the places they are rendered or passed to, like in `get_ancestor_elements`
+ * @param {Compiler.AST.RegularElement | Compiler.AST.SvelteElement | Compiler.AST.RenderTag | Compiler.AST.Component | Compiler.AST.SvelteComponent | Compiler.AST.SvelteSelf} node
+ * @param {Set<Compiler.AST.SnippetBlock>} seen
+ * @returns {boolean}
+ */
+function has_unknown_ancestor(node, seen = new Set()) {
+	const path = node.metadata.path;
+	let i = path.length;
+
+	while (i--) {
+		const parent = path[i];
+
+		if (parent.type === 'RegularElement' || parent.type === 'SvelteElement') {
+			return false;
+		}
+
+		if (
+			parent.type === 'Component' ||
+			parent.type === 'SvelteComponent' ||
+			parent.type === 'SvelteSelf'
+		) {
+			return true;
+		}
+
+		if (parent.type === 'SnippetBlock') {
+			if (!seen.has(parent)) {
+				seen.add(parent);
+
+				for (const site of parent.metadata.sites) {
+					if (
+						site.type === 'Component' ||
+						site.type === 'SvelteComponent' ||
+						site.type === 'SvelteSelf' ||
+						has_unknown_ancestor(site, seen)
+					) {
+						return true;
+					}
+				}
+			}
+
+			return false;
+		}
+	}
+
+	return false;
 }
 
 /**

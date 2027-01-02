@@ -1,5 +1,12 @@
 import { DEV } from 'esm-env';
-import { set, state } from '../internal/client/reactivity/sources.js';
+import {
+	state,
+	check_mutation,
+	unchecked_set,
+	defer_eager_effects,
+	flush_deferred_eager_effects
+} from '../internal/client/reactivity/sources.js';
+import { eager_effects_used } from '../internal/client/reactivity/effects.js';
 import { tag } from '../internal/client/dev/tracing.js';
 import { get } from '../internal/client/runtime.js';
 import { REPLACE, SvelteURLSearchParams } from './url-search-params.js';
@@ -48,6 +55,7 @@ export class SvelteURL extends URL {
 	#pathname = state(super.pathname);
 	#hash = state(super.hash);
 	#search = state(super.search);
+	#serialized_search = state(this.#read_serialized_search(super.search));
 	#searchParams;
 
 	/**
@@ -67,6 +75,7 @@ export class SvelteURL extends URL {
 			tag(this.#pathname, 'SvelteURL.pathname');
 			tag(this.#hash, 'SvelteURL.hash');
 			tag(this.#search, 'SvelteURL.search');
+			tag(this.#serialized_search, 'SvelteURL serialized search');
 		}
 
 		current_url = this;
@@ -74,13 +83,50 @@ export class SvelteURL extends URL {
 		current_url = null;
 	}
 
+	/**
+	 * `search` is an empty string for both `/path` and `/path?`, but `href` is different
+	 * @param {string} search
+	 */
+	#read_serialized_search(search) {
+		if (search) return search;
+		return super.href.split('#', 1)[0].endsWith('?') ? '?' : '';
+	}
+
+	/** @param {'href' | 'search'} property */
+	#sync(property) {
+		const search = super.search;
+		// Eager subscribers must see all parts of the URL change together.
+		if (eager_effects_used) defer_eager_effects();
+		try {
+			if (property === 'href') {
+				unchecked_set(this.#protocol, super.protocol);
+				unchecked_set(this.#username, super.username);
+				unchecked_set(this.#password, super.password);
+				unchecked_set(this.#hostname, super.hostname);
+				unchecked_set(this.#port, super.port);
+				unchecked_set(this.#hash, super.hash);
+			}
+
+			// Clearing the query can strip trailing spaces from an opaque path.
+			unchecked_set(this.#pathname, super.pathname);
+			unchecked_set(this.#search, search);
+			unchecked_set(this.#serialized_search, this.#read_serialized_search(search));
+			this.#searchParams[REPLACE](super.searchParams);
+		} finally {
+			if (eager_effects_used) flush_deferred_eager_effects();
+		}
+	}
+
 	get hash() {
 		return get(this.#hash);
 	}
 
 	set hash(value) {
+		check_mutation(this.#hash);
 		super.hash = value;
-		set(this.#hash, super.hash);
+		unchecked_set(this.#hash, super.hash);
+		// Clearing the hash can strip trailing spaces from an opaque path.
+		unchecked_set(this.#pathname, super.pathname);
 	}
 
 	get host() {
@@ -90,9 +136,10 @@ export class SvelteURL extends URL {
 	}
 
 	set host(value) {
+		check_mutation(this.#hostname);
 		super.host = value;
-		set(this.#hostname, super.hostname);
-		set(this.#port, super.port);
+		unchecked_set(this.#hostname, super.hostname);
+		unchecked_set(this.#port, super.port);
 	}
 
 	get hostname() {
@@ -100,8 +147,9 @@ export class SvelteURL extends URL {
 	}
 
 	set hostname(value) {
+		check_mutation(this.#hostname);
 		super.hostname = value;
-		set(this.#hostname, super.hostname);
+		unchecked_set(this.#hostname, super.hostname);
 	}
 
 	get href() {
@@ -112,21 +160,14 @@ export class SvelteURL extends URL {
 		get(this.#port);
 		get(this.#pathname);
 		get(this.#hash);
-		get(this.#search);
+		get(this.#serialized_search);
 		return super.href;
 	}
 
 	set href(value) {
+		check_mutation(this.#protocol);
 		super.href = value;
-		set(this.#protocol, super.protocol);
-		set(this.#username, super.username);
-		set(this.#password, super.password);
-		set(this.#hostname, super.hostname);
-		set(this.#port, super.port);
-		set(this.#pathname, super.pathname);
-		set(this.#hash, super.hash);
-		set(this.#search, super.search);
-		this.#searchParams[REPLACE](super.searchParams);
+		this.#sync('href');
 	}
 
 	get password() {
@@ -134,8 +175,9 @@ export class SvelteURL extends URL {
 	}
 
 	set password(value) {
+		check_mutation(this.#password);
 		super.password = value;
-		set(this.#password, super.password);
+		unchecked_set(this.#password, super.password);
 	}
 
 	get pathname() {
@@ -143,8 +185,9 @@ export class SvelteURL extends URL {
 	}
 
 	set pathname(value) {
+		check_mutation(this.#pathname);
 		super.pathname = value;
-		set(this.#pathname, super.pathname);
+		unchecked_set(this.#pathname, super.pathname);
 	}
 
 	get port() {
@@ -152,8 +195,9 @@ export class SvelteURL extends URL {
 	}
 
 	set port(value) {
+		check_mutation(this.#port);
 		super.port = value;
-		set(this.#port, super.port);
+		unchecked_set(this.#port, super.port);
 	}
 
 	get protocol() {
@@ -161,10 +205,11 @@ export class SvelteURL extends URL {
 	}
 
 	set protocol(value) {
+		check_mutation(this.#protocol);
 		super.protocol = value;
-		set(this.#protocol, super.protocol);
+		unchecked_set(this.#protocol, super.protocol);
 		// changing the protocol can clear the port when it matches the new scheme's default
-		set(this.#port, super.port);
+		unchecked_set(this.#port, super.port);
 	}
 
 	get search() {
@@ -172,9 +217,9 @@ export class SvelteURL extends URL {
 	}
 
 	set search(value) {
+		check_mutation(this.#search);
 		super.search = value;
-		set(this.#search, super.search);
-		this.#searchParams[REPLACE](super.searchParams);
+		this.#sync('search');
 	}
 
 	get username() {
@@ -182,14 +227,19 @@ export class SvelteURL extends URL {
 	}
 
 	set username(value) {
+		check_mutation(this.#username);
 		super.username = value;
-		set(this.#username, super.username);
+		unchecked_set(this.#username, super.username);
 	}
 
 	get origin() {
-		get(this.#protocol);
-		get(this.#hostname);
-		get(this.#port);
+		if (get(this.#protocol) === 'blob:') {
+			// A blob URL embeds its origin in the pathname.
+			get(this.#pathname);
+		} else {
+			get(this.#hostname);
+			get(this.#port);
+		}
 		return super.origin;
 	}
 

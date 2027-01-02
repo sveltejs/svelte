@@ -18,6 +18,10 @@
 
 > Cannot declare a variable with the same name as an import from `<script module>`
 
+## derived_invalid_await
+
+> Cannot use `await` in the destructuring pattern of a derived declaration. Move the `await` into the derived expression instead
+
 ## derived_invalid_export
 
 > Cannot export derived state from a module. To expose the current derived value, export a function returning its value
@@ -82,6 +86,21 @@ This turned out to be buggy and unpredictable, particularly when working with de
 
 > `%name%` is not defined
 
+## for_loop_invalid_assignment
+
+> Cannot assign to reactive variables in `for...of` or `for...in` loop heads. Move the assignment into the loop body
+
+`for (selected of items)` works when `selected` is a plain variable. If `selected` is reactive (for example, declared with `$state`), declare a loop variable and assign to `selected` inside the loop so Svelte can track the assignment:
+
+```js
+const items = [1, 2, 3];
+let selected = $state(0);
+// ---cut---
+for (const item of items) {
+	selected = item;
+}
+```
+
 ## global_reference_invalid
 
 > `%name%` is an illegal variable name. To reference a global variable called `%name%`, use `globalThis.%name%`
@@ -93,6 +112,10 @@ This turned out to be buggy and unpredictable, particularly when working with de
 ## import_svelte_internal_forbidden
 
 > Imports of `svelte/internal/*` are forbidden. It contains private runtime code which is subject to change without notice. If you're importing from `svelte/internal/*` to work around a limitation of Svelte, please open an issue at https://github.com/sveltejs/svelte and explain your use case
+
+## inspect_invalid_placement
+
+> `$inspect(...)` can only be used as a standalone statement or template expression
 
 ## inspect_trace_generator
 
