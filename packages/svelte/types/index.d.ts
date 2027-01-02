@@ -1105,6 +1105,11 @@ declare module 'svelte/compiler' {
 		 */
 		loose?: boolean;
 		/**
+		 * In loose mode, called with the first syntax error the parser recovers from.
+		 * If parsing fails, the error is thrown instead and the callback is not called.
+		 */
+		onRecoverableError?: (error: CompileError) => void;
+		/**
 		 * If `true`, returns the modern version of the AST. The legacy AST (`false`) is deprecated.
 		 * Will become `true` by default in Svelte 6, and the option will be removed in Svelte 7.
 		 *

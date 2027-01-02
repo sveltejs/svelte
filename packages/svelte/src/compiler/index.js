@@ -1,5 +1,5 @@
 /** @import { LegacyRoot } from './types/legacy-nodes.js' */
-/** @import { CompileOptions, CompileResult, ValidatedCompileOptions, ModuleCompileOptions, ParseOptions } from '#compiler' */
+/** @import { CompileOptions, CompileResult, ValidatedCompileOptions, ModuleCompileOptions, ParseOptions, CompileError } from '#compiler' */
 /** @import { AST } from './public.js' */
 import { walk as zimmerframe_walk } from 'zimmerframe';
 import { convert } from './legacy.js';
@@ -162,12 +162,15 @@ export function compileModule(source, options) {
  * @param {ParseOptions} [options]
  * @returns {AST.Root | LegacyRoot}
  */
-export function parse(source, { modern, loose } = {}) {
+export function parse(source, { modern, loose, onRecoverableError } = {}) {
 	source = remove_bom(source);
 	state.reset({ warning: () => false, filename: undefined });
 
-	const ast = _parse(source, loose);
-	return to_public_ast(source, ast, modern);
+	/** @type {CompileError[] | undefined} */
+	const errors = loose && onRecoverableError ? [] : undefined;
+	const ast = to_public_ast(source, _parse(source, loose, errors), modern);
+	if (errors?.length) onRecoverableError?.(errors[0]);
+	return ast;
 }
 
 /**

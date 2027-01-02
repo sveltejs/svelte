@@ -53,6 +53,7 @@ export default function read_expression(parser, opening_token, parse = parse_exp
 		if (parser.loose) {
 			const expression = get_loose_identifier(parser, opening_token);
 			if (expression) {
+				parser.report(err);
 				return expression;
 			}
 		}
