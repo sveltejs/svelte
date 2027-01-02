@@ -503,11 +503,7 @@ function set_attributes(
 				set_attribute(element, key, value);
 			} else if (key === 'autofocus') {
 				if (current_renderer == null) {
-					if (value || value === '') {
-						autofocus(/** @type {HTMLElement} */ (element), true);
-					} else {
-						/** @type {HTMLElement} */ (element).autofocus = false;
-					}
+					autofocus(/** @type {HTMLElement} */ (element), value);
 				} else {
 					// In custom renderer mode, just set autofocus as a regular attribute
 					if (value) {
