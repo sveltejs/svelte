@@ -3,7 +3,7 @@
 /** @import { Store } from '#shared' */
 export { FILENAME, HMR } from '../../constants.js';
 import { attr, clsx, to_class, to_style } from '../shared/attributes.js';
-import { is_promise, noop } from '../shared/utils.js';
+import { get_descriptor_in_chain, is_promise, noop } from '../shared/utils.js';
 import { subscribe_to_store } from '../../store/utils.js';
 import {
 	UNINITIALIZED,
@@ -196,20 +196,28 @@ export function attributes(attrs, css_hash, classes, styles, flags = 0) {
 export function spread_props(props) {
 	/** @type {Record<string, unknown>} */
 	const merged_props = {};
-	let key;
 
 	for (let i = 0; i < props.length; i++) {
 		const obj = props[i];
-		if (obj == null) continue;
-		for (key of Object.keys(obj)) {
-			const desc = Object.getOwnPropertyDescriptor(obj, key);
-			if (desc) {
-				// Later props must be able to override this property.
-				desc.configurable = true;
-				Object.defineProperty(merged_props, key, desc);
-			} else {
-				merged_props[key] = obj[key];
+		if (typeof obj !== 'object' || obj === null) continue;
+
+		/** @type {Set<string>} */
+		const seen = new Set();
+		let current = obj;
+		while (current !== null && current !== Object.prototype) {
+			for (const key of Object.getOwnPropertyNames(current)) {
+				if (seen.has(key) || (current !== obj && key === 'constructor')) continue;
+				const descriptor = Object.getOwnPropertyDescriptor(current, key);
+				if (!descriptor) continue;
+
+				seen.add(key);
+				// Later props can override this property, and accessors keep their original receiver.
+				descriptor.configurable = true;
+				if (descriptor.get) descriptor.get = descriptor.get.bind(obj);
+				if (descriptor.set) descriptor.set = descriptor.set.bind(obj);
+				Object.defineProperty(merged_props, key, descriptor);
 			}
+			current = Object.getPrototypeOf(current);
 		}
 	}
 	return merged_props;
@@ -423,7 +431,7 @@ export function bind_props(props_parent, props_now) {
 		if (
 			initial_value === undefined &&
 			value !== undefined &&
-			Object.getOwnPropertyDescriptor(props_parent, key)?.set
+			get_descriptor_in_chain(props_parent, key)?.set
 		) {
 			props_parent[key] = value;
 		}
