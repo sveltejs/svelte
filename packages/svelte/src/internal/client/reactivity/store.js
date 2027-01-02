@@ -37,6 +37,8 @@ let IS_UNMOUNTED = Symbol('unmounted');
 export function store_get(store, store_name, stores) {
 	const entry = (stores[store_name] ??= {
 		previous: null,
+		wv: 0,
+		stale: false,
 		store: null,
 		source: mutable_source(undefined),
 		unsubscribe: noop
@@ -50,14 +52,14 @@ export function store_get(store, store_name, stores) {
 	const is_unmounted = IS_UNMOUNTED in stores;
 
 	// a teardown can see an earlier store than the one in use, and must not replace the subscription
-	if (
-		is_destroying_effect &&
-		!is_unmounted &&
-		entry.store !== (store ?? null) &&
-		// if the store was replaced after an update, the source reverts to the value from before both
-		!(entry.previous === store && teardown_context?.reverted_values.has(entry.source))
-	) {
-		return store == null ? /** @type {V} */ (undefined) : get_store(store);
+	if (is_destroying_effect && !is_unmounted) {
+		const reverted = teardown_context?.reverted_values.get(entry.source);
+		// a value from before the last swap belongs to the store that was updated before it
+		const owner = reverted && reverted.wv < entry.wv ? entry.previous : entry.store;
+
+		if (owner !== (store ?? null) || (entry.stale && !reverted)) {
+			return store == null ? /** @type {V} */ (undefined) : get_store(store);
+		}
 	}
 
 	// (`store_unsub` can't see a derived going back to a store, in which case `unsubscribe` is still `null`)
@@ -68,8 +70,13 @@ export function store_get(store, store_name, stores) {
 	) {
 		entry.unsubscribe?.();
 		entry.unsubscribe = noop;
-		entry.previous = entry.store;
-		entry.store = store ?? null;
+		entry.stale = false;
+		if (entry.store !== store) {
+			// without an update since the last swap, there's no earlier value that belongs to `entry.store`
+			if (entry.source.wv > entry.wv) entry.previous = entry.store;
+			entry.store = store ?? null;
+			entry.wv = entry.source.wv;
+		}
 
 		if (store == null) {
 			entry.source.v = undefined; // see synchronous callback comment below
@@ -121,12 +128,13 @@ export function store_unsub(store, store_name, stores) {
 	} else if (entry && entry.unsubscribe === null && !(IS_UNMOUNTED in stores)) {
 		if (is_destroying_effect) {
 			// the component may be going away, so leave it to store_get to subscribe again
-			entry.store = entry.previous = null;
+			entry.stale = true;
 		} else {
 			// We're back at the store we unsubscribed from, without having read another one in between.
-			// store_get can't tell, so subscribe here, where it's safe to `set` the source
+			// Subscribe here, where it's safe to `set` the source
 			const { source } = entry;
 			entry.unsubscribe = noop;
+			entry.stale = false;
 			entry.unsubscribe = subscribe_to_store(store, (v) => set(source, v));
 		}
 	}

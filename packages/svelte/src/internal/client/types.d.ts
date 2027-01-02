@@ -184,8 +184,12 @@ export type StoreReferencesContainer = Record<
 	string,
 	{
 		store: Store<any> | null;
-		/** The store that `store` replaced */
+		/** The last replaced store that had been updated while in use */
 		previous: Store<any> | null;
+		/** The write version of `source` when `store` was last replaced */
+		wv: number;
+		/** Whether a teardown went back to `store`, and `source` may have missed updates since */
+		stale: boolean;
 		/** `null` if the store variable changed and nothing subscribed since */
 		unsubscribe: Function | null;
 		source: Source<any>;
