@@ -248,9 +248,9 @@ export function prop(props, key, flags, fallback) {
 	var runes = !legacy_mode_flag || (flags & PROPS_IS_RUNES) !== 0;
 	var bindable = (flags & PROPS_IS_BINDABLE) !== 0;
 	var lazy = (flags & PROPS_IS_LAZY_INITIAL) !== 0;
+	var updated = (flags & PROPS_IS_UPDATED) !== 0;
 
 	var fallback_value = /** @type {V} */ (fallback);
-	var fallback_dirty = true;
 	var fallback_signal = /** @type {Derived<V> | undefined} */ (undefined);
 
 	var get_fallback = () => {
@@ -259,12 +259,8 @@ export function prop(props, key, flags, fallback) {
 			return get(fallback_signal);
 		}
 
-		if (fallback_dirty) {
-			fallback_dirty = false;
-
-			fallback_value = lazy
-				? untrack(/** @type {() => V} */ (fallback))
-				: /** @type {V} */ (fallback);
+		if (lazy) {
+			fallback_value = untrack(/** @type {() => V} */ (fallback));
 		}
 
 		return fallback_value;
@@ -306,11 +302,13 @@ export function prop(props, key, flags, fallback) {
 	var getter;
 
 	if (runes) {
+		// Replacing a spread can invalidate props[key] even when it stays undefined.
+		// Only reset a local override when the prop or its fallback actually changes.
+		var parent = updated && !setter && fallback !== undefined ? derived(() => props[key]) : null;
+
 		getter = () => {
-			var value = /** @type {V} */ (props[key]);
-			if (value === undefined) return get_fallback();
-			fallback_dirty = true;
-			return value;
+			var value = /** @type {V} */ (parent ? get(parent) : props[key]);
+			return value === undefined ? get_fallback() : value;
 		};
 	} else {
 		getter = () => {
@@ -329,7 +327,7 @@ export function prop(props, key, flags, fallback) {
 	}
 
 	// prop is never written to — we only need a getter
-	if (runes && (flags & PROPS_IS_UPDATED) === 0) {
+	if (runes && !updated) {
 		return getter;
 	}
 
@@ -378,7 +376,7 @@ export function prop(props, key, flags, fallback) {
 
 				set(d, new_value);
 
-				if (fallback_value !== undefined) {
+				if (!runes && fallback_value !== undefined) {
 					fallback_value = new_value;
 				}
 
