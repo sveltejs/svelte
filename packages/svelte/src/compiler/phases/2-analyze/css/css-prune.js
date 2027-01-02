@@ -316,10 +316,12 @@ function apply_combinator(relative_selector, relative_selectors, from, to, rule,
 				}
 			}
 
+			// `<div><Button><span>hi</span></Button></div>` with `:global(.x) > span` is a match,
+			// because the element the component renders around its children could carry `.x`
 			return (
 				parent_matched ||
 				(direction === BACKWARD &&
-					(!is_adjacent || parents.length === 0) &&
+					(!is_adjacent || parents.length === 0 || has_unknown_ancestor(node)) &&
 					every_is_global(relative_selectors, from, to, rule))
 			);
 		}
@@ -914,6 +916,56 @@ function get_ancestor_elements(node, adjacent_only, seen = new Set()) {
 	}
 
 	return ancestors;
+}
+
+/**
+ * Whether the nearest ancestor element is behind a component,
+ * in which case the direct parent in the rendered output is unknown. Snippets are
+ * resolved through the places they are rendered or passed to, like in `get_ancestor_elements`
+ * @param {Compiler.AST.RegularElement | Compiler.AST.SvelteElement | Compiler.AST.RenderTag | Compiler.AST.Component | Compiler.AST.SvelteComponent | Compiler.AST.SvelteSelf} node
+ * @param {Set<Compiler.AST.SnippetBlock>} seen
+ * @returns {boolean}
+ */
+function has_unknown_ancestor(node, seen = new Set()) {
+	const path = node.metadata.path;
+	let i = path.length;
+
+	while (i--) {
+		const parent = path[i];
+
+		if (parent.type === 'RegularElement' || parent.type === 'SvelteElement') {
+			return false;
+		}
+
+		if (
+			parent.type === 'Component' ||
+			parent.type === 'SvelteComponent' ||
+			parent.type === 'SvelteSelf'
+		) {
+			return true;
+		}
+
+		if (parent.type === 'SnippetBlock') {
+			if (!seen.has(parent)) {
+				seen.add(parent);
+
+				for (const site of parent.metadata.sites) {
+					if (
+						site.type === 'Component' ||
+						site.type === 'SvelteComponent' ||
+						site.type === 'SvelteSelf' ||
+						has_unknown_ancestor(site, seen)
+					) {
+						return true;
+					}
+				}
+			}
+
+			return false;
+		}
+	}
+
+	return false;
 }
 
 /**
