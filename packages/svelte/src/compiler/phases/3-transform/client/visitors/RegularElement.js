@@ -689,18 +689,16 @@ function build_element_attribute_update(element, node_id, name, value, attribute
 		return b.call('$.set_selected', node_id, value);
 	}
 
-	if (
-		// If we would just set the defaultValue property, it would override the value property,
-		// because it is set in the template which implicitly means it's also setting the default value,
-		// and if one updates the default value while the input is pristine it will also update the
-		// current value, which is not what we want, which is why we need to do some extra work.
-		name === 'defaultValue' &&
-		(attributes.some(
-			(attr) => attr.type === 'Attribute' && attr.name === 'value' && is_text_attribute(attr)
-		) ||
-			(element.name === 'textarea' && element.fragment.nodes.length > 0))
-	) {
-		return b.call('$.set_default_value', node_id, value);
+	if (name === 'defaultValue' && !custom_renderer) {
+		// A static value in the template also sets the default. Preserve the current
+		// value when replacing that default, even if the input is still pristine.
+		const preserve =
+			attributes.some(
+				(attr) => attr.type === 'Attribute' && attr.name === 'value' && is_text_attribute(attr)
+			) ||
+			(element.name === 'textarea' && element.fragment.nodes.length > 0);
+
+		return b.call('$.set_default_value', node_id, value, !preserve && b.false);
 	}
 
 	if (
