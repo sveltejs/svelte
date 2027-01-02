@@ -203,6 +203,69 @@ export function animation(element, get_fn, get_params) {
 }
 
 /**
+ * The inline overflow styles of elements that currently have an `overflow: hidden` from `hide_overflow`
+ * @type {WeakMap<HTMLElement, ReturnType<typeof get_overflow>>}
+ */
+var original_overflow = new WeakMap();
+
+/**
+ * The shorthand is empty if only `overflow-x` or `overflow-y` is set,
+ * the longhands are empty if the shorthand contains a `var()`
+ * @param {HTMLElement} element
+ */
+function get_overflow({ style }) {
+	return ['overflow', 'overflow-x', 'overflow-y'].map((name) => ({
+		name,
+		value: style.getPropertyValue(name),
+		priority: style.getPropertyPriority(name)
+	}));
+}
+
+/**
+ * Works around a Safari <18 bug, where `overflow: hidden` has no effect inside an animation
+ * TODO 6.0 remove this, if older versions of Safari have died out enough
+ * @param {HTMLElement} element
+ */
+function hide_overflow(element) {
+	// an interrupted transition might not have cleaned up after itself
+	restore_overflow(element);
+
+	original_overflow.set(element, get_overflow(element));
+	element.style.overflow = 'hidden';
+}
+
+/**
+ * Reverts `hide_overflow`, but keeps styles that were changed in the meantime
+ * @param {HTMLElement} element
+ */
+function restore_overflow(element) {
+	var original = original_overflow.get(element);
+	if (original === undefined) return;
+
+	original_overflow.delete(element);
+
+	/** @param {{ value: string, priority: string }} style */
+	var is_changed = ({ value, priority }) => value !== 'hidden' || priority !== '';
+
+	var [shorthand, ...axes] = get_overflow(element);
+	var changed = is_changed(shorthand) ? axes.filter(is_changed) : [];
+
+	// our `overflow: hidden` is already gone
+	if (changed.length === 2) return;
+
+	element.style.overflow = '';
+
+	for (var { name, value, priority } of [...original, ...changed]) {
+		// an empty longhand would wipe a shorthand containing a `var()`
+		if (value !== '') element.style.setProperty(name, value, priority);
+	}
+
+	for ({ name, value } of changed) {
+		if (value === '') element.style.removeProperty(name);
+	}
+}
+
+/**
  * Called inside block effects as `$.transition(...)`. This creates a transition manager and
  * attaches it to the current effect — later, inside `pause_effect` and `resume_effect`, we
  * use this to create `intro` and `outro` transitions.
@@ -227,13 +290,6 @@ export function transition(flags, element, get_fn, get_params) {
 	var current_options;
 
 	var inert = element.inert;
-
-	/**
-	 * The default overflow style, stashed so we can revert changes during the transition
-	 * that are necessary to work around a Safari <18 bug
-	 * TODO 6.0 remove this, if older versions of Safari have died out enough
-	 */
-	var overflow = element.style.overflow;
 
 	/** @type {Animation | undefined} */
 	var intro;
@@ -262,6 +318,7 @@ export function transition(flags, element, get_fn, get_params) {
 			if (!is_intro) {
 				outro?.abort();
 				outro?.reset?.();
+				restore_overflow(element);
 				current_options = undefined;
 				return;
 			}
@@ -287,7 +344,7 @@ export function transition(flags, element, get_fn, get_params) {
 					intro?.abort();
 					intro = current_options = undefined;
 
-					element.style.overflow = overflow;
+					restore_overflow(element);
 				}
 			);
 		},
@@ -447,7 +504,7 @@ function animate(element, options, counterpart, t2, on_begin, on_finish) {
 		}
 
 		if (needs_overflow_hidden) {
-			/** @type {HTMLElement} */ (element).style.overflow = 'hidden';
+			hide_overflow(/** @type {HTMLElement} */ (element));
 		}
 
 		get_t = () => {
