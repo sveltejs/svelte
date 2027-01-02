@@ -48,7 +48,9 @@ import {
 	collected_effects,
 	enqueue_detached_root,
 	set_teardown_context,
-	teardown_context
+	set_teardown_effect,
+	teardown_context,
+	teardown_effect
 } from './batch.js';
 import { flatten } from './async.js';
 import { set_signal_status } from './status.js';
@@ -469,8 +471,10 @@ export function execute_effect_teardown(effect) {
 		const previously_destroying_effect = is_destroying_effect;
 		const previous_teardown_version = teardown_version;
 		const previous_teardown_context = teardown_context;
+		const previous_teardown_effect = teardown_effect;
 		const previous_reaction = active_reaction;
 		set_is_destroying_effect(true);
+		set_teardown_effect(effect);
 		set_active_reaction(null);
 		try {
 			teardown.call(null);
@@ -482,6 +486,7 @@ export function execute_effect_teardown(effect) {
 		} finally {
 			set_is_destroying_effect(previously_destroying_effect, previous_teardown_version);
 			set_teardown_context(previous_teardown_context);
+			set_teardown_effect(previous_teardown_effect);
 			set_active_reaction(previous_reaction);
 		}
 	}
