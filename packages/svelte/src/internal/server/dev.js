@@ -86,7 +86,8 @@ export function push_element(renderer, tag, line, column) {
 		}
 	}
 
-	set_ssr_context({ ...context, p: context, element });
+	// Don't retain a stale map if getAllContexts replaces it on the component.
+	set_ssr_context({ ...context, p: context, c: null, element });
 }
 
 export function pop_element() {

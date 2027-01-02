@@ -27,29 +27,68 @@ export function create_context(get_context, set_context, has_context) {
  * @typedef {{ p: Context | null, c: Map<unknown, unknown> | null }} Context
  */
 
-/**
- * @param {Context} context
- * @returns {Map<unknown, unknown> | null}
- */
-function get_parent_context(context) {
-	let parent = context.p;
-	while (parent !== null && parent.c === null) {
-		parent = parent.p;
-	}
-	return parent?.c ?? null;
-}
+// Only these maps inherit from their parents. A map passed to mount/render or
+// returned by getAllContexts is complete, even if a key has been deleted.
+class LocalMap extends Map {}
 
 /**
  * @param {Context | null} context
  * @param {string} name
- * @returns {Map<unknown, unknown>}
  */
-export function get_or_init_context_map(context, name) {
+function require_context(context, name) {
 	if (context === null) {
 		lifecycle_outside_component({ name });
 	}
 
-	return (context.c ??= new Map(get_parent_context(context) || undefined));
+	return context;
+}
+
+/**
+ * @param {Context | null} context
+ * @param {unknown} key
+ * @param {string} name
+ */
+export function find_context_map(context, key, name) {
+	context = require_context(context, name);
+
+	while (context !== null) {
+		const map = context.c;
+		if (map !== null) {
+			if (map.has(key)) return map;
+			if (!(map instanceof LocalMap)) break;
+		}
+		context = context.p;
+	}
+}
+
+/** @param {Context | null} context */
+export function get_local_context_map(context) {
+	return (require_context(context, 'setContext').c ??= new LocalMap());
+}
+
+/** @param {Context | null} context */
+export function get_all_contexts(context) {
+	const current = require_context(context, 'getAllContexts');
+	if (current.c !== null && !(current.c instanceof LocalMap)) return current.c;
+
+	const maps = [];
+	while (context !== null) {
+		if (context.c !== null) {
+			maps.push(context.c);
+			if (!(context.c instanceof LocalMap)) break;
+		}
+		context = context.p;
+	}
+
+	// Apply ancestors first so that overrides keep the original insertion order.
+	const merged = new Map(maps.pop());
+	for (let i = maps.length - 1; i >= 0; i--) {
+		for (const [key, value] of maps[i]) {
+			merged.set(key, value);
+		}
+	}
+
+	return (current.c = merged);
 }
 
 /**
