@@ -10,7 +10,7 @@ import {
 } from '../patterns.js';
 import * as e from '../../errors.js';
 import { walk } from 'zimmerframe';
-import { extract_identifiers, is_primitive } from '../../utils/ast.js';
+import { extract_identifiers, is_primitive, is_text_attribute } from '../../utils/ast.js';
 import check_graph_for_cycles from '../../utils/check_graph_for_cycles.js';
 import is_reference from 'is-reference';
 import { is_inspect_tag, set_scope } from '../scope.js';
@@ -382,6 +382,15 @@ export function clean_nodes(
 }
 
 /**
+ * `<title>` and `<a>` exist in both HTML and SVG, and `2-analyze` leaves `metadata.svg`
+ * as `false` when they sit inside a `<svelte:element>` without a static SVG `xmlns`.
+ * @param {string} name
+ */
+function is_ambiguous_svg_element(name) {
+	return name === 'a' || name === 'title';
+}
+
+/**
  * Infers the namespace for the children of a node that should be used when creating the fragment
  * @param {Namespace} namespace
  * @param {AST.SvelteNode} parent
@@ -392,11 +401,28 @@ export function infer_namespace(namespace, parent, nodes) {
 		return 'html';
 	}
 
-	if (parent.type === 'RegularElement' || parent.type === 'SvelteElement') {
-		if (parent.metadata.svg) {
+	if (parent.type === 'RegularElement') {
+		if (parent.metadata.svg || (namespace === 'svg' && is_ambiguous_svg_element(parent.name))) {
 			return 'svg';
 		}
 		return parent.metadata.mathml ? 'mathml' : 'html';
+	}
+
+	if (parent.type === 'SvelteElement') {
+		if (parent.metadata.svg) {
+			return 'svg';
+		}
+		if (parent.metadata.mathml) {
+			return 'mathml';
+		}
+		if (
+			parent.attributes.some(
+				(a) => a.type === 'Attribute' && a.name === 'xmlns' && is_text_attribute(a)
+			)
+		) {
+			return 'html';
+		}
+		return infer_svelte_element_namespace(nodes);
 	}
 
 	// Re-evaluate the namespace inside slot nodes that reset the namespace
@@ -425,7 +451,7 @@ export function infer_namespace(namespace, parent, nodes) {
 
 		if (node.metadata.mathml) {
 			new_namespace = new_namespace === null || new_namespace === 'mathml' ? 'mathml' : 'html';
-		} else if (node.metadata.svg) {
+		} else if (node.metadata.svg || (namespace === 'svg' && is_ambiguous_svg_element(node.name))) {
 			new_namespace = new_namespace === null || new_namespace === 'svg' ? 'svg' : 'html';
 		} else {
 			return 'html';
@@ -492,6 +518,101 @@ function check_nodes_for_namespace(nodes, namespace) {
 }
 
 /**
+ * Infers the namespace for the children of a `<svelte:element>` when its own namespace
+ * is unknown. Only non-root SVG/MathML child elements (e.g. `<circle>`, `<mrow>`) can
+ * establish `'svg'`/`'mathml'`, since `<svg>` and `<math>` roots are valid inside HTML.
+ * @param {AST.SvelteNode[]} nodes
+ * @returns {Namespace}
+ */
+function infer_svelte_element_namespace(nodes) {
+	/** @type {Namespace | null} */
+	let inferred = null;
+	let has_ambiguous_svg = false;
+
+	for (const node of nodes) {
+		walk(
+			node,
+			{ in_anchor: false },
+			{
+				_(node, { next }) {
+					if (
+						node.type === 'EachBlock' ||
+						node.type === 'IfBlock' ||
+						node.type === 'AwaitBlock' ||
+						node.type === 'Fragment' ||
+						node.type === 'KeyBlock' ||
+						node.type === 'RegularElement' ||
+						node.type === 'SvelteElement' ||
+						node.type === 'Text' ||
+						node.type === 'ExpressionTag'
+					) {
+						next();
+					}
+				},
+				SvelteElement(node, { stop }) {
+					if (!node.metadata.svg && !node.metadata.mathml) {
+						inferred = 'html';
+						stop();
+					} else {
+						const ns = node.metadata.svg ? 'svg' : 'mathml';
+						if ((inferred !== null && inferred !== ns) || (ns === 'mathml' && has_ambiguous_svg)) {
+							inferred = 'html';
+							stop();
+						}
+					}
+				},
+				RegularElement(node, { stop, visit }) {
+					if (node.metadata.svg) {
+						if (inferred === 'mathml') {
+							inferred = 'html';
+							stop();
+						} else if (node.name !== 'svg') {
+							inferred = 'svg';
+						}
+					} else if (node.metadata.mathml) {
+						if (inferred === 'svg' || has_ambiguous_svg) {
+							inferred = 'html';
+							stop();
+						} else if (node.name !== 'math') {
+							inferred = 'mathml';
+						}
+					} else if (is_ambiguous_svg_element(node.name)) {
+						if (inferred === 'mathml') {
+							inferred = 'html';
+							stop();
+						} else {
+							has_ambiguous_svg = true;
+							if (node.name === 'a') {
+								visit(node.fragment, { in_anchor: true });
+							}
+						}
+					} else {
+						inferred = 'html';
+						stop();
+					}
+				},
+				Text(node, { state, stop }) {
+					if (!state.in_anchor && node.data.trim() !== '') {
+						inferred = 'html';
+						stop();
+					}
+				},
+				ExpressionTag(_, { state, stop }) {
+					if (!state.in_anchor) {
+						inferred = 'html';
+						stop();
+					}
+				}
+			}
+		);
+
+		if (inferred === 'html') return 'html';
+	}
+
+	return inferred ?? 'html';
+}
+
+/**
  * Determines the namespace the children of this node are in.
  * @param {AST.RegularElement | AST.SvelteElement} node
  * @param {Namespace} namespace
@@ -502,7 +623,10 @@ export function determine_namespace_for_children(node, namespace) {
 		return 'html';
 	}
 
-	if (node.metadata.svg) {
+	if (
+		node.metadata.svg ||
+		(node.type === 'RegularElement' && namespace === 'svg' && is_ambiguous_svg_element(node.name))
+	) {
 		return 'svg';
 	}
 

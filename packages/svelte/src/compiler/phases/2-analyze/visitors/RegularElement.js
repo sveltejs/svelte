@@ -148,7 +148,7 @@ export function RegularElement(node, context) {
 
 			while (i--) {
 				const ancestor = context.path[i];
-				if (ancestor.type === 'RegularElement') {
+				if (ancestor.type === 'RegularElement' || ancestor.type === 'SvelteElement') {
 					return ancestor.metadata.svg;
 				}
 			}
