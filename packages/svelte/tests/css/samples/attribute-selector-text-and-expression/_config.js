@@ -5,43 +5,43 @@ export default test({
 		{
 			code: 'css_unused_selector',
 			end: {
-				character: 612,
+				character: 664,
 				column: 32,
-				line: 32
+				line: 33
 			},
 			message: 'Unused CSS selector "button[aria-label=\'Close door\']"',
 			start: {
-				character: 581,
+				character: 633,
 				column: 1,
-				line: 32
+				line: 33
 			}
 		},
 		{
 			code: 'css_unused_selector',
 			end: {
-				character: 653,
+				character: 705,
 				column: 19,
-				line: 36
+				line: 37
 			},
 			message: 'Unused CSS selector "p[title=\'a and e\']"',
 			start: {
-				character: 635,
+				character: 687,
 				column: 1,
-				line: 36
+				line: 37
 			}
 		},
 		{
 			code: 'css_unused_selector',
 			end: {
-				character: 699,
+				character: 751,
 				column: 24,
-				line: 40
+				line: 41
 			},
 			message: 'Unused CSS selector "a[href=\'/docs/c/intro\']"',
 			start: {
-				character: 676,
+				character: 728,
 				column: 1,
-				line: 40
+				line: 41
 			}
 		}
 	]

@@ -7,6 +7,7 @@
 <p title="{open ? 'a' : 'b'} and {open ? 'c' : 'd'}"></p>
 <a href="/docs/{open ? 'a' : 'b'}/intro">docs</a>
 <div style="color: {open ? 'red' : 'blue'}; "></div>
+<span title="menu{open ? null : ' (open)'}"></span>
 
 <style>
 	button[aria-label='Close menu'] {
@@ -42,6 +43,10 @@
 	}
 
 	div[style='color: red;'] {
+		color: red;
+	}
+
+	span[title='menu'] {
 		color: red;
 	}
 </style>

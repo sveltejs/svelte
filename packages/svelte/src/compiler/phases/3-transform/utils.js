@@ -4,14 +4,60 @@
 import {
 	regex_ends_with_whitespaces,
 	regex_not_whitespace,
+	regex_raw_ends_with_whitespaces,
+	regex_raw_starts_with_whitespaces,
 	regex_starts_with_whitespaces
 } from '../patterns.js';
 import * as e from '../../errors.js';
 import { walk } from 'zimmerframe';
-import { extract_identifiers } from '../../utils/ast.js';
+import { extract_identifiers, is_primitive } from '../../utils/ast.js';
 import check_graph_for_cycles from '../../utils/check_graph_for_cycles.js';
 import is_reference from 'is-reference';
-import { set_scope } from '../scope.js';
+import { is_inspect_tag, set_scope } from '../scope.js';
+import { dev } from '../../state.js';
+import * as b from '#compiler/builders';
+
+/**
+ * When erasing a call, preserve its result as a value rather than a reference.
+ * Otherwise e.g. `delete $state.deep(obj.x)` would delete `obj.x`.
+ * @param {CallExpression} node
+ * @param {Expression} value
+ * @param {AST.SvelteNode | undefined} parent
+ */
+export function unwrap_call(node, value, parent) {
+	if (
+		(parent?.type === 'CallExpression' && parent.callee === node) ||
+		(parent?.type === 'TaggedTemplateExpression' && parent.tag === node) ||
+		(parent?.type === 'UnaryExpression' && parent.operator === 'delete')
+	) {
+		return b.sequence([b.literal(0), value]);
+	}
+
+	return value;
+}
+
+/**
+ * Getter and setter keys are evaluated consecutively, so all classes can share one temporary.
+ * Cache the coerced key, not just the expression, since coercion can have side effects.
+ * @param {import('estree').PropertyDefinition} field
+ * @param {import('./client/types').Context | import('./server/types').Context} context
+ */
+export function class_keys(field, context) {
+	if (!field.computed || (field.key.type === 'Literal' && is_primitive(field.key))) {
+		return [field.key, field.key];
+	}
+
+	const { shared, scope, hoisted } = context.state;
+	if (!shared.class_key) {
+		shared.class_key = scope.root.unique('key');
+		hoisted.push(b.var(shared.class_key));
+	}
+
+	const key = shared.class_key;
+	const expression = /** @type {Expression} */ (context.visit(field.key));
+	const value = is_primitive(expression) ? expression : b.call('$.to_property_key', expression);
+	return [b.assignment('=', key, value), key];
+}
 
 /**
  * Match Svelte 4 behaviour by sorting ConstTag nodes in topological order
@@ -81,7 +127,7 @@ function sort_const_tags(nodes, state) {
 	const cycle = check_graph_for_cycles(edges);
 	if (cycle?.length) {
 		const tag = /** @type {Tag} */ (tags.get(cycle[0]));
-		e.const_tag_cycle(tag.node, cycle.map((binding) => binding.node.name).join(' → '));
+		e.const_tag_cycle(tag.node, { cycle: cycle.map((binding) => binding.node.name).join(' → ') });
 	}
 
 	/** @type {AST.ConstTag[]} */
@@ -135,6 +181,8 @@ export function clean_nodes(
 	preserve_whitespace,
 	preserve_comments
 ) {
+	const is_each_fallback = parent.type === 'EachBlock' && parent.fallback?.nodes === nodes;
+
 	if (!state.analysis.runes) {
 		nodes = sort_const_tags(nodes, state);
 	}
@@ -145,8 +193,18 @@ export function clean_nodes(
 	/** @type {AST.SvelteNode[]} */
 	const regular = [];
 
+	/** @type {AST.SvelteNode[]} */
+	const inspections = [];
+
 	for (const node of nodes) {
 		if (node.type === 'Comment' && !preserve_comments) {
+			continue;
+		}
+
+		if (is_inspect_tag(node, state.scope)) {
+			if (dev) {
+				inspections.push(node);
+			}
 			continue;
 		}
 
@@ -168,6 +226,10 @@ export function clean_nodes(
 		}
 	}
 
+	// Register declaration transforms before visiting inspections that reference them
+	// TODO 6.0 we can likely get rid of this when we get rid of `{@const ...}`
+	hoisted.push(...inspections);
+
 	let trimmed = regular;
 
 	if (!preserve_whitespace) {
@@ -184,7 +246,7 @@ export function clean_nodes(
 		}
 
 		if (first?.type === 'Text') {
-			first.raw = first.raw.replace(regex_starts_with_whitespaces, '');
+			first.raw = first.raw.replace(regex_raw_starts_with_whitespaces, '');
 			first.data = first.data.replace(regex_starts_with_whitespaces, '');
 		}
 
@@ -197,7 +259,7 @@ export function clean_nodes(
 		}
 
 		if (last?.type === 'Text') {
-			last.raw = last.raw.replace(regex_ends_with_whitespaces, '');
+			last.raw = last.raw.replace(regex_raw_ends_with_whitespaces, '');
 			last.data = last.data.replace(regex_ends_with_whitespaces, '');
 		}
 
@@ -234,13 +296,13 @@ export function clean_nodes(
 						prev_is_text_ending_with_whitespace ? '' : ' '
 					);
 					node.raw = node.raw.replace(
-						regex_starts_with_whitespaces,
+						regex_raw_starts_with_whitespaces,
 						prev_is_text_ending_with_whitespace ? '' : ' '
 					);
 				}
 				if (next?.type !== 'ExpressionTag') {
 					node.data = node.data.replace(regex_ends_with_whitespaces, ' ');
-					node.raw = node.raw.replace(regex_ends_with_whitespaces, ' ');
+					node.raw = node.raw.replace(regex_raw_ends_with_whitespaces, ' ');
 				}
 				if (node.data && (node.data !== ' ' || !can_remove_entirely)) {
 					trimmed.push(node);
@@ -251,11 +313,23 @@ export function clean_nodes(
 		}
 	}
 
+	// Fallbacks with only hoisted work still need nodes to serve as an insertion point
+	// when each items are moved in front of them.
+	if (is_each_fallback && trimmed.length === 0 && hoisted.length > 0) {
+		trimmed.push({ type: 'Comment', data: '', start: -1, end: -1 });
+	}
+
 	var first = trimmed[0];
 
 	// if first text node inside a <pre> is a single newline, discard it, because otherwise
-	// the browser will do it for us which could break hydration
-	if (parent.type === 'RegularElement' && parent.name === 'pre' && first?.type === 'Text') {
+	// the browser will do it for us which could break hydration. If it is followed by more text
+	// (because a comment between them was removed), only this newline is ignored, so keep it
+	if (
+		parent.type === 'RegularElement' &&
+		parent.name === 'pre' &&
+		first?.type === 'Text' &&
+		trimmed[1]?.type !== 'Text'
+	) {
 		if (first.data === '\n' || first.data === '\r\n') {
 			trimmed.shift();
 			first = trimmed[0];
@@ -283,6 +357,8 @@ export function clean_nodes(
 		 * TODO extend this optimisation to other cases
 		 */
 		is_standalone:
+			// An each fallback must have its own nodes, even if the component/snippet renders nothing.
+			!is_each_fallback &&
 			trimmed.length === 1 &&
 			((first.type === 'RenderTag' && !first.metadata.dynamic) ||
 				(first.type === 'Component' &&
@@ -449,4 +525,16 @@ export function get_inspect_args(rune, node, visit) {
 		inspector:
 			rune === '$inspect' ? 'console.log' : /** @type {Expression} */ (visit(node.arguments[0]))
 	};
+}
+
+/** @param {AST.SvelteElement} node */
+export function has_only_optional_render_tags(node) {
+	let found = false;
+	for (const child of node.fragment.nodes) {
+		if (child.type === 'Comment') continue;
+		if (child.type === 'Text' && !regex_not_whitespace.test(child.data)) continue;
+		if (child.type !== 'RenderTag' || child.expression.type !== 'ChainExpression') return false;
+		found = true;
+	}
+	return found;
 }

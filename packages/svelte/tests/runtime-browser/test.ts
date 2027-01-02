@@ -79,7 +79,7 @@ async function run_test(
 			__CONFIG__: path.resolve(test_dir, '_config.js'),
 			'assert.js': assert_file
 		},
-		conditions: ['browser', 'production'],
+		conditions: ['browser', config.compileOptions?.dev ? 'development' : 'production'],
 		plugins: [
 			{
 				name: 'testing-runtime-browser',
@@ -98,6 +98,7 @@ async function run_test(
 
 						compiled.warnings.forEach((warning) => {
 							if (warning.code === 'options_deprecated_accessors') return;
+							if (warning.code === 'legacy_mode_deprecated') return;
 							warnings.push(warning);
 						});
 
@@ -133,7 +134,7 @@ async function run_test(
 				__MAIN_DOT_SVELTE__: path.resolve(test_dir, 'main.svelte'),
 				__CONFIG__: path.resolve(test_dir, '_config.js')
 			},
-			conditions: ['browser', 'production'],
+			conditions: ['browser', config.compileOptions?.dev ? 'development' : 'production'],
 			plugins: [
 				{
 					name: 'testing-runtime-browser-ssr',
@@ -195,6 +196,9 @@ async function run_test(
 
 	try {
 		const page = await browser.newPage();
+		if (config.test_browser) {
+			await page.exposeFunction('test_browser', () => config.test_browser!({ assert, page }));
+		}
 		page.on('console', (message) => {
 			let method = message.type();
 			// @ts-ignore

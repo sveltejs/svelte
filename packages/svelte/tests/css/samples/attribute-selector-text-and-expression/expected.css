@@ -33,3 +33,7 @@
 	div[style='color: red;'].svelte-xyz {
 		color: red;
 	}
+
+	span[title='menu'].svelte-xyz {
+		color: red;
+	}

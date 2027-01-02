@@ -7,14 +7,16 @@ import {
 	is_dom_property,
 	is_load_error_element
 } from '../../../../../utils.js';
-import { is_ignored } from '../../../../state.js';
-import { is_event_attribute, is_text_attribute } from '../../../../utils/ast.js';
-import * as b from '#compiler/builders';
+import { is_ignored, custom_renderer } from '../../../../state.js';
 import {
-	create_attribute,
-	is_custom_element_node,
-	is_customizable_select_element
-} from '../../../nodes.js';
+	get_attribute_chunks,
+	is_event_attribute,
+	is_text_attribute
+} from '../../../../utils/ast.js';
+import * as b from '#compiler/builders';
+import { binding_listens_to } from '../../../bindings.js';
+import { is_custom_element_node, is_customizable_select_element } from '../../../nodes.js';
+import { regex_starts_with_newline } from '../../../patterns.js';
 import { clean_nodes, determine_namespace_for_children } from '../../utils.js';
 import { build_getter, get_transform } from '../utils.js';
 import {
@@ -28,7 +30,10 @@ import { process_children, is_static_element } from './shared/fragment.js';
 import { build_render_statement, build_template_chunk, Memoizer } from './shared/utils.js';
 import { visit_event_attribute } from './shared/events.js';
 import { Template } from '../transform-template/template.js';
-import { transform_template } from '../transform-template/index.js';
+import {
+	build_hydration_locations_statement,
+	transform_template
+} from '../transform-template/index.js';
 import { TEMPLATE_FRAGMENT } from '../../../../../constants.js';
 
 /**
@@ -36,7 +41,8 @@ import { TEMPLATE_FRAGMENT } from '../../../../../constants.js';
  * @param {ComponentContext} context
  */
 export function RegularElement(node, context) {
-	const is_html = context.state.metadata.namespace === 'html' && node.name !== 'svg';
+	const is_html =
+		context.state.metadata.namespace === 'html' && node.name !== 'svg' && !custom_renderer;
 	const name = is_html ? node.name.toLowerCase() : node.name;
 	context.state.template.push_element(name, node.start, is_html);
 
@@ -45,15 +51,8 @@ export function RegularElement(node, context) {
 		return;
 	}
 
-	const is_custom_element = is_custom_element_node(node);
-
-	// cloneNode is faster, but it does not instantiate the underlying class of the
-	// custom element until the template is connected to the dom, which would
-	// cause problems when setting properties on the custom element.
-	// Therefore we need to use importNode instead, which doesn't have this caveat.
-	// Additionally, Webkit browsers need importNode for video elements for autoplay
-	// to work correctly.
-	context.state.template.needs_import_node ||= name === 'video' || is_custom_element;
+	// we never treat elements as custom element in custom renderers, since we don't want to apply special handling to them (e.g. class merging)
+	const is_custom_element = is_custom_element_node(node) && !custom_renderer;
 
 	context.state.template.contains_script_tag ||= name === 'script';
 
@@ -80,6 +79,7 @@ export function RegularElement(node, context) {
 
 	let has_spread = node.metadata.has_spread;
 	let has_use = false;
+	let async_multiple = false;
 	let should_remove_defaults = false;
 
 	for (const attribute of node.attributes) {
@@ -206,9 +206,15 @@ export function RegularElement(node, context) {
 
 	/** If true, needs `__value` for inputs */
 	const needs_special_value_handling =
-		name === 'option' || name === 'select' || bindings.has('group') || bindings.has('checked');
+		!custom_renderer &&
+		(name === 'option' || name === 'select' || bindings.has('group') || bindings.has('checked'));
 
 	if (has_spread) {
+		if (is_html && name === 'select') {
+			// A spread can contain `multiple` — see build_isolated_attribute_update.
+			context.state.template.set_prop('multiple', '');
+		}
+
 		build_attribute_effect(
 			attributes,
 			class_directives,
@@ -221,7 +227,15 @@ export function RegularElement(node, context) {
 	} else {
 		for (const attribute of /** @type {AST.Attribute[]} */ (attributes)) {
 			if (is_event_attribute(attribute)) {
-				visit_event_attribute(attribute, context);
+				const event_name = attribute.name.slice(2);
+
+				// With an action the bindings are deferred until after the action has run
+				const bound =
+					!has_use &&
+					!attribute.metadata.delegated &&
+					[...bindings.keys()].some((name) => binding_listens_to(name, event_name));
+
+				visit_event_attribute(attribute, context, bound);
 				continue;
 			}
 
@@ -231,7 +245,11 @@ export function RegularElement(node, context) {
 
 			// `<select defaultValue>` needs the options to exist before it can mark one
 			// as selected, so it is handled after the children, alongside `value`
-			if (node.name === 'select' && get_attribute_name(node, attribute) === 'defaultValue') {
+			if (
+				!custom_renderer &&
+				node.name === 'select' &&
+				get_attribute_name(node, attribute) === 'defaultValue'
+			) {
 				continue;
 			}
 
@@ -258,15 +276,20 @@ export function RegularElement(node, context) {
 				if (name !== 'class' || value) {
 					context.state.template.set_prop(attribute.name, value === true ? '' : value);
 				}
-			} else if (name === 'autofocus') {
+			} else if (name === 'autofocus' && !custom_renderer) {
 				let { value } = build_attribute_value(attribute.value, context);
 				context.state.init.push(b.stmt(b.call('$.autofocus', node_id, value)));
 			} else if (name === 'class') {
 				build_set_class(node, node_id, attribute, class_directives, context, is_html);
 			} else if (name === 'style') {
 				build_set_style(node_id, attribute, style_directives, context);
-			} else if (is_custom_element) {
-				build_custom_element_attribute_update_assignment(node_id, attribute, context);
+			} else if (is_custom_element || (is_html && node.name === 'select' && name === 'multiple')) {
+				async_multiple = build_isolated_attribute_update(
+					node_id,
+					attribute,
+					context,
+					is_custom_element
+				);
 			} else {
 				const { value, has_state } = build_attribute_value(
 					attribute.value,
@@ -322,11 +345,28 @@ export function RegularElement(node, context) {
 		context.path,
 		state.metadata.namespace,
 		state,
-		name === 'script' || state.preserve_whitespace,
+		// the parser leaves the text of a `<style>` undecoded, and checks the name as written
+		name === 'script' || node.name === 'style' || state.preserve_whitespace,
 		state.options.preserveComments
 	);
 
+	// browsers ignore a newline immediately after `<pre>` when parsing HTML, but
+	// not when the text is set programmatically, so we need to strip it ourselves
+	if (!custom_renderer && name === 'pre' && trimmed[0]?.type === 'Text') {
+		const first_non_text = trimmed.find((node) => node.type !== 'Text');
+
+		if (first_non_text?.type === 'ExpressionTag') {
+			trimmed[0] = {
+				...trimmed[0],
+				raw: trimmed[0].raw.replace(regex_starts_with_newline, ''),
+				data: trimmed[0].data.replace(regex_starts_with_newline, '')
+			};
+		}
+	}
+
 	const has_declarations = !node.fragment.metadata.transparent;
+	const needs_block =
+		has_declarations || node.fragment.nodes.some((node) => node.type === 'SnippetBlock');
 
 	/** @type {typeof state} */
 	const child_state = {
@@ -337,7 +377,8 @@ export function RegularElement(node, context) {
 		snippets: [],
 		consts: has_declarations ? [] : state.consts,
 		async_consts: has_declarations ? undefined : state.async_consts,
-		memoizer: has_declarations ? new Memoizer() : state.memoizer
+		// Separate template effects must not evaluate the parent's expressions again.
+		memoizer: needs_block ? new Memoizer() : state.memoizer
 	};
 
 	for (const node of hoisted) {
@@ -348,7 +389,10 @@ export function RegularElement(node, context) {
 	// to descend into it if the text is non-reactive
 	// in the rare case that we have static text that can't be inlined
 	// (e.g. `<span>{location}</span>`), set `textContent` programmatically
+	// (custom renderers have no `textContent` — the regular path below creates a text node
+	// and updates it via the renderer instead)
 	const use_text_content =
+		!custom_renderer &&
 		trimmed.every((node) => node.type === 'Text' || node.type === 'ExpressionTag') &&
 		trimmed.every(
 			(node) =>
@@ -359,7 +403,38 @@ export function RegularElement(node, context) {
 		) &&
 		trimmed.some((node) => node.type === 'ExpressionTag');
 
-	if (use_text_content) {
+	const synthetic_value_node =
+		needs_special_value_handling && !has_spread ? node.metadata.synthetic_value_node : null;
+
+	if (synthetic_value_node) {
+		// this node is an `option` that doesn't have a `value` attribute, but has a single-expression
+		// child, so we treat the value of that expression as the value of the option. The value is
+		// assigned where the text is set, so that the expression is only evaluated once
+		const { bound_contenteditable } = child_state.metadata;
+
+		// the text of a bound contenteditable is only set once, outside of any effect,
+		// so its expressions are not memoized: there is no effect to declare them
+		const { value, has_state } = build_attribute_value(
+			[synthetic_value_node],
+			{ ...context, state: child_state },
+			(value, metadata) =>
+				bound_contenteditable ? value : child_state.memoizer.add(value, metadata)
+		);
+
+		const assignment = b.assignment('=', b.member(node_id, '__value'), value);
+
+		if (has_state && !bound_contenteditable) {
+			const text_id = b.id(child_state.scope.generate('text'));
+
+			child_state.template.push_text([{ type: 'Text', data: ' ', raw: ' ', start: -1, end: -1 }]);
+			child_state.init.push(b.var(text_id, b.call('$.only_child', node_id, b.true)));
+			child_state.update.push(b.stmt(b.call('$.set_text', text_id, assignment)));
+		} else {
+			child_state.init.push(
+				b.stmt(b.assignment('=', b.member(node_id, 'textContent'), assignment))
+			);
+		}
+	} else if (use_text_content) {
 		const { value } = build_template_chunk(trimmed, context, child_state);
 		const empty_string = value.type === 'Literal' && value.value === '';
 
@@ -368,7 +443,7 @@ export function RegularElement(node, context) {
 				b.stmt(b.assignment('=', b.member(context.state.node, 'textContent'), value))
 			);
 		}
-	} else if (is_customizable_select_element(node)) {
+	} else if (is_customizable_select_element(node) && !custom_renderer) {
 		// For <option>, <optgroup>, or <select> elements with rich content, we need to branch based on browser support.
 		// Modern browsers preserve rich HTML in options, older browsers strip it to text only.
 		// We create a separate template for the rich content and append it to the element.
@@ -389,6 +464,7 @@ export function RegularElement(node, context) {
 			init: [],
 			update: [],
 			after_update: [],
+			memoizer: new Memoizer(),
 			template: new Template()
 		};
 
@@ -402,8 +478,13 @@ export function RegularElement(node, context) {
 			}
 		);
 
-		// Transform the template to $.from_html(...) and hoist it (deduplicating identical templates)
+		// Transform the template to $.from_html(...) and hoist it (deduplicating in production)
 		const template_name = transform_template(select_state, `${name}_content`, TEMPLATE_FRAGMENT);
+		const hydrate_locations = build_hydration_locations_statement(
+			select_state,
+			template_name,
+			fragment_id
+		);
 
 		// Build the rich content function body
 		// The anchor is the child of the element (a hydration marker during hydration)
@@ -413,6 +494,7 @@ export function RegularElement(node, context) {
 			...select_state.init,
 			...(select_state.update.length > 0 ? [build_render_statement(select_state)] : []),
 			...select_state.after_update,
+			...(hydrate_locations ? [hydrate_locations] : []),
 			b.stmt(b.call('$.append', anchor_id, fragment_id))
 		]);
 
@@ -428,7 +510,7 @@ export function RegularElement(node, context) {
 
 		// The same applies if it's a `<template>` element, since we need to
 		// set the value of `hydrate_node` to `node.content`
-		if (name === 'template') {
+		if (name === 'template' && !custom_renderer) {
 			needs_reset = true;
 			child_state.init.push(b.stmt(b.call('$.hydrate_template', arg)));
 			arg = b.member(arg, 'content');
@@ -444,7 +526,7 @@ export function RegularElement(node, context) {
 		}
 	}
 
-	if (node.fragment.nodes.some((node) => node.type === 'SnippetBlock') || has_declarations) {
+	if (needs_block) {
 		if (child_state.async_consts && child_state.async_consts.thunks.length > 0) {
 			child_state.consts.push(
 				b.var(
@@ -475,7 +557,7 @@ export function RegularElement(node, context) {
 		context.state.after_update.push(...element_state.after_update);
 	}
 
-	if (name === 'selectedcontent') {
+	if (name === 'selectedcontent' && !custom_renderer) {
 		context.state.init.push(
 			b.stmt(
 				b.call(
@@ -495,32 +577,19 @@ export function RegularElement(node, context) {
 	}
 
 	if (!has_spread && needs_special_value_handling) {
-		if (node.metadata.synthetic_value_node) {
-			const synthetic_node = node.metadata.synthetic_value_node;
-			const synthetic_attribute = create_attribute(
-				'value',
-				null,
-				synthetic_node.start,
-				synthetic_node.end,
-				[synthetic_node]
-			);
-			// this node is an `option` that didn't have a `value` attribute, but had
-			// a single-expression child, so we treat the value of that expression as
-			// the value of the option
-			build_element_special_value_attribute(name, node_id, synthetic_attribute, context, true);
-		} else {
-			for (const attribute of /** @type {AST.Attribute[]} */ (attributes)) {
-				if (attribute.name === 'value') {
-					build_element_special_value_attribute(name, node_id, attribute, context);
-					break;
-				}
+		for (const attribute of /** @type {AST.Attribute[]} */ (attributes)) {
+			if (attribute.name === 'value') {
+				build_element_special_value_attribute(name, node_id, attribute, context, {
+					async_multiple
+				});
+				break;
 			}
 		}
 	}
 
 	// deferred from the attribute loop above, so that the options it selects from
 	// have been created and had their values assigned
-	if (!has_spread && name === 'select') {
+	if (!custom_renderer && !has_spread && name === 'select') {
 		const default_value = /** @type {AST.Attribute[]} */ (attributes).find(
 			(attribute) => get_attribute_name(node, attribute) === 'defaultValue'
 		);
@@ -530,9 +599,12 @@ export function RegularElement(node, context) {
 				context.state.memoizer.add(v, m)
 			);
 
-			(has_state ? context.state.update : context.state.init).push(
-				b.stmt(b.call('$.set_default_select_value', node_id, value))
-			);
+			const update = b.stmt(b.call('$.set_default_select_value', node_id, value));
+			if (has_state) {
+				context.state.update.push(update);
+			} else {
+				init_value(context.state, update, async_multiple, '__defaultValue');
+			}
 		}
 
 		const value_attribute = lookup.get('value');
@@ -596,27 +668,8 @@ export function build_style_directives_object(
 }
 
 /**
- * Serializes an assignment to an element property by adding relevant statements to either only
- * the init or the init and update arrays, depending on whether or not the value is dynamic.
- * Resulting code for static looks something like this:
- * ```js
- * element.property = value;
- * // or
- * $.set_attribute(element, property, value);
- * });
- * ```
- * Resulting code for dynamic looks something like this:
- * ```js
- * let value;
- * $.template_effect(() => {
- * 	if (value !== (value = 'new value')) {
- * 		element.property = value;
- * 		// or
- * 		$.set_attribute(element, property, value);
- * 	}
- * });
- * ```
- * Returns true if attribute is deemed reactive, false otherwise.
+ * Builds an attribute or property update, using cached setters so that unrelated
+ * updates in the same template effect do not overwrite changes made by the user.
  * @param {AST.RegularElement} element
  * @param {Identifier} node_id
  * @param {string} name
@@ -624,11 +677,6 @@ export function build_style_directives_object(
  * @param {Array<AST.Attribute | AST.SpreadAttribute>} attributes
  */
 function build_element_attribute_update(element, node_id, name, value, attributes) {
-	if (name === 'muted') {
-		// Special case for Firefox who needs it set as a property in order to work
-		return b.assignment('=', b.member(node_id, b.id('muted')), value);
-	}
-
 	if (name === 'value') {
 		return b.call('$.set_value', node_id, value);
 	}
@@ -641,18 +689,16 @@ function build_element_attribute_update(element, node_id, name, value, attribute
 		return b.call('$.set_selected', node_id, value);
 	}
 
-	if (
-		// If we would just set the defaultValue property, it would override the value property,
-		// because it is set in the template which implicitly means it's also setting the default value,
-		// and if one updates the default value while the input is pristine it will also update the
-		// current value, which is not what we want, which is why we need to do some extra work.
-		name === 'defaultValue' &&
-		(attributes.some(
-			(attr) => attr.type === 'Attribute' && attr.name === 'value' && is_text_attribute(attr)
-		) ||
-			(element.name === 'textarea' && element.fragment.nodes.length > 0))
-	) {
-		return b.call('$.set_default_value', node_id, value);
+	if (name === 'defaultValue' && !custom_renderer) {
+		// A static value in the template also sets the default. Preserve the current
+		// value when replacing that default, even if the input is still pristine.
+		const preserve =
+			attributes.some(
+				(attr) => attr.type === 'Attribute' && attr.name === 'value' && is_text_attribute(attr)
+			) ||
+			(element.name === 'textarea' && element.fragment.nodes.length > 0);
+
+		return b.call('$.set_default_value', node_id, value, !preserve && b.false);
 	}
 
 	if (
@@ -665,12 +711,12 @@ function build_element_attribute_update(element, node_id, name, value, attribute
 		return b.call('$.set_default_checked', node_id, value);
 	}
 
-	if (is_dom_property(name)) {
-		return b.assignment('=', b.member(node_id, name), value);
+	if (is_dom_property(name) && !custom_renderer) {
+		return b.call('$.set_property', node_id, b.literal(name), value);
 	}
 
 	return b.call(
-		name.startsWith('xlink') ? '$.set_xlink_attribute' : '$.set_attribute',
+		'$.set_attribute',
 		node_id,
 		b.literal(name),
 		value,
@@ -679,22 +725,42 @@ function build_element_attribute_update(element, node_id, name, value, attribute
 }
 
 /**
- * Like `build_element_attribute_update` but without any special attribute treatment.
+ * Apply this attribute immediately unless the selection needs to wait for `multiple`.
+ * Returns true if the mode is asynchronous.
  * @param {Identifier}	node_id
  * @param {AST.Attribute} attribute
  * @param {ComponentContext} context
+ * @param {boolean} is_custom_element
  */
-function build_custom_element_attribute_update_assignment(node_id, attribute, context) {
-	const memoizer = new Memoizer();
+function build_isolated_attribute_update(node_id, attribute, context, is_custom_element) {
+	const async_multiple =
+		!is_custom_element &&
+		get_attribute_chunks(attribute.value).some(
+			(chunk) => chunk.type === 'ExpressionTag' && chunk.metadata.expression.is_async()
+		);
+	const memoizer = async_multiple ? context.state.memoizer : new Memoizer();
 	const { value, has_state } = build_attribute_value(attribute.value, context, (value, metadata) =>
 		memoizer.add(value, metadata)
 	);
 
-	// don't lowercase name, as we set the element's property, which might be case sensitive
-	const call = b.call('$.set_custom_element_data', node_id, b.literal(attribute.name), value);
+	let call;
+	if (is_custom_element) {
+		// Custom element setters are case-sensitive and may not be idempotent.
+		call = b.call('$.set_custom_element_data', node_id, b.literal(attribute.name), value);
+	} else {
+		// Parse in multiple mode so the browser neither implicitly selects the first
+		// option nor discards earlier selections. Set the actual mode before `value`.
+		context.state.template.set_prop('multiple', '');
+		if (value.type === 'Literal' && value.value === true) return false;
+		call = b.call('$.set_multiple', node_id, value);
 
-	// this is different from other updates — it doesn't get grouped,
-	// because set_custom_element_data may not be idempotent
+		if (async_multiple) {
+			// Keep the mode and selection in the same effect so they wait for the same blockers.
+			context.state.update.push(b.stmt(call));
+			return true;
+		}
+	}
+
 	const update = has_state
 		? b.call(
 				'$.template_effect',
@@ -706,6 +772,7 @@ function build_custom_element_attribute_update_assignment(node_id, attribute, co
 		: call;
 
 	context.state.init.push(b.stmt(update));
+	return false;
 }
 
 /**
@@ -716,14 +783,14 @@ function build_custom_element_attribute_update_assignment(node_id, attribute, co
  * @param {Identifier} node_id
  * @param {AST.Attribute} attribute
  * @param {ComponentContext} context
- * @param {boolean} [synthetic] - true if this should not sync to the DOM
+ * @param {{ async_multiple?: boolean }} [options]
  */
 function build_element_special_value_attribute(
 	element,
 	node_id,
 	attribute,
 	context,
-	synthetic = false
+	{ async_multiple } = {}
 ) {
 	const state = context.state;
 	const is_select_with_value =
@@ -757,9 +824,7 @@ function build_element_special_value_attribute(
 						// mutation observer wouldn't notice.
 						b.call('$.select_option', node_id, value)
 					])
-				: synthetic
-					? assignment
-					: set_value_assignment
+				: set_value_assignment
 		);
 	};
 
@@ -779,7 +844,24 @@ function build_element_special_value_attribute(
 			b.if(b.binary('!==', id, b.assignment('=', id, value)), b.block([build_update(id)]))
 		);
 	} else {
-		state.init.push(build_update(value));
+		init_value(state, build_update(value), async_multiple, '__value');
+	}
+}
+
+/**
+ * @param {ComponentClientTransformState} state
+ * @param {Statement} statement
+ * @param {boolean | undefined} async_multiple
+ * @param {string} property
+ */
+function init_value(state, statement, async_multiple, property) {
+	if (async_multiple) {
+		// Wait for `multiple`, but don't reapply static values on subsequent toggles.
+		state.update.push(
+			b.if(b.unary('!', b.binary('in', b.literal(property), state.node)), b.block([statement]))
+		);
+	} else {
+		state.init.push(statement);
 	}
 }
 

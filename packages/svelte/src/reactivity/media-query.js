@@ -1,7 +1,18 @@
 import { on } from '../events/index.js';
 import { ReactiveValue } from './reactive-value.js';
 
-const parenthesis_regex = /\(.+\)/;
+const parenthesis_regex = /^\s*\(/;
+
+/** @param {string} query */
+function has_top_level_comma(query) {
+	let depth = 0;
+	for (const char of query) {
+		if (char === '(') depth++;
+		else if (char === ')') depth--;
+		else if (char === ',' && depth === 0) return true;
+	}
+	return false;
+}
 
 // these keywords are valid media queries but they need to be without parenthesis
 //
@@ -40,16 +51,25 @@ export class MediaQuery extends ReactiveValue {
 	 * @param {boolean} [fallback] Fallback value for the server
 	 */
 	constructor(query, fallback) {
+		const uncommented = query.replace(/\/\*.*?(?:\*\/|$)/gs, '');
 		let final_query =
-			parenthesis_regex.test(query) ||
+			parenthesis_regex.test(uncommented) ||
+			has_top_level_comma(uncommented) ||
 			// we need to use `some` here because technically this `window.matchMedia('random,screen')` still returns true
-			query.split(/[\s,]+/).some((keyword) => non_parenthesized_keywords.has(keyword.trim()))
+			uncommented
+				.split(/[\s,]+/)
+				.some((keyword) => non_parenthesized_keywords.has(keyword.toLowerCase()))
 				? query
 				: `(${query})`;
-		const q = window.matchMedia(final_query);
+		// Custom renderers can run where there's no `window` (e.g. Node with the `svelte-custom-renderer`
+		// condition, which resolves to this module). Behave like on the server in that case, so that
+		// e.g. importing `svelte/motion` (which creates `prefersReducedMotion` eagerly) doesn't throw
+		const q = typeof window !== 'undefined' ? window.matchMedia(final_query) : null;
 		super(
-			() => q.matches,
-			(update) => on(q, 'change', update)
+			() => (q === null ? (fallback ?? false) : q.matches),
+			(update) => {
+				if (q !== null) return on(q, 'change', update);
+			}
 		);
 	}
 }
