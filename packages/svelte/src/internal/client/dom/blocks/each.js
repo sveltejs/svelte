@@ -869,46 +869,39 @@ function move(effect, next, anchor) {
 			: anchor;
 
 	var parent = !current_renderer && node.parentNode;
-	var preserve = false;
-	if (parent && end && parent === dest.parentNode) {
-		var active = /** @type {Document | ShadowRoot} */ (parent.getRootNode()).activeElement;
-
-		// Only inspect the row's own nodes. Comparing every row's document
-		// position to a distant focused element can make a reorder quadratic.
-		var part = node;
-		while (part && active) {
-			if (part.contains(active)) {
-				preserve = true;
-				break;
-			}
-			if (part === end) break;
-			part = /** @type {TemplateNode} */ (get_next_sibling(part));
-		}
-
-		// Without an atomic move, don't detach an iframe to keep another row
-		// focused. Reinserting the frame would discard its document.
-		if (preserve && !parent.moveBefore && !parent.querySelector('iframe')) {
-			// Keep the focused row connected by moving the nodes it crosses around it.
-			var forward = node.compareDocumentPosition(dest) & Node.DOCUMENT_POSITION_FOLLOWING;
-			var after = get_next_sibling(end);
-			var sibling = forward ? after : dest;
-			var stop = forward ? dest : node;
-			var before = forward ? node : after;
-
-			while (sibling && sibling !== stop) {
-				var next_sibling = get_next_sibling(sibling);
-				parent.insertBefore(sibling, before);
-				sibling = next_sibling;
-			}
-			return;
-		}
-	}
+	// Named controls can shadow DOM methods on a form.
+	var move_before =
+		parent &&
+		(parent instanceof HTMLFormElement ? Element.prototype.moveBefore : parent.moveBefore);
+	var active =
+		move_before && parent && parent === dest.parentNode
+			? /** @type {Document | ShadowRoot} */ (Node.prototype.getRootNode.call(parent)).activeElement
+			: null;
 
 	while (node !== null) {
 		var next_node = /** @type {TemplateNode} */ (get_next_sibling(node));
-		if (preserve && parent && parent.moveBefore) {
-			parent.moveBefore(node, dest);
+		if (active && move_before && Node.prototype.contains.call(node, active)) {
+			// An atomic move keeps focus, but may collapse a contenteditable selection.
+			var selection =
+				active instanceof HTMLElement && active.isContentEditable
+					? active.ownerDocument.getSelection()
+					: null;
+
+			if (
+				selection &&
+				selection.anchorNode &&
+				selection.focusNode &&
+				Node.prototype.contains.call(active, selection.anchorNode) &&
+				Node.prototype.contains.call(active, selection.focusNode)
+			) {
+				var { anchorNode, anchorOffset, focusNode, focusOffset } = selection;
+				move_before.call(parent, node, dest);
+				selection.setBaseAndExtent(anchorNode, anchorOffset, focusNode, focusOffset);
+			} else {
+				move_before.call(parent, node, dest);
+			}
 		} else {
+			// Moving crossed siblings instead can reload an iframe in a closed shadow tree.
 			insert_before(dest, node);
 		}
 
