@@ -205,7 +205,7 @@ export class SvelteMap extends Map {
 
 		var res = super.set(key, value);
 
-		if (!existed || prev_res !== value) {
+		if (!existed || !Object.is(prev_res, value)) {
 			// Eager effects must observe all of the map's sources changing together.
 			if (eager_effects_used) defer_eager_effects();
 

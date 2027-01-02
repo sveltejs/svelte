@@ -810,3 +810,45 @@ test('eager_effect iterating entries fires once per SvelteMap mutation', () => {
 
 	cleanup();
 });
+
+test('map.set only notifies when the stored value actually changes', () => {
+	const map = new SvelteMap([[1, NaN]]);
+	const gets: Array<number | undefined> = [];
+	const entries: Array<Array<[number, number | undefined]>> = [];
+
+	const cleanup = effect_root(() => {
+		render_effect(() => {
+			gets.push(map.get(1));
+		});
+		render_effect(() => {
+			entries.push([...map.entries()]);
+		});
+	});
+
+	flushSync(() => {
+		map.set(1, NaN);
+	});
+	assert.equal(gets.length, 1);
+	assert.equal(entries.length, 1);
+
+	flushSync(() => {
+		map.set(1, 2);
+	});
+	assert.equal(gets.length, 2);
+	assert.equal(entries.length, 2);
+
+	// `Map` stores values verbatim, so `-0` and `+0` are distinct (Object.is)
+	flushSync(() => {
+		map.set(1, -0);
+	});
+	assert.equal(gets.length, 3);
+	assert.equal(entries.length, 3);
+
+	flushSync(() => {
+		map.set(1, 0);
+	});
+	assert.equal(gets.length, 4);
+	assert.equal(entries.length, 4);
+
+	cleanup();
+});
