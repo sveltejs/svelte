@@ -80,11 +80,11 @@ function get_interpolator(a, b) {
 
 /**
  * Several tweens can be pending if set is called again before the next frame.
- * @param {Set<Task> | Map<Task, number>} tasks
+ * @param {Set<Task>} tasks
  * @param {Task} [task]
  */
 function abort_previous(tasks, task) {
-	for (const previous of tasks.keys()) {
+	for (const previous of tasks) {
 		if (previous === task) break;
 		previous.abort();
 		tasks.delete(previous);
@@ -102,8 +102,10 @@ function abort_previous(tasks, task) {
  */
 export function tweened(value, defaults = {}) {
 	const store = writable(value);
+	/** @type {Set<Task>} */
+	const tasks = new Set();
 	/** @type {Map<Task, number>} */
-	const tasks = new Map();
+	const snaps = new Map();
 	let target_value = value;
 	/**
 	 * @param {T} new_value
@@ -121,25 +123,31 @@ export function tweened(value, defaults = {}) {
 
 		if (value == null || (duration === 0 && (delay <= 0 || !can_tick()))) {
 			abort_previous(tasks);
+			snaps.clear();
 			store.set((value = new_value));
 			return Promise.resolve();
 		}
 
 		let started = false;
-		const now = raf.now();
-		const start = now + delay;
+		const start = raf.now() + delay;
 
-		// Cancel later starts now, before a late frame can run them in insertion order.
-		for (const [previous, time] of tasks) {
-			if (time > now && time > start) {
-				previous.abort();
-				tasks.delete(previous);
+		// Cancel later snaps before a late frame can run them in insertion order.
+		for (const [snap, deadline] of snaps) {
+			if (deadline > start) {
+				snap.abort();
+				tasks.delete(snap);
+				snaps.delete(snap);
 			}
 		}
 
 		/** @type {(t: number) => T} */
 		let fn;
 		const task = loop((now) => {
+			// The remaining snaps are in deadline order. Don't start or advance
+			// a tween past the first snap that will interrupt it this frame.
+			if (snaps.size) {
+				now = Math.min(now, /** @type {number} */ (snaps.values().next().value));
+			}
 			if (now < start) return true;
 			if (!started) {
 				started = true;
@@ -151,6 +159,7 @@ export function tweened(value, defaults = {}) {
 			const elapsed = now - start;
 			if (duration === 0 || elapsed > /** @type {number} */ (duration)) {
 				tasks.delete(task);
+				snaps.delete(task);
 				store.set((value = new_value));
 				return false;
 			}
@@ -158,7 +167,10 @@ export function tweened(value, defaults = {}) {
 			store.set((value = fn(easing(elapsed / duration))));
 			return true;
 		});
-		if (can_tick()) tasks.set(task, start);
+		if (can_tick()) {
+			tasks.add(task);
+			if (duration === 0) snaps.set(task, start);
+		}
 		return task.promise;
 	}
 	return {

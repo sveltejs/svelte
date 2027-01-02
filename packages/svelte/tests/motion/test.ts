@@ -324,6 +324,41 @@ describe('motion', () => {
 			assert.deepEqual(values, [0, 2]);
 		});
 
+		it.each([95, 105])(
+			'only completes a %ims tween if it ends before a delayed snap',
+			async (duration) => {
+				raf.reset();
+				const size = tweened(0);
+				let completed = false;
+				size.set(duration, { duration }).then(() => {
+					completed = true;
+				});
+				raf.tick(16);
+				const done = size.set(200, { duration: 0, delay: 84 });
+
+				raf.tick(80);
+				assert.equal(get(size), 80);
+				raf.tick(112);
+				await done;
+				assert.equal(completed, duration < 100);
+				assert.equal(get(size), 200);
+			}
+		);
+
+		it('does not stop a running tween at the deadline of a superseded snap', () => {
+			raf.reset();
+			const size = tweened(0);
+			const baseline = tweened(0);
+			for (const tween of [size, baseline]) {
+				tween.set(200, { duration: 200 });
+				if (tween === size) tween.set(-1, { delay: 100, duration: 0 });
+				tween.set(300, { delay: 90, duration: 100 });
+			}
+
+			raf.tick(112);
+			assert.equal(get(size), get(baseline));
+		});
+
 		it('runs unrelated tweens once per frame after canceling a delayed snap', () => {
 			raf.reset();
 			const size = tweened(0, { duration: 0 });
