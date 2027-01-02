@@ -1,0 +1,16 @@
+	h2.svelte-xyz + p:where(.svelte-xyz) { color: green; }
+	p.svelte-xyz ~ footer:where(.svelte-xyz) { color: green; }
+	h2.svelte-xyz:has(+ p:where(.svelte-xyz)) { color: green; }
+	h2.svelte-xyz ~ i:where(.svelte-xyz) { color: green; }
+	i.svelte-xyz + footer:where(.svelte-xyz) { color: green; }
+	.card.svelte-xyz strong:where(.svelte-xyz) { color: green; }
+	.card.svelte-xyz > strong:where(.svelte-xyz) { color: green; }
+	.card.svelte-xyz:has(> strong:where(.svelte-xyz)) { color: green; }
+	h2.svelte-xyz + strong:where(.svelte-xyz) { color: green; }
+	strong.svelte-xyz + footer:where(.svelte-xyz) { color: green; }
+
+	h3.svelte-xyz + aside:where(.svelte-xyz) { color: green; }
+	/* (unused) h3 + strong { color: red; }*/
+
+	section.svelte-xyz:has(> em:where(.svelte-xyz)) { color: green; }
+	h4.svelte-xyz + nav:where(.svelte-xyz) { color: green; }
