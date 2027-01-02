@@ -868,9 +868,42 @@ function move(effect, next, anchor) {
 			? /** @type {EffectNodes} */ (next.nodes).start
 			: anchor;
 
+	var parent = !current_renderer && node.parentNode;
+	// Named controls can shadow DOM methods on a form.
+	var move_before =
+		parent &&
+		(parent instanceof HTMLFormElement ? Element.prototype.moveBefore : parent.moveBefore);
+	var active =
+		move_before && parent && parent === dest.parentNode
+			? /** @type {Document | ShadowRoot} */ (Node.prototype.getRootNode.call(parent)).activeElement
+			: null;
+
 	while (node !== null) {
 		var next_node = /** @type {TemplateNode} */ (get_next_sibling(node));
-		insert_before(dest, node);
+		if (active && move_before && Node.prototype.contains.call(node, active)) {
+			// An atomic move keeps focus, but may collapse a contenteditable selection.
+			var selection =
+				active instanceof HTMLElement && active.isContentEditable
+					? active.ownerDocument.getSelection()
+					: null;
+
+			if (
+				selection &&
+				selection.anchorNode &&
+				selection.focusNode &&
+				Node.prototype.contains.call(active, selection.anchorNode) &&
+				Node.prototype.contains.call(active, selection.focusNode)
+			) {
+				var { anchorNode, anchorOffset, focusNode, focusOffset } = selection;
+				move_before.call(parent, node, dest);
+				selection.setBaseAndExtent(anchorNode, anchorOffset, focusNode, focusOffset);
+			} else {
+				move_before.call(parent, node, dest);
+			}
+		} else {
+			// Moving crossed siblings instead can reload an iframe in a closed shadow tree.
+			insert_before(dest, node);
+		}
 
 		if (node === end) {
 			return;
