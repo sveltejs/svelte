@@ -49,7 +49,15 @@ export function element(renderer, tag, attributes_fn = noop, children_fn = noop)
 		renderer.push(`>`);
 
 		if (!is_void(tag)) {
-			children_fn();
+			const local = renderer.local;
+			// the client matches the options of a dynamic `<select>` against `undefined` when it has no `value`
+			if (tag.toLowerCase() === 'select') renderer.local = { ...local, select_value: undefined };
+			try {
+				children_fn();
+			} finally {
+				// a boundary reuses the renderer for its `failed` snippet
+				renderer.local = local;
+			}
 			if (!is_raw_text_element(tag)) {
 				renderer.push(EMPTY_COMMENT);
 			}
@@ -175,7 +183,7 @@ export function attributes(attrs, css_hash, classes, styles, flags = 0) {
 			}
 		}
 
-		attr_str += attr(name, value, is_html && is_boolean_attribute(name));
+		attr_str += attr(name, value, is_html && is_boolean_attribute(name, lower));
 	}
 
 	return attr_str;

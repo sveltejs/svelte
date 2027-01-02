@@ -14,6 +14,7 @@ import {
 	append_child,
 	create_comment,
 	insert_before,
+	node_name,
 	node_type,
 	remove_node
 } from '../operations.js';
@@ -31,6 +32,22 @@ import { set_dev_metadata } from '../../dev/elements.js';
 import { current_renderer } from '../../custom-renderer/state.js';
 import { get_prototype_of } from '../../../shared/utils.js';
 import * as w from '../../warnings.js';
+import { validate_void_dynamic_element } from '../../../shared/validate.js';
+
+/**
+ * Warn once when the first optional snippet resolves, without reading the snippet twice.
+ * @param {Element} element
+ */
+export function create_snippet_validator(element) {
+	let checked = false;
+	return (/** @type {unknown} */ snippet) => {
+		if (!checked && snippet != null) {
+			checked = true;
+			validate_void_dynamic_element(() => node_name(element).toLowerCase());
+		}
+		return snippet;
+	};
+}
 
 /**
  * @param {Comment | Element} node

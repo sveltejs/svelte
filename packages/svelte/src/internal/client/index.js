@@ -25,7 +25,7 @@ export {
 	validate_snippet_renderer
 } from './dom/blocks/snippet.js';
 export { component } from './dom/blocks/svelte-component.js';
-export { element } from './dom/blocks/svelte-element.js';
+export { element, create_snippet_validator } from './dom/blocks/svelte-element.js';
 export { head } from './dom/blocks/svelte-head.js';
 export { append_styles } from './dom/css.js';
 export { action } from './dom/elements/actions.js';
@@ -45,7 +45,14 @@ export {
 	STYLE
 } from './dom/elements/attributes.js';
 export { set_class } from './dom/elements/class.js';
-export { apply, event, delegated, delegate, replay_events } from './dom/elements/events.js';
+export {
+	apply,
+	event,
+	bound_event,
+	delegated,
+	delegate,
+	replay_events
+} from './dom/elements/events.js';
 export { autofocus, remove_textarea_child } from './dom/elements/misc.js';
 export { customizable_select, selectedcontent } from './dom/elements/customizable-select.js';
 export { set_style } from './dom/elements/style.js';
@@ -59,6 +66,7 @@ export { bind_checked, bind_files, bind_group, bind_value } from './dom/elements
 export {
 	bind_buffered,
 	bind_current_time,
+	bind_duration,
 	bind_ended,
 	bind_muted,
 	bind_paused,
@@ -67,6 +75,7 @@ export {
 	bind_ready_state,
 	bind_seekable,
 	bind_seeking,
+	bind_video_size,
 	bind_volume
 } from './dom/elements/bindings/media.js';
 export { bind_online } from './dom/elements/bindings/navigator.js';
@@ -84,6 +93,7 @@ export { bind_element_size, bind_resize_observer } from './dom/elements/bindings
 export { bind_this } from './dom/elements/bindings/this.js';
 export {
 	bind_content_editable,
+	bind_element_scroll,
 	bind_property,
 	bind_focused
 } from './dom/elements/bindings/universal.js';

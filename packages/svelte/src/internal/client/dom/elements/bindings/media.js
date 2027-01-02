@@ -1,5 +1,20 @@
 import { render_effect, effect, teardown } from '../../../reactivity/effects.js';
 import { listen } from './shared.js';
+import {
+	BUFFERED_EVENTS,
+	CURRENT_TIME_EVENTS,
+	DURATION_EVENTS,
+	ENDED_EVENTS,
+	MUTED_EVENTS,
+	PAUSED_EVENTS,
+	PLAYBACK_RATE_EVENTS,
+	PLAYED_EVENTS,
+	READY_STATE_EVENTS,
+	SEEKABLE_EVENTS,
+	SEEKING_EVENTS,
+	VIDEO_SIZE_EVENTS,
+	VOLUME_EVENTS
+} from '../../../../../binding-events.js';
 
 /** @param {TimeRanges} ranges */
 function time_ranges_to_array(ranges) {
@@ -41,7 +56,7 @@ export function bind_current_time(media, get, set = get) {
 	};
 
 	raf_id = requestAnimationFrame(callback);
-	media.addEventListener('timeupdate', callback);
+	listen(media, CURRENT_TIME_EVENTS, callback, false);
 
 	render_effect(() => {
 		var next_value = Number(get());
@@ -53,8 +68,24 @@ export function bind_current_time(media, get, set = get) {
 
 	teardown(() => {
 		cancelAnimationFrame(raf_id);
-		media.removeEventListener('timeupdate', callback);
 	});
+}
+
+/**
+ * @param {HTMLVideoElement | HTMLAudioElement} media
+ * @param {(duration: number) => void} set
+ */
+export function bind_duration(media, set) {
+	listen(media, DURATION_EVENTS, () => set(media.duration));
+}
+
+/**
+ * @param {HTMLVideoElement} video
+ * @param {'videoWidth' | 'videoHeight'} type
+ * @param {(size: number) => void} set
+ */
+export function bind_video_size(video, type, set) {
+	listen(video, VIDEO_SIZE_EVENTS, () => set(video[type]));
 }
 
 /**
@@ -67,7 +98,7 @@ export function bind_buffered(media, set) {
 
 	// `buffered` can update without emitting any event, so we check it on various events.
 	// By specs, `buffered` always returns a new object, so we have to compare deeply.
-	listen(media, ['loadedmetadata', 'progress', 'timeupdate', 'seeking', 'emptied'], () => {
+	listen(media, BUFFERED_EVENTS, () => {
 		var ranges = media.buffered;
 
 		if (
@@ -86,7 +117,7 @@ export function bind_buffered(media, set) {
  * @param {(array: Array<{ start: number; end: number }>) => void} set
  */
 export function bind_seekable(media, set) {
-	listen(media, ['loadedmetadata', 'emptied'], () => set(time_ranges_to_array(media.seekable)));
+	listen(media, SEEKABLE_EVENTS, () => set(time_ranges_to_array(media.seekable)));
 }
 
 /**
@@ -94,7 +125,7 @@ export function bind_seekable(media, set) {
  * @param {(array: Array<{ start: number; end: number }>) => void} set
  */
 export function bind_played(media, set) {
-	listen(media, ['timeupdate', 'emptied'], () => set(time_ranges_to_array(media.played)));
+	listen(media, PLAYED_EVENTS, () => set(time_ranges_to_array(media.played)));
 }
 
 /**
@@ -102,7 +133,7 @@ export function bind_played(media, set) {
  * @param {(seeking: boolean) => void} set
  */
 export function bind_seeking(media, set) {
-	listen(media, ['seeking', 'seeked', 'emptied'], () => set(media.seeking));
+	listen(media, SEEKING_EVENTS, () => set(media.seeking));
 }
 
 /**
@@ -110,7 +141,7 @@ export function bind_seeking(media, set) {
  * @param {(seeking: boolean) => void} set
  */
 export function bind_ended(media, set) {
-	listen(media, ['timeupdate', 'ended'], () => set(media.ended));
+	listen(media, ENDED_EVENTS, () => set(media.ended));
 }
 
 /**
@@ -118,11 +149,7 @@ export function bind_ended(media, set) {
  * @param {(ready_state: number) => void} set
  */
 export function bind_ready_state(media, set) {
-	listen(
-		media,
-		['loadedmetadata', 'loadeddata', 'canplay', 'canplaythrough', 'playing', 'waiting', 'emptied'],
-		() => set(media.readyState)
-	);
+	listen(media, READY_STATE_EVENTS, () => set(media.readyState));
 }
 
 /**
@@ -144,7 +171,7 @@ export function bind_playback_rate(media, get, set = get) {
 	// Start listening to ratechange events after the element is inserted into the dom,
 	// else playback will be set to 1 by the browser
 	effect(() => {
-		listen(media, ['ratechange'], () => {
+		listen(media, PLAYBACK_RATE_EVENTS, () => {
 			set(media.playbackRate);
 		});
 	});
@@ -166,7 +193,7 @@ export function bind_paused(media, get, set = get) {
 
 	// Changing the source can pause playback without a pause event. If the source is
 	// removed or fails to load, emptied fires but canplay may never follow.
-	listen(media, ['play', 'pause', 'canplay', 'emptied'], update, paused == null);
+	listen(media, PAUSED_EVENTS, update, paused == null);
 
 	// Needs to be an effect to ensure media element is mounted: else, if paused is `false` (i.e. should play right away)
 	// a "The play() request was interrupted by a new load request" error would be thrown because the resource isn't loaded yet.
@@ -198,7 +225,7 @@ export function bind_volume(media, get, set = get) {
 		callback();
 	}
 
-	listen(media, ['volumechange'], callback, false);
+	listen(media, VOLUME_EVENTS, callback, false);
 
 	render_effect(() => {
 		var value = Number(get());
@@ -223,7 +250,7 @@ export function bind_muted(media, get, set = get) {
 		callback();
 	}
 
-	listen(media, ['volumechange'], callback, false);
+	listen(media, MUTED_EVENTS, callback, false);
 
 	render_effect(() => {
 		var value = !!get();

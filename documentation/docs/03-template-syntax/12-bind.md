@@ -333,6 +333,30 @@ Elements with the `contenteditable` attribute support the following bindings:
 <div contenteditable="true" bind:innerHTML={html}></div>
 ```
 
+## Scroll position
+
+Use `bind:scrollTop` and `bind:scrollLeft` to read and set an element's vertical and horizontal scroll position in pixels.
+
+```svelte
+<script>
+	let y = $state(0);
+</script>
+
+<div style="height: 10rem; overflow: auto" bind:scrollTop={y}>
+	<!-- scrollable content -->
+</div>
+
+<button onclick={() => (y = 0)}>Back to top</button>
+```
+
+On mount, Svelte scrolls the element to the position you specify. If the initial value is `null` or `undefined`, Svelte reads the position from the element instead. During hydration, a nonzero offset takes precedence on that axis, so Svelte preserves positions restored by the browser or set by scroll snapping.
+
+If you set `y` to `500` and the element can only scroll `300` pixels, `y` stays at `500`. The same applies when the browser rounds the position or snaps it to a nearby item. A hidden element may not scroll at all. Set `y` once the content is there and visible. To retry the same value, clear it with `undefined` and set it again after the update.
+
+With a [function binding](#Function-bindings), the setter must store the new position straight away. If it stores a scroll later or stores a different number, the element moves back, which can stop a smooth scroll.
+
+> [!NOTE] With `scroll-behavior: smooth`, the binding receives intermediate positions. Writing one axis can stop a smooth scroll on the other. Use the default `auto` when setting both axes, sharing a position between elements or animating with a spring or tween. Scroll snapping can also interfere with an animation.
+
 ## Dimensions
 
 All visible elements have the following readonly bindings, updated via a [`ResizeObserver`](https://developer.mozilla.org/en-US/docs/Web/API/ResizeObserver):
