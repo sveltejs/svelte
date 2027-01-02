@@ -262,6 +262,25 @@ describe('motion', () => {
 		});
 	});
 
+	it('respects the delay without interpolating when duration is 0', async () => {
+		raf.reset();
+		const tween = new Tween<number | string>(0);
+		const store = tweened<number | string>(0);
+		const options = { delay: 100, duration: 0 };
+
+		// Interpolating between different types would throw.
+		const done = Promise.all([tween.set('done', options), store.set('done', options)]);
+
+		raf.tick(99);
+		assert.equal(tween.current, 0);
+		assert.equal(get(store), 0);
+
+		raf.tick(100);
+		assert.equal(tween.current, 'done');
+		assert.equal(get(store), 'done');
+		await done;
+	});
+
 	describe('tweened', () => {
 		it('handles initially undefined values', () => {
 			const size = tweened();
@@ -275,6 +294,22 @@ describe('motion', () => {
 
 			size.set(100, { duration: 0 });
 			assert.equal(get(size), 100);
+		});
+
+		it('cancels both running and delayed tweens on reset', () => {
+			raf.reset();
+			const size = tweened(0);
+			size.set(100, { duration: 100 });
+			size.set(200, { delay: 150, duration: 0 });
+
+			raf.tick(50);
+			assert.equal(get(size), 50);
+
+			size.set(0, { duration: 0 });
+			raf.tick(101);
+			assert.equal(get(size), 0);
+			raf.tick(150);
+			assert.equal(get(size), 0);
 		});
 
 		it('updates correctly when initialized with a `null`-ish value', () => {
