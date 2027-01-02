@@ -79,7 +79,7 @@ npx sv migrate class
 
 > `{@const ...}` is deprecated in runes mode. Use declaration tags with `$derived` instead. You can auto-migrate with `npx sv migrate const`
 
-See [declaration tags](declaration-tags) for more info.
+See [declaration tags](basic-markup#Declaration-tags) for more info.
 
 ## debug_tag_deprecated
 
@@ -214,7 +214,7 @@ In runes mode this is no longer true — if `X` changes, `<X>` re-renders. If yo
 
 In some cases `<object.property>` syntax can be used as a replacement; a lowercased variable with property access is recognized as a component in Svelte 5.
 
-For more complex expressions, use a [declaration tag](declaration-tags) to create a derived value:
+For more complex expressions, use a [declaration tag](basic-markup#Declaration-tags) to create a derived value:
 
 <!-- prettier-ignore -->
 ```svelte
