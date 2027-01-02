@@ -886,6 +886,14 @@ export class Batch {
 			captured_writes = previous_captured_writes;
 		}
 
+		// Flushing effects can create more derived records, even when a pending
+		// boundary keeps this batch linked until a later commit.
+		if (async_mode_flag && this.records !== null) {
+			for (const [reaction, record] of this.records) {
+				remember_derived(reaction, record);
+			}
+		}
+
 		this.#deferred?.resolve();
 
 		var next_batch = /** @type {Batch | null} */ (/** @type {unknown} */ (current_batch));
@@ -1733,12 +1741,9 @@ export class Batch {
 		// Release ownership before pruning. Merged runs are retained by the receiving batch
 		this.records = null;
 		for (const [reaction, record] of records) {
-			// A derived's record is a run in this batch's view: it is only the real-world value if its
-			// dependencies still hold what it read, which is checked where a record is promoted on read
-			// (see `update_derived`) and cannot be checked here. So it is dropped rather than promoted,
-			// and its edges are left for its next global run to prune (see `prune_edges`). A destroyed
-			// reaction has nothing left to update either
-			if ((reaction.f & (DERIVED | DESTROYED)) === 0) {
+			if ((reaction.f & DERIVED) !== 0) {
+				if (commit) remember_derived(reaction, record);
+			} else if ((reaction.f & DESTROYED) === 0) {
 				// Keep a newer committed async run instead of promoting an outdated record.
 				// Otherwise, the effect would rerun and restart its async work in every batch.
 				var replaced = async_mode_flag
@@ -2097,6 +2102,23 @@ function flush_queued_effects(effects, earlier_writes = null) {
 
 	eager_block_effects = null;
 	return earlier_writes;
+}
+
+/**
+ * If the first read was local to a committed batch, retain the run so the next
+ * read can compare equal values. Its inputs may already be stale, so check
+ * their versions before reusing it.
+ * @param {Reaction} reaction
+ * @param {BatchRecord} record
+ */
+function remember_derived(reaction, record) {
+	if ((reaction.f & (DERIVED | DESTROYED)) !== DERIVED || record.e || record.ac) return;
+
+	var derived = /** @type {Derived} */ (reaction);
+	if (derived.v === UNINITIALIZED) {
+		promote_record(derived, record);
+		set_signal_status(derived, MAYBE_DIRTY);
+	}
 }
 
 /**
