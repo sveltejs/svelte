@@ -599,9 +599,11 @@ function read_attribute_value(parser) {
 		} else if (quote_mark ? char === quote_mark : REGEX_CLOSING_BRACKET.test(char)) {
 			if (quote_mark) {
 				parser.eat(quote_mark, true);
+				return value.trim();
 			}
 
-			return value.trim();
+			// an unquoted value can only end with whitespace that belongs to an escape
+			return value;
 		} else {
 			value += char;
 		}

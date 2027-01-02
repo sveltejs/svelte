@@ -3,6 +3,7 @@
 <p data-size="2xl">text</p>
 <p data-other-size="2">text</p>
 <p data-invalid="&#xfffd;">text</p>
+<p data-status="404 Not Found">text</p>
 
 <style>
 	[class~="md\:flex"] { color: green; }
@@ -22,6 +23,7 @@ fé"] { color: green; }
 	[data-leading='"a\:b'] { color: green; }
 	[data-size=\32 xl] { color: green; }
 	[data-size=\32 XL i] { color: green; }
+	[data-status^=\34 04\ ] { color: green; }
 	[data-invalid="\0"] { color: green; }
 	[data-invalid="\d800"] { color: green; }
 	[data-invalid="\ffffff"] { color: green; }

@@ -5,43 +5,43 @@ export default test({
 		{
 			code: 'css_unused_selector',
 			end: {
-				character: 1053,
+				character: 1136,
 				column: 20,
-				line: 29
+				line: 31
 			},
 			message: 'Unused CSS selector "[class~="md\\:grid"]"',
 			start: {
-				character: 1034,
+				character: 1117,
 				column: 1,
-				line: 29
+				line: 31
 			}
 		},
 		{
 			code: 'css_unused_selector',
 			end: {
-				character: 1088,
+				character: 1171,
 				column: 18,
-				line: 30
+				line: 32
 			},
 			message: 'Unused CSS selector "[title="\\ffffff"]"',
 			start: {
-				character: 1071,
+				character: 1154,
 				column: 1,
-				line: 30
+				line: 32
 			}
 		},
 		{
 			code: 'css_unused_selector',
 			end: {
-				character: 1130,
+				character: 1213,
 				column: 25,
-				line: 31
+				line: 33
 			},
 			message: 'Unused CSS selector "[data-other-size=\\32 xl]"',
 			start: {
-				character: 1106,
+				character: 1189,
 				column: 1,
-				line: 31
+				line: 33
 			}
 		}
 	]
