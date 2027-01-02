@@ -70,8 +70,10 @@ export function check_element(node, context) {
 					const event_name = attribute.name.slice(2);
 					handlers.add(is_capture_event(event_name) ? event_name.slice(0, -7) : event_name);
 				} else {
-					attribute_map.set(attribute.name, attribute);
-					if (attribute.name === 'contenteditable') {
+					// HTML attribute names are ASCII case-insensitive
+					const name = attribute.name.toLowerCase();
+					attribute_map.set(name, attribute);
+					if (name === 'contenteditable') {
 						has_contenteditable_attr = true;
 					}
 				}
@@ -496,7 +498,7 @@ export function check_element(node, context) {
 		case 'input': {
 			const type = attribute_map.get('type');
 			const type_value = get_static_text_value(type);
-			if (type_value === 'image' && !has_spread) {
+			if (type_value?.toLowerCase() === 'image' && !has_spread) {
 				const required_attributes = ['alt', 'aria-label', 'aria-labelledby'];
 				const has_attribute = required_attributes.some((name) => attribute_map.has(name));
 				if (!has_attribute) {
@@ -593,7 +595,7 @@ export function check_element(node, context) {
 						(a) =>
 							a.type === 'SpreadAttribute' ||
 							(a.type === 'Attribute' &&
-								a.name === 'kind' &&
+								a.name.toLowerCase() === 'kind' &&
 								String(get_static_value(a)).toLowerCase() === 'captions')
 					)
 			);
@@ -657,8 +659,8 @@ export function check_element(node, context) {
  */
 function is_hidden_from_screen_reader(tag_name, attribute_map) {
 	if (tag_name === 'input') {
-		const type = get_static_value(attribute_map.get('type'));
-		if (type === 'hidden') {
+		const type = get_static_text_value(attribute_map.get('type'));
+		if (type?.toLowerCase() === 'hidden') {
 			return true;
 		}
 	}
@@ -696,7 +698,8 @@ function has_disabled_attribute(attribute_map) {
  */
 function is_semantic_role_element(role, tag_name, attribute_map) {
 	if (tag_name === 'input') {
-		const type = /** @type {string} */ (get_static_value(attribute_map.get('type')));
+		const type = get_static_text_value(attribute_map.get('type'))?.toLowerCase();
+		if (!type) return false;
 		return input_type_to_native_roles.get(type)?.includes(role) ?? false;
 	}
 
@@ -741,7 +744,7 @@ function is_valid_autocomplete(autocomplete) {
 
 /** @param {Map<string, AST.Attribute>} attribute_map */
 function input_implicit_role(attribute_map) {
-	const type = get_static_text_value(attribute_map.get('type'));
+	const type = get_static_text_value(attribute_map.get('type'))?.toLowerCase();
 	if (!type) return;
 
 	const role = input_type_to_implicit_role.get(type);
@@ -756,7 +759,7 @@ function input_implicit_role(attribute_map) {
 function menuitem_implicit_role(attribute_map) {
 	const type_attribute = attribute_map.get('type');
 	if (!type_attribute) return;
-	const type = get_static_text_value(type_attribute);
+	const type = get_static_text_value(type_attribute)?.toLowerCase();
 	if (!type) return;
 	return menuitem_type_to_implicit_role.get(type);
 }
@@ -897,13 +900,17 @@ function has_content(element) {
 		}
 
 		if (node.type === 'RegularElement' || node.type === 'SvelteElement') {
-			if (node.attributes.some((a) => a.type === 'Attribute' && a.name === 'popover')) {
+			if (
+				node.attributes.some((a) => a.type === 'Attribute' && a.name.toLowerCase() === 'popover')
+			) {
 				continue;
 			}
 
 			if (
 				node.name === 'img' &&
-				node.attributes.some((node) => node.type === 'Attribute' && node.name === 'alt')
+				node.attributes.some(
+					(attribute) => attribute.type === 'Attribute' && attribute.name.toLowerCase() === 'alt'
+				)
 			) {
 				return true;
 			}

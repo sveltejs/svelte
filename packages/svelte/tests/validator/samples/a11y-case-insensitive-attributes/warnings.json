@@ -1,0 +1,98 @@
+[
+	{
+		"code": "a11y_role_supports_aria_props_implicit",
+		"message": "The attribute 'aria-checked' is not supported by the role 'textbox'. This role is implicit on the element `<input>`",
+		"start": {
+			"line": 2,
+			"column": 19
+		},
+		"end": {
+			"line": 2,
+			"column": 38
+		}
+	},
+	{
+		"code": "a11y_role_supports_aria_props_implicit",
+		"message": "The attribute 'aria-checked' is not supported by the role 'textbox'. This role is implicit on the element `<input>`",
+		"start": {
+			"line": 3,
+			"column": 19
+		},
+		"end": {
+			"line": 3,
+			"column": 38
+		}
+	},
+	{
+		"code": "a11y_role_supports_aria_props_implicit",
+		"message": "The attribute 'ARIA-CHECKED' is not supported by the role 'textbox'. This role is implicit on the element `<input>`",
+		"start": {
+			"line": 4,
+			"column": 19
+		},
+		"end": {
+			"line": 4,
+			"column": 38
+		}
+	},
+	{
+		"code": "a11y_role_supports_aria_props_implicit",
+		"message": "The attribute 'ARIA-CHECKED' is not supported by the role 'textbox'. This role is implicit on the element `<input>`",
+		"start": {
+			"line": 5,
+			"column": 19
+		},
+		"end": {
+			"line": 5,
+			"column": 38
+		}
+	},
+	{
+		"code": "a11y_no_redundant_roles",
+		"message": "Redundant role 'checkbox'",
+		"start": {
+			"line": 7,
+			"column": 23
+		},
+		"end": {
+			"line": 7,
+			"column": 38
+		}
+	},
+	{
+		"code": "a11y_no_redundant_roles",
+		"message": "Redundant role 'checkbox'",
+		"start": {
+			"line": 8,
+			"column": 23
+		},
+		"end": {
+			"line": 8,
+			"column": 38
+		}
+	},
+	{
+		"code": "a11y_missing_attribute",
+		"message": "`<input type=\"image\">` element should have an alt, aria-label or aria-labelledby attribute",
+		"start": {
+			"line": 9,
+			"column": 0
+		},
+		"end": {
+			"line": 9,
+			"column": 22
+		}
+	},
+	{
+		"code": "a11y_consider_explicit_label",
+		"end": {
+			"column": 53,
+			"line": 17
+		},
+		"message": "Buttons and links should either contain text or have an `aria-label`, `aria-labelledby` or `title` attribute",
+		"start": {
+			"column": 0,
+			"line": 17
+		}
+	}
+]
