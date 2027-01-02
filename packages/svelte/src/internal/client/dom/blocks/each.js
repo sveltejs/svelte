@@ -80,32 +80,43 @@ function pause_effects(state, to_destroy, controlled_anchor) {
 	/** @type {EachOutroGroup} */
 	var group;
 
+	/** @type {unknown} */
+	var outro_error;
+	var has_outro_error = false;
+
 	for (var i = 0; i < length; i++) {
 		let effect = to_destroy[i];
 
-		pause_effect(
-			effect,
-			() => {
-				if (group) {
-					group.pending.delete(effect);
-					group.done.add(effect);
+		try {
+			pause_effect(
+				effect,
+				() => {
+					if (group) {
+						group.pending.delete(effect);
+						group.done.add(effect);
 
-					if (group.pending.size === 0) {
-						var groups = /** @type {Set<EachOutroGroup>} */ (state.outrogroups);
+						if (group.pending.size === 0) {
+							var groups = /** @type {Set<EachOutroGroup>} */ (state.outrogroups);
 
-						destroy_effects(state, array_from(group.done));
-						groups.delete(group);
+							destroy_effects(state, array_from(group.done));
+							groups.delete(group);
 
-						if (groups.size === 0) {
-							state.outrogroups = null;
+							if (groups.size === 0) {
+								state.outrogroups = null;
+							}
 						}
+					} else {
+						done.push(effect);
 					}
-				} else {
-					done.push(effect);
-				}
-			},
-			false
-		);
+				},
+				false
+			);
+		} catch (error) {
+			if (!has_outro_error) {
+				outro_error = error;
+				has_outro_error = true;
+			}
+		}
 	}
 
 	if (done.length === length) {
@@ -140,6 +151,10 @@ function pause_effects(state, to_destroy, controlled_anchor) {
 		}
 
 		(state.outrogroups ??= new Set()).add(group);
+	}
+
+	if (has_outro_error) {
+		throw outro_error;
 	}
 }
 

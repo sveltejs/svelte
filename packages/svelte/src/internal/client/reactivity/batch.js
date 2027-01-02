@@ -1900,8 +1900,14 @@ function flush_sync(fn) {
 			current_batch.flush();
 		}
 	} finally {
-		is_flushing_sync = was_flushing_sync;
-		view_batch = previous_view_batch;
+		// Outros with duration queue their start while sync flushing, so a throw here
+		// would otherwise leave those starts stranded until a later flushSync.
+		try {
+			flush_tasks();
+		} finally {
+			is_flushing_sync = was_flushing_sync;
+			view_batch = previous_view_batch;
+		}
 	}
 }
 
