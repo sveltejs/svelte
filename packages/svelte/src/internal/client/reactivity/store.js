@@ -5,7 +5,8 @@ import { get as get_store } from '../../../store/shared/index.js';
 import { define_property, noop } from '../../shared/utils.js';
 import { get } from '../runtime.js';
 import { teardown } from './effects.js';
-import { mutable_source, set } from './sources.js';
+import { set } from './sources.js';
+import { store_source } from './store-rows.js';
 import { DEV } from 'esm-env';
 
 /**
@@ -36,7 +37,7 @@ let IS_UNMOUNTED = Symbol('unmounted');
 export function store_get(store, store_name, stores) {
 	const entry = (stores[store_name] ??= {
 		store: null,
-		source: mutable_source(undefined),
+		source: store_source(),
 		unsubscribe: noop
 	});
 

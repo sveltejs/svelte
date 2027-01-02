@@ -10,11 +10,12 @@ import {
 import { get_descriptor, is_function } from '../../shared/utils.js';
 import { set, source, update } from './sources.js';
 import { derived, derived_safe_equal } from './deriveds.js';
-import { active_effect, get, set_active_effect, untrack } from '../runtime.js';
+import { active_effect, active_reaction, get, set_active_effect, untrack } from '../runtime.js';
 import * as e from '../errors.js';
 import { DESTROYED, LEGACY_PROPS, STATE_SYMBOL } from '#client/constants';
 import { proxy } from '../proxy.js';
 import { capture_store_binding } from './store.js';
+import { is_store_value, store_member } from './store-rows.js';
 import { legacy_mode_flag } from '../../flags/index.js';
 
 /**
@@ -161,7 +162,7 @@ const spread_props_handler = {
 		while (i--) {
 			let p = target.props[i];
 			if (is_function(p)) p = p();
-			if (typeof p === 'object' && p !== null && key in p) return p[key];
+			if (typeof p === 'object' && p !== null && key in p) return store_member(p, key);
 		}
 	},
 	set(target, key, value) {
@@ -360,7 +361,14 @@ export function prop(props, key, flags, fallback) {
 	// create a derived that we can write to locally.
 	// Or we are in legacy mode where we always create a derived to replicate that
 	// Svelte 4 did not trigger updates when a primitive value was updated to the same value.
-	var d = ((flags & PROPS_IS_IMMUTABLE) !== 0 ? derived : derived_safe_equal)(getter);
+	var d = derived_safe_equal(getter);
+	if ((flags & PROPS_IS_IMMUTABLE) !== 0) {
+		// A cached prop must still notify its consumers when its parent store
+		// publishes the same object. Keep reference equality for local writes.
+		d.equals = function (value) {
+			return value === this.v && (active_reaction !== d || !is_store_value?.(value));
+		};
+	}
 
 	if (DEV) {
 		d.label = key;

@@ -73,6 +73,7 @@ import { captured_signals } from './legacy.js';
 import { without_reactive_context } from './dom/elements/bindings/shared.js';
 import { set_signal_status, update_derived_status } from './reactivity/status.js';
 import { merge_target } from './reactivity/async.js';
+import { save_store_members } from './reactivity/store-rows.js';
 import * as e from './errors.js';
 import * as w from './warnings.js';
 import { push_renderer, pop_renderer } from './custom-renderer/state.js';
@@ -878,7 +879,10 @@ function update_dependencies(reaction, flags, value, error) {
 		for (var i = 0; i < length; i++) dv[i] = deps[i].wv;
 		if (dv.length !== length) dv.length = length;
 
-		if ((flags & DERIVED) !== 0) set_derived_value(/** @type {Derived} */ (reaction), value, error);
+		if ((flags & DERIVED) !== 0) {
+			save_store_members?.(reaction, dv);
+			set_derived_value(/** @type {Derived} */ (reaction), value, error);
+		}
 		if (abort_signals_used && (reaction.ac || abort_controller)) set_global_signal(reaction);
 
 		return;
@@ -979,6 +983,7 @@ function update_record(reaction, flags, length, value, error) {
 	}
 
 	if (dv.length !== length) dv.length = length;
+	if ((flags & DERIVED) !== 0) save_store_members?.(reaction, dv);
 
 	// The edges — `reaction.edges`, and `reaction` in the `reactions` of each of them — must cover what every
 	// live run of the reaction read (its global run, and the records batches hold of it), so that a change to

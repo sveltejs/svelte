@@ -3,6 +3,8 @@
 /** @import { ComponentContext } from '../types' */
 /** @import { Scope } from '../../../scope' */
 import {
+	EACH_HAS_PROP,
+	EACH_STORE,
 	EACH_INDEX_REACTIVE,
 	EACH_IS_ANIMATED,
 	EACH_IS_CONTROLLED,
@@ -55,9 +57,20 @@ export function EachBlock(node, context) {
 
 	// if the each block expression references a store subscription, we need
 	// to use mutable stores internally
-	let uses_store;
+	let uses_store = false;
+	// A helper or a snippet can read a prop without a direct reference here.
+	let uses_prop = context.state.analysis.needs_props && node.metadata.expression.has_call;
 
 	for (const binding of node.metadata.expression.dependencies) {
+		if (
+			binding.kind === 'prop' ||
+			binding.kind === 'bindable_prop' ||
+			binding.kind === 'rest_prop' ||
+			((binding.kind === 'derived' || binding.kind === 'snippet') &&
+				context.state.analysis.needs_props)
+		) {
+			uses_prop = true;
+		}
 		if (binding.kind === 'store_sub') {
 			uses_store = true;
 			break;
@@ -73,14 +86,19 @@ export function EachBlock(node, context) {
 			continue;
 		}
 
-		if (!context.state.analysis.runes || !key_is_item || uses_store) {
+		// A prop can be backed by a store in the parent. Even when keyed by
+		// the item itself, the row must be able to react to in-place mutations.
+		if (!context.state.analysis.runes || !key_is_item || uses_store || uses_prop) {
 			flags |= EACH_ITEM_REACTIVE;
 			break;
 		}
 	}
 
-	if (context.state.analysis.runes && !uses_store) {
-		flags |= EACH_ITEM_IMMUTABLE;
+	if (uses_store) {
+		// A legacy parent can forward a store row to a runes child too.
+		flags |= EACH_STORE;
+	} else if (context.state.analysis.runes) {
+		flags |= uses_prop ? EACH_HAS_PROP : EACH_ITEM_IMMUTABLE;
 	}
 
 	// Since `animate:` can only appear on elements that are the sole child of a keyed each block,

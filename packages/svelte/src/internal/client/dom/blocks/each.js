@@ -1,6 +1,8 @@
 /** @import { EachItem, EachOutroGroup, EachState, Effect, EffectNodes, MaybeSource, TemplateNode } from '#client' */
 /** @import { Batch } from '../../reactivity/batch.js'; */
 import {
+	EACH_HAS_PROP,
+	EACH_STORE,
 	EACH_INDEX_REACTIVE,
 	EACH_IS_ANIMATED,
 	EACH_IS_CONTROLLED,
@@ -41,12 +43,20 @@ import {
 } from '../../reactivity/effects.js';
 import { source, mutable_source, internal_set } from '../../reactivity/sources.js';
 import { array_from, is_array } from '../../../shared/utils.js';
-import { BRANCH_EFFECT, COMMENT_NODE, DESTROYED, EFFECT_OFFSCREEN, INERT } from '#client/constants';
+import {
+	BRANCH_EFFECT,
+	COMMENT_NODE,
+	DESTROYED,
+	EFFECT_OFFSCREEN,
+	INERT,
+	STORE_SUB
+} from '#client/constants';
 import { queue_micro_task } from '../task.js';
 import { get } from '../../runtime.js';
+import { get_store_rows, row_collections } from '../../reactivity/store-rows.js';
 import { DEV } from 'esm-env';
 import { derived_safe_equal } from '../../reactivity/deriveds.js';
-import { current_batch } from '../../reactivity/batch.js';
+import { batch_value, current_batch } from '../../reactivity/batch.js';
 import * as e from '../../errors.js';
 import { tag } from '../../dev/tracing.js';
 
@@ -275,10 +285,15 @@ export function each(node, flags, get_collection, get_key, render_fn, fallback_f
 	// will still result in the collection array being the same from the store
 	var each_array = derived_safe_equal(() => {
 		var collection = get_collection();
-
-		return /** @type {V[]} */ (
+		var array = /** @type {V[]} */ (
 			is_array(collection) ? collection : collection == null ? [] : array_from(collection)
 		);
+
+		// Iterators can defer reading a store until they yield a row.
+		var mutable = (flags & EACH_HAS_PROP) !== 0 && get_store_rows?.(array);
+
+		// Keep the origin with the array, as overlapping batches can disagree.
+		return mutable ? { array, mutable } : array;
 	});
 
 	if (DEV) {
@@ -309,7 +324,8 @@ export function each(node, flags, get_collection, get_key, render_fn, fallback_f
 			// The effect doesn't necessarily re-run in a batch right before that batch commits
 			// (its view of the collection may not have changed), so we read the collection
 			// as the committing batch sees it rather than using the most recent block run's result
-			var array = get(each_array);
+			var collection = get(each_array);
+			var array = is_array(collection) ? collection : collection.array;
 
 			state.fallback = fallback;
 			reconcile(state, array, anchor, flags, get_key);
@@ -382,8 +398,12 @@ export function each(node, flags, get_collection, get_key, render_fn, fallback_f
 
 	var effect = block(() => {
 		var first_run = ++runs === 1;
-		var array = /** @type {V[]} */ (get(each_array));
+		var collection = get(each_array);
+		var array = is_array(collection) ? collection : collection.array;
 		var length = array.length;
+		// A prop may switch between a store and an ordinary array. For the
+		// latter, preserve reference equality for retained rows.
+		var mutable = is_array(collection) ? false : collection.mutable;
 
 		/** `true` if there was a hydration mismatch. Needs to be a `let` or else it isn't treeshaken out */
 		let mismatch = false;
@@ -430,10 +450,20 @@ export function each(node, flags, get_collection, get_key, render_fn, fallback_f
 			}
 
 			var item = first_run ? null : items.get(key);
+			var from_store = mutable === true || (mutable && mutable.has(value));
 
 			if (item) {
 				// update before reconciliation, to trigger any async updates
-				if (item.v) internal_set(item.v, value);
+				if (
+					item.v &&
+					((flags & EACH_HAS_PROP) === 0 || from_store || batch_value(item.v) !== value)
+				) {
+					if (from_store && (item.v.f & STORE_SUB) === 0) {
+						item.v.f |= STORE_SUB;
+						row_collections.set(item.v, each_array);
+					}
+					internal_set(item.v, value);
+				}
 				if (item.i) internal_set(item.i, index);
 
 				if (defer) {
@@ -448,7 +478,8 @@ export function each(node, flags, get_collection, get_key, render_fn, fallback_f
 					index,
 					render_fn,
 					flags,
-					get_collection
+					get_collection,
+					from_store ? each_array : null
 				);
 
 				if (!first_run) {
@@ -818,15 +849,32 @@ function reconcile(state, array, anchor, flags, get_key) {
  * @param {(anchor: Node, item: MaybeSource<V>, index: MaybeSource<number>, collection: () => V[]) => void} render_fn
  * @param {number} flags
  * @param {() => V[]} get_collection
+ * @param {import('#client').Derived | null} each_array
  * @returns {EachItem}
  */
-function create_item(items, anchor, value, key, index, render_fn, flags, get_collection) {
+function create_item(
+	items,
+	anchor,
+	value,
+	key,
+	index,
+	render_fn,
+	flags,
+	get_collection,
+	each_array
+) {
 	var v =
 		(flags & EACH_ITEM_REACTIVE) !== 0
 			? (flags & EACH_ITEM_IMMUTABLE) === 0
 				? mutable_source(value, false, false)
 				: source(value)
 			: null;
+
+	// Nested lists may receive part of this row through another component.
+	if (v && (each_array || (flags & EACH_STORE) !== 0)) {
+		v.f |= STORE_SUB;
+		if (each_array) row_collections.set(v, each_array);
+	}
 
 	var i = (flags & EACH_INDEX_REACTIVE) !== 0 ? source(index) : null;
 

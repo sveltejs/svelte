@@ -475,7 +475,10 @@ export function build_component(node, component_name, loc, context) {
 		memoizer.check_blockers(node.metadata.expression);
 	}
 
-	let statements = [...snippet_declarations, ...memoizer.deriveds(context.state.analysis.runes)];
+	let statements = [
+		...snippet_declarations,
+		...memoizer.deriveds(context.state.analysis.runes, true)
+	];
 
 	if (is_component_dynamic) {
 		const prev = fn;

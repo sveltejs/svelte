@@ -143,6 +143,7 @@ export { eager, flushSync as flush } from './reactivity/batch.js';
 export {
 	async_derived,
 	user_derived as derived,
+	derived_store_prop,
 	derived_safe_equal
 } from './reactivity/deriveds.js';
 export {
@@ -170,6 +171,7 @@ export {
 	update_store,
 	mark_store_binding
 } from './reactivity/store.js';
+export { store_member } from './reactivity/store-rows.js';
 export { boundary, pending } from './dom/blocks/boundary.js';
 export { invalidate_inner_signals } from './legacy.js';
 export { set_text } from './render.js';

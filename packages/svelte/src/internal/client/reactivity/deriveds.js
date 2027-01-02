@@ -45,6 +45,7 @@ import { async_effect, destroy_effect, destroy_effect_children, teardown } from 
 import { eager_effects, set_eager_effects, source } from './sources.js';
 import { get_error, invariant } from '../../shared/dev.js';
 import { async_mode_flag, tracing_mode_flag } from '../../flags/index.js';
+import { capture_async_stores, is_store_value } from './store-rows.js';
 import { component_context } from '../context.js';
 import { UNINITIALIZED } from '../../../constants.js';
 import { batch_values, current_batch, view_batch, view_cache } from './batch.js';
@@ -199,6 +200,9 @@ export function async_expression(fn, label, location, onready) {
 			d.reject(error);
 		}
 
+		// Capture this invocation's inputs before a newer batch can replace them.
+		var capture = capture_async_stores?.(signal);
+
 		if (DEV) {
 			if (reactivity_loss_tracker) {
 				// Reused deps from previous run (indices 0 to skipped_deps-1)
@@ -281,6 +285,8 @@ export function async_expression(fn, label, location, onready) {
 					return;
 				}
 			}
+
+			if (!error && capture && Array.isArray(value)) capture(merge_target(batch));
 
 			var same = signal.equals(value) && !error && (signal.f & ERROR_VALUE) === 0;
 			merge_target(batch).capture(signal, error ?? value, same, !!error);
@@ -417,6 +423,18 @@ export function derived_safe_equal(fn) {
 	const signal = derived(fn);
 	signal.equals = safe_equals;
 	return signal;
+}
+
+/**
+ * @template V
+ * @param {() => V} fn
+ */
+export function derived_store_prop(fn) {
+	var d = user_derived(fn);
+	d.equals = function (value) {
+		return value === this.v && !is_store_value?.(value);
+	};
+	return d;
 }
 
 /**
