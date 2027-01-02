@@ -34,6 +34,8 @@ Ordinary writes are captured by a batch, together with the values from before th
 
 When a batch is processed, reads use its view. Independent pending changes from other batches are undone in that view. Earlier ordinary batches that wrote some of the same signals are included instead; this is called **folding**. Their valid records are available for reuse, and a later ordinary batch that finishes first merges into the earlier intersecting batch rather than committing independently. Forks are not folded into other batches.
 
+An update that only affects offscreen content and invalidates a pending template `await` there can also fold the batch that selected that content. This lets the first result render while later inputs are still arriving. Updates to visible content remain independent, and an initialization script waiting for its first value still replaces its pending run in the original batch.
+
 A single ordinary batch uses the real world directly. With overlapping batches or a fork, the runtime overlays the values that differ. A view is reconstructed as work continues; it is not an immutable snapshot taken when the batch began.
 
 Scheduling is batch-aware. Processing one view must not consume another batch's pending invalidations. When another batch commits, remaining batches are **rebased**: affected reactions are checked in their updated views.
