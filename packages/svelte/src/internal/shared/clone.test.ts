@@ -80,6 +80,32 @@ test('class with state field', () => {
 	assert.deepEqual(copy, { x: 1 });
 });
 
+test('plain object with toJSON', () => {
+	const object = proxy({
+		a: 1,
+		toJSON() {
+			return { b: this.a * 2 };
+		}
+	});
+
+	const warnings = capture_warnings();
+	const copy = snapshot(object);
+
+	assert.deepEqual(warnings(), []);
+	assert.deepEqual(copy, { b: 2 });
+});
+
+test('toJSON returning a spread of the original object', () => {
+	const object = {
+		a: 1,
+		toJSON() {
+			return { ...this, a: this.a + 1 };
+		}
+	};
+
+	assert.equal(snapshot(object, true).a, 2);
+});
+
 test('class with toJSON', () => {
 	class Foo {
 		x = 1;
