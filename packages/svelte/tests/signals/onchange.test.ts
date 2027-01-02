@@ -358,7 +358,7 @@ describe('proxy onchange kernel', () => {
 			const s = onchange(state(proxy({ n: 0 } as any)), () => count++);
 
 			const reassigning = render_effect(() => {
-				set(s, { n: 1 }, true);
+				set(s, proxy({ n: 1 }));
 			});
 			assert.equal(count, 1);
 

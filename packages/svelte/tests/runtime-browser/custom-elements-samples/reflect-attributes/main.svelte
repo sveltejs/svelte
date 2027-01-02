@@ -13,7 +13,7 @@
 
 <div>hi</div>
 <p>hi</p>
-<button on:click={() => (red = false)}>off</button>
+<button onclick={() => (red = false)}>off</button>
 <my-widget {red} white></my-widget>
 
 <style>

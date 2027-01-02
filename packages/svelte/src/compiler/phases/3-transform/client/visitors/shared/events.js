@@ -1,16 +1,17 @@
 /** @import { Expression } from 'estree' */
 /** @import { AST } from '#compiler' */
 /** @import { ComponentContext } from '../../types' */
+/** @import { ExpressionMetadata } from '../../../../nodes.js' */
 import { is_capture_event, is_passive_event } from '../../../../../../utils.js';
 import { dev, locator } from '../../../../../state.js';
 import * as b from '#compiler/builders';
-import { ExpressionMetadata } from '../../../../nodes.js';
 
 /**
  * @param {AST.Attribute} node
  * @param {ComponentContext} context
+ * @param {boolean} [bound] whether a binding on the same element listens to the same event
  */
-export function visit_event_attribute(node, context) {
+export function visit_event_attribute(node, context, bound) {
 	let capture = false;
 
 	let event_name = node.name.slice(2);
@@ -37,7 +38,8 @@ export function visit_event_attribute(node, context) {
 			handler,
 			capture,
 			is_passive_event(event_name) ? true : undefined,
-			node.metadata.delegated
+			node.metadata.delegated,
+			bound
 		)
 	);
 
@@ -59,8 +61,17 @@ export function visit_event_attribute(node, context) {
  * @param {boolean} capture
  * @param {boolean | undefined} passive
  * @param {boolean | undefined} delegated
+ * @param {boolean} [bound] whether a binding on the same element listens to the same event
  */
-export function build_event(context, event_name, handler, capture, passive, delegated) {
+export function build_event(
+	context,
+	event_name,
+	handler,
+	capture,
+	passive,
+	delegated,
+	bound = false
+) {
 	let fn = handler;
 
 	if (dev && handler.type === 'ArrowFunctionExpression') {
@@ -76,7 +87,7 @@ export function build_event(context, event_name, handler, capture, passive, dele
 	}
 
 	return b.call(
-		delegated ? '$.delegated' : '$.event',
+		delegated ? '$.delegated' : bound ? '$.bound_event' : '$.event',
 		b.literal(event_name),
 		context.state.node,
 		fn,

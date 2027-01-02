@@ -1,5 +1,4 @@
 import type {
-	ModuleDeclaration,
 	Statement,
 	LabeledStatement,
 	Identifier,
@@ -21,6 +20,11 @@ export interface ClientTransformState extends TransformState {
 	 */
 	readonly in_constructor: boolean;
 
+	/**
+	 * `true` if we're directly inside an async function, and not in a `$derived`
+	 */
+	readonly in_async: boolean;
+
 	readonly transform: Record<
 		string,
 		{
@@ -39,7 +43,6 @@ export interface ClientTransformState extends TransformState {
 export interface ComponentClientTransformState extends ClientTransformState {
 	readonly analysis: ComponentAnalysis;
 	readonly options: ValidatedCompileOptions;
-	readonly hoisted: Array<Statement | ModuleDeclaration>;
 	/** Deduplicates hoisted templates by content, mapping a template key to its hoisted identifier */
 	readonly templates: Map<string, Identifier>;
 	readonly events: Set<string>;
@@ -75,6 +78,9 @@ export interface ComponentClientTransformState extends ClientTransformState {
 	/** The anchor node for the current context */
 	readonly node: Identifier;
 
+	/** Hydration state shared by deferred bindings on this element */
+	hydrating?: Identifier;
+
 	/** Imports that should be re-evaluated in legacy mode following a mutation */
 	readonly legacy_reactive_imports: Statement[];
 
@@ -88,6 +94,9 @@ export interface ComponentClientTransformState extends ClientTransformState {
 
 	/** True if the current node is a) a component or render tag and b) the sole child of a block  */
 	readonly is_standalone: boolean;
+
+	/** Checks optional snippets inside a dynamic element in dev mode */
+	readonly validate_snippet?: Identifier;
 }
 
 export type Context = import('zimmerframe').Context<AST.SvelteNode, ClientTransformState>;

@@ -1,5 +1,5 @@
 <script>
-  let state = $state({
+	let state = $state({
 		value: counter
 	});
 </script>

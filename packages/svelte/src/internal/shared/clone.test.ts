@@ -186,3 +186,53 @@ test('many uncloneable properties', () => {
 https://svelte.dev/e/state_snapshot_uncloneable`
 	]);
 });
+
+for (const skip_warning of [false, true]) {
+	for (const container of ['object', 'array', 'map key', 'map value', 'set']) {
+		test(`own __proto__ data in ${container} (skip_warning: ${skip_warning})`, () => {
+			const object = JSON.parse('{"__proto__":{"injected":true},"ordinary":42}');
+			let copy;
+
+			switch (container) {
+				case 'object':
+					copy = snapshot(object, skip_warning);
+					break;
+				case 'array':
+					[copy] = snapshot([object], skip_warning);
+					break;
+				case 'map key':
+					[copy] = snapshot(new Map([[object, 1]]), skip_warning).keys();
+					break;
+				case 'map value':
+					copy = snapshot(new Map([[1, object]]), skip_warning).get(1);
+					break;
+				case 'set':
+					[copy] = snapshot(new Set([object]), skip_warning);
+					break;
+			}
+
+			assert.equal(Object.getPrototypeOf(copy), Object.prototype);
+			assert.equal('injected' in copy, false);
+			assert.deepEqual(Object.getOwnPropertyDescriptor(copy, '__proto__'), {
+				value: { injected: true },
+				writable: true,
+				enumerable: true,
+				configurable: true
+			});
+			assert.equal(copy.ordinary, 42);
+			assert.deepEqual(copy, object);
+		});
+	}
+}
+
+test('own __proto__ data preserves cycles and aliases', () => {
+	const object = JSON.parse('{"__proto__":{}}');
+	object.__proto__.self = object;
+	object.alias = object.__proto__;
+	const copy = snapshot(object);
+
+	assert.equal(Object.getPrototypeOf(copy), Object.prototype);
+	assert.equal(copy.__proto__.self, copy);
+	assert.equal(copy.alias, copy.__proto__);
+	assert.notEqual(copy.__proto__, object.__proto__);
+});

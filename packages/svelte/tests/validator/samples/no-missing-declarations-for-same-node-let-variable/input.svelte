@@ -3,5 +3,6 @@
 </script>
 
 <Bla>
-	<button slot="foo" class:bar on:click={clickFn} let:bar let:clickFn>{bar}</button>
+	<!-- svelte-ignore class_directive_deprecated -->
+	<button slot="foo" class:bar onclick={clickFn} let:bar let:clickFn>{bar}</button>
 </Bla>

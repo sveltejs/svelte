@@ -16,8 +16,9 @@ import { regex_starts_with_newline } from '../../patterns.js';
 import { check_element } from './shared/a11y/index.js';
 import { validate_element } from './shared/element.js';
 import { mark_subtree_dynamic } from './shared/fragment.js';
+import { is_inspect_tag } from '../../scope.js';
 import { object } from '../../../utils/ast.js';
-import { runes } from '../../../state.js';
+import { runes, custom_renderer } from '../../../state.js';
 
 /**
  * @param {AST.RegularElement} node
@@ -25,13 +26,16 @@ import { runes } from '../../../state.js';
  */
 export function RegularElement(node, context) {
 	validate_element(node, context);
-	check_element(node, context);
+
+	if (!custom_renderer) {
+		check_element(node, context);
+	}
 
 	node.metadata.path = [...context.path];
 	context.state.analysis.elements.push(node);
 
 	// Special case: Move the children of <textarea> into a value attribute if they are dynamic
-	if (node.name === 'textarea' && node.fragment.nodes.length > 0) {
+	if (!custom_renderer && node.name === 'textarea' && node.fragment.nodes.length > 0) {
 		for (const attribute of node.attributes) {
 			if (attribute.type === 'Attribute' && attribute.name === 'value') {
 				e.textarea_invalid_content(node);
@@ -100,6 +104,7 @@ export function RegularElement(node, context) {
 		node.name === 'option' &&
 		node.fragment.nodes?.length === 1 &&
 		node.fragment.nodes[0].type === 'ExpressionTag' &&
+		!is_inspect_tag(node.fragment.nodes[0], context.state.scope) &&
 		!node.attributes.some(
 			(attribute) => attribute.type === 'Attribute' && attribute.name === 'value'
 		)
@@ -110,7 +115,10 @@ export function RegularElement(node, context) {
 
 	// Special case: <select>, <option> or <optgroup> with rich content needs special hydration handling
 	// We mark the subtree as dynamic so parent elements properly include the child init code
-	if (is_customizable_select_element(node) || node.name === 'selectedcontent') {
+	if (
+		(is_customizable_select_element(node) || node.name === 'selectedcontent') &&
+		!custom_renderer
+	) {
 		// Mark the element's own fragment as dynamic so it's not treated as static
 		node.fragment.metadata.dynamic = true;
 		// Also mark ancestor fragments so parents properly include the child init code
@@ -123,7 +131,7 @@ export function RegularElement(node, context) {
 		binding.declaration_kind === 'import' &&
 		binding.references.length === 0
 	) {
-		w.component_name_lowercase(node, node.name);
+		w.component_name_lowercase(node, { name: node.name });
 	}
 
 	node.metadata.has_spread = node.attributes.some(
@@ -157,7 +165,7 @@ export function RegularElement(node, context) {
 		mark_subtree_dynamic(context.path);
 	}
 
-	if (context.state.parent_element) {
+	if (context.state.parent_element && !custom_renderer) {
 		let past_parent = false;
 		let only_warn = false;
 		const ancestors = [context.state.parent_element];
@@ -180,9 +188,9 @@ export function RegularElement(node, context) {
 					const message = is_tag_valid_with_parent(node.name, context.state.parent_element);
 					if (message) {
 						if (only_warn) {
-							w.node_invalid_placement_ssr(node, message);
+							w.node_invalid_placement_ssr(node, { message });
 						} else {
-							e.node_invalid_placement(node, message);
+							e.node_invalid_placement(node, { message });
 						}
 					}
 
@@ -194,9 +202,9 @@ export function RegularElement(node, context) {
 				const message = is_tag_valid_with_ancestor(node.name, ancestors);
 				if (message) {
 					if (only_warn) {
-						w.node_invalid_placement_ssr(node, message);
+						w.node_invalid_placement_ssr(node, { message });
 					} else {
-						e.node_invalid_placement(node, message);
+						e.node_invalid_placement(node, { message });
 					}
 				}
 			} else if (
@@ -218,9 +226,10 @@ export function RegularElement(node, context) {
 		context.state.analysis.source[node.end - 2] === '/' &&
 		!is_void(node_name) &&
 		!is_svg(node_name) &&
-		!is_mathml(node_name)
+		!is_mathml(node_name) &&
+		!custom_renderer
 	) {
-		w.element_invalid_self_closing_tag(node, node.name);
+		w.element_invalid_self_closing_tag(node, { name: node.name });
 	}
 
 	context.next({ ...context.state, parent_element: node.name });
