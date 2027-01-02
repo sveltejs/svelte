@@ -946,7 +946,9 @@ function update_record(reaction, flags, length, value, error) {
 	}
 
 	// Only a global run in the real world can update its versions in place.
-	var dv = (!should_record && batch_values === null ? reaction.dv : view_read_versions) ?? [];
+	var dv =
+		(!should_record && batch_values === null ? reaction.dv : view_read_versions) ??
+		new Array(length);
 
 	if (batch_values === null) {
 		for (var i = 0; i < length; i++) dv[i] = /** @type {Value[]} */ (read)[i].wv;
