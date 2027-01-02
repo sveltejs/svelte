@@ -29,6 +29,9 @@ export { delegate } from './event-roots.js';
  */
 export const event_symbol = Symbol('events');
 
+// Tracks whether the last handled boundary was disabled when the event reached it.
+const handled_at_disabled = Symbol('handled_at_disabled');
+
 // The native listener boundary at which a delegated descendant stopped propagation.
 const propagation_stopped_at = Symbol('propagation stopped at');
 
@@ -193,6 +196,20 @@ export function bound_event(event_name, dom, handler) {
 export function delegated(event_name, element, handler) {
 	// @ts-expect-error
 	(element[event_symbol] ??= {})[event_name] = handler;
+
+	// Most delegated event types never have a handler on a disable-able element.
+	// Add capture listeners for a type only when such a handler is registered.
+	if (handler != null && 'disabled' in element && !capture_event_types.has(event_name)) {
+		capture_event_types.add(event_name);
+		for (var [node, counts] of delegated_listeners) {
+			if (counts.has(event_name)) {
+				Node.prototype.addEventListener.call(node, event_name, capture_delegated_event, {
+					capture: true,
+					passive: true
+				});
+			}
+		}
+	}
 }
 
 /**
@@ -200,6 +217,51 @@ export function delegated(event_name, element, handler) {
  * @type {Map<EventTarget, Map<string, number>>}
  */
 const delegated_listeners = new Map();
+
+/** @type {Set<string>} */
+const capture_event_types = new Set();
+
+/**
+ * Records the enabled state of delegated form controls before listeners can
+ * change it during dispatch. Weak keys avoid retaining the event or its path.
+ * @type {WeakMap<Event, WeakMap<EventTarget, boolean>>}
+ */
+const enabled_at_capture = new WeakMap();
+
+/**
+ * @this {EventTarget}
+ * @param {Event} event
+ */
+function capture_delegated_event(event) {
+	var path = event.composedPath?.() || [];
+
+	// An event object can be dispatched again. The outermost registered
+	// capture listener starts a new snapshot; inner roots can add nodes
+	// not exposed in an outer composedPath (for example a closed shadow root).
+	for (var i = path.length - 1; i >= 0; i--) {
+		var boundary = path[i];
+		if (delegated_listeners.get(boundary)?.has(event.type)) {
+			if (boundary === this) enabled_at_capture.delete(event);
+			break;
+		}
+	}
+
+	var enabled = enabled_at_capture.get(event);
+
+	for (var node of path) {
+		// @ts-expect-error
+		if (!('disabled' in node) || node[event_symbol]?.[event.type] == null || enabled?.has(node)) {
+			continue;
+		}
+
+		if (!enabled) {
+			enabled = new WeakMap();
+			enabled_at_capture.set(event, enabled);
+		}
+
+		enabled.set(node, !(/** @type {any} */ (node).disabled));
+	}
+}
 
 /**
  * Makes `target` a root for delegated events: listens on `target` and on `document`
@@ -256,6 +318,12 @@ export function listen_to_delegated_events(target) {
 				var count = counts.get(event_name);
 
 				if (count === undefined) {
+					if (capture_event_types.has(event_name)) {
+						Node.prototype.addEventListener.call(node, event_name, capture_delegated_event, {
+							capture: true,
+							passive: true
+						});
+					}
 					Node.prototype.addEventListener.call(node, event_name, handle_event_propagation, {
 						passive
 					});
@@ -277,6 +345,14 @@ export function listen_to_delegated_events(target) {
 				var count = /** @type {number} */ (counts.get(event_name));
 
 				if (--count == 0) {
+					if (capture_event_types.has(event_name)) {
+						Node.prototype.removeEventListener.call(
+							node,
+							event_name,
+							capture_delegated_event,
+							true
+						);
+					}
 					Node.prototype.removeEventListener.call(node, event_name, handle_event_propagation);
 					counts.delete(event_name);
 
@@ -311,6 +387,7 @@ let last_propagated_event_clear_scheduled = false;
 export function handle_event_propagation(event) {
 	// this function is custom renderers safe since it's invoked in `mount`
 	var handler_element = this;
+	var was_disabled = !!(/** @type {any} */ (handler_element).disabled);
 	var was_stopped = event.cancelBubble;
 
 	// Another listener at this boundary may already have dispatched the delegated
@@ -357,6 +434,8 @@ export function handle_event_propagation(event) {
 	// fail mysteriously in Firefox
 	// @ts-expect-error is added below
 	var handled_at = last_propagated_event === event && event[event_symbol];
+	// @ts-expect-error
+	var handled_at_was_disabled = event[handled_at_disabled];
 
 	if (handled_at) {
 		var at_idx = path.indexOf(handled_at);
@@ -369,6 +448,8 @@ export function handle_event_propagation(event) {
 			// chain in case someone manually dispatches the same event object again.
 			// @ts-expect-error
 			event[event_symbol] = handler_element;
+			// @ts-expect-error
+			event[handled_at_disabled] = was_disabled;
 			return;
 		}
 
@@ -435,7 +516,13 @@ export function handle_event_propagation(event) {
 					(!(/** @type {any} */ (current_target).disabled) ||
 						// DOM could've been updated already by the time this is reached, so we check this as well
 						// -> the target could not have been disabled because it emits the event in the first place
-						event.target === current_target)
+						event.target === current_target ||
+						// An earlier listener on this element may have disabled it before the
+						// delegated root handled the event. Only allow that case if the element
+						// was enabled when the event first reached it.
+						(current_target === handled_at && handled_at_was_disabled === false) ||
+						// Capture also covers raw, capturing and descendant listeners.
+						enabled_at_capture.get(event)?.get(current_target) === true)
 				) {
 					delegated.call(current_target, event);
 				}
@@ -473,6 +560,8 @@ export function handle_event_propagation(event) {
 		current_target = null;
 		// @ts-expect-error is used above
 		event[event_symbol] = handler_element;
+		// @ts-expect-error
+		event[handled_at_disabled] = was_disabled;
 		// @ts-ignore remove proxy on currentTarget
 		delete event.currentTarget;
 		set_active_reaction(previous_reaction);
