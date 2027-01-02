@@ -1,9 +1,12 @@
+/** @import { AST } from '#compiler' */
+/** @import { ComponentContext as ClientContext } from '../client/types.js' */
+/** @import { ComponentContext as ServerContext } from '../server/types.js' */
 /** @import * as ESTree from 'estree' */
 /** @import { Context } from 'zimmerframe' */
 /** @import { ComponentAnalysis } from '../../types' */
 import { walk } from 'zimmerframe';
 import * as b from '#compiler/builders';
-import { is_primitive } from '../../../utils/ast.js';
+import { extract_identifiers, has_await_expression, is_primitive } from '../../../utils/ast.js';
 
 /**
  * Wraps an async function body so that any `await` whose result is followed by
@@ -458,4 +461,47 @@ function transform_async_node(node, transform, hoisted) {
 
 	const statement = /** @type {ESTree.Statement | ESTree.EmptyStatement} */ (transform(node));
 	return statement.type === 'EmptyStatement' ? [] : [statement];
+}
+
+/**
+ * Give each declaration tag its own run so it waits only for the bindings it
+ * references, not for every preceding declaration in the fragment.
+ * @param {ClientContext | ServerContext} context
+ * @param {AST.ConstTag['metadata'] | AST.DeclarationTag['metadata']} metadata
+ * @param {ESTree.VariableDeclaration} declaration
+ */
+export function build_async_declaration(context, metadata, declaration) {
+	const server = context.state.options.generate === 'server';
+	const ids = new Set();
+	const assignments = [];
+
+	for (const { id, init } of declaration.declarations) {
+		for (const identifier of extract_identifiers(id)) {
+			ids.add(identifier.name);
+		}
+		if (init) {
+			assignments.push(b.stmt(b.assignment('=', /** @type {ESTree.Pattern} */ (id), init)));
+		}
+	}
+
+	const thunks = [];
+	const blockers = metadata.expression.blockers();
+	if (server && blockers.elements.length === 1) {
+		const blocker = /** @type {ESTree.Expression} */ (blockers.elements[0]);
+		thunks.push(b.thunk(blocker));
+	} else if (blockers.elements.length > 0) {
+		thunks.push(b.thunk(b.call(server ? 'Promise.all' : '$.wait', blockers)));
+	}
+
+	const has_await = metadata.expression.has_await || assignments.some(has_await_expression);
+	const body = assignments.length === 1 ? assignments[0].expression : b.block(assignments);
+	thunks.push(has_await ? async_arrow(body) : b.thunk(body));
+
+	return [
+		...[...ids].map((name) => (declaration.kind === 'var' ? b.var(name) : b.let(name))),
+		b.var(
+			/** @type {ESTree.Identifier} */ (metadata.promises_id),
+			b.call(server ? '$$renderer.run' : '$.run', b.array(thunks))
+		)
+	];
 }

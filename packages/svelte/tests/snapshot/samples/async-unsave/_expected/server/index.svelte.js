@@ -39,14 +39,10 @@ export default function Async_unsave($$renderer, $$props) {
 			$$renderer.push('<!--[0-->');
 
 			let a;
+			var promises = $$renderer.run([async () => a = await 1 + 2]);
 			let b;
-			let c;
-			let d;
-			let e;
-			let f;
 
-			var promises = $$renderer.run([
-				async () => a = await 1 + 2,
+			var promises_1 = $$renderer.run([
 				() => $$promises[1],
 				async () => {
 					try {
@@ -54,8 +50,19 @@ export default function Async_unsave($$renderer, $$props) {
 					} finally {
 						$.unsave();
 					}
-				},
-				async () => c = await $.async_derived(async () => await 1 + 2),
+				}
+			]);
+
+			let c;
+
+			var promises_2 = $$renderer.run([
+				async () => c = await $.async_derived(async () => await 1 + 2)
+			]);
+
+			let d;
+			let e;
+
+			var promises_3 = $$renderer.run([
 				async () => {
 					try {
 						d = (await $.save($.async_derived(async () => await 1 + 2)))();
@@ -63,22 +70,24 @@ export default function Async_unsave($$renderer, $$props) {
 					} finally {
 						$.unsave();
 					}
-				},
-				async () => f = await 1 + 2
+				}
 			]);
+
+			let f;
+			var promises_4 = $$renderer.run([async () => f = await 1 + 2]);
 
 			$$renderer.push(`<p>`);
 			$$renderer.async([promises[0]], ($$renderer) => $$renderer.push(() => $.escape(a)));
 			$$renderer.push(` `);
-			$$renderer.async([promises[2]], ($$renderer) => $$renderer.push(() => $.escape(b)));
+			$$renderer.async([promises_1[1]], ($$renderer) => $$renderer.push(() => $.escape(b)));
 			$$renderer.push(` `);
-			$$renderer.async([promises[3]], ($$renderer) => $$renderer.push(() => $.escape(c())));
+			$$renderer.async([promises_2[0]], ($$renderer) => $$renderer.push(() => $.escape(c())));
 			$$renderer.push(` `);
-			$$renderer.async([promises[4]], ($$renderer) => $$renderer.push(() => $.escape(d())));
+			$$renderer.async([promises_3[0]], ($$renderer) => $$renderer.push(() => $.escape(d())));
 			$$renderer.push(` `);
-			$$renderer.async([promises[4]], ($$renderer) => $$renderer.push(() => $.escape(e)));
+			$$renderer.async([promises_3[0]], ($$renderer) => $$renderer.push(() => $.escape(e)));
 			$$renderer.push(` `);
-			$$renderer.async([promises[5]], ($$renderer) => $$renderer.push(() => $.escape(f)));
+			$$renderer.async([promises_4[0]], ($$renderer) => $$renderer.push(() => $.escape(f)));
 			$$renderer.push(`</p>`);
 		} else {
 			$$renderer.push('<!--[-1-->');

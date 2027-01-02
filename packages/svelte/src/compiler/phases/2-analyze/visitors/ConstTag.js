@@ -3,7 +3,6 @@
 import * as e from '../../../errors.js';
 import * as w from '../../../warnings.js';
 import { validate_opening_tag } from './shared/utils.js';
-import { mark_async_declaration } from './DeclarationTag.js';
 
 /**
  * @param {AST.ConstTag} node
@@ -37,13 +36,15 @@ export function ConstTag(node, context) {
 
 	const declaration = node.declaration.declarations[0];
 
-	context.visit(declaration.id);
-	context.visit(declaration.init, {
+	const state = {
 		...context.state,
 		expression: node.metadata.expression,
 		// We're treating this like a $derived under the hood
 		function_depth: context.state.function_depth + 1
-	});
+	};
 
-	mark_async_declaration(context, node.metadata, [declaration]);
+	// Defaults and computed keys run inside the same derived as the initializer.
+	// Don't change the static reactive dependencies collected in legacy mode.
+	context.visit(declaration.id, context.state.analysis.runes ? state : context.state);
+	context.visit(declaration.init, state);
 }

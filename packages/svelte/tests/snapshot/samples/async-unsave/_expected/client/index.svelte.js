@@ -26,15 +26,15 @@ export default function Async_unsave($$anchor, $$props) {
 	{
 		var consequent = ($$anchor) => {
 			let a;
-			let computed_const;
-			let c;
-			let d;
-			let e;
-			let f;
 
 			var promises = $.run([
-				async () => a = await $.async_derived(async () => await 1 + 2),
-				() => $$promises[1].promise,
+				async () => a = await $.async_derived(async () => await 1 + 2)
+			]);
+
+			let computed_const;
+
+			var promises_1 = $.run([
+				() => $.wait([$$promises[1]]),
 				async () => computed_const = await $.async_derived(async () => {
 					try {
 						const { b = 1 } = (await $.save(obj))();
@@ -43,8 +43,19 @@ export default function Async_unsave($$anchor, $$props) {
 					} finally {
 						$.unsave();
 					}
-				}),
-				async () => c = await $.async_derived(async () => await 1 + 2),
+				})
+			]);
+
+			let c;
+
+			var promises_2 = $.run([
+				async () => c = await $.async_derived(async () => await 1 + 2)
+			]);
+
+			let d;
+			let e;
+
+			var promises_3 = $.run([
 				async () => {
 					try {
 						d = (await $.save($.async_derived(async () => await 1 + 2)))();
@@ -52,19 +63,20 @@ export default function Async_unsave($$anchor, $$props) {
 					} finally {
 						$.unsave();
 					}
-				},
-				async () => f = await 1 + 2
+				}
 			]);
 
+			let f;
+			var promises_4 = $.run([async () => f = await 1 + 2]);
 			var p_1 = root();
 			var text_1 = $.only_child(p_1);
 
 			$.template_effect(() => $.set_text(text_1, `${$.get(a) ?? ''} ${$.get(computed_const).b ?? ''} ${$.get(c) ?? ''} ${$.get(d) ?? ''} ${e ?? ''} ${f}`), void 0, void 0, [
 				promises[0],
-				promises[2],
-				promises[3],
-				promises[4],
-				promises[5]
+				promises_1[1],
+				promises_2[0],
+				promises_3[0],
+				promises_4[0]
 			]);
 
 			$.append($$anchor, p_1);

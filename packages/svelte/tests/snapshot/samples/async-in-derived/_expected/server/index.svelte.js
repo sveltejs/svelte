@@ -30,28 +30,26 @@ export default function Async_in_derived($$renderer, $$props) {
 			$$renderer.push('<!--[0-->');
 
 			let yes1;
+			var promises = $$renderer.run([async () => yes1 = await 1]);
 			let yes2;
-			let no1;
-			let no2;
 
-			var promises = $$renderer.run([
-				async () => yes1 = await 1,
+			var promises_1 = $$renderer.run([
 				async () => {
 					try {
 						return yes2 = foo((await $.save(1))());
 					} finally {
 						$.unsave();
 					}
-				},
-
-				() => no1 = (async () => {
-					return await 1;
-				})(),
-
-				() => no2 = (async () => {
-					return await 1;
-				})()
+				}
 			]);
+
+			const no1 = (async () => {
+				return await 1;
+			})();
+
+			const no2 = (async () => {
+				return await 1;
+			})();
 		} else {
 			$$renderer.push('<!--[-1-->');
 		}
@@ -62,7 +60,7 @@ export default function Async_in_derived($$renderer, $$props) {
 			$$renderer.push('<!--[0-->');
 
 			let x;
-			var promises_1 = $$renderer.run([() => $$promises[2], () => x = no2()]);
+			var promises_2 = $$renderer.run([() => $$promises[2], () => x = no2()]);
 		} else {
 			$$renderer.push('<!--[-1-->');
 		}

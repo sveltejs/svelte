@@ -353,6 +353,8 @@ export function unset_context(deactivate_batch = true) {
  */
 export let current_runner = null;
 
+const BLOCKED = Symbol('blocked');
+
 class Runner {
 	/** @type {ReturnType<typeof capture>} */
 	#restore;
@@ -370,10 +372,13 @@ class Runner {
 	continued = [];
 
 	/**
-	 * Async deriveds created during this run
+	 * Async deriveds this run depends on or creates
 	 * @type {Source[]}
 	 */
 	signals = [];
+
+	/** This run and any dependent declarations still waiting for its first values. */
+	#waiters = 1;
 
 	/** Whether the full initialization promise chain is still pending. */
 	running = true;
@@ -432,9 +437,11 @@ class Runner {
 			blockers.push(new Blocker(this, promise));
 		}
 
+		blockers[blockers.length - 1].last = true;
+
 		promise = promise
 			.catch((error) => {
-				if ((active.f & DESTROYED) === 0) {
+				if (error !== BLOCKED && (active.f & DESTROYED) === 0) {
 					this.restore();
 
 					try {
@@ -444,8 +451,7 @@ class Runner {
 					}
 				}
 			})
-			// The last step has no following step to release its buffered results.
-			.finally(() => this.#continue());
+			.finally(() => this.#release());
 
 		async_effect(() => {
 			// Inside an effect so later adopting branches can rerun this
@@ -479,6 +485,35 @@ class Runner {
 		this.#batch = batch;
 	}
 
+	/** @param {Blocker} blocker */
+	async wait(blocker) {
+		var parent = blocker.run;
+		// Earlier steps already have a continuation in their own script, and
+		// their runner may contain signals from *later* steps by the time we resume.
+		if (blocker.last && !blocker.settled) {
+			// Release buffered results only after the dependent initializer has
+			// read the first values, just like the next step in a script.
+			parent.#waiters++;
+			this.continued.push(() => parent.#release());
+		}
+
+		await blocker.promise;
+		// The originating run has already reported the error to its boundary.
+		if (blocker.failed) throw BLOCKED;
+
+		// An adopting batch can rerun this declaration before it has values
+		// for the async deriveds that the initializer depends on.
+		if (blocker.last && parent.signals.length > 0) {
+			this.signals = this.signals.length
+				? [...new Set([...this.signals, ...parent.signals])]
+				: parent.signals.slice();
+		}
+	}
+
+	#release() {
+		if (--this.#waiters === 0) this.#continue();
+	}
+
 	#continue() {
 		for (const fn of this.continued.splice(0)) fn();
 	}
@@ -499,6 +534,7 @@ class Runner {
 }
 
 export class Blocker {
+	last = false;
 	settled = false;
 	failed = false;
 
@@ -530,7 +566,8 @@ export function run(thunks) {
  * @param {Blocker[]} blockers
  */
 export function wait(blockers) {
-	return Promise.all(blockers.map((b) => b.promise));
+	var runner = current_runner;
+	return Promise.all(blockers.map((blocker) => runner?.wait(blocker) ?? blocker.promise));
 }
 
 /**

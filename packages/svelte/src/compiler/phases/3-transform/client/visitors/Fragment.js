@@ -82,8 +82,7 @@ export function Fragment(node, context) {
 		metadata: {
 			namespace,
 			bound_contenteditable: context.state.metadata.bound_contenteditable
-		},
-		async_consts: undefined
+		}
 	};
 
 	// a hoisted node such as `<svelte:head>` is visited before a declaration tag
@@ -157,10 +156,6 @@ export function Fragment(node, context) {
 	}
 
 	body.push(...state.snippets, ...state.let_directives, ...state.consts);
-
-	if (state.async_consts && state.async_consts.thunks.length > 0) {
-		body.push(b.var(state.async_consts.id, b.call('$.run', b.array(state.async_consts.thunks))));
-	}
 
 	if (is_text_first) {
 		// skip over inserted comment
