@@ -1,0 +1,31 @@
+
+	/* (unused) span[class*=" icon-"] {
+		color: red;
+	}*/
+	/* (unused) [aria-label="Save file"] {
+		color: red;
+	}*/
+	[aria-label="Open menu"].svelte-xyz {
+		color: red;
+	}
+	/* (unused) p[class^="tab "] {
+		color: red;
+	}*/
+	p[class^="tab-label tab"].svelte-xyz {
+		color: red;
+	}
+	i[class^="foo "].svelte-xyz {
+		color: red;
+	}
+	/* (unused) i[class$="foo "] {
+		color: red;
+	}*/
+	b[class="bar baz"].svelte-xyz {
+		color: red;
+	}
+	/* (unused) b[class="bar foo"] {
+		color: red;
+	}*/
+	em[class^="one two"].svelte-xyz {
+		color: red;
+	}

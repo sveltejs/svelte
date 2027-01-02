@@ -6,7 +6,12 @@ import {
 	is_outer_global,
 	is_unscoped_pseudo_class
 } from './utils.js';
-import { regex_ends_with_whitespace, regex_starts_with_whitespace } from '../../patterns.js';
+import {
+	regex_ends_with_whitespace,
+	regex_starts_with_whitespace,
+	regex_whitespaces,
+	regex_whitespaces_strict
+} from '../../patterns.js';
 import { get_attribute_chunks, is_text_attribute } from '../../../utils/ast.js';
 
 /** @typedef {typeof NODE_PROBABLY_EXISTS | typeof NODE_DEFINITELY_EXISTS} NodeExistsValue */
@@ -752,19 +757,58 @@ function attribute_matches(node, name, expected_value, operator, case_insensitiv
 		if (attribute.value === true) return operator === null;
 		if (expected_value === null) return true;
 
-		if (is_text_attribute(attribute)) {
-			const matches = test_attribute(
-				operator,
-				expected_value,
-				case_insensitive,
-				attribute.value[0].data
-			);
-			// continue if we still may match against a class/style directive
-			if (!matches && (name_lower === 'class' || name_lower === 'style')) continue;
-			return matches;
+		const chunks = get_attribute_chunks(attribute.value);
+
+		if (is_text_attribute(attribute) || regex_whitespaces.test(expected_value)) {
+			const values = is_text_attribute(attribute)
+				? [attribute.value[0].data]
+				: get_complete_values(chunks, name_lower);
+
+			if (!values) {
+				// every word in the selector still has to be part of some class
+				const classes =
+					name_lower === 'class' && chunks.length === 1
+						? get_possible_values(chunks[0], true, false)
+						: null;
+
+				if (
+					!classes ||
+					expected_value
+						.split(regex_whitespaces)
+						.every((word) =>
+							classes.some((value) => test_attribute('*=', word, case_insensitive, value))
+						)
+				) {
+					return true;
+				}
+
+				continue;
+			}
+
+			// the server collapses whitespace in these, `~=` ignores it anyway
+			if (
+				is_text_attribute(attribute) &&
+				(name_lower === 'class' || name_lower === 'style') &&
+				operator !== '~='
+			) {
+				values.push(values[0].replace(regex_whitespaces_strict, ' ').trim());
+			}
+
+			// the scoping class follows the value
+			const suffix = name_lower === 'class' && (operator === '^=' || operator === '*=') ? ' ' : '';
+
+			if (
+				values.some((value) =>
+					test_attribute(operator, expected_value, case_insensitive, value && value + suffix)
+				)
+			) {
+				return true;
+			}
+
+			// a later spread or class/style directive may still match
+			continue;
 		}
 
-		const chunks = get_attribute_chunks(attribute.value);
 		const possible_values = new Set();
 
 		/** @type {string[]} */
@@ -843,6 +887,41 @@ function attribute_matches(node, name, expected_value, operator, case_insensitiv
 	}
 
 	return false;
+}
+
+/**
+ * Returns every value a dynamic attribute can have on the client and the server,
+ * or `null` if there are too many or some are unknown
+ * @param {Array<Compiler.AST.Text | Compiler.AST.ExpressionTag>} chunks
+ * @param {string} name
+ */
+function get_complete_values(chunks, name) {
+	// the browser serializes dynamic styles, `color:red` becomes `color: red;`
+	if (name === 'style') return null;
+
+	let client = [''];
+	let server = [''];
+
+	for (const chunk of chunks) {
+		// class arrays and objects are joined at runtime, treat them as unknown
+		const possible_values = get_possible_values(chunk, false, chunks.length > 1);
+		if (!possible_values) return null;
+
+		client = client.flatMap((prev) => possible_values.map((value) => prev + value));
+
+		// the server collapses whitespace in the static parts of a class
+		if (chunk.type === 'Text' && name === 'class') {
+			const collapsed = chunk.data.replace(regex_whitespaces_strict, ' ');
+			server = server.map((prev) => prev + collapsed);
+		} else {
+			server = server.flatMap((prev) => possible_values.map((value) => prev + value));
+		}
+
+		// might grow exponentially, bail out
+		if (client.length > 20) return null;
+	}
+
+	return [...client, ...server];
 }
 
 /**

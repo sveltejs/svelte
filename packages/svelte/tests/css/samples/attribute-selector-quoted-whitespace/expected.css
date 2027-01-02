@@ -1,0 +1,37 @@
+
+	[title=" a"].svelte-xyz {
+		color: red;
+	}
+	[title^=" a"].svelte-xyz {
+		color: red;
+	}
+	[title='b '].svelte-xyz {
+		color: red;
+	}
+	[title=" "].svelte-xyz {
+		color: red;
+	}
+	/* (unused) [title=b ] {
+		color: red;
+	}*/
+	[class*=" icon-a"].svelte-xyz {
+		color: red;
+	}
+	[class*=" icon-b"].svelte-xyz {
+		color: red;
+	}
+	/* (unused) [title=" g "] {
+		color: red;
+	}*/
+	[data-tags=" featured "].svelte-xyz {
+		color: red;
+	}
+	span[class^="foo "].svelte-xyz {
+		color: red;
+	}
+	span[class="foo icon-a"].svelte-xyz {
+		color: red;
+	}
+	/* (unused) [aria-label="Save file"] {
+		color: red;
+	}*/

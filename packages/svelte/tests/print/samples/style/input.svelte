@@ -44,6 +44,7 @@
   #id-selector { color: red; }
   [data-attribute] { color: red; }
   [data-attribute="value"] { color: red; }
+  [data-attribute=" value "] { color: red; }
 
   .card {
     background: white;
