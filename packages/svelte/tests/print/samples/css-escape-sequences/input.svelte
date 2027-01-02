@@ -17,6 +17,7 @@ break { color: green; }
 	.a\5c  { color: red; }
 	.a\\ { color: red; }
 	#\5c a { color: red; }
+	.a\ffffff { color: red; }
 	[\31 data] { color: red; }
 	:\31 st-child { color: red; }
 	* { color: red; }

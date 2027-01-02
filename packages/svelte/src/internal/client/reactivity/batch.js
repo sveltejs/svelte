@@ -21,7 +21,7 @@ import {
 	BOUNDARY_EFFECT,
 	EFFECT_POST_COMMIT
 } from '#client/constants';
-import { async_mode_flag, custom_renderers_flag } from '../../flags/index.js';
+import { abort_signals_used, async_mode_flag, custom_renderers_flag } from '../../flags/index.js';
 import { deferred, define_property } from '../../shared/utils.js';
 import {
 	active_effect,
@@ -115,10 +115,26 @@ export function push_teardown_context(values) {
  * A write in a teardown remains visible after returning to an enclosing teardown view,
  * and the deriveds that teardowns evaluated may depend on it
  * @param {Value} source
+ * @param {Source} [invalidate] A dependent source to invalidate only in views changed by this write
  */
-export function teardown_write(source) {
+export function teardown_write(source, invalidate) {
 	for (var context = teardown_context; context !== null; context = context.parent) {
-		context.reverted_values.delete(source);
+		var values = context.reverted_values;
+
+		if (invalidate !== undefined) {
+			var previous = values.get(source);
+			if (previous === undefined || previous.v === batch_value(source)) continue;
+
+			// This view can differ from both the old and current views, so it needs its own version
+			values.set(invalidate, {
+				v: invalidate.v,
+				wv: increment_write_version(),
+				e: false,
+				assigned: false
+			});
+		}
+
+		values.delete(source);
 		context.derived_cache?.clear();
 	}
 }
@@ -134,6 +150,16 @@ export function teardown_write(source) {
  * @type {Map<Value, BatchValue> | null}
  */
 export let batch_values = null;
+
+/**
+ * The value of a source in the active batch (which inside a fork differs from `source.v`)
+ * @template T
+ * @param {Value<T>} source
+ * @returns {T}
+ */
+export function batch_value(source) {
+	return (batch_values?.get(source) ?? source).v;
+}
 
 /**
  * The values of deriveds in the active view of the world, for as long as it is active (see `get_view`):
@@ -191,16 +217,12 @@ var flush_count = 0;
 /** Sources whose DEV update counts and stack traces need resetting after the flush. @type {Set<Value>} */
 export const source_stacks = new Set();
 
-/**
- * A set of signals we have already seen while traversing in `batch.mark`.
- * Not always set to balance the common case of sources only having a couple
- * of (transitive) dependencies (where always creating a Set would be bad for perf)
- * with the edge case of extremely deep or wide dependency arrays with cycles.
- * @type {Set<any> | null}
- */
-var seen = null;
-/** Number of transitive dependencies, see {@link seen} for more info */
-var count_deps = 0;
+var mark_version = 0;
+
+/** Issue a unique stamp for a reaction or dependency walk (see `Derived#mv`). */
+export function next_mark_version() {
+	return ++mark_version;
+}
 
 let uid = 1;
 
@@ -714,7 +736,7 @@ export class Batch {
 					this.#traverse(root, effects, render_effects, version);
 				}
 			} catch (e) {
-				const is_deferred = this.#is_deferred();
+				const is_deferred = async_mode_flag && this.#is_deferred();
 
 				if (is_deferred) {
 					// Preserve collected and scheduled effects before resetting the roots clears their status.
@@ -773,7 +795,7 @@ export class Batch {
 		collected_effects = null;
 		legacy_updates = null;
 
-		if (this.merge_requests !== null && this.merge_requests.size > 0) {
+		if (abort_signals_used && this.merge_requests !== null && this.merge_requests.size > 0) {
 			const sorted = Array.from(this.merge_requests, merge_target)
 				.filter((batch) => batch !== this && batch.linked && !batch.is_fork)
 				.sort((a, b) => a.id - b.id);
@@ -868,7 +890,10 @@ export class Batch {
 
 		var next_batch = /** @type {Batch | null} */ (/** @type {unknown} */ (current_batch));
 
-		if (!this.#pending?.size && (this.#scheduled.length === 0 || next_batch !== null)) {
+		if (
+			(!async_mode_flag || !this.#pending?.size) &&
+			(this.#scheduled.length === 0 || next_batch !== null)
+		) {
 			this.#unlink();
 		}
 
@@ -1038,7 +1063,7 @@ export class Batch {
 			invariant(batch.#scheduled.length === 0, 'Batch has scheduled effects');
 		}
 
-		if (batch.merge_requests !== null) {
+		if (abort_signals_used && batch.merge_requests !== null) {
 			for (const target of batch.merge_requests) (this.merge_requests ??= new Set()).add(target);
 			batch.merge_requests.clear();
 		}
@@ -1231,10 +1256,8 @@ export class Batch {
 		// A value that equals the real one, with the same version, changes nothing that reactions
 		// could read outside this batch's view — which is revalidated when the batch is processed
 		if (!same) {
-			seen = null;
-			count_deps = 0;
+			mark_version++;
 			this.mark(source, DIRTY, updated_during_traversal);
-			seen = null;
 
 			// Only $inspect flushes synchronously, to preserve the stack trace.
 			// $state.eager waits until the next microtask (see `eager_flush`).
@@ -1584,18 +1607,6 @@ export class Batch {
 		var runes = is_runes();
 		var length = reactions.length;
 
-		count_deps += length;
-		// Activate the `seen` Set if we think from the unusually high number of deps that
-		// there might be cycles in the graph, to avoid repeated lookups for reactions
-		// Example: https://github.com/sveltejs/svelte/issues/16658 has a graph with one source
-		// reaching ~10000 distinct deriveds/effects each, resulting in 65 million walks through repeated visits.
-		if (count_deps > 100000 && seen === null) seen = new Set();
-
-		if (seen !== null) {
-			if (seen.has(signal)) return;
-			seen.add(signal);
-		}
-
 		for (var i = 0; i < length; i++) {
 			var reaction = reactions[i];
 			var flags = reaction.f;
@@ -1634,7 +1645,10 @@ export class Batch {
 				var derived = /** @type {Derived} */ (reaction);
 
 				view_cache?.delete(derived);
-				this.mark(derived, MAYBE_DIRTY, updated_during_traversal);
+				if (derived.mv !== mark_version) {
+					derived.mv = mark_version;
+					this.mark(derived, MAYBE_DIRTY, updated_during_traversal);
+				}
 			} else if (not_dirty) {
 				var effect = /** @type {Effect} */ (reaction);
 
@@ -2393,6 +2407,7 @@ export function fork(fn) {
 					// in order, the fork's write comes before the later batch's, which replaces it
 					later.previous.set(source, entry);
 				} else {
+					mark_version++;
 					batch.mark(source, MAYBE_DIRTY);
 					apply(source, entry);
 				}

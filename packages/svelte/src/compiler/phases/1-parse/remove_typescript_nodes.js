@@ -21,20 +21,28 @@ const visitors = {
 		const n = context.next() ?? node;
 
 		// TODO there may come a time when we decide to preserve type annotations.
-		// until that day comes, we just delete them so they don't confuse esrap
-		delete n.typeAnnotation;
-		delete n.typeParameters;
-		delete n.typeArguments;
-		delete n.returnType;
-		delete n.accessibility;
-		delete n.readonly;
-		delete n.definite;
-		delete n.override;
-
-		// `optional` is reused by JS optional chaining (`a?.b`, `a?.()`), so only
-		// strip the TypeScript optional marker (`x?: T`, `m?(): T`, `x?: T` fields)
-		if (n.type !== 'MemberExpression' && n.type !== 'CallExpression') {
-			delete n.optional;
+		// until that day comes, we just delete them so they don't confuse esrap.
+		// Most nodes have none of these keys: going over the node's own keys once is much
+		// cheaper than a `delete` per key, which is a slow lookup on every node.
+		for (const key in n) {
+			switch (key) {
+				case 'typeAnnotation':
+				case 'typeParameters':
+				case 'typeArguments':
+				case 'returnType':
+				case 'accessibility':
+				case 'readonly':
+				case 'definite':
+				case 'override':
+					delete n[key];
+					break;
+				case 'optional':
+					// `optional` is reused by JS optional chaining (`a?.b`, `a?.()`), so only
+					// strip the TypeScript optional marker (`x?: T`, `m?(): T`, `x?: T` fields)
+					if (n.type !== 'MemberExpression' && n.type !== 'CallExpression') {
+						delete n.optional;
+					}
+			}
 		}
 	},
 	Decorator(node) {

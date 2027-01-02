@@ -3,7 +3,7 @@
 import * as e from '../../../../errors.js';
 import { is_text_attribute } from '../../../../utils/ast.js';
 import * as w from '../../../../warnings.js';
-import { is_custom_element_node } from '../../../nodes.js';
+import { is_component_node, is_custom_element_node } from '../../../nodes.js';
 import { regex_only_whitespaces } from '../../../patterns.js';
 
 /**
@@ -51,9 +51,9 @@ export function validate_attribute(attribute, parent) {
 /**
  * @param {Context} context
  * @param {AST.Attribute} attribute
- * @param {boolean} is_component
+ * @param {AST.ElementLike} node
  */
-export function validate_slot_attribute(context, attribute, is_component = false) {
+export function validate_slot_attribute(context, attribute, node) {
 	const parent = context.path.at(-2);
 	let owner = undefined;
 
@@ -69,9 +69,7 @@ export function validate_slot_attribute(context, attribute, is_component = false
 		const ancestor = context.path[i];
 		if (
 			!owner &&
-			(ancestor.type === 'Component' ||
-				ancestor.type === 'SvelteComponent' ||
-				ancestor.type === 'SvelteSelf' ||
+			(is_component_node(ancestor) ||
 				ancestor.type === 'SvelteElement' ||
 				(ancestor.type === 'RegularElement' && is_custom_element_node(ancestor)))
 		) {
@@ -80,13 +78,9 @@ export function validate_slot_attribute(context, attribute, is_component = false
 	}
 
 	if (owner) {
-		if (
-			owner.type === 'Component' ||
-			owner.type === 'SvelteComponent' ||
-			owner.type === 'SvelteSelf'
-		) {
+		if (is_component_node(owner)) {
 			if (owner !== parent) {
-				if (!is_component) {
+				if (!is_component_node(node)) {
 					e.slot_attribute_invalid_placement(attribute);
 				}
 			} else {
@@ -100,11 +94,16 @@ export function validate_slot_attribute(context, attribute, is_component = false
 					e.slot_attribute_duplicate(attribute, { name, component: owner.name });
 				}
 
+				warn_slot_attribute(node, attribute);
+
 				context.state.component_slots.add(name);
 
 				if (name === 'default') {
 					for (const node of owner.fragment.nodes) {
-						if (node.type === 'Text' && regex_only_whitespaces.test(node.data)) {
+						if (
+							node.type === 'Comment' ||
+							(node.type === 'Text' && regex_only_whitespaces.test(node.data))
+						) {
 							continue;
 						}
 
@@ -119,7 +118,18 @@ export function validate_slot_attribute(context, attribute, is_component = false
 				}
 			}
 		}
-	} else if (!is_component) {
+	} else if (!is_component_node(node)) {
 		e.slot_attribute_invalid_placement(attribute);
+	}
+}
+
+/**
+ * @param {AST.ElementLike} node
+ * @param {AST.Attribute} attribute
+ */
+export function warn_slot_attribute(node, attribute) {
+	// Avoid duplicate warnings for a single slot declaration.
+	if (node.type !== 'SvelteFragment' && !node.attributes.some((a) => a.type === 'LetDirective')) {
+		w.slot_attribute_deprecated(attribute);
 	}
 }

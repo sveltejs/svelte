@@ -7,6 +7,11 @@ import * as w from '../../../warnings.js';
 import { custom_renderer } from '../../../state.js';
 import { extract_svelte_ignore } from '../../../utils/extract_svelte_ignore.js';
 
+const regex_all_bidirectional_control_characters = new RegExp(
+	regex_bidirectional_control_characters,
+	'g'
+);
+
 /**
  * @param {AST.Text} node
  * @param {Context} context
@@ -26,8 +31,9 @@ export function Text(node, context) {
 		}
 	}
 
-	regex_bidirectional_control_characters.lastIndex = 0;
-	for (const match of node.data.matchAll(regex_bidirectional_control_characters)) {
+	if (!regex_bidirectional_control_characters.test(node.data)) return;
+
+	for (const match of node.data.matchAll(regex_all_bidirectional_control_characters)) {
 		let is_ignored = false;
 
 		// if we have a svelte-ignore comment earlier in the text, bail

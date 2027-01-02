@@ -71,8 +71,7 @@ export function validate_element(node, context) {
 			}
 
 			if (attribute.name === 'slot') {
-				/** @type {AST.RegularElement | AST.SvelteElement | AST.Component | AST.SvelteComponent | AST.SvelteSelf | undefined} */
-				validate_slot_attribute(context, attribute);
+				validate_slot_attribute(context, attribute, node);
 			}
 
 			if (attribute.name === 'is' && !custom_renderer) {

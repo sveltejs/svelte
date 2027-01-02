@@ -3,9 +3,13 @@
 /** @import { Context } from '../types' */
 /** @import { Scope } from '../../scope' */
 import * as e from '../../../errors.js';
-import { extract_identifiers } from '../../../utils/ast.js';
+import { extract_identifiers, has_await_expression } from '../../../utils/ast.js';
 import { mark_subtree_dynamic } from './shared/fragment.js';
-import { validate_block_not_empty, validate_opening_tag } from './shared/utils.js';
+import {
+	validate_block_not_empty,
+	validate_opening_tag,
+	visit_block_pattern
+} from './shared/utils.js';
 
 /**
  * @param {AST.EachBlock} node
@@ -18,6 +22,8 @@ export function EachBlock(node, context) {
 	validate_block_not_empty(node.fallback, context);
 
 	const id = node.context;
+	if (id && id.type !== 'Identifier' && has_await_expression(id)) e.block_invalid_await(id);
+
 	if (id?.type === 'Identifier' && (id.name === '$state' || id.name === '$derived')) {
 		// TODO weird that this is necessary
 		e.state_invalid_placement(node, { rune: id.name });
@@ -40,6 +46,7 @@ export function EachBlock(node, context) {
 		scope: /** @type {Scope} */ (context.state.scope.parent)
 	});
 
+	if (node.context) visit_block_pattern(node.context, node.metadata.expression, context);
 	context.visit(node.body);
 	if (node.key) context.visit(node.key);
 	if (node.fallback) context.visit(node.fallback);

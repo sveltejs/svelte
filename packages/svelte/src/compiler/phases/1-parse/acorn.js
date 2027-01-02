@@ -10,6 +10,19 @@ import { extract_identifiers } from '../../utils/ast.js';
 
 class JSParser extends /** @type {any} */ (acorn.Parser) {
 	/**
+	 * @param {any} options
+	 * @param {string} input
+	 * @param {number} [start]
+	 */
+	constructor(options, input, start) {
+		super(options, input, start);
+		// acorn builds the options with computed keys, which leaves them in slow dictionary mode.
+		// A spread copy is fast. This runs before the plugin constructors, so they only see the copy
+		/** @type {Record<string, any>} */
+		this.options = { .../** @type {any} */ (this).options };
+	}
+
+	/**
 	 * acorn adds the line and column to the message, and counts all lines before `pos` to do so.
 	 * That is slow, since errors are also how it finds out that something isn't a type or an arrow function
 	 * @param {number} pos
@@ -274,9 +287,16 @@ function handle_parse_error(err) {
 
 /**
  * @param {acorn.Expression} node
+ * @param {string} source
  * @returns {acorn.Expression}
  */
-export function remove_parens(node) {
+export function remove_parens(node, source) {
+	// a `ParenthesizedExpression` starts with a `(` inside the node: without one, there is nothing to walk
+	let i = /** @type {number} */ (node.start);
+	const end = /** @type {number} */ (node.end);
+	while (i < end && source.charCodeAt(i) !== 40) i += 1;
+	if (i === end) return node;
+
 	return walk(node, null, {
 		ParenthesizedExpression(node, context) {
 			const expression = /** @type {any} */ (context.visit(node.expression));
@@ -305,6 +325,30 @@ export function remove_parens(node) {
  * @param {number} index
  */
 function get_comment_handlers(source, comments, index = 0) {
+	let trailing_end = -1;
+	let trailing_start = 0;
+
+	/**
+	 * Cache the permitted suffix before the pending comment. Failed checks must also be
+	 * constant-time for ancestors, even when a long whitespace gap ends in a newline.
+	 * @param {number} start
+	 * @param {number} end
+	 */
+	function only_trailing(start, end) {
+		if (end !== trailing_end) {
+			trailing_end = end;
+			trailing_start = end;
+
+			while (trailing_start > 0) {
+				const code = source.charCodeAt(trailing_start - 1);
+				if (code !== 44 && code !== 41 && code !== 32 && code !== 9) break;
+				trailing_start -= 1;
+			}
+		}
+
+		return start >= trailing_start;
+	}
+
 	return {
 		/**
 		 * @param {boolean} block
@@ -340,7 +384,8 @@ function get_comment_handlers(source, comments, index = 0) {
 
 		/** @param {acorn.Node & { leadingComments?: CommentWithLocation[]; trailingComments?: CommentWithLocation[]; }} ast */
 		add_comments(ast) {
-			if (comments.length === 0) return;
+			// comments arrive in source order: if the last one is before `index`, all of them are
+			if (comments.length === 0 || comments[comments.length - 1].start < index) return;
 
 			comments = comments
 				.filter((comment) => comment.start >= index)
@@ -355,13 +400,12 @@ function get_comment_handlers(source, comments, index = 0) {
 						(node.leadingComments ||= []).push(comment);
 					}
 
-					next();
+					if (comments.length > 0) next();
 
 					if (comments[0]) {
 						const parent = /** @type {any} */ (path.at(-1));
 
 						if (parent === undefined || node.end !== parent.end) {
-							const slice = source.slice(node.end, comments[0].start);
 							const is_last_in_body =
 								((parent?.type === 'BlockStatement' || parent?.type === 'Program') &&
 									parent.body.indexOf(node) === parent.body.length - 1) ||
@@ -380,7 +424,10 @@ function get_comment_handlers(source, comments, index = 0) {
 									(node.trailingComments ||= []).push(comment);
 									comments.shift();
 								}
-							} else if (node.end <= comments[0].start && /^[,) \t]*$/.test(slice)) {
+							} else if (
+								node.end <= comments[0].start &&
+								only_trailing(node.end, comments[0].start)
+							) {
 								node.trailingComments = [/** @type {CommentWithLocation} */ (comments.shift())];
 							}
 						}

@@ -132,6 +132,16 @@ export function declaration_duplicate_module_import(node, values) {
 }
 
 /**
+ * Cannot use `await` in the destructuring pattern of a derived declaration. Move the `await` into the derived expression instead
+ * @param {null | number | NodeLike} node
+ * @param {void} values
+ * @returns {never}
+ */
+export function derived_invalid_await(node, values) {
+	e(node, 'derived_invalid_await', `${`Cannot use \`await\` in the destructuring pattern of a derived declaration. Move the \`await\` into the derived expression instead`}\nhttps://svelte.dev/e/${'derived_invalid_await'}`);
+}
+
+/**
  * Cannot export derived state from a module. To expose the current derived value, export a function returning its value
  * @param {null | number | NodeLike} node
  * @param {void} values
@@ -209,6 +219,16 @@ export function experimental_async(node, values) {
  */
 export function export_undefined(node, values) {
 	e(node, 'export_undefined', `${`\`${values.name}\` is not defined`}\nhttps://svelte.dev/e/${'export_undefined'}`);
+}
+
+/**
+ * Cannot assign to reactive variables in `for...of` or `for...in` loop heads. Move the assignment into the loop body
+ * @param {null | number | NodeLike} node
+ * @param {void} values
+ * @returns {never}
+ */
+export function for_loop_invalid_assignment(node, values) {
+	e(node, 'for_loop_invalid_assignment', `${`Cannot assign to reactive variables in \`for...of\` or \`for...in\` loop heads. Move the assignment into the loop body`}\nhttps://svelte.dev/e/${'for_loop_invalid_assignment'}`);
 }
 
 /**
@@ -962,6 +982,16 @@ export function block_duplicate_clause(node, values) {
 }
 
 /**
+ * Cannot use `await` in a block binding pattern
+ * @param {null | number | NodeLike} node
+ * @param {void} values
+ * @returns {never}
+ */
+export function block_invalid_await(node, values) {
+	e(node, 'block_invalid_await', `${`Cannot use \`await\` in a block binding pattern`}\nhttps://svelte.dev/e/${'block_invalid_await'}`);
+}
+
+/**
  * {:...} block is invalid at this position (did you forget to close the preceding element or block?)
  * @param {null | number | NodeLike} node
  * @param {void} values
@@ -1099,6 +1129,16 @@ export function declaration_tag_invalid_type(node, values) {
  */
 export function declaration_tag_no_legacy_mode(node, values) {
 	e(node, 'declaration_tag_no_legacy_mode', `${`Declaration tags cannot be used in legacy mode`}\nhttps://svelte.dev/e/${'declaration_tag_no_legacy_mode'}`);
+}
+
+/**
+ * Directive shorthand requires a JavaScript identifier. Use an explicit value instead
+ * @param {null | number | NodeLike} node
+ * @param {void} values
+ * @returns {never}
+ */
+export function directive_invalid_shorthand(node, values) {
+	e(node, 'directive_invalid_shorthand', `${`Directive shorthand requires a JavaScript identifier. Use an explicit value instead`}\nhttps://svelte.dev/e/${'directive_invalid_shorthand'}`);
 }
 
 /**

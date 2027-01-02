@@ -1,15 +1,14 @@
 /** @import { Task } from '../internal/client/types' */
 /** @import { Tweened, TweenOptions } from './public' */
 import { writable } from '../store/shared/index.js';
-import { raf } from '../internal/client/timing.js';
+import { can_tick, raf } from '../internal/client/timing.js';
 import { loop } from '../internal/client/loop.js';
 import { linear } from '../easing/index.js';
 import { is_date } from './utils.js';
 import { set, state } from '../internal/client/reactivity/sources.js';
 import { tag } from '../internal/client/dev/tracing.js';
 import { get, render_effect } from 'svelte/internal/client';
-import { custom_renderers_flag } from '../internal/flags/index.js';
-import { BROWSER, DEV } from 'esm-env';
+import { DEV } from 'esm-env';
 
 /**
  * @template T
@@ -118,15 +117,9 @@ export function tweened(value, defaults = {}) {
 			interpolate = get_interpolator
 		} = { ...defaults, ...opts };
 
-		// SSR has no animation frames, so only initialize nullish values or apply zero-duration updates, ignoring delay.
-		if (!BROWSER && !custom_renderers_flag) {
-			if (value != null && duration !== 0) return Promise.resolve();
-			delay = 0;
-		}
-
 		target_value = new_value;
 
-		if (value == null || (duration === 0 && delay <= 0)) {
+		if (value == null || (duration === 0 && (delay <= 0 || !can_tick()))) {
 			abort_previous(tasks);
 			store.set((value = new_value));
 			return Promise.resolve();
@@ -156,7 +149,7 @@ export function tweened(value, defaults = {}) {
 			store.set((value = fn(easing(elapsed / duration))));
 			return true;
 		});
-		tasks.add(task);
+		if (can_tick()) tasks.add(task);
 		return task.promise;
 	}
 	return {
