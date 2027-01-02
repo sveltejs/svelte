@@ -11,8 +11,7 @@ import {
 	resume_effect
 } from '../../reactivity/effects.js';
 import { HMR_ANCHOR } from '../../constants.js';
-import { DIRTY, EFFECT_OFFSCREEN } from '#client/constants';
-import { set_signal_status } from '../../reactivity/status.js';
+import { EFFECT_OFFSCREEN } from '#client/constants';
 import { hydrate_node, hydrating } from '../hydration.js';
 import {
 	create_anchor,
@@ -84,9 +83,6 @@ export class BranchManager {
 	 */
 	#renderer = null;
 
-	/** @type {((batch: Batch) => void) | null} */
-	#oncommit = null;
-
 	/**
 	 * @param {TemplateNode} anchor
 	 * @param {boolean} transition
@@ -98,20 +94,11 @@ export class BranchManager {
 	}
 
 	/**
-	 * @param {Effect | null} block The controlling block for deferred commits
 	 * @param {Batch} batch
 	 */
-	#commit(block, batch) {
+	#commit = (batch) => {
 		// if this batch was made obsolete, bail
 		if (!this.#batches.has(batch)) return;
-
-		// A later eager block run may have deselected an ancestor before we commit.
-		if (block && batch.is_skipped(block)) {
-			// If the outro reverses, rerun the block even if its inputs haven't changed.
-			set_signal_status(block, DIRTY);
-			this.#discard(batch);
-			return;
-		}
 
 		var previous_renderer = custom_renderers_flag ? push_renderer(this.#renderer) : null;
 
@@ -189,7 +176,7 @@ export class BranchManager {
 		} finally {
 			if (custom_renderers_flag) pop_renderer(previous_renderer);
 		}
-	}
+	};
 
 	/**
 	 * @param {Batch} batch
@@ -266,11 +253,9 @@ export class BranchManager {
 				}
 			}
 
-			this.#oncommit ??= this.#commit.bind(this, active_effect);
-			batch.oncommit(this.#oncommit);
-			batch.ondiscard(this.#discard);
+			batch.oncommit(this.#commit, this.#discard, active_effect);
 		} else {
-			this.#commit(null, batch);
+			this.#commit(batch);
 
 			// Sync mode only (remove once non-async mode is removed): an earlier eager block run
 			// during `flush_queued_effects` ran with `defer = true` and may have skipped this branch
