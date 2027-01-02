@@ -271,16 +271,59 @@ export function crossfade({ fallback, ...defaults }) {
 		const style = getComputedStyle(node);
 		const transform = style.transform === 'none' ? '' : style.transform;
 		const opacity = +style.opacity;
+
+		let origin = 'top left';
+		let tx = dx;
+		let ty = dy;
+		let before = transform;
+		let correction = '';
+		let after = '';
+
+		// browsers resolve `transform` to a matrix and `transform-origin` to pixels, but e.g. jsdom does not
+		const match = /^matrix(3d)?\(([-+\d.e, ]+)\)$/.exec(transform);
+
+		// percentages are only relative to the box that bounding rects measure for elements with
+		// a CSS box, unless `transform-box` is set to a smaller box
+		if (
+			match &&
+			!(/** @type {SVGElement} */ (node).ownerSVGElement) &&
+			style.transformBox !== 'content-box' &&
+			style.transformBox !== 'fill-box'
+		) {
+			const [x, y, z = 0] = style.transformOrigin.split(' ').map(parseFloat);
+
+			if (Number.isFinite(x) && Number.isFinite(y)) {
+				const m = match[2].split(',').map(parseFloat);
+				const [a, b, c, d] = match[1] ? [m[0], m[1], m[4], m[5]] : m;
+				const det = a * d - b * c;
+
+				// `dx`, `dy`, `dw` and `dh` are measured on screen, so they must be applied outside the element's
+				// own `transform`. Preserve its origin, so that the element ends up in its resting position
+				origin = `${x}px ${y}px ${z}px`;
+				before = '';
+				after = ` ${transform}`;
+
+				if (det) {
+					// move the element between the centers of both bounding boxes, and scale it around its own center
+					// along the axes of the screen. 50% is used because e.g. `offsetWidth` is rounded
+					tx += (from.width - to.width) / 2;
+					ty += (from.height - to.height) / 2;
+					correction = ` ${transform} translate(calc(50% - ${x}px), calc(50% - ${y}px)) matrix(${d / det}, ${-b / det}, ${-c / det}, ${a / det}, 0, 0)`;
+					after = ` matrix(${a}, ${b}, ${c}, ${d}, 0, 0) translate(calc(${x}px - 50%), calc(${y}px - 50%))`;
+				}
+			}
+		}
+
 		return {
 			delay,
 			duration: typeof duration === 'function' ? duration(d) : duration,
 			easing,
 			css: (t, u) => `
 			   opacity: ${t * opacity};
-			   transform-origin: top left;
-			   transform: ${transform} translate(${u * dx}px,${u * dy}px) scale(${t + (1 - t) * dw}, ${
-						t + (1 - t) * dh
-					});
+			   transform-origin: ${origin};
+			   transform: ${before} translate(${u * tx}px,${u * ty}px)${correction} scale(${
+						t + (1 - t) * dw
+					}, ${t + (1 - t) * dh})${after};
 		   `
 		};
 	}
