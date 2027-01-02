@@ -366,11 +366,15 @@ All visible elements have the following readonly bindings, updated via a [`Resiz
 - [`offsetWidth`](https://developer.mozilla.org/en-US/docs/Web/API/HTMLElement/offsetWidth)
 - [`offsetHeight`](https://developer.mozilla.org/en-US/docs/Web/API/HTMLElement/offsetHeight)
 
+The first measurement arrives asynchronously, so `bind:this` can be set before the dimensions are available. Until then, the bound variables keep their initial values (`undefined` if uninitialized).
+
 <!-- codeblock:start {"title":"ResizeObserver bindings"} -->
 ```svelte
 <!--- file: App.svelte --->
-<div bind:offsetWidth={width} bind:offsetHeight={height}>
-	<Chart {width} {height} />
+<div style="height: 20rem" bind:offsetWidth={width} bind:offsetHeight={height}>
+	{#if width !== undefined && height !== undefined}
+		<Chart {width} {height} />
+	{/if}
 </div>
 ```
 <!-- codeblock:end -->
